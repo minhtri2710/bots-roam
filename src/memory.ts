@@ -11,6 +11,7 @@ import {
 	type MemoryEdit,
 	messages,
 } from "../contract.ts";
+import { line, unquoted } from "./words.ts";
 
 export class MemoryError extends Error {
 	readonly words: MessageData;
@@ -50,6 +51,12 @@ function current(entries: readonly Entry[], { id, rev }: { id: string; rev: numb
 	return entry;
 }
 
+/** `fields` as `by` means them: an agent reads and writes entries quoted, so one sent back as it was shown is unchanged. */
+function meant<T extends { readonly text?: string }>(fields: T, by: By, old?: Entry): T {
+	if (by.kind === "person" || fields.text === undefined) return fields;
+	return { ...fields, text: fields.text.trim() === (old && line(old.text)) ? old!.text : unquoted(fields.text) };
+}
+
 /** `newId` makes the ids of new entries. */
 export function changeMemory(
 	kept: Kept,
@@ -61,8 +68,9 @@ export function changeMemory(
 	const next = rev + 1;
 	const removed: Entry[] = [];
 	const updated = new Map<string, Entry>();
-	for (const { id, rev: read, ...fields } of edit.update ?? []) {
+	for (const { id, rev: read, ...given } of edit.update ?? []) {
 		const old = current(entries, { id, rev: read });
+		const fields = meant(given, by, old);
 		if (updated.has(id)) throw new Error(`entry ${id} is named twice`);
 		removed.push(old);
 		// Only new text makes a new author: a dream leaves a person's entries alone, also one an agent confirmed.
@@ -75,7 +83,7 @@ export function changeMemory(
 		removed.push(current(entries, one));
 		gone.add(one.id);
 	}
-	const fresh = (edit.add ?? []).map((draft): Entry => ({ ...draft, id: newId(), rev: next, at, by }));
+	const fresh = (edit.add ?? []).map((draft): Entry => ({ ...meant(draft, by), id: newId(), rev: next, at, by }));
 	const added = [...updated.values(), ...fresh];
 	if (added.length === 0 && removed.length === 0) return { kept, change: null };
 	const after = [...entries.filter(({ id }) => !gone.has(id)).map((one) => updated.get(one.id) ?? one), ...fresh];

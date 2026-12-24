@@ -9,6 +9,19 @@ export const quoted = (text: string): string => text.replace(LINE_END, "\n").rep
 /** The same on one line, so that it can't pass for a heading or for another entry. */
 export const line = (text: string): string => quoted(text).replace(/\s*\n\s*/g, " / ");
 
+/** What an agent wrote after reading `quoted` text, with the tags it stands for. */
+export const unquoted = (text: string): string => text.replaceAll("&lt;", "<");
+
+/** `text` as a title: one line, without marks that hide or turn round what it says; empty when it shows nothing. */
+export function titled(text: string): string {
+	// The two joiners stay: letters and emoji need them.
+	const seen = text
+		.replace(/(?![\u200c\u200d])\p{Cf}/gu, "")
+		.replace(/[\s\p{Cc}]+/gu, " ")
+		.trim();
+	return /[^\p{C}\p{Z}]/u.test(seen) ? seen : "";
+}
+
 /** `value` with every text in it quoted: a tool's answer. */
 export function quotedAll<T>(value: T): T {
 	if (typeof value === "string") return quoted(value) as T;

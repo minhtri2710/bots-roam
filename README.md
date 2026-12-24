@@ -28,7 +28,8 @@ and how many at once (1 to 3; ask first and 1 at the start), and stop or close a
 
 **Proposals**: an agent can propose a new role or character for its project's bot, and a coordinator's for itself or a
 project's bot (`propose_profile`). People with Editor there see the text now and the proposed one in the Inbox, and apply or
-decline it. If the bot changed meanwhile, nothing is written. A new proposal replaces the one still open.
+decline it. If the bot changed meanwhile, nothing is written. A new proposal replaces the one still open; a bot gets at most
+10 in 24 hours.
 
 **A project's bot** is made by the plugin, once per project, named after it. Delete it and it stays away. People with
 Editor in the project change its name, role, character ("soul") and look. Its sessions get all but the look in their prompt.
@@ -93,7 +94,8 @@ Only a session's main agent can send. The receiver may answer each message once;
 - A session has one role and one coordinator at most. A memory holds 24,000 characters and its last 50 changes,
   fewer when they are large (200,000 characters together); an older change can't be undone.
 - Tags and line ends in names, roles and memory are changed for the agents (`<` reads `&lt;`), so that no text can pass for
-  another part of the prompt. It still is text agents read: what an agent wrote into a memory reaches the whole project.
+  another part of the prompt; an entry an agent sends back as it read it stays as it was. It still is text agents read: what
+  an agent wrote into a memory reaches the whole project.
 
 **Jobs**
 
@@ -106,11 +108,15 @@ Only a session's main agent can send. The receiver may answer each message once;
   can't take one back. Approving it then does nothing.
 - A job whose session is archived, deleted or made Private is closed as dropped. The coordinator learns only that it can't be
   seen any more.
-- When a job may no longer be opened just after its session was made (say, the bot was paused at that moment), the empty
-  session stays.
+- When a job may no longer be opened just after its session was made (say, the bot was paused at that moment, or the project
+  went back to asking first and a person declined), the empty session stays.
+- An opening that was interrupted three times, for example by restarts, ends as failed.
 - A message to a job's session goes on with its work, also after its report. After "blocked" it can report once more, as done.
-- A job's state follows its session within a few seconds.
+- A job's state follows its session within a few seconds, slower with many open jobs: about 12 seconds for 12. One that only
+  waits for an answer to its request is looked at when the answer comes, else once a minute.
+- A page shows at most 200 open and 20 closed jobs.
 - Coordinators can't give jobs to coordinators, a job's session opens none, and no job goes to a session that is there already.
+- The reason given for a proposal is shown to the project's people, also when its agent wrote it in a Private session.
 
 **The app**
 

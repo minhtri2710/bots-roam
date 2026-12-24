@@ -457,6 +457,8 @@ export const Proposal = obj({
 });
 export type Proposal = Static<typeof Proposal>;
 export const PROPOSAL_WHY_MAX = 1_000;
+/** How many proposals one bot gets within 24 hours: each asks people anew. */
+export const PROPOSALS_A_DAY = 10;
 const ProposalDraft = {
 	role: opt(PROFILE.role),
 	soul: opt(PROFILE.soul),

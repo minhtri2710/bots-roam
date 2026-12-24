@@ -41,6 +41,7 @@ import {
 	JobClosed,
 	JobId,
 	JobReport,
+	PROPOSALS_A_DAY,
 	Proposal,
 	RequestIdSchema,
 } from "../contract.ts";
@@ -106,14 +107,16 @@ const Step = obj({
 });
 export type Step = Static<typeof Step>;
 
-export const ProposalRow = obj({
+const Proposed = {
 	thing: ThingId,
 	coordinator: bool(),
 	name: str(),
 	/** The profile's revision the text is for. */
 	rev: int({ min: 0 }),
 	proposal: Proposal,
-});
+};
+/** `times`: when the last ones for this bot were made, those of 24 hours. */
+export const ProposalRow = obj({ ...Proposed, times: arr(EpochMs) });
 export type ProposalRow = Static<typeof ProposalRow>;
 
 const Gone = union([obj({ workspace: WorkspaceId }), obj({ bot: BotId }), obj({ coordinator: CoordinatorId })]);
@@ -143,7 +146,8 @@ export const JobStore = botsPlugin.local("job-store", {
 		told: method(obj({ id: JobId, tell: int() })),
 		/** Its session was archived or stopped. */
 		done: method(obj({ id: JobId })),
-		propose: method(ProposalRow),
+		/** Refused past the day's most. */
+		propose: method(obj(Proposed)),
 		/** Changes the thing's proposal while it is the one of `to.id` and open. */
 		settle: method(obj({ thing: ThingId, to: Proposal })),
 		/** Safe to repeat, as the hooks that call it are. */
@@ -297,7 +301,15 @@ export function serveJobStore(host: FacetHost<PiRoamPrincipal>): void {
 			done: ({ id }, ctx) => self.tx((tx) => patch(tx, id, (row) => ({ ...row, todo: "none" })), ctx),
 			propose: (row, ctx) =>
 				self.tx(async (tx) => {
-					putProposal(tx, row);
+					const { thing, proposal } = row;
+					const before = (await tx.get(proposals, { thing }))?.row.times ?? [];
+					const times = before.filter((at) => at > proposal.at - DAY_MS);
+					if (times.length >= PROPOSALS_A_DAY)
+						throw invalid(
+							"args",
+							`bots: a bot gets at most ${PROPOSALS_A_DAY} proposals in 24 hours: tell a person what you would change`,
+						);
+					putProposal(tx, { ...row, times: [...times, proposal.at] });
 					return null;
 				}, ctx),
 			settle: ({ thing, to }, ctx) =>

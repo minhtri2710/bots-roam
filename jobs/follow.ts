@@ -8,10 +8,12 @@ import {
 	isChordError,
 	type PersonId,
 	type PiRoamPrincipal,
+	type RequestId,
 	type SessionId,
 	SessionRequests,
 	ThingPlace,
 	ThingsList,
+	until,
 	Workspace,
 	type WorkspaceId,
 	withTicks,
@@ -129,6 +131,15 @@ const dropped = (why: JobRow["why"], more: Partial<Step> = {}): Step => ({
 });
 const messageOf = (error: unknown) => (error as Error).message.slice(0, DETAIL_MAX);
 
+/** Whether `request` still waits for its answer. */
+export const isUnanswered = async (request: RequestId, ctx: Call): Promise<boolean> =>
+	(await ctx.get(RequestOutcomeOf, { request })).outcome.value.kind === "open";
+
+/** Resolves once `request` waits no more. */
+export async function answered(request: RequestId, ctx: Call): Promise<void> {
+	await until((await ctx.get(RequestOutcomeOf, { request })).outcome, ({ kind }) => kind !== "open", ctx);
+}
+
 /** Takes job `id` as far as it goes now. */
 export async function followJob(id: string, host: Server, ctx: Call): Promise<void> {
 	const store = await ctx.get(JobStore, {});
@@ -210,11 +221,22 @@ async function hinder(job: JobRow, ctx: Call): Promise<boolean> {
 	return true;
 }
 
+/** Whether the opening goes on. Where jobs are no longer always allowed, a person is asked, unless one approved this job. */
+async function goesOn(job: JobRow, ctx: Call): Promise<boolean> {
+	if (await hinder(job, ctx)) return false;
+	// Only one that was asked for has a request, and only an approval took it on from there.
+	if (job.request !== null) return true;
+	if ((await jobSettingsOf(job.project, job.bot, ctx)).jobSettings.value.mode === "on") return true;
+	const to = { state: "asked", tries: 0 } as const;
+	await (await ctx.get(JobStore, {})).step({ id: job.id, from: ["opening"], to }, ctx);
+	return false;
+}
+
 async function open(job: JobRow, ctx: Call): Promise<void> {
 	const store = await ctx.get(JobStore, {});
 	const { id, project, title, mark } = job;
 	const step = (to: Step, tell = false) => store.step({ id, from: ["opening"], to, tell }, ctx);
-	if (await hinder(job, ctx)) return;
+	if (!(await goesOn(job, ctx))) return;
 	if (job.tries >= TRIES_MAX) {
 		await step({ state: "failed", why: "not-made" }, true);
 		return;
@@ -234,7 +256,7 @@ async function open(job: JobRow, ctx: Call): Promise<void> {
 		const place = withTicks(await ctx.get(Workspace, { workspace: asWorkspace(session) }), "rename");
 		if (place?.info.value.name.endsWith(`[${mark}]`)) await place.setName({ name: title }, ctx);
 		// Again: making it took a while.
-		if (await hinder({ ...job, session }, ctx)) return;
+		if (!(await goesOn({ ...job, session }, ctx))) return;
 		await send(session, goalText(job), id, ctx);
 		await step({ state: "running", openedAt: epochNow() });
 	} catch (error) {

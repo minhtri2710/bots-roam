@@ -220,12 +220,8 @@ const stored = (boss: Boss, { app, bot }: App) =>
 
 it("makes no second session and sends no second goal, wherever the server stopped while opening", async () => {
 	const boss = await newCoordinator();
-	const [nothing, unnamed, unsent, sent] = [
-		await newProject(),
-		await newProject(),
-		await newProject(),
-		await newProject(),
-	];
+	const allowed = () => newProject(["Did it."], ON);
+	const [nothing, unnamed, unsent, sent] = [await allowed(), await allowed(), await allowed(), await allowed()];
 	const jobs = [await stored(boss, nothing), await stored(boss, unnamed), await stored(boss, unsent)];
 	const last = await stored(boss, sent);
 	const makeSession = (app: WorkspaceId, name: string) =>
@@ -947,4 +943,101 @@ it("changes a role or soul only when a person applies it, and only the text it w
 	await proposal("A person's.", isOpen);
 	await setPrivate(app, true);
 	await assert.rejects(bossProposes({ project: app, role: "Peeks." }), /no such project here/);
+});
+
+it("asks a person again when the mode left on before the job was opened, unless one approved this job", async () => {
+	const boss = await newCoordinator();
+	const setMode = (project: App, mode: JobSettings["mode"]) =>
+		editBot(project, (bot, ctx) => bot.setJobs({ mode, max: 1 }, ctx));
+	const allowed = () => newProject(["Did it."], ON);
+	const [asks, begun, off, approved] = [await allowed(), await allowed(), await allowed(), await allowed()];
+	const waits = await stored(boss, asks);
+	const half = await stored(boss, begun);
+	const refused = await stored(boss, off);
+	// Its session was made, but has no goal yet.
+	const session = await asServer(async (ctx) => {
+		const args = { workspace: begun.app, name: SAID.title, input: { shared: true }, by: by() };
+		return sessionOf((await makeWorkspace(await ctx.get(Things, {}), SessionWorkspace, args, ctx)).workspace);
+	});
+	const own = await asServer(async (ctx) => {
+		const store = await ctx.get(JobStore, {});
+		await store.step({ id: half.id, from: ["opening"], to: { session } }, ctx);
+		const names = { coordinatorName: "Goat", projectName: "App" };
+		const ofJob = { bot: approved.bot, coordinator: boss.coordinator, ...names, project: approved.app };
+		const { id } = await store.ask({ job: { ...ofJob, asker: boss.session, ...SAID }, state: "asked", max: 1 }, ctx);
+		await store.step({ id, from: ["asked"], to: { request: "approved" as RequestId } }, ctx);
+		await store.begin({ id, max: 1 }, ctx);
+		return id;
+	});
+	for (const project of [asks, begun, approved]) await setMode(project, "ask");
+	await setMode(off, "off");
+	t = await t.restart(context);
+
+	await becomes(own, "stopped");
+	const none = await becomes(refused.id, "failed");
+	assert.deepEqual([none.why, none.session], ["off", null]);
+	const requests = [await requested(waits.id), await requested(half.id)];
+	await sleep(2_500);
+	assert.deepEqual([(await rowOf(waits.id))!.state, (await rowOf(half.id))!.state], ["asked", "asked"]);
+	assert.deepEqual(await sessionsIn(asks.app), []);
+	assert.ok(!(await transcript(session).catch(() => "")).includes("opened for job"), "nothing was sent");
+	for (const request of requests) await respond(request, "approve");
+	await becomes(waits.id, "stopped");
+	assert.equal((await becomes(half.id, "stopped")).session, session);
+	assert.deepEqual([(await sessionsIn(asks.app)).length, (await sessionsIn(begun.app)).length], [1, 1]);
+	for (const id of [waits.id, half.id, refused.id, own]) await closeOwn(boss, id, "dropped");
+});
+
+it("raises at most 10 requests a day for a bot's profile, also over a restart", async () => {
+	const project = await newProject();
+	const boss = await newCoordinator();
+	const propose = (soul: string) =>
+		asAgent(boss.session, async (ctx) =>
+			(await working(boss, ctx)).propose({ project: project.app, soul, why: "Better." }, ctx),
+		);
+	for (let at = 0; at < 6; at++) await propose(`Soul ${at}.`);
+	t = await t.restart(context);
+	for (let at = 6; at < 10; at++) await propose(`Soul ${at}.`);
+	await assert.rejects(propose("One more."), /10 proposals in 24 hours/);
+	const row = await asServer(async (ctx) => {
+		const { items } = await (await ctx.get(JobStore, {})).proposals.of.page({ thing: project.bot as never }, 1, ctx);
+		return items[0]!;
+	});
+	assert.equal(row.proposal.next.soul, "Soul 9.", "the refused one replaced nothing");
+	// The coordinator's own profile has its own count.
+	await asAgent(boss.session, async (ctx) =>
+		(await working(boss, ctx)).propose({ soul: "Calm.", why: "Better." }, ctx),
+	);
+});
+
+it("tidies a title, and refuses one that shows nothing", async () => {
+	const project = await newProject();
+	const boss = await newCoordinator();
+	for (const title of ["   ", "\n\t", "\u202e\u2066", "\u200b \u200b"])
+		await assert.rejects(openJob(boss, project, { title }), /needs a title/, JSON.stringify(title));
+	const { job } = await openJob(boss, project, {
+		title: "  Fix\n\n the \u202ecart\u202c\u0007 \u{1f469}\u200d\u{1f4bb} ",
+	});
+	assert.equal((await rowOf(job))!.title, "Fix the cart \u{1f469}\u200d\u{1f4bb}");
+	await closeOwn(boss, job, "dropped");
+});
+
+it("leaves a job alone that only waits for an answer, and goes on when the answer comes", async () => {
+	const boss = await newCoordinator();
+	const [waits, answered] = [await newProject(), await newProject()];
+	const quiet = (await openJob(boss, waits)).job;
+	const next = (await openJob(boss, answered)).job;
+	await requested(quiet);
+	const request = await requested(next);
+	await sleep(3_000);
+	// The next look would close it.
+	await setPrivate(waits.app, true);
+	await sleep(5_000);
+	assert.equal((await rowOf(quiet))!.state, "asked", "it was looked at");
+	const from = Date.now();
+	await respond(request, "approve");
+	await becomes(next, ({ state }) => state !== "asked", "taken up");
+	assert.ok(Date.now() - from < 5_000);
+	await becomes(next, "stopped");
+	for (const id of [quiet, next]) await closeOwn(boss, id, "dropped");
 });

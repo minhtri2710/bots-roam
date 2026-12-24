@@ -120,7 +120,10 @@ function Page({
 					<p className={profile.soul === "" ? styles.quiet : styles.text}>{profile.soul || t("noSoul")}</p>
 					{edit !== undefined && proposal?.state === "open" && proposal.request !== null ? (
 						<p>
-							{t("proposalOpen")} <InboxLink request={proposal.request}>{t("lookAtIt")}</InboxLink>
+							{t("proposalOpen")}{" "}
+							<InboxLink place={workspace} request={proposal.request}>
+								{t("lookAtIt")}
+							</InboxLink>
 						</p>
 					) : null}
 					{edit !== undefined && (proposal?.state === "changed" || proposal?.state === "refused") ? (

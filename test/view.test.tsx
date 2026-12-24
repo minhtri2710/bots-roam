@@ -465,7 +465,9 @@ it("puts what needs the reader on top: requests with their place, and jobs to ac
 	const needs = within(await at.screen.findByRole("region", { name: "Needs you" }));
 	const which = await needs.findByRole("link", { name: "Which cart?" });
 	assert.match(which.getAttribute("href")!, new RegExp(fix));
-	assert.match(needs.getByRole("link", { name: "May Otto open a job?" }).getAttribute("href")!, /~inbox\/q2/);
+	// At its own place: a guest of that project can't open Pi's root.
+	const may = needs.getByRole("link", { name: "May Otto open a job?" }).getAttribute("href")!;
+	assert.match(may, new RegExp(`${shop}.*~inbox/q2`));
 	needs.getByText("A question in Shop › Fix the cart");
 	needs.getByText(/^Reported done, not accepted yet · Shop/);
 	needs.getByText("The cart is fast.");
@@ -482,7 +484,8 @@ it("puts what needs the reader on top: requests with their place, and jobs to ac
 it("lists a bot's jobs with what can be done, the closed ones folded, and the project's rule", async () => {
 	const at = await opened(IN_SHOP, { jobs: [ASKED, job("busy", {}), CLOSED] });
 	const jobs = within(await at.screen.findByRole("region", { name: "Jobs" }));
-	assert.match((await jobs.findByRole("link", { name: "Answer" })).getAttribute("href")!, /~inbox\/q2/);
+	const answer = (await jobs.findByRole("link", { name: "Answer" })).getAttribute("href")!;
+	assert.match(answer, new RegExp(`${shop}.*~inbox/q2`));
 	jobs.getByText(/^Working · Otto/);
 	await at.user.click(await jobs.findByRole("button", { name: "Stop" }));
 	await waitFor(() => assert.deepEqual(calls(at, "stopJob"), [{ job: "busy" }]));
@@ -515,7 +518,7 @@ const PROPOSAL: Proposal = {
 it("says that an agent proposes a text", async () => {
 	const at = await opened(IN_SHOP, { proposal: PROPOSAL });
 	const look = await at.screen.findByRole("link", { name: "Look at it" });
-	assert.match(look.getAttribute("href")!, /~inbox\/q3/);
+	assert.match(look.getAttribute("href")!, new RegExp(`${shop}.*~inbox/q3`));
 });
 
 it("says that a proposed text was not applied", async () => {

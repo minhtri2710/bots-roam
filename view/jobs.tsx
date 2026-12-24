@@ -170,7 +170,9 @@ export function JobRow({ job, name, linked = false }: { job: Job; name: string; 
 			) : null}
 			<div className={styles.jobActs}>
 				{live && state === "asked" && job.request !== null ? (
-					<InboxLink request={job.request}>{t("answerRequest")}</InboxLink>
+					<InboxLink place={job.project} request={job.request}>
+						{t("answerRequest")}
+					</InboxLink>
 				) : null}
 				{unproven ? openSession : null}
 				{edit !== undefined && DONE.includes(state) ? (

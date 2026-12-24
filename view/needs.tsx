@@ -23,9 +23,9 @@ export function NeedsYou() {
 		<section aria-label={t("needsYou")} className={styles.needs}>
 			<h2 className={styles.sideTitle}>{t("needsYou")}</h2>
 			<ul className={styles.list}>
-				{requests.slice(0, FEW).map(({ request, conversation, description, place }) => (
+				{requests.slice(0, FEW).map(({ request, conversation, description, place, workspace }) => (
 					<li className={styles.job} key={request}>
-						<InboxLink request={request} session={conversation?.session}>
+						<InboxLink place={workspace} request={request} session={conversation?.session}>
 							{description}
 						</InboxLink>
 						<p className={styles.quiet}>{t("requestIn", place.replace(/^Root › /, ""))}</p>
@@ -33,7 +33,7 @@ export function NeedsYou() {
 				))}
 				{requests.length > FEW ? (
 					<li className={styles.job}>
-						<InboxLink>{t("moreRequests", requests.length - FEW)}</InboxLink>
+						<InboxLink place={requests[0]!.workspace}>{t("moreRequests", requests.length - FEW)}</InboxLink>
 					</li>
 				) : null}
 				{jobs.map((job) => (

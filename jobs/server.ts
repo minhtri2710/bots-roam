@@ -13,6 +13,7 @@ import {
 	type Host,
 	invalid,
 	type PiRoamPrincipal,
+	type RequestId,
 	reportError,
 	type Self,
 	type SessionId,
@@ -23,6 +24,7 @@ import {
 	type Watchable,
 	Workspace,
 	type WorkspaceId,
+	withCancel,
 } from "@earendil-works/pi-roam/v1";
 import { callerOfPrincipal, ServerRuntime, serveRequestTypes } from "@earendil-works/pi-roam/v1/server";
 import { SessionControl } from "@earendil-works/pi-roam/v1/sessions";
@@ -43,7 +45,19 @@ import { heldBot, rowNow } from "../dream/places.ts";
 import { botsPlugin } from "../plugin.ts";
 import { standingNow } from "../src/place.ts";
 import { attachHeld, givenAt } from "../src/roles.ts";
-import { botOf, followJob, followProposal, hindrance, holds, homeOf, isSeen, jobSettingsOf } from "./follow.ts";
+import { titled } from "../src/words.ts";
+import {
+	answered,
+	botOf,
+	followJob,
+	followProposal,
+	hindrance,
+	holds,
+	homeOf,
+	isSeen,
+	isUnanswered,
+	jobSettingsOf,
+} from "./follow.ts";
 import { allOf, type JobRow, JobStore, serveJobStore } from "./store.ts";
 
 type Call = Ctx<PiRoamPrincipal>;
@@ -277,6 +291,8 @@ export function coordinatorMembers(
 		) =>
 			asServer(async (root) => {
 				const asker = await holding(root);
+				const title = titled(said.title);
+				if (title === "") throw refused("a job needs a title");
 				const bot = await botIn(project, root);
 				const why = await hindrance({ bot, coordinator: thing, project, asker }, root);
 				if (why !== null) throw refused(HINDERED[why]);
@@ -286,7 +302,7 @@ export function coordinatorMembers(
 				const me = { thing: thing as unknown as ThingId, coordinator: true, workspace: home, name: "" };
 				const coordinatorName = (await heldBot(me, root)).name.value;
 				const projectName = (await root.get(Workspace, { workspace: project })).info.value.name;
-				const job = { bot, coordinator: thing, coordinatorName, project, projectName, asker, ...said };
+				const job = { bot, coordinator: thing, coordinatorName, project, projectName, asker, ...said, title };
 				const { id } = await store.ask({ job, state, max }, root);
 				ring();
 				return { job: id, state } as const;
@@ -391,20 +407,36 @@ export function serveJobs(host: FacetHost<PiRoamPrincipal>, self: FacetSelf): vo
 					reportError(`bots: ${what}`, error, live);
 				}
 			};
+			let lookedAtAll = 0;
 			for (;;) {
 				const rung = bell.promise;
+				const waiting: RequestId[] = [];
 				let busy = false;
 				await attempt("looking at the jobs", async (ctx) => {
 					const store = await storeOf(ctx);
 					const jobs = await allOf((options) => store.jobs.active.page({}, PAGE, ctx, options));
 					const proposals = await allOf((options) => store.proposals.open.page({}, PAGE, ctx, options));
-					busy = jobs.length + proposals.length > 0;
-					for (const { id } of jobs)
-						await attempt(`following job ${id}`, (one) => followJob(id, runtime.value.host, one));
+					const all = Date.now() - lookedAtAll > LOOK_MS - BUSY_MS;
+					if (all) lookedAtAll = Date.now();
+					/** One that only waits for its answer is looked at then, and once a minute. */
+					const isDue = async (request: RequestId | null) => {
+						const waits = request !== null && (await isUnanswered(request, ctx));
+						if (waits) waiting.push(request);
+						else busy = true;
+						return all || !waits;
+					};
+					for (const { id, state, request } of jobs)
+						if (await isDue(state === "asked" ? request : null))
+							await attempt(`following job ${id}`, (one) => followJob(id, runtime.value.host, one));
 					for (const row of proposals)
-						await attempt("following a proposal", async (one) => void (await followProposal(row, one)));
+						if (await isDue(row.proposal.request))
+							await attempt("following a proposal", async (one) => void (await followProposal(row, one)));
 				});
-				await Promise.race([rung, sleep(busy ? BUSY_MS : LOOK_MS, live)]);
+				const { context, cancel } = withCancel(live);
+				const answer = (request: RequestId) =>
+					runtime.value.host.root((ctx) => answered(request, ctx), context).catch(() => sleep(LOOK_MS, context));
+				await Promise.race([rung, sleep(busy ? BUSY_MS : LOOK_MS, context), ...waiting.map(answer)]);
+				cancel();
 			}
 		}
 	});

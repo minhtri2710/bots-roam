@@ -1,7 +1,7 @@
 // Small parts the app's screens share.
-import { PI_WORKSPACE, type RequestId, type SessionId } from "@earendil-works/pi-roam/v1";
+import type { RequestId, SessionId, WorkspaceId } from "@earendil-works/pi-roam/v1";
 import { CodingApp } from "@earendil-works/pi-roam/v1/coding";
-import { ErrorLine, NotAvailable, useLinks, useMessages, useWorkspace } from "@earendil-works/pi-roam/v1/web";
+import { ErrorLine, NotAvailable, useLinks, useMessages } from "@earendil-works/pi-roam/v1/web";
 import { markOf, type RowStatus, reasonOf, SessionMark } from "@earendil-works/pi-roam/v1/web/sessions";
 import type { ReactNode } from "react";
 import type { SpecialRole } from "../contract.ts";
@@ -10,8 +10,6 @@ import { messages } from "./messages.ts";
 import { RoleIcon } from "./role-icon.tsx";
 import styles from "./view.module.css";
 import { useWaiting } from "./waiting.tsx";
-
-const INFO = ["info"] as const;
 
 type Unready =
 	| { readonly kind: "loading" }
@@ -89,23 +87,25 @@ export function SessionLink({
 	);
 }
 
-/** To where a request is answered: the session that asks, else its place in the Inbox; the Inbox itself without one. */
+/**
+ * To where a request is answered: the session that asks, else the Inbox, with it open if one is named. The Inbox opens at
+ * `place`, the request's own, which its reader may see: a guest can't open Pi's root.
+ */
 export function InboxLink({
+	place,
 	request,
 	session,
 	children,
 }: {
+	readonly place: WorkspaceId;
 	readonly request?: RequestId;
 	readonly session?: SessionId | undefined;
 	readonly children: ReactNode;
 }) {
 	const links = useLinks();
-	const root = useWorkspace(session === undefined ? PI_WORKSPACE : undefined, INFO);
-	const workspace = session ?? (root.kind === "ready" ? root.held.data.info.workspace : undefined);
-	if (workspace === undefined) return <span>{children}</span>;
 	const inbox = request === undefined ? ["~inbox"] : ["~inbox", request];
 	const href = links.href(
-		{ kind: "workspace", workspace },
+		{ kind: "workspace", workspace: session ?? place },
 		{ kind: "app", app: CodingApp, ...(session === undefined && { piece: inbox }) },
 	);
 	return (
