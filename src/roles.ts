@@ -21,7 +21,7 @@ import { Gives } from "@earendil-works/pi-roam/v1/server";
 import type { BotId, SpecialRole } from "../contract.ts";
 import { standingOf } from "./place.ts";
 
-type Server = Pick<Host<PiRoamPrincipal>, "hold">;
+export type Server = Pick<Host<PiRoamPrincipal>, "hold">;
 type Held<T> = {
 	ref: { readonly state: NativeWatchable<RefState>; release(): void };
 	member: () => Watchable<T>;
@@ -29,7 +29,7 @@ type Held<T> = {
 };
 
 /** What is held as the server, by key. Every change of it rings; what a round didn't ask for is let go after it. */
-class Holds {
+export class Holds {
 	readonly #held = new Map<string, Held<unknown>>();
 	readonly #asked = new Set<string>();
 	readonly #ring: () => void;
@@ -79,15 +79,14 @@ class Holds {
 }
 
 /**
- * Of a bot's stored roles, those that count and that `caller` may know of: a person those of the sessions they see; an
- * agent its own, and those of sessions nothing Private hides from the project, for its answers reach everyone in its own
- * session; the server all.
+ * What `compute` makes of `stored` and of what it reads through the holds, again at each change of either.
  */
-export const attachRoles =
-	(
+export const attachHeld =
+	<S, V>(
 		host: () => Server,
-		{ bot, caller, stored }: { bot: BotId; caller: Caller; stored: Watchable<{ rows: SpecialRole[] }> },
-	): FollowAttach<SpecialRole[]> =>
+		stored: Watchable<S>,
+		compute: (stored: S, holds: Holds, host: Server, live: Context) => Promise<V>,
+	): FollowAttach<V> =>
 	async (observer, context) => {
 		const { context: live, cancel } = withCancel(context);
 		let bell = Promise.withResolvers<void>();
@@ -97,43 +96,18 @@ export const attachRoles =
 			bell.resolve();
 			holds.release();
 		};
-		const infoOf = (workspace: WorkspaceId) =>
-			holds.read(workspace, () => {
-				const ref = host().hold(Workspace, { workspace }, live);
-				return { ref, member: () => ref.info };
-			});
-		const seenBy = async (session: SessionId) => {
-			const callerKey = callerKeyOf(caller);
-			const answers = await holds.read(`gives:${session}`, () => {
-				const ref = host().hold(Gives, { workspace: session, callerKey }, live);
-				return { ref, member: () => ref.answers };
-			});
-			return answers !== undefined && Object.hasOwn(answers, session);
-		};
-		const counting = async (): Promise<SpecialRole[]> => {
-			const home = await holds.read("home", () => {
-				const ref = host().hold(ThingPlace, { thing: bot }, live);
-				return { ref, member: () => ref.workspace };
-			});
-			const roles: SpecialRole[] = [];
-			for (const role of home === undefined ? [] : stored.value.rows) {
-				const { below, nested, open } = await standingOf(home!, role.session, infoOf);
-				if (!below || nested) continue;
-				const known =
-					caller.kind === "server" ||
-					(caller.kind === "agent" ? open || caller.session === role.session : await seenBy(role.session));
-				if (known) roles.push(role);
-			}
+		const now = async () => {
+			const value = await compute(stored.value, holds, host(), live);
 			holds.sweep();
-			return roles;
+			return value;
 		};
-		const follow = async (first: SpecialRole[]) => {
+		const follow = async (first: V) => {
 			let told = JSON.stringify(first);
 			for (;;) {
 				await bell.promise;
 				if (live.abortSignal?.aborted) return;
 				bell = Promise.withResolvers();
-				const value = await counting();
+				const value = await now();
 				if (JSON.stringify(value) === told) continue;
 				told = JSON.stringify(value);
 				observer.advance({ kind: "value", value, ops: [["r", value as never]], retired: false }, live);
@@ -141,7 +115,7 @@ export const attachRoles =
 		};
 		try {
 			(await stored.watch(live)).start(async () => bell.resolve());
-			const value = await counting();
+			const value = await now();
 			void follow(value).catch((error: unknown) => {
 				if (live.abortSignal?.aborted) return;
 				detach();
@@ -153,3 +127,47 @@ export const attachRoles =
 			throw error;
 		}
 	};
+
+/** What `workspace` gives `caller`: by id, each thing with its ticks; undefined when it is archived or gone. */
+export const givenAt = (holds: Holds, host: Server, workspace: WorkspaceId, caller: Caller, live: Context) => {
+	const callerKey = callerKeyOf(caller);
+	return holds.read(`gives:${workspace}`, () => {
+		const ref = host.hold(Gives, { workspace, callerKey }, live);
+		return { ref, member: () => ref.answers };
+	});
+};
+
+/**
+ * Of a bot's stored roles, those that count and that `caller` may know of: a person those of the sessions they see; an
+ * agent its own, and those of sessions nothing Private hides from the project, for its answers reach everyone in its own
+ * session; the server all.
+ */
+export const attachRoles = (
+	host: () => Server,
+	{ bot, caller, stored }: { bot: BotId; caller: Caller; stored: Watchable<{ rows: SpecialRole[] }> },
+): FollowAttach<SpecialRole[]> =>
+	attachHeld(host, stored, async ({ rows }, holds, server, live) => {
+		const infoOf = (workspace: WorkspaceId) =>
+			holds.read(workspace, () => {
+				const ref = server.hold(Workspace, { workspace }, live);
+				return { ref, member: () => ref.info };
+			});
+		const seenBy = async (session: SessionId) => {
+			const answers = await givenAt(holds, server, session as unknown as WorkspaceId, caller, live);
+			return answers !== undefined && Object.hasOwn(answers, session);
+		};
+		const home = await holds.read("home", () => {
+			const ref = server.hold(ThingPlace, { thing: bot }, live);
+			return { ref, member: () => ref.workspace };
+		});
+		const roles: SpecialRole[] = [];
+		for (const role of home === undefined ? [] : rows) {
+			const { below, nested, open } = await standingOf(home!, role.session, infoOf);
+			if (!below || nested) continue;
+			const known =
+				caller.kind === "server" ||
+				(caller.kind === "agent" ? open || caller.session === role.session : await seenBy(role.session));
+			if (known) roles.push(role);
+		}
+		return roles;
+	});

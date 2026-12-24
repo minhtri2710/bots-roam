@@ -34,7 +34,9 @@ import {
 	BotSessions,
 	type By,
 	CoordinatorKind,
+	FIRST_JOB_SETTINGS,
 	FIRST_SETTINGS,
+	JobSettings,
 	type Look,
 	Memory,
 	MemoryChange,
@@ -45,7 +47,7 @@ import {
 	SettingsKind,
 } from "./contract.ts";
 import { dreamGone, dreamMembers, serveDreams } from "./dream/server.ts";
-import { botMembers, coordinatorMembers, serveJobs } from "./jobs/server.ts";
+import { botMembers, coordinatorMembers, jobsGone, serveJobs } from "./jobs/server.ts";
 import { botsPlugin } from "./plugin.ts";
 import { isPreset } from "./presets.ts";
 import { changeMemory, type Kept, MemoryError, NO_MEMORY, undoMemory } from "./src/memory.ts";
@@ -66,6 +68,11 @@ const memory = { version: 1, schema: obj({ memory: Memory, changes: arr(MemoryCh
 
 const BotWho = botsPlugin.thingValue(BotKind, "bot-who", who);
 const BotMemory = botsPlugin.thingValue(BotKind, "bot-memory", memory);
+const BotJobs = botsPlugin.thingValue(BotKind, "bot-jobs", {
+	version: 1,
+	schema: JobSettings,
+	empty: FIRST_JOB_SETTINGS,
+});
 const CoordinatorWho = botsPlugin.thingValue(CoordinatorKind, "coordinator-who", who);
 const CoordinatorMemory = botsPlugin.thingValue(CoordinatorKind, "coordinator-memory", memory);
 const SettingsValue = botsPlugin.thingValue(SettingsKind, "choices", {
@@ -177,7 +184,7 @@ export default defineFacet((host, self) => {
 	serveDreams(host);
 	serveJobs(host, self);
 	thingServer(host, BotKind, {
-		values: [BotWho, BotMemory],
+		values: [BotWho, BotMemory, BotJobs],
 		implement: ({ thing, caller, self }) => {
 			const store = self.get(BotsStore, {});
 			const things = self.get(Things, {});
@@ -190,7 +197,7 @@ export default defineFacet((host, self) => {
 			};
 			return {
 				...shared(self, { id: thing, caller }, stored),
-				...botMembers(),
+				...botMembers(self, { thing, caller }, BotJobs.at(self, thing)),
 				roles: () => self.follow(attachRoles(() => runtime.value.host, { bot: thing, caller, stored: roles })),
 				setRole: async ({ rev = 0, ...role }: Static<typeof RoleSet>, ctx) => {
 					// Its instruction reaches every session of the project: an agent misled by what it read must not write one.
@@ -221,9 +228,11 @@ export default defineFacet((host, self) => {
 		deleted: async (bot, ctx) => {
 			await (await ctx.get(BotsStore, {})).gone({ what: { bot } }, ctx);
 			await dreamGone(bot, ctx);
+			await jobsGone({ bot }, ctx);
 		},
 		workspaceGone: async (workspace, ctx) => {
 			await (await ctx.get(BotsStore, {})).gone({ what: { workspace } }, ctx);
+			await jobsGone({ workspace }, ctx);
 		},
 	});
 	thingServer(host, CoordinatorKind, {
@@ -242,7 +251,7 @@ export default defineFacet((host, self) => {
 			const taken = self.liveQuery(store.sessions.ofCoordinator, { coordinator: thing }, { first: 200 });
 			return {
 				...members,
-				...coordinatorMembers(),
+				...coordinatorMembers(self, { thing, caller, reader: () => reader() }),
 				sessions: () => self.derive([taken], ([{ rows }]) => rows.map(({ session }) => session)),
 				changeMemory: (edit, ctx) => {
 					if (caller.kind === "agent") reader();
@@ -270,6 +279,7 @@ export default defineFacet((host, self) => {
 		deleted: async (coordinator, ctx) => {
 			await (await ctx.get(BotsStore, {})).gone({ what: { coordinator } }, ctx);
 			await dreamGone(coordinator, ctx);
+			await jobsGone({ coordinator }, ctx);
 		},
 	});
 	thingServer(host, SettingsKind, {

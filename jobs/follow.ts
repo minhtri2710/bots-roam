@@ -1,0 +1,361 @@
+// Takes each job and each proposal one step further from what is stored, so a server that stops anywhere goes on where it
+// was. Whether a job may be opened, and whether its coordinator may still hear of it, is looked up anew at each step.
+import {
+	callerKeyOf,
+	epochNow,
+	idOf,
+	isChordError,
+	type PersonId,
+	type SessionId,
+	ThingPlace,
+	ThingsList,
+	Workspace,
+	type WorkspaceId,
+	withTicks,
+} from "@earendil-works/pi-roam/v1";
+import { makeWorkspace, RequestOutcomeOf, raiseAsServer, Things } from "@earendil-works/pi-roam/v1/server";
+import { SessionControl, SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
+import {
+	type BotId,
+	BotKind,
+	BotSessions,
+	type CoordinatorId,
+	JobRequest,
+	ProfileRequest,
+	type Proposal,
+	REPORT_MAX,
+} from "../contract.ts";
+import { DreamWork } from "../dream/contract.ts";
+import { isPaused } from "../dream/dream.ts";
+import { type Bot, type Call, heldBot, rowNow, rowsOf } from "../dream/places.ts";
+import { SessionPrograms } from "../dream/programs.ts";
+import { botsPlugin } from "../plugin.ts";
+import { standingNow } from "../src/place.ts";
+import { BotsStore } from "../src/store.ts";
+import { type JobRow, JobStore, type ProposalRow, type Step } from "./store.ts";
+import { goalText, newsText } from "./text.ts";
+
+const PLUGIN = { kind: "plugin", plugin: botsPlugin.name } as const;
+const AUTHOR = { ...PLUGIN, name: "Bots" } as const;
+const TRIES_MAX = 3;
+const ENTRIES = 50;
+const PAGE = 100;
+const DETAIL_MAX = 1_000;
+
+type Ids = Pick<JobRow, "bot" | "coordinator" | "project" | "asker">;
+const asWorkspace = (session: SessionId) => session as unknown as WorkspaceId;
+
+/** Every row of a named query. */
+export async function allOf<T>(
+	page: (options: { after?: string }) => Promise<{ readonly items: readonly T[]; readonly next?: string }>,
+): Promise<T[]> {
+	const rows: T[] = [];
+	for (let after: string | undefined; ; ) {
+		const { items, next } = await page(after === undefined ? {} : { after });
+		rows.push(...items);
+		if (next === undefined) return rows;
+		after = next;
+	}
+}
+
+/** Where a bot or coordinator lives; undefined once it is gone. */
+export async function homeOf(thing: string, ctx: Call): Promise<WorkspaceId | undefined> {
+	try {
+		return (await ctx.get(ThingPlace, { thing: thing as never })).workspace.value;
+	} catch {
+		ctx.abortSignal?.throwIfAborted();
+		return undefined;
+	}
+}
+
+/** The project's own bot; undefined when a person deleted it. */
+export async function botOf(project: WorkspaceId, ctx: Call): Promise<BotId | undefined> {
+	const { list } = await ctx.get(ThingsList, { workspace: project, kind: BotKind.name, from: "" });
+	const rows = await list.watch(ctx);
+	const row = rows.value.rows.find(({ from }) => from === null);
+	await rows.stop();
+	return row && idOf(BotKind, row);
+}
+
+async function tookOn(coordinator: CoordinatorId, session: SessionId, ctx: Call): Promise<boolean> {
+	const store = await ctx.get(BotsStore, {});
+	const rows = await allOf((options) => store.sessions.ofCoordinator.page({ coordinator }, PAGE, ctx, options));
+	return rows.some((one) => one.session === session);
+}
+
+/** Whether `asker` may hear of the coordinator's jobs: it took it on and is still below its place. */
+export async function holds({ coordinator, asker }: Pick<Ids, "coordinator" | "asker">, ctx: Call): Promise<boolean> {
+	const home = await homeOf(coordinator, ctx);
+	if (home === undefined || !(await tookOn(coordinator, asker, ctx))) return false;
+	return (await standingNow(home, asWorkspace(asker), ctx)).below;
+}
+
+/** Whether nothing hides the project, and the job's session in it, from who sees the coordinator. */
+export async function isSeen(
+	{ coordinator, project, session }: Pick<JobRow, "coordinator" | "project" | "session">,
+	ctx: Call,
+): Promise<boolean> {
+	const home = await homeOf(coordinator, ctx);
+	if (home === undefined || !(await standingNow(home, project, ctx)).open) return false;
+	if (session === null) return true;
+	const { below, nested, open } = await standingNow(project, asWorkspace(session), ctx);
+	return below && open && !nested;
+}
+
+const pausedAt = async (thing: string, coordinator: boolean, ctx: Call): Promise<boolean> => {
+	const workspace = await homeOf(thing, ctx);
+	return workspace === undefined || isPaused({ thing, coordinator, workspace, name: "" } as unknown as Bot, ctx);
+};
+
+export async function jobSettingsOf(project: WorkspaceId, bot: BotId, ctx: Call) {
+	const held = withTicks(await ctx.get(BotKind.contract, { workspace: project, thing: bot }), "edit");
+	if (held === undefined) throw new Error("the bot can't be read");
+	return held;
+}
+
+/** What keeps the job from being opened now, or null. */
+export async function hindrance(job: Ids, ctx: Call): Promise<"let-go" | "gone" | "paused" | "off" | null> {
+	if (!(await holds(job, ctx))) return "let-go";
+	if (!(await isSeen({ ...job, session: null }, ctx))) return "gone";
+	if ((await pausedAt(job.coordinator, true, ctx)) || (await pausedAt(job.bot, false, ctx))) return "paused";
+	return (await jobSettingsOf(job.project, job.bot, ctx)).jobSettings.value.mode === "off" ? "off" : null;
+}
+
+/** Whether person `person` may edit `thing` at `workspace` now. */
+export async function mayEdit(person: PersonId, thing: string, workspace: WorkspaceId, ctx: Call): Promise<boolean> {
+	const callerKey = callerKeyOf({ kind: "person", person });
+	const answer = await (await ctx.get(Things, {})).answerOf({ workspace, thing: thing as never, callerKey }, ctx);
+	return answer?.ticks.includes("edit") === true;
+}
+
+const dropped = (why: JobRow["why"], more: Partial<Step> = {}): Step => ({
+	state: "closed",
+	why,
+	closed: { outcome: "dropped", by: { kind: "plugin" }, note: "" },
+	...more,
+});
+const messageOf = (error: unknown) => (error as Error).message.slice(0, DETAIL_MAX);
+
+/** Takes job `id` as far as it goes now. */
+export async function followJob(id: string, ctx: Call): Promise<void> {
+	const store = await ctx.get(JobStore, {});
+	const now = async () => (await store.jobs.one.page({ id }, 1, ctx)).items[0];
+	let job = await now();
+	if (job === undefined) return;
+	if (job.state !== "closed" && !(await isSeen(job, ctx))) {
+		await store.step({ id, from: [job.state], to: dropped("gone", { report: null, detail: "" }) }, ctx);
+		return;
+	}
+	if (job.state === "asked") await followRequest(job, ctx);
+	job = await now();
+	if (job?.state === "opening") await open(job, ctx);
+	if (job?.state === "running" || job?.state === "waiting") await followRun(job, ctx);
+	job = await now();
+	if (job !== undefined && job.tell > 0) await tell(job, ctx);
+	if (job !== undefined && job.todo !== "none") await finish(job, ctx);
+}
+
+async function followRequest(job: JobRow, ctx: Call): Promise<void> {
+	const store = await ctx.get(JobStore, {});
+	const { id, project, bot, title, goal, doneWhen } = job;
+	const step = (to: Step, tell = false) => store.step({ id, from: ["asked"], to, tell }, ctx);
+	let { request } = job;
+	if (request === null) {
+		const names = { coordinator: job.coordinatorName, project: job.projectName };
+		try {
+			// By the job's id: asked again after a crash, it is the same request.
+			({ request } = await raiseAsServer(
+				await ctx.get(Things, {}),
+				JobRequest,
+				{
+					workspace: project,
+					input: { job: id, workspace: project, bot, ...names, title, goal, doneWhen },
+					why: `The coordinator ${names.coordinator} asks for it.`.slice(0, 500),
+					by: { kind: "agent", session: job.asker },
+					key: id,
+				},
+				ctx,
+			));
+		} catch (error) {
+			if (!isChordError(error, "invalid")) throw error;
+			await step({ state: "failed", why: "not-made", detail: messageOf(error) }, true);
+			return;
+		}
+		await step({ request });
+	}
+	const outcome = (await ctx.get(RequestOutcomeOf, { request })).outcome.value;
+	if (outcome.kind === "open") return;
+	if (outcome.kind === "declined") {
+		const by = { kind: "person", person: outcome.by } as const;
+		const closed = { outcome: "dropped", by, note: outcome.why ?? "" } as const;
+		await step({ state: "closed", why: "declined", closed }, true);
+		return;
+	}
+	if (outcome.kind !== "resolved") {
+		await step(dropped("expired"));
+		return;
+	}
+	const person = outcome.answers[0]?.person;
+	const always = (outcome.result as { choice?: string } | null)?.choice === "always";
+	if (always && person !== undefined && (await mayEdit(person, bot, project, ctx))) {
+		const held = await jobSettingsOf(project, bot, ctx);
+		const { max, mode } = held.jobSettings.value;
+		if (mode !== "on") await held.setJobs({ mode: "on", max }, ctx);
+	}
+	if (await hinder(job, ctx)) return;
+	const { max } = (await jobSettingsOf(project, bot, ctx)).jobSettings.value;
+	if ((await store.begin({ id, max }, ctx)) === "full") await step({ state: "failed", why: "full" }, true);
+}
+
+/** Ends a job that may not be opened any more. */
+async function hinder(job: JobRow, ctx: Call): Promise<boolean> {
+	const why = await hindrance(job, ctx);
+	if (why === null) return false;
+	const over = why === "let-go" || why === "gone";
+	const to: Step = over ? dropped(why) : { state: "failed", why };
+	await (await ctx.get(JobStore, {})).step({ id: job.id, from: [job.state], to, tell: !over }, ctx);
+	return true;
+}
+
+async function open(job: JobRow, ctx: Call): Promise<void> {
+	const store = await ctx.get(JobStore, {});
+	const { id, project, title, mark } = job;
+	const step = (to: Step, tell = false) => store.step({ id, from: ["opening"], to, tell }, ctx);
+	if (await hinder(job, ctx)) return;
+	if (job.tries >= TRIES_MAX) {
+		await step({ state: "failed", why: "not-made" }, true);
+		return;
+	}
+	if ((await step({ tries: job.tries + 1 })) === null) return;
+	try {
+		let { session } = job;
+		if (session === null) {
+			const name = `${title} [${mark}]`;
+			const made = (await rowsOf(BotSessions.name, project, ctx)).find((row) => row.name.endsWith(`[${mark}]`));
+			const args = { workspace: project, name, input: { shared: true }, by: PLUGIN };
+			const workspace =
+				made?.row ?? (await makeWorkspace(await ctx.get(Things, {}), SessionWorkspace, args, ctx)).workspace;
+			session = workspace as unknown as SessionId;
+			if ((await step({ session })) === null) return;
+		}
+		const place = withTicks(await ctx.get(Workspace, { workspace: asWorkspace(session) }), "rename");
+		if (place !== undefined && place.info.value.name.endsWith(`[${mark}]`)) await place.setName({ name: title }, ctx);
+		// Again: making it took a while.
+		if (await hinder({ ...job, session }, ctx)) return;
+		await send(session, goalText(job), id, ctx);
+		await step({ state: "running", openedAt: epochNow() });
+	} catch (error) {
+		ctx.abortSignal?.throwIfAborted();
+		if (job.tries + 1 < TRIES_MAX) throw error;
+		await step({ state: "failed", why: "not-made", detail: messageOf(error) }, true);
+	}
+}
+
+const send = async (session: SessionId, text: string, requestId: string, ctx: Call) =>
+	(await ctx.get(SessionControl, { session })).send({ text, author: AUTHOR, requestId, whenBusy: "followUp" }, ctx);
+
+/** The last thing the session's agent said, which stands where a report is missing. */
+async function lastAnswer(session: SessionId, ctx: Call) {
+	const { answers } = await (await ctx.get(SessionControl, { session })).answer({ entries: ENTRIES }, ctx);
+	const summary = (answers.at(-1)?.text ?? "").slice(0, REPORT_MAX);
+	return { outcome: "none", summary, evidence: "" } as const;
+}
+
+async function followRun({ id, state, session }: JobRow, ctx: Call): Promise<void> {
+	const row = await rowNow(session!, ctx);
+	if (!row?.summary) return;
+	const store = await ctx.get(JobStore, {});
+	const step = (to: Step, tell = false) => store.step({ id, from: ["running", "waiting"], to, tell }, ctx);
+	const { run, busy, answeredAt, reason } = row.summary;
+	if (row.attention === "needs-you") {
+		if (state !== "waiting") await step({ state: "waiting" });
+	} else if (busy > 0 || run === "busy" || (run === "idle" && answeredAt === 0)) {
+		if (state !== "running") await step({ state: "running" });
+	} else {
+		const report = await lastAnswer(session!, ctx);
+		if (run === "failed") await step({ state: "failed", why: "run-failed", detail: reason ?? "", report }, true);
+		else await step({ state: "stopped", why: run === "stopped" ? "run-stopped" : "no-report", report }, true);
+	}
+}
+
+/** Tells the coordinator's session of the job's last change, once: the message has the change's own id. */
+async function tell(job: JobRow, ctx: Call): Promise<void> {
+	const { id, asker, coordinator, tell: news } = job;
+	if (await pausedAt(coordinator, true, ctx)) return;
+	const store = await ctx.get(JobStore, {});
+	const hears = (await holds(job, ctx)) && (await isSeen(job, ctx));
+	if (hears) await send(asker, newsText(job), `${id}:${news}`, ctx);
+	await store.told({ id, tell: news }, ctx);
+}
+
+/** Stops a dropped job's session, and archives an accepted one's once it rests with no terminal open. */
+async function finish({ id, session, project, todo }: JobRow, ctx: Call): Promise<void> {
+	const store = await ctx.get(JobStore, {});
+	const row = session === null ? undefined : await rowNow(session, ctx);
+	if (session === null || row === undefined) {
+		await store.done({ id }, ctx);
+		return;
+	}
+	if (todo === "stop") await (await ctx.get(SessionControl, { session })).stop({}, ctx);
+	else {
+		if (row.attention === "needs-you" || row.attention === "working" || (row.summary?.busy ?? 1) > 0) return;
+		const running = await (await ctx.get(SessionPrograms, {})).running({}, ctx);
+		if (running === null || running.includes(session)) return;
+		if (!(await (await ctx.get(DreamWork, { session })).idle({}, ctx))) return;
+		const above = withTicks(await ctx.get(Workspace, { workspace: row.parent }), "move");
+		if (above === undefined) throw new Error(`the session of a job in ${project} can't be archived`);
+		await above.archiveWorkspace({ workspace: asWorkspace(session), archived: true }, ctx);
+	}
+	await store.done({ id }, ctx);
+}
+
+export async function followProposal({ thing, coordinator, name, rev, proposal }: ProposalRow, ctx: Call) {
+	const store = await ctx.get(JobStore, {});
+	const settle = (to: Partial<Proposal>) => store.settle({ thing, to: { ...proposal, ...to } }, ctx);
+	const workspace = await homeOf(thing, ctx);
+	if (workspace === undefined) return;
+	let { request } = proposal;
+	if (request === null) {
+		const of = { kind: coordinator ? "coordinator" : "bot", id: thing } as never;
+		const { id, why, now, next } = proposal;
+		try {
+			({ request } = await raiseAsServer(
+				await ctx.get(Things, {}),
+				ProfileRequest,
+				{
+					workspace,
+					input: { proposal: id, workspace, thing: of, name, now, next },
+					why: why.slice(0, 500),
+					by: { kind: "agent", session: proposal.session },
+					key: id,
+				},
+				ctx,
+			));
+		} catch (error) {
+			if (!isChordError(error, "invalid")) throw error;
+			await settle({ state: "closed", note: messageOf(error) });
+			return;
+		}
+		await settle({ request });
+	}
+	const outcome = (await ctx.get(RequestOutcomeOf, { request })).outcome.value;
+	if (outcome.kind === "open") return;
+	const settled = { ...proposal, request: null };
+	if (outcome.kind === "declined")
+		return void (await settle({ ...settled, state: "declined", by: outcome.by, note: outcome.why ?? "" }));
+	if (outcome.kind !== "resolved") return void (await settle({ ...settled, state: "closed" }));
+	const by = outcome.answers[0]?.person ?? null;
+	const end = (state: Proposal["state"]) => settle({ ...settled, state, by });
+	if (by === null || !(await mayEdit(by, thing, workspace, ctx))) return void (await end("refused"));
+	const { role, soul } = proposal.next;
+	const bot = { thing, coordinator, workspace, name } as Bot;
+	const isIn = (profile: { rev: number; role: string; soul: string }) =>
+		profile.rev === rev + 1 && profile.role === role && profile.soul === soul;
+	const held = await heldBot(bot, ctx);
+	if (held.profile.value.rev === rev)
+		await held.editProfile({ rev, role, soul }, ctx).catch((error: unknown) => {
+			if (!isChordError(error, "invalid")) throw error;
+		});
+	// Read anew: a change by a person came first, or a server that stopped had applied it already.
+	await end(isIn((await heldBot(bot, ctx)).profile.value) ? "applied" : "changed");
+}

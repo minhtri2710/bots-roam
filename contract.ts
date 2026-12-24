@@ -332,12 +332,12 @@ export const FIRST_JOB_SETTINGS: JobSettings = { mode: "ask", max: 1 };
 export const COORDINATOR_JOBS = 6;
 export const COORDINATOR_JOBS_A_DAY = 20;
 
-const RequestIdSchema = str<RequestId>({ min: 1 });
+export const RequestIdSchema = str<RequestId>({ min: 1 });
 export const JobId = str({ min: 1, max: 80 });
 export const JOB_TITLE_MAX = 80;
 export const JOB_TEXT_MAX = 8_000;
 export const REPORT_MAX = 8_000;
-const JOB = {
+export const JOB = {
 	title: str({ min: 1, max: JOB_TITLE_MAX }),
 	goal: str({ min: 1, max: JOB_TEXT_MAX }),
 	doneWhen: str({ min: 1, max: 2_000 }),
@@ -384,6 +384,7 @@ export const JobReport = obj({
 	evidence: str({ max: REPORT_MAX }),
 });
 export type JobReport = Static<typeof JobReport>;
+export const JobClosed = obj({ outcome: oneOf(...JOB_OUTCOMES), by: By, note: str() });
 /** A job as a reader may see it. The names are those of the time it was asked for. */
 export const Job = obj({
 	id: JobId,
@@ -409,7 +410,7 @@ export const Job = obj({
 	/** When its session got the goal. */
 	openedAt: union([EpochMs, nul()]),
 	changedAt: EpochMs,
-	closed: union([obj({ outcome: oneOf(...JOB_OUTCOMES), by: By, note: str() }), nul()]),
+	closed: union([JobClosed, nul()]),
 	/** The reader may stop and close it: Editor in the project. */
 	canAct: bool(),
 	/** The reader can't open its session: `report` is null and `detail` empty then. */
