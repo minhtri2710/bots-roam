@@ -2,6 +2,9 @@
 
 ## [0.2.0]
 
+- Coordinators hand out work as jobs: each in a session of its own in a project, approved by a person or always allowed
+  there, and ending with a report and its evidence that the coordinator or a person accepts or drops.
+- Agents can propose a new role or character for a bot or coordinator; it changes only when a person applies it.
 - The Bots app shows on top what needs you across projects, and a job list on each bot's and coordinator's page.
 - Requests to open a job or to change a role or soul have their own forms in Pi's Inbox.
 - A session you restore counts as used from then on: archiving waits the full idle time again.
