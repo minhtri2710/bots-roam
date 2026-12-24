@@ -7,7 +7,6 @@ import {
 	constant,
 	contribute,
 	deny,
-	type EpochMs,
 	epochNow,
 	type FacetHost,
 	type FacetSelf,
@@ -33,9 +32,9 @@ import {
 	type Job,
 	type JobClose,
 	JobRequest,
-	JobSettings,
-	JobsForMe,
 	type JobSeen,
+	type JobSettings,
+	JobsForMe,
 	ProfileRequest,
 	type Proposal,
 	REPORT_MAX,
@@ -44,8 +43,8 @@ import { heldBot, rowNow } from "../dream/places.ts";
 import { botsPlugin } from "../plugin.ts";
 import { standingNow } from "../src/place.ts";
 import { attachHeld, givenAt } from "../src/roles.ts";
-import { allOf, botOf, followJob, followProposal, hindrance, holds, homeOf, isSeen, jobSettingsOf } from "./follow.ts";
-import { type JobRow, JobStore, serveJobStore } from "./store.ts";
+import { botOf, followJob, followProposal, hindrance, holds, homeOf, isSeen, jobSettingsOf } from "./follow.ts";
+import { allOf, type JobRow, JobStore, serveJobStore } from "./store.ts";
 
 type Call = Ctx<PiRoamPrincipal>;
 type Runtime = Watchable<{ readonly host: Pick<Host<PiRoamPrincipal>, "root" | "hold"> }>;
@@ -151,7 +150,11 @@ async function close(
 		outcome === "accepted"
 			? ["reported", "failed", "stopped"]
 			: ["asked", "running", "waiting", "reported", "failed", "stopped"];
-	const to = { state: "closed", closed: { outcome, by, note }, todo: outcome === "accepted" ? "archive" : "stop" } as const;
+	const to = {
+		state: "closed",
+		closed: { outcome, by, note },
+		todo: outcome === "accepted" ? "archive" : "stop",
+	} as const;
 	if ((await store.step({ id: job, from, to }, ctx)) === null)
 		throw refused(
 			outcome === "accepted"
@@ -350,13 +353,6 @@ export async function jobsGone(
 	await (await storeOf(ctx)).gone({ what }, ctx);
 }
 
-/** The sessions with a job that isn't closed. */
-export async function sessionsAtWork(ctx: Call): Promise<Set<SessionId>> {
-	const store = await storeOf(ctx);
-	const rows = await allOf((options) => store.jobs.open.page({}, PAGE, ctx, options));
-	return new Set(rows.flatMap(({ session }) => session ?? []));
-}
-
 const NEEDS: readonly JobRow["state"][] = ["waiting", "failed", "stopped", "reported"];
 
 export function serveJobs(host: FacetHost<PiRoamPrincipal>, self: FacetSelf): void {
@@ -403,7 +399,8 @@ export function serveJobs(host: FacetHost<PiRoamPrincipal>, self: FacetSelf): vo
 					const jobs = await allOf((options) => store.jobs.active.page({}, PAGE, ctx, options));
 					const proposals = await allOf((options) => store.proposals.open.page({}, PAGE, ctx, options));
 					busy = jobs.length + proposals.length > 0;
-					for (const { id } of jobs) await attempt(`following job ${id}`, (one) => followJob(id, one));
+					for (const { id } of jobs)
+						await attempt(`following job ${id}`, (one) => followJob(id, runtime.value.host, one));
 					for (const row of proposals)
 						await attempt("following a proposal", async (one) => void (await followProposal(row, one)));
 				});

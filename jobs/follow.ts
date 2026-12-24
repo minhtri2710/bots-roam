@@ -3,10 +3,13 @@
 import {
 	callerKeyOf,
 	epochNow,
+	type Host,
 	idOf,
 	isChordError,
 	type PersonId,
+	type PiRoamPrincipal,
 	type SessionId,
+	SessionRequests,
 	ThingPlace,
 	ThingsList,
 	Workspace,
@@ -32,7 +35,7 @@ import { SessionPrograms } from "../dream/programs.ts";
 import { botsPlugin } from "../plugin.ts";
 import { standingNow } from "../src/place.ts";
 import { BotsStore } from "../src/store.ts";
-import { type JobRow, JobStore, type ProposalRow, type Step } from "./store.ts";
+import { allOf, type JobRow, JobStore, type ProposalRow, type Step } from "./store.ts";
 import { goalText, newsText } from "./text.ts";
 
 const PLUGIN = { kind: "plugin", plugin: botsPlugin.name } as const;
@@ -40,23 +43,13 @@ const AUTHOR = { ...PLUGIN, name: "Bots" } as const;
 const TRIES_MAX = 3;
 const ENTRIES = 50;
 const PAGE = 100;
+/** How long an answer may take to start the asking session's next run. */
+const ANSWER_MS = 60_000;
 const DETAIL_MAX = 1_000;
 
+type Server = Pick<Host<PiRoamPrincipal>, "root">;
 type Ids = Pick<JobRow, "bot" | "coordinator" | "project" | "asker">;
 const asWorkspace = (session: SessionId) => session as unknown as WorkspaceId;
-
-/** Every row of a named query. */
-export async function allOf<T>(
-	page: (options: { after?: string }) => Promise<{ readonly items: readonly T[]; readonly next?: string }>,
-): Promise<T[]> {
-	const rows: T[] = [];
-	for (let after: string | undefined; ; ) {
-		const { items, next } = await page(after === undefined ? {} : { after });
-		rows.push(...items);
-		if (next === undefined) return rows;
-		after = next;
-	}
-}
 
 /** Where a bot or coordinator lives; undefined once it is gone. */
 export async function homeOf(thing: string, ctx: Call): Promise<WorkspaceId | undefined> {
@@ -137,7 +130,7 @@ const dropped = (why: JobRow["why"], more: Partial<Step> = {}): Step => ({
 const messageOf = (error: unknown) => (error as Error).message.slice(0, DETAIL_MAX);
 
 /** Takes job `id` as far as it goes now. */
-export async function followJob(id: string, ctx: Call): Promise<void> {
+export async function followJob(id: string, host: Server, ctx: Call): Promise<void> {
 	const store = await ctx.get(JobStore, {});
 	const now = async () => (await store.jobs.one.page({ id }, 1, ctx)).items[0];
 	let job = await now();
@@ -149,7 +142,7 @@ export async function followJob(id: string, ctx: Call): Promise<void> {
 	if (job.state === "asked") await followRequest(job, ctx);
 	job = await now();
 	if (job?.state === "opening") await open(job, ctx);
-	if (job?.state === "running" || job?.state === "waiting") await followRun(job, ctx);
+	if (job?.state === "running" || job?.state === "waiting") await followRun(job, host, ctx);
 	job = await now();
 	if (job !== undefined && job.tell > 0) await tell(job, ctx);
 	if (job !== undefined && job.todo !== "none") await finish(job, ctx);
@@ -239,7 +232,7 @@ async function open(job: JobRow, ctx: Call): Promise<void> {
 			if ((await step({ session })) === null) return;
 		}
 		const place = withTicks(await ctx.get(Workspace, { workspace: asWorkspace(session) }), "rename");
-		if (place !== undefined && place.info.value.name.endsWith(`[${mark}]`)) await place.setName({ name: title }, ctx);
+		if (place?.info.value.name.endsWith(`[${mark}]`)) await place.setName({ name: title }, ctx);
 		// Again: making it took a while.
 		if (await hinder({ ...job, session }, ctx)) return;
 		await send(session, goalText(job), id, ctx);
@@ -261,15 +254,41 @@ async function lastAnswer(session: SessionId, ctx: Call) {
 	return { outcome: "none", summary, evidence: "" } as const;
 }
 
-async function followRun({ id, state, session }: JobRow, ctx: Call): Promise<void> {
+/**
+ * Whether the session waits for a person: it asked something that nobody answered. A run ends when it asks, and the
+ * answer starts the next one, for which `answered` leaves a moment.
+ */
+async function askedBy(session: SessionId, answeredAt: number, host: Server, ctx: Call) {
+	// As the session's worker, whose requests alone these are.
+	const principal = { kind: "worker", session } as const;
+	return host.root(
+		async (own) => {
+			const requests = await own.get(SessionRequests, { session });
+			const open = await allOf(async ({ after }) => {
+				const { rows, next } = await requests.page({ closed: false, limit: PAGE, ...(after && { after }) }, own);
+				return next === undefined ? { items: rows } : { items: rows, next };
+			});
+			// Nobody has to answer its proposals for it to go on.
+			if (open.some(({ type }) => type !== ProfileRequest.name)) return "open";
+			const [last] = (await requests.page({ closed: true, limit: 1 }, own)).rows;
+			const { closedAt = 0 } = last ?? {};
+			return closedAt > answeredAt && Date.now() - closedAt < ANSWER_MS ? "answered" : "none";
+		},
+		ctx,
+		{ principal },
+	);
+}
+
+async function followRun({ id, state, session }: JobRow, host: Server, ctx: Call): Promise<void> {
 	const row = await rowNow(session!, ctx);
 	if (!row?.summary) return;
 	const store = await ctx.get(JobStore, {});
 	const step = (to: Step, tell = false) => store.step({ id, from: ["running", "waiting"], to, tell }, ctx);
 	const { run, busy, answeredAt, reason } = row.summary;
-	if (row.attention === "needs-you") {
+	const asked = await askedBy(session!, answeredAt, host, ctx);
+	if (asked === "open") {
 		if (state !== "waiting") await step({ state: "waiting" });
-	} else if (busy > 0 || run === "busy" || (run === "idle" && answeredAt === 0)) {
+	} else if (busy > 0 || run === "busy" || (run === "idle" && (answeredAt === 0 || asked === "answered"))) {
 		if (state !== "running") await step({ state: "running" });
 	} else {
 		const report = await lastAnswer(session!, ctx);
@@ -298,7 +317,7 @@ async function finish({ id, session, project, todo }: JobRow, ctx: Call): Promis
 	}
 	if (todo === "stop") await (await ctx.get(SessionControl, { session })).stop({}, ctx);
 	else {
-		if (row.attention === "needs-you" || row.attention === "working" || (row.summary?.busy ?? 1) > 0) return;
+		if (row.attention === "working" || (row.summary?.busy ?? 1) > 0) return;
 		const running = await (await ctx.get(SessionPrograms, {})).running({}, ctx);
 		if (running === null || running.includes(session)) return;
 		if (!(await (await ctx.get(DreamWork, { session })).idle({}, ctx))) return;

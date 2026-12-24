@@ -83,7 +83,7 @@ export type Look = Static<typeof Look>;
 export const NAME_MAX = 120;
 export const SOUL_MAX = 8_000;
 const Name = str({ min: 1, max: NAME_MAX });
-const PROFILE = { role: str({ max: NAME_MAX }), soul: str({ max: SOUL_MAX }), look: Look };
+export const PROFILE = { role: str({ max: NAME_MAX }), soul: str({ max: SOUL_MAX }), look: Look };
 /** Who a bot is, besides its name, which is its thing's own (`ref.name`). `edited`: a person changed it since it was made. */
 export const Profile = obj({ rev: Rev, edited: bool(), ...PROFILE });
 export type Profile = Static<typeof Profile>;

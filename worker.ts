@@ -43,8 +43,8 @@ import {
 	JobSeen,
 	type MemoryEdit,
 	Overview,
-	PROPOSAL_WHY_MAX,
 	PROFILE,
+	PROPOSAL_WHY_MAX,
 	REPORT_MAX,
 	SettingsKind,
 } from "./contract.ts";

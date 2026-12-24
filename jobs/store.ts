@@ -4,6 +4,7 @@ import {
 	and,
 	arr,
 	bool,
+	type Ctx,
 	EpochMs,
 	epochNow,
 	eq,
@@ -116,7 +117,6 @@ export const ProposalRow = obj({
 export type ProposalRow = Static<typeof ProposalRow>;
 
 const Gone = union([obj({ workspace: WorkspaceId }), obj({ bot: BotId }), obj({ coordinator: CoordinatorId })]);
-type Gone = Static<typeof Gone>;
 
 export const JobStore = botsPlugin.local("job-store", {
 	version: 1,
@@ -154,7 +154,7 @@ export const JobStore = botsPlugin.local("job-store", {
 const Jobs = botsPlugin.table("jobs", {
 	version: 1,
 	columns: {
-		id: JobId,
+		id: str(),
 		bot: BotId,
 		coordinator: CoordinatorId,
 		project: WorkspaceId,
@@ -252,7 +252,8 @@ export function serveJobStore(host: FacetHost<PiRoamPrincipal>): void {
 					for await (const _own of tx.rows(jobs, ofSession({ session: asker })))
 						throw invalid("args", "bots: a job's session can't open jobs");
 					let inProject = 0;
-					for await (const { row } of tx.rows(jobs, ofBot({ bot, closed: false }))) if (takesPlace(row)) inProject++;
+					for await (const { row } of tx.rows(jobs, ofBot({ bot, closed: false })))
+						if (takesPlace(row)) inProject++;
 					if (inProject >= max)
 						throw invalid(
 							"args",
@@ -262,7 +263,10 @@ export function serveJobStore(host: FacetHost<PiRoamPrincipal>): void {
 					for await (const { row } of tx.rows(jobs, ofCoordinator({ coordinator, closed: false })))
 						if (takesPlace(row)) own++;
 					if (own >= COORDINATOR_JOBS)
-						throw invalid("args", `bots: a coordinator may have ${COORDINATOR_JOBS} open at a time: close one first`);
+						throw invalid(
+							"args",
+							`bots: a coordinator may have ${COORDINATOR_JOBS} open at a time: close one first`,
+						);
 					const at = epochNow();
 					let today = 0;
 					const last = query(Jobs)
@@ -299,7 +303,8 @@ export function serveJobStore(host: FacetHost<PiRoamPrincipal>): void {
 			settle: ({ thing, to }, ctx) =>
 				self.tx(async (tx) => {
 					const now = (await tx.get(proposals, { thing }))?.row;
-					if (now?.proposal.id === to.id && now.proposal.state === "open") putProposal(tx, { ...now, proposal: to });
+					if (now?.proposal.id === to.id && now.proposal.state === "open")
+						putProposal(tx, { ...now, proposal: to });
 					return null;
 				}, ctx),
 			gone: ({ what }, ctx) =>
@@ -320,4 +325,24 @@ export function serveJobStore(host: FacetHost<PiRoamPrincipal>): void {
 				}, ctx),
 		};
 	});
+}
+
+/** Every row of a named query. */
+export async function allOf<T>(
+	page: (options: { after?: string }) => Promise<{ readonly items: readonly T[]; readonly next?: string }>,
+): Promise<T[]> {
+	const rows: T[] = [];
+	for (let after: string | undefined; ; ) {
+		const { items, next } = await page(after === undefined ? {} : { after });
+		rows.push(...items);
+		if (next === undefined) return rows;
+		after = next;
+	}
+}
+
+/** The sessions with a job that isn't closed. */
+export async function sessionsAtWork(ctx: Ctx<PiRoamPrincipal>): Promise<Set<SessionId>> {
+	const store = await ctx.get(JobStore, {});
+	const rows = await allOf((options) => store.jobs.open.page({}, 100, ctx, options));
+	return new Set(rows.flatMap(({ session }) => session ?? []));
 }

@@ -81,7 +81,7 @@ export function rolesText(roles: readonly SpecialRole[], session: SessionId, mai
 const tool = (verb: string) => agentTool(CoordinatorKind.name, verb);
 export function coordinatorText(bot: Bot, now: number): string {
 	return [
-		`You are ${line(bot.name)}, a coordinator across projects. You belong to no project: you don't edit code or run a project's tasks. edit and write are in your tool list, but every call of them is refused; use bash for reading only, never to change files. Get work done by messaging the projects' sessions with ${A2A_SEND}. Find them with ${tool("list")} and ${tool("inspect")}, and inspect a project before you steer it.`,
+		`You are ${line(bot.name)}, a coordinator across projects. You belong to no project: you don't edit code or run a project's tasks. edit and write are in your tool list, but every call of them is refused; use bash for reading only, never to change files. Hand out work as a job with ${tool("open_job")}, which gets a session of its own, or message a project's session with ${A2A_SEND}. Check a job that is reported before you accept it with ${tool("close_job")}. Find projects and sessions with ${tool("list")} and ${tool("inspect")}, and inspect a project before you steer it.`,
 		...who(bot.profile),
 		bot.paused && PAUSED,
 		`# Your memory\n${MEMORY_RULES(tool("remember"))}`,
