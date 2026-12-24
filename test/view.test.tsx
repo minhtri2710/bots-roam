@@ -29,6 +29,7 @@ import {
 	BotSessions,
 	CoordinatorKind,
 	type Entry,
+	FIRST_JOB_SETTINGS,
 	FIRST_SETTINGS,
 	type Look,
 	type MemoryChange,
@@ -107,6 +108,10 @@ const INBOX: StandIn = {
 		),
 };
 
+/** Members that only log their calls. */
+const answers = (names: string[], answer: (name: string, args: never, ctx: never) => unknown) =>
+	Object.fromEntries(names.map((name) => [name, (args: never, ctx: never) => answer(name, args, ctx)]));
+
 let page: PageStandIns | undefined;
 /** What another person changes while the page is open. */
 let theirs: {
@@ -177,6 +182,11 @@ async function opened(
 							memory: () => standInValue(shared.memory).watch(self),
 							dreams: () => standInValue(shared.dreams).watch(self),
 							roles: () => roles.watch(self),
+							jobs: () => standInValue([]).watch(self),
+							proposal: () => standInValue(null).watch(self),
+							jobSettings: () => standInValue(FIRST_JOB_SETTINGS).watch(self),
+							ownJob: () => standInValue(null).watch(self),
+							...answers(["setJobs", "stopJob", "closeJob", "report", "propose"], answer),
 							memoryChanges: async () => [CHANGE],
 							editProfile: (args: never, ctx: never) => answer("editProfile", args, ctx),
 							pause: async (args: { paused: boolean }, ctx: never) => {
@@ -199,6 +209,9 @@ async function opened(
 							memory: () => standInValue({ rev: 0, entries: [] }).watch(self),
 							dreams: () => standInValue(shared.dreams).watch(self),
 							sessions: () => standInValue([sessionOf(fix)]).watch(self),
+							jobs: () => standInValue([]).watch(self),
+							proposal: () => standInValue(null).watch(self),
+							...answers(["openJob", "seeJobs", "closeOwnJob", "propose"], answer),
 							memoryChanges: async () => [],
 							...Object.fromEntries(
 								["editProfile", "pause", "changeMemory", "undoMemory", "dreamNow", "takeOn", "letGo"].map(

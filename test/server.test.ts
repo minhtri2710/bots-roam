@@ -30,7 +30,7 @@ import {
 	testServer,
 	within,
 } from "@earendil-works/pi-roam/v1/testing";
-import { type BotId, BotKind, CoordinatorKind, FIRST_SETTINGS, SettingsKind } from "../contract.ts";
+import { type BotId, BotKind, CoordinatorKind, FIRST_SETTINGS, JobsForMe, SettingsKind } from "../contract.ts";
 
 type Call = Ctx<PiRoamPrincipal>;
 const ROOT = fileURLToPath(new URL("../", import.meta.url));
@@ -94,6 +94,15 @@ it("makes a project's bot, which a person edits at the revision they read", () =
 		await assert.rejects(edit.editProfile({ rev: 0, soul: "Chatty." }, ctx), /read it again/);
 		await edit.pause({ paused: true }, ctx);
 		await until(edit.paused, (paused) => paused, within("the pause", ctx));
+	}));
+
+it("gives a person the bot's jobs and their settings", () =>
+	asOwner(async (ctx) => {
+		const bot = await botOf(ctx);
+		assert.deepEqual(withTicks(bot, "edit")!.jobSettings.value, { mode: "ask", max: 1 });
+		assert.deepEqual(withTicks(bot, "follow")!.jobs.value, []);
+		assert.equal(withTicks(bot, "follow")!.proposal.value, null);
+		assert.deepEqual((await ctx.get(JobsForMe, {})).jobs.value, []);
 	}));
 
 it("keeps a memory people change and undo", () =>
