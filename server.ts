@@ -45,6 +45,7 @@ import {
 	SettingsKind,
 } from "./contract.ts";
 import { dreamGone, dreamMembers, serveDreams } from "./dream/server.ts";
+import { botMembers, coordinatorMembers, serveJobs } from "./jobs/server.ts";
 import { botsPlugin } from "./plugin.ts";
 import { isPreset } from "./presets.ts";
 import { changeMemory, type Kept, MemoryError, NO_MEMORY, undoMemory } from "./src/memory.ts";
@@ -169,11 +170,12 @@ async function checkSession(
 	if (!answer.ticks.includes("rename")) throw refused(new Error("you need to be Editor of the session"));
 }
 
-export default defineFacet((host) => {
+export default defineFacet((host, self) => {
 	serveStore(host);
 	serveSelections(host, [BotProjects, BotSessions]);
 	serveProjectBots(host);
 	serveDreams(host);
+	serveJobs(host, self);
 	thingServer(host, BotKind, {
 		values: [BotWho, BotMemory],
 		implement: ({ thing, caller, self }) => {
@@ -188,6 +190,7 @@ export default defineFacet((host) => {
 			};
 			return {
 				...shared(self, { id: thing, caller }, stored),
+				...botMembers(),
 				roles: () => self.follow(attachRoles(() => runtime.value.host, { bot: thing, caller, stored: roles })),
 				setRole: async ({ rev = 0, ...role }: Static<typeof RoleSet>, ctx) => {
 					// Its instruction reaches every session of the project: an agent misled by what it read must not write one.
@@ -239,6 +242,7 @@ export default defineFacet((host) => {
 			const taken = self.liveQuery(store.sessions.ofCoordinator, { coordinator: thing }, { first: 200 });
 			return {
 				...members,
+				...coordinatorMembers(),
 				sessions: () => self.derive([taken], ([{ rows }]) => rows.map(({ session }) => session)),
 				changeMemory: (edit, ctx) => {
 					if (caller.kind === "agent") reader();

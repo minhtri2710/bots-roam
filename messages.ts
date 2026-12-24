@@ -6,6 +6,7 @@ const en = {
 	settings: "Bots",
 	tickRead: "Read",
 	tickWork: "Remember",
+	tickFollow: "Follow its jobs",
 	tickEdit: "Edit",
 	tickEditSettings: "Change the settings",
 	entryGone: "Someone removed this entry meanwhile. Nothing was saved.",
@@ -14,6 +15,8 @@ const en = {
 		`Not saved: the memory would be larger than ${most.toLocaleString("en")} characters. Shorten or remove entries first.`,
 	changeGone: "This change is too old to undo.",
 	changeUndone: "This change was already undone.",
+	requestJob: "Open a job",
+	requestProfile: "Change a bot's role or soul",
 };
 
 export const messages = botsPlugin.messages<typeof en>({ en });

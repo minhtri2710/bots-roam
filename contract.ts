@@ -1,6 +1,7 @@
 // Three kinds. A bot lives in a project: who it is, the memory its sessions share, and the sessions with a standing role.
 // A coordinator lives outside projects, and sessions take it on. The settings, seeded in Pi, hold the pause, Dream Mode
-// and the archiving of idle sessions; a place that wants them different makes its own.
+// and the archiving of idle sessions; a place that wants them different makes its own. Jobs, the work a coordinator hands
+// out, and the texts agents propose for a bot are in the kinds' second version.
 import {
 	admin,
 	arr,
@@ -17,6 +18,8 @@ import {
 	opt,
 	PersonId,
 	participant,
+	type RequestId,
+	Server,
 	SessionId,
 	type Static,
 	str,
@@ -225,7 +228,7 @@ const SHARED_READS = ["profile", "paused", "memory", "memoryChanges", "dreams"] 
 const INPUT = obj({ role: opt(PROFILE.role), soul: opt(PROFILE.soul), look: opt(Look) });
 
 /** One per project, made by the plugin for each project it sees; one a person deletes stays away until they make one. */
-export const BotKind = botsPlugin.thing("bot", {
+const BotKindV1 = botsPlugin.thing("bot", {
 	version: 1,
 	override: true,
 	make: { atLeast: { people: editor, agents: admin } },
@@ -252,7 +255,7 @@ export const BotKind = botsPlugin.thing("bot", {
 	},
 	input: INPUT,
 });
-export type BotId = IdOf<typeof BotKind>;
+export type BotId = IdOf<typeof BotKindV1>;
 export const BotId = str<BotId>();
 
 /** What a coordinator sees of the projects below its place; Private ones, and Private sessions, are left out. */
@@ -286,7 +289,7 @@ export const Inspected = obj({
 export type Inspected = Static<typeof Inspected>;
 
 /** Belongs to no project; the sessions below its place may take it on, each at most one. */
-export const CoordinatorKind = botsPlugin.thing("coordinator", {
+const CoordinatorKindV1 = botsPlugin.thing("coordinator", {
 	version: 1,
 	make: { atLeast: editor, for: "people" },
 	state: { ...SHARED_STATE, sessions: arr(SessionId) },
@@ -315,8 +318,263 @@ export const CoordinatorKind = botsPlugin.thing("coordinator", {
 	},
 	input: INPUT,
 });
-export type CoordinatorId = IdOf<typeof CoordinatorKind>;
+export type CoordinatorId = IdOf<typeof CoordinatorKindV1>;
 export const CoordinatorId = str<CoordinatorId>();
+
+/** Whether coordinators may open jobs in a project: after a person approves each, at once, or not. */
+export const JOB_MODES = ["ask", "on", "off"] as const;
+/** The most jobs not closed that one project may have. */
+export const JOBS_MAX = 3;
+export const JobSettings = obj({ mode: oneOf(...JOB_MODES), max: int({ min: 1, max: JOBS_MAX }) });
+export type JobSettings = Static<typeof JobSettings>;
+export const FIRST_JOB_SETTINGS: JobSettings = { mode: "ask", max: 1 };
+/** What one coordinator may have not closed, and ask for within 24 hours. */
+export const COORDINATOR_JOBS = 6;
+export const COORDINATOR_JOBS_A_DAY = 20;
+
+const RequestIdSchema = str<RequestId>({ min: 1 });
+export const JobId = str({ min: 1, max: 80 });
+export const JOB_TITLE_MAX = 80;
+export const JOB_TEXT_MAX = 8_000;
+export const REPORT_MAX = 8_000;
+const JOB = {
+	title: str({ min: 1, max: JOB_TITLE_MAX }),
+	goal: str({ min: 1, max: JOB_TEXT_MAX }),
+	doneWhen: str({ min: 1, max: 2_000 }),
+};
+/**
+ * `asked`: waits for a person's approval. `waiting`: its session waits for a person. `reported`: its agent says it is
+ * done or blocked, which nobody accepted yet. `stopped`: its run ended without a report. Not closed: all but `closed`.
+ */
+export const JOB_STATES = [
+	"asked",
+	"opening",
+	"running",
+	"waiting",
+	"reported",
+	"failed",
+	"stopped",
+	"closed",
+] as const;
+/**
+ * Why a job is failed, stopped or closed, where nobody said it by closing it. `gone`: its session or project was
+ * archived, deleted, moved or made Private. `let-go`, `paused`, `off`, `full`: what kept it from being opened.
+ */
+export const JOB_WHYS = [
+	"none",
+	"no-report",
+	"run-stopped",
+	"run-failed",
+	"declined",
+	"expired",
+	"gone",
+	"let-go",
+	"paused",
+	"off",
+	"full",
+	"not-made",
+] as const;
+export const JOB_OUTCOMES = ["accepted", "dropped"] as const;
+const JobNote = str({ max: 1_000 });
+/** An agent's words, not checked by anyone. `none`: the run ended without a report, `summary` is its last answer. */
+export const JobReport = obj({
+	outcome: oneOf("done", "blocked", "none"),
+	summary: str({ max: REPORT_MAX }),
+	/** What was run and what came out. */
+	evidence: str({ max: REPORT_MAX }),
+});
+export type JobReport = Static<typeof JobReport>;
+/** A job as a reader may see it. The names are those of the time it was asked for. */
+export const Job = obj({
+	id: JobId,
+	coordinator: CoordinatorId,
+	coordinatorName: str(),
+	project: WorkspaceId,
+	projectName: str(),
+	/** The project's bot: a person's `stopJob` and `closeJob` are on it, held at `project`. */
+	bot: BotId,
+	/** Null before it is opened. */
+	session: union([SessionId, nul()]),
+	/** The coordinator's session that asked for it. */
+	asker: SessionId,
+	...JOB,
+	state: oneOf(...JOB_STATES),
+	/** The open request to approve it, while `asked`. */
+	request: union([RequestIdSchema, nul()]),
+	report: union([JobReport, nul()]),
+	why: oneOf(...JOB_WHYS),
+	/** More on `why`: a person's words, or the error. */
+	detail: str(),
+	askedAt: EpochMs,
+	/** When its session got the goal. */
+	openedAt: union([EpochMs, nul()]),
+	changedAt: EpochMs,
+	closed: union([obj({ outcome: oneOf(...JOB_OUTCOMES), by: By, note: str() }), nul()]),
+	/** The reader may stop and close it: Editor in the project. */
+	canAct: bool(),
+	/** The reader can't open its session: `report` is null and `detail` empty then. */
+	hidden: bool(),
+});
+export type Job = Static<typeof Job>;
+export const JobClose = obj({ job: JobId, outcome: oneOf(...JOB_OUTCOMES), note: opt(JobNote) });
+/** What a coordinator's agent reads of its jobs. `gone`: it can't be seen any more, and nothing else is told of it. */
+export const JobSeen = obj({
+	job: JobId,
+	project: WorkspaceId,
+	title: str(),
+	state: oneOf(...JOB_STATES),
+	gone: bool(),
+	session: union([SessionId, nul()]),
+	report: union([JobReport, nul()]),
+	why: oneOf(...JOB_WHYS),
+	detail: str(),
+	closed: union([obj({ outcome: oneOf(...JOB_OUTCOMES), byPerson: bool(), note: str() }), nul()]),
+	changedAt: EpochMs,
+});
+export type JobSeen = Static<typeof JobSeen>;
+
+const PROPOSED = { role: PROFILE.role, soul: PROFILE.soul };
+/**
+ * The last text an agent proposed for a bot. `changed`: applied by a person, but the bot changed meanwhile, so nothing
+ * was written. `refused`: the person was no longer allowed to. `closed`: nobody answered, or its session is gone.
+ */
+export const Proposal = obj({
+	id: str(),
+	/** The session whose agent proposed it. */
+	session: SessionId,
+	at: EpochMs,
+	why: str(),
+	now: obj(PROPOSED),
+	/** Both texts whole, also one that stays. */
+	next: obj(PROPOSED),
+	/** The request to answer, while `open`. */
+	request: union([RequestIdSchema, nul()]),
+	state: oneOf("open", "applied", "declined", "changed", "refused", "closed"),
+	/** Who answered it. */
+	by: union([PersonId, nul()]),
+	note: str(),
+});
+export type Proposal = Static<typeof Proposal>;
+export const PROPOSAL_WHY_MAX = 1_000;
+const ProposalDraft = {
+	role: opt(PROFILE.role),
+	soul: opt(PROFILE.soul),
+	why: str({ min: 1, max: PROPOSAL_WHY_MAX }),
+};
+
+/** May a coordinator open this job? Decline is the request's own. `always` also sets the project's mode to `on`. */
+export const JobRequest = botsPlugin.request("job", {
+	version: 1,
+	input: obj({ job: JobId, workspace: WorkspaceId, bot: BotId, coordinator: str(), project: str(), ...JOB }),
+	answer: obj({ choice: oneOf("approve", "always") }),
+	answeredBy: { atLeast: editor },
+	raisedBy: "agents",
+	title: messages.message("requestJob"),
+	describe: ({ coordinator, project, title }) => `${coordinator} wants to open a job in ${project}: ${title}`,
+	waiting: "Waiting for a person to approve a job",
+	// The coordinator is told of a decline only, by the plugin.
+	notice: false,
+});
+/**
+ * Apply this text to a bot? An answer applies it, unless the bot's `proposal` is another one by then or the bot
+ * changed: `proposal` on the thing says what came of it.
+ */
+export const ProfileRequest = botsPlugin.request("profile", {
+	version: 1,
+	input: obj({
+		proposal: str(),
+		workspace: WorkspaceId,
+		thing: union([obj({ kind: lit("bot"), id: BotId }), obj({ kind: lit("coordinator"), id: CoordinatorId })]),
+		name: str(),
+		now: obj(PROPOSED),
+		next: obj(PROPOSED),
+	}),
+	answer: obj({}),
+	answeredBy: { atLeast: editor },
+	raisedBy: "agents",
+	title: messages.message("requestProfile"),
+	describe: ({ name }) => `An agent proposes a new role or soul for ${name}`,
+	waiting: "Waiting for a person to look at a new role or soul",
+	toAgent: (outcome) =>
+		outcome.kind === "resolved"
+			? "A person agreed to the proposed text. It was applied unless the bot changed meanwhile."
+			: undefined,
+});
+
+const FOLLOW = {
+	state: {
+		/** Those not closed first, then the last closed ones, each the newest change first. */
+		jobs: arr(Job),
+		proposal: union([Proposal, nul()]),
+	},
+	tick: { label: messages.message("tickFollow"), gives: ["jobs", "proposal"] },
+	data: { for: { follow: "people" }, atLeast: { follow: viewer } },
+} as const;
+const EDIT = ["read", "editProfile", "pause", "changeMemory", "undoMemory", "dreamNow"] as const;
+
+export const BotKind = BotKindV1.evolve(
+	(e) =>
+		e
+			.addMembers({
+				state: {
+					...FOLLOW.state,
+					jobSettings: JobSettings,
+					/** The job the calling agent's session works on, while it isn't closed. */
+					ownJob: union([obj({ id: JobId, title: str(), state: oneOf(...JOB_STATES) }), nul()]),
+				},
+				methods: {
+					setJobs: method(JobSettings),
+					/** Stops its session's run. Refused before it is opened: drop it instead. */
+					stopJob: method(obj({ job: JobId })),
+					/** `accepted` archives its session once that is idle; `dropped` stops the session, which stays. */
+					closeJob: method(JobClose),
+					/** For the agents of a job's session. */
+					report: method(obj({ outcome: oneOf("done", "blocked"), summary: str(), evidence: str() })),
+					/** For the agents of the project's sessions. */
+					propose: method(obj(ProposalDraft)),
+				},
+			})
+			.addTick("follow", FOLLOW.tick)
+			.changeTick("read", { gives: [...SHARED_READS, "roles", "jobSettings"] })
+			.changeTick("work", {
+				gives: ["read", "changeMemory", "setRole", "removeRole", "ownJob", "report", "propose"],
+			})
+			.changeTick("edit", { gives: [...EDIT, "setRole", "removeRole", "setJobs", "stopJob", "closeJob"] }),
+	FOLLOW.data,
+);
+
+export const CoordinatorKind = CoordinatorKindV1.evolve(
+	(e) =>
+		e
+			.addMembers({
+				state: FOLLOW.state,
+				methods: {
+					/** These are for the agents of a session that took it on. */
+					openJob: method(
+						obj({ project: WorkspaceId, ...JOB }),
+						obj({ job: JobId, state: oneOf("asked", "opening") }),
+					),
+					seeJobs: method(obj({ project: opt(WorkspaceId) }), arr(JobSeen)),
+					closeOwnJob: method(JobClose),
+					/** `project`: for that project's bot instead. */
+					propose: method(obj({ project: opt(WorkspaceId), ...ProposalDraft })),
+				},
+			})
+			.addTick("follow", FOLLOW.tick)
+			.changeTick("work", {
+				gives: ["read", "changeMemory", "overview", "inspect", "openJob", "seeJobs", "closeOwnJob", "propose"],
+			}),
+	FOLLOW.data,
+);
+
+/** The jobs of all projects that wait for the reader: waiting, failed, stopped or reported, where they are Editor. */
+export const JobsForMe = botsPlugin.remote("jobs-for-me", {
+	version: 1,
+	params: {},
+	hostAddress: () => Server(),
+	admission: obj({}),
+	state: { jobs: arr(Job) },
+});
 
 const DREAM = {
 	on: bool(),
