@@ -284,6 +284,7 @@ const answeredRun = (app: WorkspaceId, session: SessionId, applied = false) =>
 
 const placing = async (workspace: WorkspaceId, ctx: Call) =>
 	withTicks(await ctx.get(Workspace, { workspace }), "move")!;
+const archiving = (session: SessionId) => ({ workspace: session as unknown as WorkspaceId, archived: true });
 const setPrivate = (workspace: SessionId | WorkspaceId, on: boolean) =>
 	asOwner(async (ctx) => {
 		const held = await ctx.get(Workspace, { workspace: workspace as WorkspaceId });
@@ -400,7 +401,15 @@ it("tells why a run failed, changes nothing, and reads the same again", async ()
 	assert.deepEqual([again.runs[0]!.error, again.runs[0]!.sessions, again.entries.length], ["", [session], 1]);
 });
 
-it("archives an idle session, but not the newest, one with a role, or before its time; a Restore stands", async () => {
+const restore = (session: SessionId, app: WorkspaceId) =>
+	asOwner(async (ctx) =>
+		(await placing(app, ctx)).archiveWorkspace(
+			{ workspace: session as unknown as WorkspaceId, archived: false },
+			ctx,
+		),
+	);
+
+it("archives an idle session, but not the newest, one with a role, or before its time", async () => {
 	const app = await newProject();
 	const role = await newSession(app, "Role");
 	const idle = await newSession(app, "Idle");
@@ -420,16 +429,53 @@ it("archives an idle session, but not the newest, one with a role, or before its
 	await sweep(later);
 	assert.deepEqual([await archived(idle), await archived(role), await archived(newest)], [true, false, false]);
 
-	const restored = { workspace: idle as unknown as WorkspaceId, archived: false };
-	await asOwner(async (ctx) =>
-		withTicks(await ctx.get(Workspace, { workspace: app }), "move")!.archiveWorkspace(restored, ctx),
-	);
-	await sweep(later);
-	assert.equal(await archived(idle), false, "a person's Restore stands");
-	await say(idle, "Go on.");
-	await say(newest, "Hi again.");
+	await setSettings({ archive: FIRST_SETTINGS.archive });
+});
+
+for (const who of ["the plugin", "a person"] as const)
+	it(`counts a session ${who} archived as used from its restore on, also after a restart`, async () => {
+		const app = await newProject();
+		const session = await newSession(app, "Back");
+		await say(session, "Hi.");
+		await say(await newSession(app, "Newest"), "Hi.");
+		await setSettings({ archive: { on: true, idleHours: 72 } });
+		const { touchedAt } = (await asServer((ctx) => rowNow(session, ctx)))!;
+		if (who === "the plugin") await sweep(touchedAt + 72 * HOUR);
+		else await asOwner(async (ctx) => (await placing(app, ctx)).archiveWorkspace(archiving(session), ctx));
+		assert.equal(await archived(session), true);
+		await sleep(3_000);
+		t = await t.restart(context);
+		await restore(session, app);
+		const restoredAt = Date.now();
+		await sleep(500);
+		await sweep(touchedAt + 72 * HOUR);
+		assert.equal(await archived(session), false, "it was just restored");
+		t = await t.restart(context);
+		await sweep(restoredAt + 72 * HOUR - 1_000);
+		assert.equal(await archived(session), false, "not before the full time went by again");
+		await sweep(restoredAt + 72 * HOUR + 1_000);
+		assert.equal(await archived(session), true, "then it is archived again");
+		await setSettings({ archive: FIRST_SETTINGS.archive });
+	});
+
+it("archives no session whose last run was stopped", async () => {
+	const app = await newProject();
+	const working = await scripted("Stopped", code('return await tools.bash({ command: "sleep 60" })'), "Done.");
+	const session = await newSession(app, "Stopped", working);
+	await say(session, "Work.", "sleep 60", false);
+	await asOwner(async (ctx) => {
+		const { summary } = (await asServer((server) => rowNow(session, server)))!;
+		const held = await ctx.get(AgentConversation, { session, conversation: summary!.main });
+		await withTicks(held, "stop")!.abort(ctx);
+	});
+	const run = async () => (await asServer((ctx) => rowNow(session, ctx)))?.summary?.run;
+	for (let tries = 0; (await run()) !== "stopped" && tries < 100; tries++) await sleep(50);
+	assert.equal(await run(), "stopped");
+	await say(await newSession(app, "Newest"), "Hi.");
+	await setSettings({ archive: { on: true, idleHours: 72 } });
 	await sweep(Date.now() + 73 * HOUR);
-	assert.equal(await archived(idle), true, "until it went on and rests again");
+	assert.equal(await archived(session), false);
+	await setSettings({ archive: FIRST_SETTINGS.archive });
 });
 
 async function scripted(name: string, ...script: string[]) {

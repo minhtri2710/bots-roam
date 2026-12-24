@@ -28,15 +28,17 @@ import {
 	BotProjects,
 	BotSessions,
 	CoordinatorKind,
+	type DreamRun,
 	type Entry,
 	FIRST_SETTINGS,
 	type Look,
 	type MemoryChange,
 	type Profile,
+	SettingsKind,
 	type SpecialRole,
 } from "../contract.ts";
 import { BotsAppView, type BotsRoute, botsRoute } from "../view/app.tsx";
-import { lookOf } from "../view/data.ts";
+import { dreamsIdle, lookOf } from "../view/data.ts";
 import { lookFrom } from "../view/look.ts";
 import { RAIL_ACTIONS } from "../view/rail.tsx";
 import { Settings } from "../view/settings.tsx";
@@ -49,6 +51,7 @@ const fix = ids.workspace("fix");
 const land = ids.workspace("land");
 const bot = ids.thing("b1", BotKind);
 const otto = ids.thing("c1", CoordinatorKind);
+const all = ids.thing("s1", SettingsKind);
 const PI = ids.kind("pi.things.pi");
 const DAY = 86_400_000;
 const person = { kind: "person", person: "kim" as PersonId } as const;
@@ -124,7 +127,11 @@ const IN_SHOP: Place = { focus: { kind: "workspace", workspace: shop }, path: [P
 
 async function opened(
 	{ focus = null, path = [PI_ROW], route = "bot" }: Place = {},
-	{ ticks = ["read", "edit"], withBot = true }: { ticks?: string[]; withBot?: boolean } = {},
+	{
+		ticks = ["read", "edit"],
+		withBot = true,
+		runs = [],
+	}: { ticks?: string[]; withBot?: boolean; runs?: DreamRun[] } = {},
 ) {
 	const roles = standInValue<SpecialRole[]>([ROLE]);
 	const paused = standInValue<boolean>(false);
@@ -132,7 +139,7 @@ async function opened(
 	theirs = { profile, roles };
 	const shared = {
 		memory: { rev: 7, entries: [FRESH, OLD] },
-		dreams: { open: null, runs: [] },
+		dreams: { open: null, runs },
 	};
 	const facts = (attention: "none" | "working" | "needs-you" | "failed", summary: object | null = null) =>
 		({ attention, touchedAt: 1, summary }) as never;
@@ -145,7 +152,10 @@ async function opened(
 				kind: PI,
 				name: "Pi",
 				makes: [CoordinatorKind.name],
-				things: [{ thing: otto, kind: CoordinatorKind.name, name: "Otto", ticks }],
+				things: [
+					{ thing: otto, kind: CoordinatorKind.name, name: "Otto", ticks },
+					{ thing: all, kind: SettingsKind.name, name: "Bots", ticks: ["read"] },
+				],
 				children: [
 					{
 						workspace: shop,
@@ -188,6 +198,17 @@ async function opened(
 							dreamNow: (args: never, ctx: never) => answer("dreamNow", args, ctx),
 							setRole: (args: never, ctx: never) => answer("setRole", args, ctx),
 							removeRole: (args: never, ctx: never) => answer("removeRole", args, ctx),
+						}) as never,
+				),
+				standIn(
+					SettingsKind,
+					({ self }) =>
+						({
+							settings: () =>
+								standInValue({
+									...FIRST_SETTINGS,
+									dream: { ...FIRST_SETTINGS.dream, on: true },
+								}).watch(self),
 						}) as never,
 				),
 				standIn(
@@ -330,6 +351,32 @@ it("adds, confirms, removes and clears memory, and takes a change back", async (
 	await at.screen.findByText(/· Dream Mode$/);
 	await at.user.click(await button(at, "Undo"));
 	await waitFor(() => assert.deepEqual(calls(at, "undoMemory"), [{ change: "m1" }]));
+});
+
+const run = (id: string, at: number): DreamRun => ({
+	id,
+	at: at as EpochMs,
+	by: { kind: "plugin" },
+	sessions: [sessionOf(fix)],
+	tokens: 10,
+	error: "",
+});
+
+it("says when the last five dreams changed nothing, and what to do", async () => {
+	const at = await opened(IN_SHOP, { runs: [14, 13, 12, 11, 10].map((when) => run(`r${when}`, when)) });
+	await at.screen.findByText(/^The last 5 dreams changed nothing\. To save tokens, turn Dream Mode off/);
+});
+
+it("counts a dream as idle only when that is sure", () => {
+	const runs = [14, 13, 12, 11, 10].map((when) => run(`r${when}`, when));
+	const change = (id: string, at: number, undone = false) => ({ id, at: at as EpochMs, undone });
+	assert.equal(dreamsIdle(runs, [], 0), true);
+	assert.equal(dreamsIdle(runs.slice(1), [], 0), false, "only four");
+	assert.equal(dreamsIdle(runs, [change("r12", 12)], 1), false, "one changed the memory");
+	assert.equal(dreamsIdle(runs, [change("r12", 12, true)], 2), false, "also when it was undone");
+	assert.equal(dreamsIdle(runs, [change("other", 13)], 1), true, "someone else did");
+	assert.equal(dreamsIdle(runs, [change("other", 13)], 9), false, "older changes are no longer kept");
+	assert.equal(dreamsIdle(runs, [change("other", 9)], 9), true, "all since the first dream are");
 });
 
 it("opens the role form for the session the address asks for, and gives it a preset", async () => {

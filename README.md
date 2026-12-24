@@ -38,11 +38,12 @@ which then apply there instead.
 **Dream Mode** reads, at an interval or on "Dream now", what was said in a bot's sessions since the last time, asks a model
 once what is worth keeping, and changes the memory. It has no tools, never changes an entry a person wrote, and never reads
 Private sessions. If a session it read is made Private, moved or archived before the memory changes, the answer is dropped
-and the run says so. Each run shows what it read, its tokens and what it changed, and can be undone.
+and the run says so. Each run shows what it read, its tokens and what it changed, and can be undone. When a bot's last 5
+dreams changed nothing, its page says so.
 
 **Archiving** puts away sessions idle for the time you set. Never the newest of a bot, one with a role, one at work, one
-waiting for a person, one with a terminal still open (a program or just a shell), or one of a paused bot. Nothing is
-deleted: restore a session from the coding rail's Archive.
+waiting for a person, one whose last run was stopped, one with a terminal still open (a program or just a shell), or one
+of a paused bot. Nothing is deleted: restore a session from the coding rail's Archive, and it has the full idle time again.
 
 ## What to open so that sessions can message each other
 
@@ -93,8 +94,8 @@ Only a session's main agent can send. The receiver may answer each message once;
 - The check for open terminals relies on names internal to Pi Roam's terminals plugin (as of 1.11.0), which an update may
   change. It would then see no terminals, and a session with a running program could be archived, which ends the program:
   after an update of Pi Roam, run this plugin's tests before you leave archiving on.
-- A session you archived yourself and restored is archived again within 10 minutes when it has been idle long enough.
-  Restored a second time, it stays until it was used again.
+- A session you restore counts as used from then on. Pi Roam doesn't keep that time, so the plugin notes it when the
+  session comes back; a restore while the plugin is off or updating isn't noted.
 - After a Stop, a queued message handed back to its sender doesn't keep the session from being archived.
 - A session whose swarm or plan waits for a person's approval can be archived when it has been idle long enough; Restore
   brings it back.

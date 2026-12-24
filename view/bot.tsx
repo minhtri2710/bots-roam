@@ -24,11 +24,14 @@ import {
 	type BotHeld,
 	type COORDINATOR_READ,
 	type CoordinatorHeld,
+	dreamsIdle,
+	IDLE_DREAMS,
 	lookOf,
 	useAllPaused,
+	useSettings,
 } from "./data.ts";
 import { BotForm } from "./editor.tsx";
-import { MemoryPart } from "./memory.tsx";
+import { MemoryPart, useChanges } from "./memory.tsx";
 import { messages } from "./messages.ts";
 import { Part, SessionLink } from "./parts.tsx";
 import { RolesPart } from "./roles.tsx";
@@ -115,7 +118,7 @@ function Page({
 				</Part>
 				{children}
 				<MemoryPart held={held} />
-				<DreamPart held={held} paused={paused || allPaused} />
+				<DreamPart held={held} paused={paused || allPaused} workspace={workspace} />
 				{edit !== undefined && sheet.isOpen("edit") ? (
 					<EditBot action={action} edit={edit.editProfile} held={held} look={look} onClose={sheet.close} />
 				) : null}
@@ -158,10 +161,21 @@ function EditBot({
 	);
 }
 
-function DreamPart({ held, paused }: { readonly held: AnyHeld; readonly paused: boolean }) {
+function DreamPart({
+	held,
+	paused,
+	workspace,
+}: {
+	readonly held: AnyHeld;
+	readonly paused: boolean;
+	readonly workspace: WorkspaceId;
+}) {
 	const { t } = useMessages(messages);
 	const action = useAction(held);
+	const on = useSettings(workspace)?.dream.on === true;
 	const { open, runs } = held.data.dreams;
+	const changes = useChanges(held, action, runs.length >= IDLE_DREAMS);
+	const idle = changes !== undefined && dreamsIdle(runs, changes, held.data.memory.rev);
 	const dream = held.can.edit?.dreamNow;
 	const [last] = runs;
 	return (
@@ -191,6 +205,12 @@ function DreamPart({ held, paused }: { readonly held: AnyHeld; readonly paused: 
 					{last.error === "" ? t("dreamRun", last.sessions.length, last.tokens) : t("dreamFailed", last.error)}
 				</p>
 			)}
+			{idle ? (
+				<p>
+					{t("dreamsIdle", IDLE_DREAMS)}
+					{on ? ` ${t("dreamsIdleOff")}` : ""}
+				</p>
+			) : null}
 			{action.error === undefined ? null : <ErrorLine text={action.error} />}
 		</Part>
 	);

@@ -223,15 +223,15 @@ function EntryForm({
 	);
 }
 
-function Changes({ held }: { readonly held: AnyHeld }) {
-	const { t } = useMessages(messages);
-	const me = useMe();
-	const action = useAction(held);
+/** The changes kept, read again when the memory changed; undefined until then, and while `on` is false. */
+export function useChanges(
+	held: AnyHeld,
+	{ overlap }: ReturnType<typeof useAction>,
+	on = true,
+): readonly MemoryChange[] | undefined {
 	const [changes, setChanges] = useState<readonly MemoryChange[]>();
-	const read = held.can.read?.memoryChanges;
-	const undo = held.can.edit?.undoMemory;
+	const read = on ? held.can.read?.memoryChanges : undefined;
 	const { rev } = held.data.memory;
-	const { overlap } = action;
 	// biome-ignore lint/correctness/useExhaustiveDependencies: a new revision of the memory has a new change to read
 	useEffect(() => {
 		if (read === undefined) return;
@@ -243,6 +243,15 @@ function Changes({ held }: { readonly held: AnyHeld }) {
 			current = false;
 		};
 	}, [read, overlap, rev]);
+	return changes;
+}
+
+function Changes({ held }: { readonly held: AnyHeld }) {
+	const { t } = useMessages(messages);
+	const me = useMe();
+	const action = useAction(held);
+	const changes = useChanges(held, action);
+	const undo = held.can.edit?.undoMemory;
 	const who = (by: By) =>
 		by.kind === "plugin"
 			? t("byDream")

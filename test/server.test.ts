@@ -110,6 +110,31 @@ it("keeps a memory people change and undo", () =>
 		assert.notEqual(change, last!.id);
 	}));
 
+it("tells a person in plain words why the memory didn't change", () =>
+	asOwner(async (ctx) => {
+		const edit = withTicks(await botOf(ctx), "edit")!;
+		const told = async (call: Promise<unknown>) => {
+			const error = await call.then(
+				() => assert.fail("not refused"),
+				(refused: { details?: { message?: { key?: string } } }) => refused,
+			);
+			return error.details?.message?.key;
+		};
+		const { id, rev } = edit.memory.value.entries[0]!;
+		const [change] = await edit.memoryChanges({}, ctx);
+		const long = { section: "facts", text: "x".repeat(2_000), confidence: "high" } as const;
+		assert.deepEqual(
+			[
+				await told(edit.changeMemory({ remove: [{ id: "none", rev: 1 }] }, ctx)),
+				await told(edit.changeMemory({ update: [{ id, rev: rev + 1 }] }, ctx)),
+				await told(edit.changeMemory({ add: Array.from({ length: 13 }, () => long) }, ctx)),
+				await told(edit.undoMemory({ change: "none" }, ctx)),
+				await told(edit.undoMemory({ change: change!.id }, ctx)),
+			],
+			["entryGone", "entryChanged", "memoryFull", "changeGone", "changeUndone"],
+		);
+	}));
+
 it("gives a session a role whose name is its alone in the project", () =>
 	asOwner(async (ctx) => {
 		const edit = withTicks(await botOf(ctx), "edit")!;

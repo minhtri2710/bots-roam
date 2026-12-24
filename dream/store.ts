@@ -1,6 +1,6 @@
 // Dream Mode's rows, one per bot: the run under way, the last runs, and how far each session was read. A run is stored
 // before it starts and its answer before it reaches the memory, so a restart takes it up where it was. Beside them, when
-// a session was archived. Server code of this plugin only: it checks no caller.
+// a session was archived and restored. Server code of this plugin only: it checks no caller.
 import {
 	arr,
 	bool,
@@ -73,6 +73,9 @@ export const DreamStore = botsPlugin.local("dream-store", {
 		/** The last activity a session had when this plugin archived it: 0 for never. */
 		archivedAt: method(obj({ session: SessionId }), EpochMs),
 		archiving: method(obj({ session: SessionId, touchedAt: EpochMs })),
+		/** When a session was last restored: 0 for never. */
+		restoredAt: method(obj({ session: SessionId }), EpochMs),
+		restored: method(obj({ session: SessionId, at: EpochMs })),
 	},
 });
 
@@ -87,11 +90,17 @@ const Archived = botsPlugin.table("archived", {
 	columns: { session: SessionId, touchedAt: EpochMs },
 	key: ["session"],
 });
+const Restored = botsPlugin.table("restored", {
+	version: 1,
+	columns: { session: SessionId, at: EpochMs },
+	key: ["session"],
+});
 
 export function serveDreamStore(host: FacetHost<PiRoamPrincipal>): void {
 	host.serve(DreamStore, (_params, self) => {
 		const dreams = self.table(Dreams);
 		const archived = self.table(Archived);
+		const restored = self.table(Restored);
 		const put = (tx: Tx, row: DreamRow) => tx.put(dreams, { thing: row.thing, busy: row.open !== null, row });
 		/** Changes run `id` while it is open. */
 		const change = async (
@@ -162,6 +171,13 @@ export function serveDreamStore(host: FacetHost<PiRoamPrincipal>): void {
 			archiving: (row, ctx) =>
 				self.tx(async (tx) => {
 					tx.put(archived, row);
+					return null;
+				}, ctx),
+			restoredAt: ({ session }, ctx) =>
+				self.tx(async (tx) => (await tx.get(restored, { session }))?.at ?? (0 as EpochMs), ctx),
+			restored: (row, ctx) =>
+				self.tx(async (tx) => {
+					tx.put(restored, row);
 					return null;
 				}, ctx),
 		};

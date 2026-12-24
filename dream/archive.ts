@@ -1,15 +1,68 @@
 // The archiving of idle sessions. Never the newest of a bot, one with a role, one at work, one waiting for a person, or
-// one with a program running in a terminal; nothing is deleted, and a person's Restore stands until the session went on.
-import { type EpochMs, type SessionId, Workspace, type WorkspaceId, withTicks } from "@earendil-works/pi-roam/v1";
+// one with a program running in a terminal, or one whose last run was stopped; nothing is deleted. A restored session
+// counts as used from then on: Pi Roam keeps no such time, so this follows the sessions that come back.
+import {
+	type EpochMs,
+	epochNow,
+	PI_WORKSPACE,
+	SelectionList,
+	type SessionId,
+	sessionOf,
+	until,
+	Workspace,
+	type WorkspaceId,
+	withTicks,
+} from "@earendil-works/pi-roam/v1";
 import { type BotId, BotKind, type Settings } from "../contract.ts";
+import { botsPlugin } from "../plugin.ts";
 import { DreamWork } from "./contract.ts";
 import { isPaused } from "./dream.ts";
-import { anywhere, type Bot, botsNow, type Call, type Row, rowNow, sessionsOf, settingsAt } from "./places.ts";
+import {
+	AllSessions,
+	anywhere,
+	type Bot,
+	botsNow,
+	type Call,
+	type Row,
+	rowNow,
+	sessionsOf,
+	settingsAt,
+} from "./places.ts";
 import { SessionPrograms } from "./programs.ts";
 import { DreamStore } from "./store.ts";
 
 const isStill = ({ attention, summary }: Row) =>
-	attention === "none" && summary !== null && summary.run !== "busy" && summary.busy === 0;
+	attention === "none" &&
+	summary !== null &&
+	summary.run !== "busy" &&
+	summary.run !== "stopped" &&
+	summary.busy === 0;
+
+/** Stores when a session came back, until `ctx` ends. `known`: the sessions there at the last look, if there was one. */
+export async function followRestored(known: { sessions?: ReadonlySet<string> }, ctx: Call): Promise<void> {
+	const store = await ctx.get(DreamStore, {});
+	const screen = botsPlugin.id("restored");
+	const held = await ctx.get(SelectionList, { screen, selection: AllSessions.name, workspace: PI_WORKSPACE });
+	const open = await held.list.watch(ctx);
+	try {
+		for (let now = open.value; ; now = await until(held.list, (next) => next !== now, ctx)) {
+			if (now.moreAfter) {
+				await held.more(ctx);
+				continue;
+			}
+			const before = known.sessions;
+			known.sessions = new Set(now.rows.map(({ row }) => row));
+			if (before === undefined) continue;
+			const at = epochNow();
+			// One just made comes too: it was used right now.
+			for (const { row, touchedAt } of now.rows)
+				if (!before.has(row) && at - touchedAt > 1_000)
+					await store.restored({ session: sessionOf(row as WorkspaceId), at }, ctx);
+		}
+	} finally {
+		await open.stop();
+	}
+}
 
 async function rolesOf({ thing, coordinator, workspace }: Bot, ctx: Call): Promise<SessionId[]> {
 	if (coordinator) return [];
@@ -45,7 +98,14 @@ export async function archiveIdle(now: number, asked: Map<SessionId, number>, ct
 		if (!settings.has(parent)) settings.set(parent, await settingsAt(parent, ctx));
 		const { on, idleHours } = settings.get(parent)!.archive;
 		if (!on || spared.has(session) || !isStill(row) || now - touchedAt < idleHours * 3_600_000) continue;
-		if (asked.get(session) === touchedAt || (await store.archivedAt({ session }, ctx)) >= touchedAt) continue;
+		if (asked.get(session) === touchedAt) continue;
+		const restoredAt = await store.restoredAt({ session }, ctx);
+		if (now - restoredAt < idleHours * 3_600_000) continue;
+		if (restoredAt === 0 && (await store.archivedAt({ session }, ctx)) >= touchedAt) {
+			// Restored before this plugin kept the time of it.
+			await store.restored({ session, at: epochNow() }, ctx);
+			continue;
+		}
 		running ??= await programs.running({}, ctx);
 		if (running === null) return;
 		if (running.includes(session)) continue;

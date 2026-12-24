@@ -184,6 +184,8 @@ const en = {
 	dreamRun: (sessions: number, tokens: number) =>
 		`Read ${count(sessions, "session")}, ${tokens.toLocaleString("en")} tokens`,
 	noDream: "It has not dreamed yet.",
+	dreamsIdle: (runs: number) => `The last ${runs} dreams changed nothing.`,
+	dreamsIdleOff: "To save tokens, turn Dream Mode off for this bot: in the Bots settings that apply here.",
 	dreamFailed: (why: string) => `Failed: ${why}`,
 
 	settingsPaused: "Pause every bot",

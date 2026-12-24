@@ -17,9 +17,9 @@ import {
 import { ServerRuntime, serveSelections } from "@earendil-works/pi-roam/v1/server";
 import type { By } from "../contract.ts";
 import { botsPlugin } from "../plugin.ts";
-import { archiveIdle } from "./archive.ts";
+import { archiveIdle, followRestored } from "./archive.ts";
 import { dream, startDue, TRIES_MAX } from "./dream.ts";
-import { AllBots, AllSettings, botsNow, settingsAt } from "./places.ts";
+import { AllBots, AllSessions, AllSettings, botsNow, settingsAt } from "./places.ts";
 import { AllMachines, serveSessionPrograms } from "./programs.ts";
 import { DreamStore, serveDreamStore } from "./store.ts";
 
@@ -72,7 +72,7 @@ export async function dreamGone(thing: string, ctx: Ctx<PiRoamPrincipal>): Promi
 export function serveDreams(host: FacetHost<PiRoamPrincipal>): void {
 	serveDreamStore(host);
 	serveSessionPrograms(host);
-	serveSelections(host, [AllBots, AllSettings, AllMachines]);
+	serveSelections(host, [AllBots, AllSettings, AllSessions, AllMachines]);
 	contribute(host, botsPlugin.id("dream-loop"), (self) => {
 		const runtime = self.registry(ServerRuntime);
 		const work = <A>(act: (ctx: Ctx<PiRoamPrincipal>) => Promise<A>, live: Context) =>
@@ -87,7 +87,7 @@ export function serveDreams(host: FacetHost<PiRoamPrincipal>): void {
 		};
 		self.onLive(async (live) => {
 			try {
-				await Promise.all([dreaming(live), archiving(live)]);
+				await Promise.all([dreaming(live), archiving(live), restoring(live)]);
 			} catch (error) {
 				if (live.abortSignal?.aborted !== true) throw error;
 			}
@@ -134,6 +134,13 @@ export function serveDreams(host: FacetHost<PiRoamPrincipal>): void {
 				}
 			}
 			return cut;
+		}
+		async function restoring(live: Context): Promise<void> {
+			const known = {};
+			for (;;) {
+				await attempt("following restored sessions", (ctx) => followRestored(known, ctx), live);
+				await sleep(AGAIN_MS, live);
+			}
 		}
 		async function archiving(live: Context): Promise<void> {
 			const asked = new Map<SessionId, number>();

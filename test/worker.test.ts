@@ -294,7 +294,12 @@ it("makes a session a coordinator that sees the projects, not Private ones, and 
 	const held = (await h.held(thing as never, () => true, context)) as unknown as HeldThing<typeof CoordinatorKind>;
 	const { sessions } = withTicks(held.ref, "read")!;
 	await until(sessions, (now) => now.includes(session), within("the session", context));
-	assert.match((await say()).get("coordinator")!, /You are Chief, a coordinator[\s\S]*Calm\./);
+	const told = (await say()).get("coordinator")!;
+	assert.match(told, /You are Chief, a coordinator[\s\S]*Calm\./);
+	assert.match(
+		told,
+		/edit and write are in your tool list, but every call of them is refused; use bash for reading only/,
+	);
 
 	const wrote = await script(`return await tools.write({ path: "x.txt", content: "x" })`);
 	assert.match(wrote.text, /This session is a coordinator/);

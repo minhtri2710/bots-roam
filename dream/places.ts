@@ -16,7 +16,7 @@ import {
 	withTicks,
 } from "@earendil-works/pi-roam/v1";
 import type { ConversationKey, ModelChoice } from "@earendil-works/pi-roam/v1/harness";
-import { AgentKind, type SessionSummary } from "@earendil-works/pi-roam/v1/sessions";
+import { AgentKind, type SessionSummary, SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import {
 	type BotId,
 	BotKind,
@@ -43,6 +43,13 @@ export const AllSettings = botsPlugin.selection("all-settings", {
 	kinds: [SettingsKind],
 	depth: "below",
 	sort: [{ by: "name", dir: "asc" }],
+});
+
+/** Every session that isn't archived. */
+export const AllSessions = botsPlugin.selection("all-sessions", {
+	kinds: [SessionWorkspace],
+	depth: "below",
+	sort: [{ by: "madeAt", dir: "asc" }],
 });
 
 export type Bot = { thing: ThingId; coordinator: boolean; workspace: WorkspaceId; name: string };

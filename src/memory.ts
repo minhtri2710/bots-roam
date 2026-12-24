@@ -1,5 +1,5 @@
-// The memory's changes, pure. Errors reach whoever asked, agents too: they say what to do.
-import type { EpochMs } from "@earendil-works/pi-roam/v1";
+// The memory's changes, pure. An error's text is for agents and says what to do; people read its `words`.
+import type { EpochMs, MessageData } from "@earendil-works/pi-roam/v1";
 import {
 	type By,
 	CHANGES_KEPT,
@@ -9,7 +9,17 @@ import {
 	type Memory,
 	type MemoryChange,
 	type MemoryEdit,
+	messages,
 } from "../contract.ts";
+
+export class MemoryError extends Error {
+	readonly words: MessageData;
+
+	constructor(text: string, words: MessageData) {
+		super(text);
+		this.words = words;
+	}
+}
 
 /** A bot's memory as stored: the entries and the last changes, the newest first. */
 export type Kept = { memory: Memory; changes: MemoryChange[] };
@@ -30,8 +40,13 @@ function newest(changes: readonly MemoryChange[]): MemoryChange[] {
 
 function current(entries: readonly Entry[], { id, rev }: { id: string; rev: number }): Entry {
 	const entry = entries.find((one) => one.id === id);
-	if (entry === undefined) throw new Error(`there is no entry ${id}: read the memory again`);
-	if (entry.rev !== rev) throw new Error(`entry ${id} changed since you read it: read the memory again`);
+	if (entry === undefined)
+		throw new MemoryError(`there is no entry ${id}: read the memory again`, messages.message("entryGone"));
+	if (entry.rev !== rev)
+		throw new MemoryError(
+			`entry ${id} changed since you read it: read the memory again`,
+			messages.message("entryChanged"),
+		);
 	return entry;
 }
 
@@ -66,8 +81,9 @@ export function changeMemory(
 	const after = [...entries.filter(({ id }) => !gone.has(id)).map((one) => updated.get(one.id) ?? one), ...fresh];
 	const length = size(after);
 	if (length > MEMORY_MAX && length > size(entries))
-		throw new Error(
+		throw new MemoryError(
 			`the memory would hold ${length} characters of at most ${MEMORY_MAX}: remove or shorten entries first`,
+			messages.message("memoryFull", MEMORY_MAX),
 		);
 	const made: MemoryChange = { id: change, at, by, note: edit.note ?? "", removed, added, undone: false };
 	return {
@@ -79,8 +95,8 @@ export function changeMemory(
 /** Takes a change back; an entry changed or removed since stays as it is. */
 export function undoMemory(kept: Kept, id: string): Kept {
 	const change = kept.changes.find((one) => one.id === id);
-	if (change === undefined) throw new Error("this change is no longer kept");
-	if (change.undone) throw new Error("this change was undone already");
+	if (change === undefined) throw new MemoryError("this change is no longer kept", messages.message("changeGone"));
+	if (change.undone) throw new MemoryError("this change was undone already", messages.message("changeUndone"));
 	const next = kept.memory.rev + 1;
 	const added = new Map(change.added.map((entry) => [entry.id, entry.rev]));
 	const before = new Map(change.removed.map((entry) => [entry.id, { ...entry, rev: next }]));

@@ -2,7 +2,16 @@
 import type { SelectionRow, WorkspaceId } from "@earendil-works/pi-roam/v1";
 import { type ThingViewProps, useThing, useThings } from "@earendil-works/pi-roam/v1/web";
 import { markOf, type RowStatus, reasonOf } from "@earendil-works/pi-roam/v1/web/sessions";
-import { type BotKind, type CoordinatorKind, type Look, type Profile, SettingsKind } from "../contract.ts";
+import {
+	type BotKind,
+	type CoordinatorKind,
+	type DreamRun,
+	type Look,
+	type MemoryChange,
+	type Profile,
+	type Settings,
+	SettingsKind,
+} from "../contract.ts";
 import { COLORS, lookFrom } from "./look.ts";
 import type { Words } from "./messages.ts";
 
@@ -20,8 +29,8 @@ export const lookOf = (id: string, { edited, look }: Pick<Profile, "edited" | "l
 
 const SETTINGS_READ = ["settings"] as const;
 
-/** Whether the settings nearest to `workspace` pause every bot there. */
-export function useAllPaused(workspace: WorkspaceId): boolean {
+/** The settings nearest to `workspace`, once they are read. */
+export function useSettings(workspace: WorkspaceId): Settings | undefined {
 	const things = useThings(workspace, { kind: SettingsKind });
 	const nearest = things.kind === "ready" ? things.rows.at(-1)?.thing : undefined;
 	const hold = useThing(
@@ -30,7 +39,31 @@ export function useAllPaused(workspace: WorkspaceId): boolean {
 		nearest as Parameters<typeof useThing<typeof SettingsKind>>[2],
 		SETTINGS_READ,
 	);
-	return hold.kind === "ready" && hold.held.data.settings.paused;
+	return hold.kind === "ready" ? hold.held.data.settings : undefined;
+}
+
+/** Whether the settings nearest to `workspace` pause every bot there. */
+export const useAllPaused = (workspace: WorkspaceId): boolean => useSettings(workspace)?.paused === true;
+
+/** The number of dreams without a change after which the page says so. */
+export const IDLE_DREAMS = 5;
+
+/**
+ * Whether the last dreams all left the memory as it was. `changes`: those kept, the newest first; a dream older than
+ * the oldest one may have made a change that is no longer kept, so it says nothing.
+ */
+export function dreamsIdle(
+	runs: readonly DreamRun[],
+	changes: readonly Pick<MemoryChange, "id" | "at" | "undone">[],
+	rev: number,
+): boolean {
+	const last = runs.slice(0, IDLE_DREAMS);
+	// Each change and each undo raises the memory's revision by one.
+	const allKept = rev === changes.length + changes.filter(({ undone }) => undone).length;
+	const oldest = allKept ? 0 : (changes.at(-1)?.at ?? Number.POSITIVE_INFINITY);
+	return (
+		last.length === IDLE_DREAMS && last.every(({ id, at }) => at >= oldest && !changes.some((one) => one.id === id))
+	);
 }
 
 export function stateOf(row: RowStatus, t: Words): string {
