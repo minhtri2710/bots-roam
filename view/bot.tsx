@@ -1,0 +1,312 @@
+// One bot, whole: who it is, its special threads or the sessions that took it on, its memory and its dreams.
+import { Button, IconButton } from "@earendil-works/elanor-react";
+import type { SessionId, WorkspaceId } from "@earendil-works/pi-roam/v1";
+import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
+import {
+	ChoiceRow,
+	CloseIcon,
+	ErrorLine,
+	PickerShell,
+	RowList,
+	type ThingViewProps,
+	useAction,
+	useMessages,
+	useRolePlaces,
+	useSheet,
+	useWorkspace,
+} from "@earendil-works/pi-roam/v1/web";
+import { type ReactNode, useState } from "react";
+import type { BotKind, CoordinatorKind, Look } from "../contract.ts";
+import { Avatar } from "./avatar.tsx";
+import {
+	type AnyHeld,
+	type BOT_READ,
+	type BotHeld,
+	type COORDINATOR_READ,
+	type CoordinatorHeld,
+	lookOf,
+	useAllPaused,
+} from "./data.ts";
+import { BotForm } from "./editor.tsx";
+import { MemoryPart } from "./memory.tsx";
+import { messages } from "./messages.ts";
+import { Part, SessionLink } from "./parts.tsx";
+import { RolesPart } from "./roles.tsx";
+import styles from "./view.module.css";
+import { WaitingSessions } from "./waiting.tsx";
+
+export function BotPage({
+	held,
+	thing,
+	workspace,
+	asked,
+}: Pick<ThingViewProps<typeof BotKind, typeof BOT_READ>, "held" | "thing" | "workspace"> & {
+	readonly asked?: SessionId | undefined;
+}) {
+	return (
+		<Page held={held} id={thing} workspace={workspace}>
+			<RolesPart asked={asked} held={held as BotHeld} project={workspace} />
+		</Page>
+	);
+}
+
+export function CoordinatorPage({
+	held,
+	thing,
+	workspace,
+}: Pick<ThingViewProps<typeof CoordinatorKind, typeof COORDINATOR_READ>, "held" | "thing" | "workspace">) {
+	return (
+		<Page held={held} id={thing} workspace={workspace}>
+			<TakenPart held={held} workspace={workspace} />
+		</Page>
+	);
+}
+
+function Page({
+	held,
+	id,
+	workspace,
+	children,
+}: {
+	readonly held: AnyHeld;
+	readonly id: string;
+	readonly workspace: WorkspaceId;
+	readonly children: ReactNode;
+}) {
+	const { t } = useMessages(messages);
+	const sheet = useSheet();
+	const action = useAction(held);
+	const allPaused = useAllPaused(workspace);
+	const { name, profile, paused } = held.data;
+	const look = lookOf(id, profile);
+	const edit = held.can.edit;
+	return (
+		<WaitingSessions>
+			<article className={styles.page} data-bot-page={id}>
+				<header className={styles.head}>
+					<Avatar look={look} size={64} />
+					<div className={styles.words}>
+						<h2 className={styles.title}>{name}</h2>
+						{profile.role === "" ? null : <p>{profile.role}</p>}
+						{paused || allPaused ? (
+							<p className={styles.quiet}>
+								{t("paused")}. {t(paused ? "pausedLine" : "pausedAbove")}
+							</p>
+						) : null}
+					</div>
+					{edit === undefined ? null : (
+						<div className={styles.acts}>
+							<Button
+								disabled={action.pending}
+								hierarchy="tertiary"
+								onClick={() => void action.run((ctx) => edit.pause({ paused: !paused }, ctx))}
+							>
+								{t(paused ? "resume" : "pause")}
+							</Button>
+							<Button hierarchy="secondary" onClick={() => sheet.open("edit")}>
+								{t("edit")}
+							</Button>
+						</div>
+					)}
+				</header>
+				{action.error === undefined || sheet.isOpen("edit") ? null : <ErrorLine text={action.error} />}
+				<Part title={t("soul")}>
+					<p className={profile.soul === "" ? styles.quiet : styles.text}>{profile.soul || t("noSoul")}</p>
+				</Part>
+				{children}
+				<MemoryPart held={held} />
+				<DreamPart held={held} paused={paused || allPaused} />
+				{edit !== undefined && sheet.isOpen("edit") ? (
+					<EditBot action={action} edit={edit.editProfile} held={held} look={look} onClose={sheet.close} />
+				) : null}
+			</article>
+		</WaitingSessions>
+	);
+}
+
+/** Saves at the revision the form opened with, so that what another person saved meanwhile is never overwritten. */
+function EditBot({
+	held,
+	look,
+	action,
+	edit,
+	onClose,
+}: {
+	readonly held: AnyHeld;
+	readonly look: Look;
+	readonly action: ReturnType<typeof useAction>;
+	readonly edit: NonNullable<AnyHeld["can"]["edit"]>["editProfile"];
+	readonly onClose: () => void;
+}) {
+	const { t } = useMessages(messages);
+	const { name, profile } = held.data;
+	const [first] = useState({ rev: profile.rev, draft: { name, role: profile.role, soul: profile.soul, look } });
+	return (
+		<BotForm
+			action={action}
+			changed={profile.rev !== first.rev}
+			first={first.draft}
+			onClose={onClose}
+			onSave={async ({ name, ...fields }) => {
+				// A rename elsewhere has no revision to be refused by: the name goes along only when it was changed here.
+				const renamed = name === first.draft.name ? {} : { name };
+				const done = await action.run((ctx) => edit({ rev: first.rev, ...fields, ...renamed }, ctx));
+				if (done.kind === "done") onClose();
+			}}
+			title={t("editBot", first.draft.name)}
+		/>
+	);
+}
+
+function DreamPart({ held, paused }: { readonly held: AnyHeld; readonly paused: boolean }) {
+	const { t } = useMessages(messages);
+	const action = useAction(held);
+	const { open, runs } = held.data.dreams;
+	const dream = held.can.edit?.dreamNow;
+	const [last] = runs;
+	return (
+		<Part
+			actions={
+				dream === undefined || paused ? null : (
+					<Button
+						disabled={open !== null}
+						hierarchy="secondary"
+						onClick={() => void action.run((ctx) => dream(ctx))}
+						pending={action.pending}
+					>
+						{t("dream")}
+					</Button>
+				)
+			}
+			line={t("dreamModeLine")}
+			title={t("dreamMode")}
+		>
+			{open !== null ? (
+				<p>{t("dreaming", open.sessions.length)}</p>
+			) : last === undefined ? (
+				<p>{t("noDream")}</p>
+			) : (
+				<p>
+					{t("when", last.at)} ·{" "}
+					{last.error === "" ? t("dreamRun", last.sessions.length, last.tokens) : t("dreamFailed", last.error)}
+				</p>
+			)}
+			{action.error === undefined ? null : <ErrorLine text={action.error} />}
+		</Part>
+	);
+}
+
+function TakenPart({ held, workspace }: { readonly held: CoordinatorHeld; readonly workspace: WorkspaceId }) {
+	const { t } = useMessages(messages);
+	const action = useAction(held);
+	const { sessions } = held.data;
+	const edit = held.can.edit;
+	return (
+		<Part
+			actions={
+				edit === undefined ? null : (
+					<PickerShell
+						align="end"
+						title={t("takeOn")}
+						trigger={<Button hierarchy="secondary">{t("takeOn")}</Button>}
+					>
+						{(close) => (
+							<FreeSessions
+								onPick={(session) => {
+									close();
+									void action.run((ctx) => edit.takeOn({ session }, ctx));
+								}}
+								taken={sessions}
+								workspace={workspace}
+							/>
+						)}
+					</PickerShell>
+				)
+			}
+			line={t("sessionsLine")}
+			title={t("sessions")}
+		>
+			{sessions.length === 0 ? <p>{t("noTaken")}</p> : null}
+			<ul className={styles.list}>
+				{sessions.map((session) => (
+					<li className={styles.entry} key={session}>
+						<Taken session={session}>
+							{(name) =>
+								edit === undefined ? null : (
+									<IconButton
+										aria-label={t("letGo", name)}
+										disabled={action.pending}
+										onClick={() => void action.run((ctx) => edit.letGo({ session }, ctx))}
+										title={t("letGo", name)}
+									>
+										<CloseIcon />
+									</IconButton>
+								)
+							}
+						</Taken>
+					</li>
+				))}
+			</ul>
+			{action.error === undefined ? null : <ErrorLine text={action.error} />}
+		</Part>
+	);
+}
+
+const SESSION_READ = ["info", "activity"] as const;
+
+/** A session known by its id only, wherever it is, with what stands after it. */
+export function Taken({
+	session,
+	children,
+}: {
+	readonly session: SessionId;
+	readonly children?: (name: string) => ReactNode;
+}) {
+	const { t } = useMessages(messages);
+	const hold = useWorkspace(session, SESSION_READ);
+	if (hold.kind === "loading") return <span className={styles.quiet}>{t("loading")}</span>;
+	const name = hold.kind === "ready" ? hold.held.data.info.name : t("gone");
+	return (
+		<>
+			{hold.kind === "ready" ? (
+				<SessionLink name={name} session={session} status={{ ...hold.held.data.activity, marks: {} }} />
+			) : (
+				<span className={styles.quiet}>{name}</span>
+			)}
+			{children?.(name)}
+		</>
+	);
+}
+
+/** The sessions at and below the coordinator's place that the reader has a part in. */
+function FreeSessions({
+	workspace,
+	taken,
+	onPick,
+}: {
+	readonly workspace: WorkspaceId;
+	readonly taken: readonly SessionId[];
+	readonly onPick: (session: SessionId) => void;
+}) {
+	const { t } = useMessages(messages);
+	const places = useRolePlaces(workspace, ALL);
+	if (places.kind !== "ready") return <p className={styles.quiet}>{t("loading")}</p>;
+	const free = places.rows.filter(
+		(row) => row.kind === SessionWorkspace.name && !taken.some((one) => (one as string) === row.workspace),
+	);
+	return free.length === 0 ? (
+		<p className={styles.quiet}>{t("noSessions")}</p>
+	) : (
+		<RowList>
+			{free.map((row) => (
+				<ChoiceRow
+					Icon={undefined}
+					key={row.workspace}
+					name={row.name}
+					onChoose={() => onPick(row.workspace as unknown as SessionId)}
+				/>
+			))}
+		</RowList>
+	);
+}
+const ALL = {};

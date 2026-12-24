@@ -1,0 +1,424 @@
+// The Bots app. Left, everyone there: the coordinators and the projects' bots with what their sessions do. Right, the one
+// the address names: a project, a session in one, or a coordinator. On a phone, one of the two.
+import { Button, IconButton } from "@earendil-works/elanor-react";
+import {
+	idOf,
+	PI_WORKSPACE,
+	type SelectionRow,
+	type SessionId,
+	sessionOf,
+	type ThingId,
+	type ThingListRow,
+	type WorkspaceId,
+} from "@earendil-works/pi-roam/v1";
+import { Project } from "@earendil-works/pi-roam/v1/coding";
+import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
+import {
+	AppCannotShow,
+	type AppProps,
+	ArrowBackIcon,
+	ErrorLine,
+	ExpandLessIcon,
+	ExpandMoreIcon,
+	type RouteShape,
+	useAction,
+	useLinks,
+	useMakeIn,
+	useMessages,
+	useSelection,
+	useSheet,
+	useThing,
+	useThings,
+	useWorkspace,
+} from "@earendil-works/pi-roam/v1/web";
+import { type ReactNode, useState } from "react";
+import { BotKind, BotProjects, BotSessions, BotsApp, CoordinatorKind, type SpecialRole } from "../contract.ts";
+import { Avatar } from "./avatar.tsx";
+import { BotPage, CoordinatorPage, Taken } from "./bot.tsx";
+import { BOT_READ, COORDINATOR_READ, lookOf, summaryOf, useAllPaused } from "./data.ts";
+import { BotForm } from "./editor.tsx";
+import { lookFrom, randomLook } from "./look.ts";
+import { messages } from "./messages.ts";
+import { SessionLink, Waiting } from "./parts.tsx";
+import styles from "./view.module.css";
+import { useWaiting, WaitingSessions } from "./waiting.tsx";
+
+const TO_BOTS = { kind: "app", app: BotsApp } as const;
+const MAKES = ["makes"] as const;
+const INFO = ["info"] as const;
+const MAKES_NAME = ["makes", "info"] as const;
+const BOT_ROW = ["name", "profile", "paused", "roles"] as const;
+const COORDINATOR_ROW = ["profile", "paused", "sessions"] as const;
+
+/** What the app does with the focus: shows its bot, or gives the focused session a role. */
+export type BotsRoute = "bot" | "role";
+export const botsRoute: RouteShape<BotsRoute> = {
+	parse: (segments) =>
+		segments.length === 0
+			? { value: "bot", inner: [] }
+			: segments.length === 1 && segments[0] === "~role"
+				? { value: "role", inner: [] }
+				: undefined,
+	format: (value) => (value === "role" ? ["~role"] : []),
+};
+
+export function BotsAppView(props: AppProps<BotsRoute>) {
+	return (
+		<WaitingSessions>
+			<Shown {...props} />
+		</WaitingSessions>
+	);
+}
+
+function Shown({ path, focus, route }: AppProps<BotsRoute>) {
+	const { t } = useMessages(messages);
+	const links = useLinks();
+	const scope = path.find((row) => row.present);
+	const home = useWorkspace(scope === undefined ? PI_WORKSPACE : undefined, INFO);
+	const at = scope?.workspace ?? (home.kind === "ready" ? home.held.data.info.workspace : undefined);
+	const last = path.at(-1);
+	const project = path.findLast((row) => row.kind === Project.name);
+	const session = last?.kind === SessionWorkspace.name ? sessionOf(last.workspace) : undefined;
+	let shown: ReactNode = null;
+	if (focus?.kind === "thing") shown = <ThingShown focus={focus} />;
+	else if (focus !== null && focus.kind !== "workspace") shown = <AppCannotShow app={BotsApp} target={focus} />;
+	else if (project !== undefined)
+		shown = <ProjectShown asked={route.value === "role" ? session : undefined} project={project.workspace} />;
+	else if (session !== undefined) shown = <p>{t("noProject")}</p>;
+	if (at === undefined) return <Waiting hold={home as Exclude<typeof home, { kind: "ready" }>} />;
+	return (
+		<div className={styles.app} data-picked={shown === null ? undefined : ""}>
+			<nav aria-label={t("bots")} className={styles.side}>
+				<Coordinators at={at} current={focus?.kind === "thing" ? focus.thing : undefined} />
+				<h2 className={styles.sideTitle}>{t("projects")}</h2>
+				{scope?.kind === Project.name ? (
+					<ul className={styles.list}>
+						<ProjectRow current project={scope.workspace} projectName={scope.name} />
+					</ul>
+				) : (
+					<Projects at={at} current={project?.workspace} />
+				)}
+			</nav>
+			<main className={styles.main}>
+				{shown === null ? (
+					<p className={styles.quiet}>{t("pick")}</p>
+				) : (
+					<>
+						<a className={styles.back} href={links.href({ kind: "workspace", workspace: at }, TO_BOTS)}>
+							<ArrowBackIcon />
+							{t("allBots")}
+						</a>
+						{shown}
+					</>
+				)}
+			</main>
+		</div>
+	);
+}
+
+function ThingShown({ focus }: { readonly focus: { readonly workspace: WorkspaceId; readonly thing: ThingId } }) {
+	const { workspace, thing } = focus;
+	const things = useThings(workspace);
+	const row = things.kind === "ready" ? things.rows.find((one) => one.thing === thing) : undefined;
+	const coordinator = row && idOf(CoordinatorKind, row);
+	const bot = row && idOf(BotKind, row);
+	const hold = useThing(CoordinatorKind, workspace, coordinator, COORDINATOR_READ);
+	const botHold = useThing(BotKind, workspace, bot, BOT_READ);
+	if (things.kind !== "ready") return <Waiting hold={things} />;
+	if (bot !== undefined)
+		return botHold.kind === "ready" ? (
+			<BotPage held={botHold.held} key={bot} thing={bot} workspace={workspace} />
+		) : (
+			<Waiting hold={botHold} />
+		);
+	if (coordinator === undefined) return <AppCannotShow app={BotsApp} target={{ kind: "thing", workspace, thing }} />;
+	return hold.kind === "ready" ? (
+		<CoordinatorPage held={hold.held} key={coordinator} thing={coordinator} workspace={workspace} />
+	) : (
+		<Waiting hold={hold} />
+	);
+}
+
+/** The bot in effect in a project: the nearest one, its own unless a place above it has one. */
+function useBotIn(project: WorkspaceId) {
+	const things = useThings(project, { kind: BotKind });
+	const row = things.kind === "ready" ? things.rows.at(-1) : undefined;
+	return { things, thing: row && idOf(BotKind, row) };
+}
+
+function ProjectShown({ project, asked }: { readonly project: WorkspaceId; readonly asked: SessionId | undefined }) {
+	const { things, thing } = useBotIn(project);
+	const hold = useThing(BotKind, project, thing, BOT_READ);
+	if (things.kind !== "ready") return <Waiting hold={things} />;
+	if (thing === undefined) return <NoBot project={project} />;
+	return hold.kind === "ready" ? (
+		<BotPage asked={asked} held={hold.held} key={thing} thing={thing} workspace={project} />
+	) : (
+		<Waiting hold={hold} />
+	);
+}
+
+function NoBot({ project }: { readonly project: WorkspaceId }) {
+	const { t } = useMessages(messages);
+	const makeIn = useMakeIn();
+	const action = useAction();
+	const here = useWorkspace(project, MAKES_NAME);
+	const data = here.kind === "ready" ? here.held.data : undefined;
+	const name = data?.info.name;
+	return (
+		<div className={styles.part}>
+			<p>{t("noBot")}</p>
+			{name !== undefined && data?.makes.includes(BotKind.name) ? (
+				<Button
+					hierarchy="primary"
+					onClick={() =>
+						void action.run((ctx) => makeIn(project, BotKind, { name, input: { look: randomLook() } }, ctx))
+					}
+					pending={action.pending}
+				>
+					{t("makeBot")}
+				</Button>
+			) : null}
+			{action.error === undefined ? null : <ErrorLine text={action.error} />}
+		</div>
+	);
+}
+
+function Coordinators({ at, current }: { readonly at: WorkspaceId; readonly current: ThingId | undefined }) {
+	const { t } = useMessages(messages);
+	const links = useLinks();
+	const sheet = useSheet();
+	const makeIn = useMakeIn();
+	const action = useAction();
+	const things = useThings(at, { kind: CoordinatorKind });
+	const here = useWorkspace(at, MAKES);
+	const [first, setFirst] = useState(randomLook);
+	const may = here.kind === "ready" && here.held.data.makes.includes(CoordinatorKind.name);
+	return (
+		<>
+			<div className={styles.partHead}>
+				<h2 className={styles.sideTitle}>{t("coordinators")}</h2>
+				{may ? (
+					<Button
+						hierarchy="tertiary"
+						onClick={() => {
+							setFirst(randomLook());
+							sheet.open("new");
+						}}
+					>
+						{t("newCoordinator")}
+					</Button>
+				) : null}
+			</div>
+			{things.kind !== "ready" ? (
+				<Waiting hold={things} />
+			) : things.rows.length === 0 ? (
+				<p className={styles.quiet}>{t("coordinatorsLine")}</p>
+			) : (
+				<ul className={styles.list}>
+					{things.rows.map((row) => (
+						<CoordinatorRow at={at} current={row.thing === current} key={row.thing} row={row} />
+					))}
+				</ul>
+			)}
+			{sheet.isOpen("new") ? (
+				<BotForm
+					action={action}
+					first={{ name: "", role: "", soul: "", look: first }}
+					onClose={sheet.close}
+					onSave={async ({ name, ...input }) => {
+						const done = await action.run((ctx) => makeIn(at, CoordinatorKind, { name, input }, ctx));
+						if (done.kind !== "done") return;
+						sheet.close();
+						links.open({ kind: "thing", workspace: at, thing: done.value.thing }, TO_BOTS);
+					}}
+					title={t("newCoordinator")}
+				/>
+			) : null}
+		</>
+	);
+}
+
+function CoordinatorRow({
+	at,
+	row,
+	current,
+}: {
+	readonly at: WorkspaceId;
+	readonly row: Pick<ThingListRow, "thing" | "kind" | "name">;
+	readonly current: boolean;
+}) {
+	const { t } = useMessages(messages);
+	const links = useLinks();
+	const thing = idOf(CoordinatorKind, row);
+	const hold = useThing(CoordinatorKind, at, thing, COORDINATOR_ROW);
+	const allPaused = useAllPaused(at);
+	const data = hold.kind === "ready" ? hold.held.data : undefined;
+	const sessions = data?.sessions ?? [];
+	const state =
+		data === undefined
+			? t("loading")
+			: [
+					data.paused || allPaused ? t("paused") : undefined,
+					sessions.length === 0 ? t("noSessions") : t("countSessions", sessions.length),
+				]
+					.filter(Boolean)
+					.join(" · ");
+	return (
+		<Row
+			avatar={<Avatar look={data === undefined ? lookFrom(row.thing) : lookOf(row.thing, data.profile)} />}
+			current={current}
+			href={links.href({ kind: "thing", workspace: at, thing: row.thing }, TO_BOTS)}
+			name={row.name}
+			state={state}
+		>
+			{sessions.length === 0
+				? null
+				: sessions.map((session) => (
+						<li key={session}>
+							<Taken session={session} />
+						</li>
+					))}
+		</Row>
+	);
+}
+
+function Projects({ at, current }: { readonly at: WorkspaceId; readonly current: WorkspaceId | undefined }) {
+	const { t } = useMessages(messages);
+	const list = useSelection(BotProjects, { workspace: at });
+	const action = useAction();
+	if (list.kind !== "ready") return <Waiting hold={list} />;
+	return (
+		<>
+			{list.rows.length === 0 ? <p className={styles.quiet}>{t("noProjects")}</p> : null}
+			<ul className={styles.list}>
+				{list.rows.map(({ row, name }) => (
+					<ProjectRow current={row === current} key={row} project={row} projectName={name} />
+				))}
+			</ul>
+			{list.moreAfter ? (
+				<Button hierarchy="tertiary" onClick={() => void action.run(list.more)} pending={action.pending}>
+					{t("more")}
+				</Button>
+			) : null}
+		</>
+	);
+}
+
+/**
+ * A project's bot. Its look and what its sessions do come from its own holds, one of each a row: no shared list has
+ * them, and the project list comes in pages.
+ */
+function ProjectRow({
+	project,
+	projectName,
+	current,
+}: {
+	readonly project: WorkspaceId;
+	readonly projectName: string;
+	readonly current: boolean;
+}) {
+	const { t } = useMessages(messages);
+	const links = useLinks();
+	const { things, thing } = useBotIn(project);
+	const hold = useThing(BotKind, project, thing, BOT_ROW);
+	const waiting = useWaiting();
+	const list = useSelection(BotSessions, { workspace: project });
+	const allPaused = useAllPaused(project);
+	const data = hold.kind === "ready" ? hold.held.data : undefined;
+	const rows = list.kind === "ready" ? list.rows : [];
+	const roles = data?.roles ?? [];
+	const state = [
+		data?.name === undefined || data.name === projectName ? undefined : projectName,
+		data?.paused || allPaused ? t("paused") : undefined,
+		things.kind === "ready" && thing === undefined ? t("noBotShort") : undefined,
+		list.kind === "ready" ? summaryOf(rows, waiting, t) : t(list.kind === "loading" ? "loading" : "notHere"),
+	];
+	return (
+		<Row
+			avatar={
+				<Avatar
+					look={data === undefined ? lookFrom(thing ?? project) : lookOf(thing!, data.profile)}
+					working={rows.some((row) => row.attention === "working")}
+				/>
+			}
+			current={current}
+			href={links.href({ kind: "workspace", workspace: project }, TO_BOTS)}
+			name={data?.name ?? projectName}
+			state={state.filter(Boolean).join(" · ")}
+		>
+			{rows.length === 0 ? null : <Sessions roles={roles} rows={rows} />}
+		</Row>
+	);
+}
+
+const FEW = 8;
+
+function Sessions({
+	rows,
+	roles,
+}: {
+	readonly rows: readonly SelectionRow<WorkspaceId>[];
+	readonly roles: readonly SpecialRole[];
+}) {
+	const { t } = useMessages(messages);
+	const [all, setAll] = useState(false);
+	const roleOf = new Map(roles.map((role) => [role.session as string, role]));
+	const sorted = [...rows.filter(({ row }) => roleOf.has(row)), ...rows.filter(({ row }) => !roleOf.has(row))];
+	return (
+		<>
+			{(all ? sorted : sorted.slice(0, FEW)).map((row) => (
+				<li key={row.row}>
+					<SessionLink name={row.name} role={roleOf.get(row.row)} session={sessionOf(row.row)} status={row} />
+				</li>
+			))}
+			{sorted.length > FEW ? (
+				<li>
+					<Button hierarchy="tertiary" onClick={() => setAll(!all)}>
+						{t(all ? "less" : "more")}
+					</Button>
+				</li>
+			) : null}
+		</>
+	);
+}
+
+function Row({
+	avatar,
+	name,
+	state,
+	href,
+	current,
+	children,
+}: {
+	readonly avatar: ReactNode;
+	readonly name: string;
+	readonly state: string;
+	readonly href: string;
+	readonly current: boolean;
+	readonly children: ReactNode;
+}) {
+	const { t } = useMessages(messages);
+	const [open, setOpen] = useState(current);
+	return (
+		<li data-bot-row={name}>
+			<div className={styles.row} data-current={current ? "" : undefined}>
+				<a aria-current={current ? "page" : undefined} className={styles.bot} href={href}>
+					{avatar}
+					<span className={styles.words}>
+						<span className={styles.name}>{name}</span>
+						<span className={styles.quiet} data-bot-state="">
+							{state}
+						</span>
+					</span>
+				</a>
+				{children === null ? null : (
+					<IconButton aria-expanded={open} aria-label={t("showSessions", name)} onClick={() => setOpen(!open)}>
+						{open ? <ExpandLessIcon /> : <ExpandMoreIcon />}
+					</IconButton>
+				)}
+			</div>
+			{open && children !== null ? <ul className={styles.sessions}>{children}</ul> : null}
+		</li>
+	);
+}

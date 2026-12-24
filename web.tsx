@@ -1,0 +1,60 @@
+import { defineFacet, Translations } from "@earendil-works/pi-roam/v1";
+import { appView, GroupIcon, SmartToyIcon, thingPage } from "@earendil-works/pi-roam/v1/web";
+import { CodingRailActions, CodingRailSections } from "@earendil-works/pi-roam/v1/web/coding";
+import { BotKind, BotsApp, CoordinatorKind, messages, SettingsKind } from "./contract.ts";
+import { botsPlugin } from "./plugin.ts";
+import { BotsAppView, botsRoute } from "./view/app.tsx";
+import { BotPage, CoordinatorPage } from "./view/bot.tsx";
+import { BOT_READ, COORDINATOR_READ } from "./view/data.ts";
+import { messages as viewMessages } from "./view/messages.ts";
+import { BotsButton, RAIL_ACTIONS } from "./view/rail.tsx";
+import { MakeSettings, SETTINGS_READ, Settings } from "./view/settings.tsx";
+
+export default defineFacet((_host, self) => {
+	self.contribute(Translations, [...messages.translations, ...viewMessages.translations]);
+	appView(self, {
+		id: BotsApp,
+		title: viewMessages.message("bots"),
+		icon: SmartToyIcon,
+		component: BotsAppView,
+		route: botsRoute,
+	});
+	self.contribute(CodingRailSections, [
+		{ slot: "header", part: botsPlugin.id("open"), order: 3, component: BotsButton },
+	]);
+	self.contribute(CodingRailActions, RAIL_ACTIONS);
+	thingPage(self, BotKind, {
+		title: messages.message("bot"),
+		icon: SmartToyIcon,
+		views: [
+			{
+				id: botsPlugin.view("bot"),
+				title: messages.message("bot"),
+				area: "main",
+				component: BotPage,
+				read: BOT_READ,
+			},
+		],
+	});
+	thingPage(self, CoordinatorKind, {
+		title: messages.message("coordinator"),
+		icon: GroupIcon,
+		views: [
+			{
+				id: botsPlugin.view("coordinator"),
+				title: messages.message("coordinator"),
+				area: "main",
+				component: CoordinatorPage,
+				read: COORDINATOR_READ,
+			},
+		],
+	});
+	thingPage(self, SettingsKind, {
+		title: messages.message("settings"),
+		icon: SmartToyIcon,
+		views: [],
+		configuration: true,
+		make: { component: MakeSettings },
+		settings: { component: Settings, read: SETTINGS_READ },
+	});
+});

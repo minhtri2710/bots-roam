@@ -1,0 +1,287 @@
+import {
+	arr,
+	bool,
+	type Caller,
+	type Ctx,
+	callerKeyOf,
+	defineFacet,
+	epochNow,
+	type Host,
+	invalid,
+	obj,
+	type PiRoamPrincipal,
+	type Reference,
+	type Self,
+	type SessionId,
+	type Static,
+	type ThingId,
+	ThingPlace,
+	uuidv7,
+	type Watchable,
+	type WorkspaceId,
+} from "@earendil-works/pi-roam/v1";
+import {
+	ServerRuntime,
+	serveSelections,
+	Things,
+	thingServer,
+	WorkspaceKindOf,
+} from "@earendil-works/pi-roam/v1/server";
+import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
+import {
+	BotKind,
+	BotProjects,
+	BotSessions,
+	type By,
+	CoordinatorKind,
+	FIRST_SETTINGS,
+	type Look,
+	Memory,
+	MemoryChange,
+	type MemoryEdit,
+	Profile,
+	type RoleSet,
+	Settings,
+	SettingsKind,
+} from "./contract.ts";
+import { dreamGone, dreamMembers, serveDreams } from "./dream/server.ts";
+import { botsPlugin } from "./plugin.ts";
+import { isPreset } from "./presets.ts";
+import { changeMemory, type Kept, NO_MEMORY, undoMemory } from "./src/memory.ts";
+import { inspect, overview } from "./src/overview.ts";
+import { standingNow } from "./src/place.ts";
+import { serveProjectBots } from "./src/projects.ts";
+import { attachRoles } from "./src/roles.ts";
+import { BotsStore, serveStore } from "./src/store.ts";
+
+type Call = Ctx<PiRoamPrincipal>;
+
+const FIRST_LOOK: Look = { color: "#6366f1", shape: "round", expression: "curious", motion: "calm" };
+const Who = obj({ profile: Profile, paused: bool() });
+type Who = Static<typeof Who>;
+const NOBODY: Who = { profile: { rev: 0, edited: false, role: "", soul: "", look: FIRST_LOOK }, paused: false };
+const who = { version: 1, schema: Who, empty: NOBODY } as const;
+const memory = { version: 1, schema: obj({ memory: Memory, changes: arr(MemoryChange) }), empty: NO_MEMORY } as const;
+
+const BotWho = botsPlugin.thingValue(BotKind, "bot-who", who);
+const BotMemory = botsPlugin.thingValue(BotKind, "bot-memory", memory);
+const CoordinatorWho = botsPlugin.thingValue(CoordinatorKind, "coordinator-who", who);
+const CoordinatorMemory = botsPlugin.thingValue(CoordinatorKind, "coordinator-memory", memory);
+const SettingsValue = botsPlugin.thingValue(SettingsKind, "choices", {
+	version: 1,
+	schema: Settings,
+	empty: FIRST_SETTINGS,
+});
+
+const refused = (error: unknown) => invalid("args", `bots: ${(error as Error).message}`);
+/** A copy of a stored value: what is kept or answered may not outlive the live draft. */
+const plain = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
+/** Short: agents name entries by it, and every prompt carries it. */
+const shortId = () => uuidv7().replaceAll("-", "").slice(-10);
+const byOf = (caller: Caller): By => (caller.kind === "server" ? { kind: "plugin" } : caller);
+
+type Value<T> = { readonly value: Watchable<T>; update(fn: (now: T) => T, ctx: Call): Promise<null> };
+
+/** The members a project's bot and a coordinator share. */
+function shared(
+	self: Self<PiRoamPrincipal>,
+	thing: { id: string; caller: Caller },
+	stored: { who: Value<Who>; kept: Value<Kept> },
+) {
+	const things = self.get(Things, {});
+	const by = byOf(thing.caller);
+	const change = async <A>(move: (now: Kept) => { kept: Kept; answer: A }, ctx: Call) => {
+		let result: { kept: Kept; answer: A } | undefined;
+		await stored.kept.update((now) => {
+			try {
+				result = move(plain(now));
+			} catch (error) {
+				throw refused(error);
+			}
+			return result.kept;
+		}, ctx);
+		return { change: result!.answer, memory: result!.kept.memory };
+	};
+	return {
+		profile: () => self.derive([stored.who.value], ([{ profile }]) => profile),
+		paused: () => self.derive([stored.who.value], ([{ paused }]) => paused),
+		memory: () => self.derive([stored.kept.value], ([kept]) => kept.memory),
+		...dreamMembers(self, {
+			thing: thing.id,
+			by,
+			paused: () => stored.who.value.value.paused,
+		}),
+		editProfile: async ({ rev, name, ...fields }: Static<typeof import("./contract.ts").ProfileEdit>, ctx: Call) => {
+			let next = NOBODY.profile;
+			await stored.who.update((now) => {
+				if (now.profile.rev !== rev) throw refused(new Error("the bot changed since you read it: read it again"));
+				next = { ...plain(now.profile), ...fields, rev: rev + 1, edited: true };
+				return { ...now, profile: next };
+			}, ctx);
+			if (name !== undefined) await things.rename({ thing: thing.id as never, name }, ctx);
+			return next;
+		},
+		pause: ({ paused }: { paused: boolean }, ctx: Call) => stored.who.update((now) => ({ ...now, paused }), ctx),
+		changeMemory: (edit: MemoryEdit, ctx: Call) =>
+			change((now) => {
+				const made = { change: edit.id ?? uuidv7(), by, at: epochNow(), newId: shortId };
+				const { kept, change: answer } = changeMemory(now, edit, made);
+				return { kept, answer };
+			}, ctx),
+		memoryChanges: async () => stored.kept.value.value.changes,
+		undoMemory: ({ change: id }: { change: string }, ctx: Call) =>
+			change((now) => ({ kept: undoMemory(now, id), answer: id }), ctx),
+	};
+}
+
+type Server = Pick<Host<PiRoamPrincipal>, "root">;
+
+/** Where a thing lives: a caller may hold it from any place below. */
+const homeOf = (host: Server, thing: ThingId, ctx: Call): Promise<WorkspaceId> =>
+	host.root(async (root) => (await root.get(ThingPlace, { thing })).workspace.value, ctx);
+
+/** Where `session` is now, seen from the place of `thing`. */
+const standing = (host: Server, thing: ThingId, session: SessionId, ctx: Call) =>
+	host.root(async (root) => standingNow((await root.get(ThingPlace, { thing })).workspace.value, session, root), ctx);
+
+/** Refuses a session that isn't below the bot's place or that a person may not change; an agent speaks for its own only. */
+async function checkSession(
+	things: Pick<Reference<typeof Things>, "answerOf">,
+	{ host, thing, session, caller }: { host: Server; thing: ThingId; session: SessionId; caller: Caller },
+	ctx: Call,
+): Promise<void> {
+	if (caller.kind === "agent") {
+		if (caller.session === session) return;
+		throw refused(new Error("an agent changes the role of its own session only"));
+	}
+	const answer = await things.answerOf({ workspace: session, thing: session, callerKey: callerKeyOf(caller) }, ctx);
+	const kind = await host.root(
+		async (root) => (await root.get(WorkspaceKindOf, { workspace: session })).kind.value,
+		ctx,
+	);
+	if (kind !== SessionWorkspace.name || !answer || !(await standing(host, thing, session, ctx)).below)
+		throw refused(new Error("there is no such session here"));
+	if (!answer.ticks.includes("rename")) throw refused(new Error("you need to be Editor of the session"));
+}
+
+export default defineFacet((host) => {
+	serveStore(host);
+	serveSelections(host, [BotProjects, BotSessions]);
+	serveProjectBots(host);
+	serveDreams(host);
+	thingServer(host, BotKind, {
+		values: [BotWho, BotMemory],
+		implement: ({ thing, caller, self }) => {
+			const store = self.get(BotsStore, {});
+			const things = self.get(Things, {});
+			const stored = { who: BotWho.at(self, thing), kept: BotMemory.at(self, thing) };
+			const runtime = self.registry(ServerRuntime);
+			const roles = self.liveQuery(store.roles.ofBot, { bot: thing }, { first: 200 });
+			const counts = async (session: SessionId, ctx: Call) => {
+				const { below, nested } = await standing(runtime.value.host, thing, session, ctx);
+				return below && !nested;
+			};
+			return {
+				...shared(self, { id: thing, caller }, stored),
+				roles: () => self.follow(attachRoles(() => runtime.value.host, { bot: thing, caller, stored: roles })),
+				setRole: async ({ rev = 0, ...role }: Static<typeof RoleSet>, ctx) => {
+					// Its instruction reaches every session of the project: an agent misled by what it read must not write one.
+					if (caller.kind === "agent" && !isPreset(role))
+						throw refused(new Error("an agent takes a preset role as it is; a person writes any other"));
+					await checkSession(things, { host: runtime.value.host, thing, session: role.session, caller }, ctx);
+					if (!(await counts(role.session, ctx)))
+						throw refused(new Error("the session isn't in this bot's project"));
+					const away: SessionId[] = [];
+					for (const { session, name } of roles.value.rows)
+						if (name.toLowerCase() === role.name.toLowerCase() && !(await counts(session, ctx)))
+							away.push(session);
+					return store.setRole(
+						{ bot: thing, away, role: { ...role, rev, by: byOf(caller), at: epochNow() } },
+						ctx,
+					);
+				},
+				removeRole: ({ session }, ctx) => {
+					if (caller.kind === "agent" && caller.session !== session)
+						throw refused(new Error("an agent changes the role of its own session only"));
+					return store.removeRole({ bot: thing, session }, ctx);
+				},
+			};
+		},
+		making: async ({ thing, input }, ctx) => {
+			await BotWho.start(thing, { ...NOBODY, profile: { ...NOBODY.profile, ...input } }, ctx);
+		},
+		deleted: async (bot, ctx) => {
+			await (await ctx.get(BotsStore, {})).gone({ what: { bot } }, ctx);
+			await dreamGone(bot, ctx);
+		},
+		workspaceGone: async (workspace, ctx) => {
+			await (await ctx.get(BotsStore, {})).gone({ what: { workspace } }, ctx);
+		},
+	});
+	thingServer(host, CoordinatorKind, {
+		values: [CoordinatorWho, CoordinatorMemory],
+		implement: ({ thing, caller, self }) => {
+			const store = self.get(BotsStore, {});
+			const things = self.get(Things, {});
+			const stored = { who: CoordinatorWho.at(self, thing), kept: CoordinatorMemory.at(self, thing) };
+			const members = shared(self, { id: thing, caller }, stored);
+			const runtime = self.registry(ServerRuntime);
+			const reader = () => {
+				if (caller.kind !== "agent" || !taken.value.rows.some(({ session }) => session === caller.session))
+					throw refused(new Error("only a session that took this coordinator on may do this"));
+				return caller.session;
+			};
+			const taken = self.liveQuery(store.sessions.ofCoordinator, { coordinator: thing }, { first: 200 });
+			return {
+				...members,
+				sessions: () => self.derive([taken], ([{ rows }]) => rows.map(({ session }) => session)),
+				changeMemory: (edit, ctx) => {
+					if (caller.kind === "agent") reader();
+					return members.changeMemory(edit, ctx);
+				},
+				takeOn: async ({ session }, ctx) => {
+					await checkSession(things, { host: runtime.value.host, thing, session, caller }, ctx);
+					return store.takeOn({ coordinator: thing, session }, ctx);
+				},
+				letGo: ({ session }, ctx) => store.letGo({ coordinator: thing, session }, ctx),
+				overview: async (_args, ctx) =>
+					overview(runtime.value.host, await homeOf(runtime.value.host, thing, ctx), reader(), ctx),
+				inspect: async ({ project }, ctx) =>
+					inspect(
+						runtime.value.host,
+						await homeOf(runtime.value.host, thing, ctx),
+						{ project, reader: reader() },
+						ctx,
+					),
+			};
+		},
+		making: async ({ thing, input }, ctx) => {
+			await CoordinatorWho.start(thing, { ...NOBODY, profile: { ...NOBODY.profile, ...input } }, ctx);
+		},
+		deleted: async (coordinator, ctx) => {
+			await (await ctx.get(BotsStore, {})).gone({ what: { coordinator } }, ctx);
+			await dreamGone(coordinator, ctx);
+		},
+	});
+	thingServer(host, SettingsKind, {
+		values: [SettingsValue],
+		implement: ({ thing, self }) => {
+			const stored = SettingsValue.at(self, thing);
+			return {
+				settings: () => stored.value,
+				set: (next, ctx) =>
+					stored.update(
+						(now) => ({
+							paused: next.paused ?? now.paused,
+							dream: { ...now.dream, ...next.dream },
+							archive: { ...now.archive, ...next.archive },
+						}),
+						ctx,
+					),
+			};
+		},
+		making: async ({ thing, input }, ctx) => {
+			await SettingsValue.start(thing, input.settings ?? FIRST_SETTINGS, ctx);
+		},
+	});
+});

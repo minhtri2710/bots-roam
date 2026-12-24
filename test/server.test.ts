@@ -1,0 +1,267 @@
+// The kinds on a real test server, through a restart.
+import assert from "node:assert/strict";
+import { mkdir } from "node:fs/promises";
+import { join } from "node:path";
+import { after, before, it } from "node:test";
+import { fileURLToPath } from "node:url";
+import {
+	type Ctx,
+	BACKGROUND_CONTEXT as context,
+	type FolderPath,
+	idOf,
+	type PiRoamPrincipal,
+	type SessionId,
+	sessionOf,
+	ThingsList,
+	until,
+	Workspace,
+	type WorkspaceId,
+	withTicks,
+} from "@earendil-works/pi-roam/v1";
+import { Project } from "@earendil-works/pi-roam/v1/coding";
+import { ThisDevice } from "@earendil-works/pi-roam/v1/environments";
+import { makeThing, makeWorkspace, OneThing, Things } from "@earendil-works/pi-roam/v1/server";
+import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
+import {
+	owner as machineOwner,
+	type PagePerson,
+	person,
+	type TestServer,
+	testServer,
+	within,
+} from "@earendil-works/pi-roam/v1/testing";
+import { type BotId, BotKind, CoordinatorKind, FIRST_SETTINGS, SettingsKind } from "../contract.ts";
+
+type Call = Ctx<PiRoamPrincipal>;
+const ROOT = fileURLToPath(new URL("../", import.meta.url));
+const ROLE = {
+	name: "Reviewer",
+	icon: "shield",
+	color: "#6366f1",
+	instruction: "Ask Reviewer first.",
+	prompt: "You review.",
+} as const;
+
+let t: TestServer;
+let owner: PagePerson;
+let pi: WorkspaceId;
+let project: WorkspaceId;
+let session: SessionId;
+let other: SessionId;
+
+const asOwner = async <A>(act: (ctx: Call) => Promise<A>): Promise<A> =>
+	(await t.client(owner, context)).root(act, context);
+
+before(async () => {
+	t = await testServer({ plugins: [ROOT] }, context);
+	owner = await machineOwner(t, context);
+	const folder = join(t.home, "app");
+	await mkdir(folder);
+	const by = { kind: "person", person: owner.person } as const;
+	await t.host.root(async (ctx) => {
+		const things = await ctx.get(Things, {});
+		pi = await things.pi({}, ctx);
+		const machine = await until((await ctx.get(OneThing, { kind: ThisDevice.name })).thing, (id) => id !== "", ctx);
+		const input = { machine, folder: folder as FolderPath } as never;
+		project = (await makeWorkspace(things, Project, { workspace: pi, name: "App", input, by }, ctx)).workspace;
+		const make = async (workspace: WorkspaceId, name: string) =>
+			sessionOf((await makeWorkspace(things, SessionWorkspace, { workspace, name, input: {}, by }, ctx)).workspace);
+		session = await make(project, "One");
+		other = await make(project, "Two");
+	}, context);
+});
+after(() => t?.close(context));
+
+async function rowsOf(ctx: Call) {
+	const things = await ctx.get(ThingsList, { workspace: project, kind: BotKind.name, from: "" });
+	return (await until(things.list, ({ rows }) => rows.length > 0, within("the bot", ctx))).rows;
+}
+
+async function botOf(ctx: Call) {
+	const [row] = await rowsOf(ctx);
+	const thing: BotId = idOf(BotKind, row!)!;
+	return ctx.get(BotKind.contract, { workspace: project, thing });
+}
+
+it("makes a project's bot, which a person edits at the revision they read", () =>
+	asOwner(async (ctx) => {
+		const edit = withTicks(await botOf(ctx), "edit")!;
+		assert.equal(edit.name.value, "App");
+		assert.equal(edit.profile.value.edited, false);
+		await edit.editProfile({ rev: 0, name: "Ada", role: "Keeper of App", soul: "Terse." }, ctx);
+		await until(edit.name, (name) => name === "Ada", within("the name", ctx));
+		await until(edit.profile, ({ role, edited }) => role === "Keeper of App" && edited, within("the role", ctx));
+		await assert.rejects(edit.editProfile({ rev: 0, soul: "Chatty." }, ctx), /read it again/);
+		await edit.pause({ paused: true }, ctx);
+		await until(edit.paused, (paused) => paused, within("the pause", ctx));
+	}));
+
+it("keeps a memory people change and undo", () =>
+	asOwner(async (ctx) => {
+		const edit = withTicks(await botOf(ctx), "edit")!;
+		const add = [{ section: "facts", text: "Tests need Node 26.", confidence: "high" }] as const;
+		const { change, memory } = await edit.changeMemory({ add: [...add] }, ctx);
+		assert.deepEqual(memory.entries[0]!.by, { kind: "person", person: owner.person });
+		await until(edit.memory, ({ entries }) => entries.length === 1, within("the entry", ctx));
+		await edit.changeMemory({ remove: memory.entries.map(({ id, rev }) => ({ id, rev })) }, ctx);
+		const [last] = await edit.memoryChanges({}, ctx);
+		await edit.undoMemory({ change: last!.id }, ctx);
+		await until(edit.memory, ({ entries }) => entries.length === 1, within("the entry again", ctx));
+		assert.notEqual(change, last!.id);
+	}));
+
+it("gives a session a role whose name is its alone in the project", () =>
+	asOwner(async (ctx) => {
+		const edit = withTicks(await botOf(ctx), "edit")!;
+		const role = await edit.setRole({ session, ...ROLE }, ctx);
+		await until(edit.roles, (roles) => roles.length === 1, within("the role", ctx));
+		await assert.rejects(edit.setRole({ session: other, ...ROLE, name: "reviewer" }, ctx), /Reviewer already/);
+		await assert.rejects(edit.setRole({ session, ...ROLE }, ctx), /changed since/);
+		await edit.setRole({ session, rev: role.rev, ...ROLE, name: "Critic" }, ctx);
+		await until(edit.roles, ([one]) => one?.name === "Critic", within("the new name", ctx));
+		await assert.rejects(edit.setRole({ session: project as never, ...ROLE }, ctx), /no such session/);
+		await assert.rejects(edit.setRole({ session: pi as never, ...ROLE }, ctx), /no such session/);
+	}));
+
+it("lets a session take on one coordinator at a time", async () => {
+	const by = { kind: "person", person: owner.person } as const;
+	const make = (name: string) =>
+		t.host.root(
+			async (ctx) =>
+				(await makeThing(await ctx.get(Things, {}), CoordinatorKind, { workspace: pi, name, input: {}, by }, ctx))
+					.thing,
+			context,
+		);
+	const [ann, bob] = [await make("Ann"), await make("Bob")];
+	await asOwner(async (ctx) => {
+		const held = async (thing: typeof ann) =>
+			withTicks(await ctx.get(CoordinatorKind.contract, { workspace: pi, thing }), "edit")!;
+		const [first, second] = [await held(ann), await held(bob)];
+		await first.takeOn({ session }, ctx);
+		await until(first.sessions, (sessions) => sessions.join() === session, within("Ann's", ctx));
+		await second.takeOn({ session }, ctx);
+		await until(second.sessions, (sessions) => sessions.join() === session, within("Bob's", ctx));
+		await until(first.sessions, (sessions) => sessions.length === 0, within("Ann let go", ctx));
+	});
+});
+
+it("lets a Viewer read a bot, not change it, and nobody outside see it", async () => {
+	const viewer = await person(t, { name: "Vic", in: [project], role: "viewer" }, context);
+	const outsider = await person(t, { name: "Olaf" }, context);
+	const as = async <A>(who: PagePerson, act: (ctx: Call) => Promise<A>) =>
+		(await t.client(who, context)).root(act, context);
+	await as(viewer, async (ctx) => {
+		const ref = await botOf(ctx);
+		assert.equal(withTicks(ref, "edit"), undefined);
+		assert.equal(withTicks(ref, "work"), undefined);
+		assert.equal(withTicks(ref, "read")!.memory.value.entries.length, 1);
+	});
+	const thing = await asOwner(async (ctx) => idOf(BotKind, (await rowsOf(ctx))[0]!)!);
+	await assert.rejects(as(outsider, (ctx) => ctx.get(BotKind.contract, { workspace: project, thing })));
+});
+
+it("tells a person of a role only when they see its session", async () => {
+	const viewer = await person(t, { name: "Val", in: [project], role: "viewer" }, context);
+	const share = (on: boolean) =>
+		asOwner(async (ctx) =>
+			withTicks(await ctx.get(Workspace, { workspace: other as never }), "share")!.setPrivate(
+				{ private: on } as never,
+				ctx,
+			),
+		);
+	await asOwner(async (ctx) => withTicks(await botOf(ctx), "edit")!.setRole({ session: other, ...ROLE }, ctx));
+	const page = await t.client(viewer, context);
+	const seen = (count: number) =>
+		page.root(async (ctx) => {
+			const { roles } = withTicks(await botOf(ctx), "read")!;
+			await until(roles, ({ length }) => length === count, within(`${count} roles`, ctx));
+		}, context);
+	await seen(2);
+	await share(true);
+	await seen(1);
+	await asOwner(async (ctx) => {
+		const edit = withTicks(await botOf(ctx), "edit")!;
+		assert.equal((await until(edit.roles, () => true, ctx)).length, 2, "the owner sees it");
+		await edit.removeRole({ session: other }, ctx);
+	});
+	await share(false);
+});
+
+it("forgets the role of a session that is removed", () =>
+	asOwner(async (ctx) => {
+		const edit = withTicks(await botOf(ctx), "edit")!;
+		await edit.setRole({ session: other, ...ROLE }, ctx);
+		await until(edit.roles, (roles) => roles.length === 2, within("both roles", ctx));
+		const place = withTicks(await ctx.get(Workspace, { workspace: project }), "move")!;
+		await place.removeWorkspace({ workspace: other }, ctx);
+		await until(edit.roles, (roles) => roles.length === 1, within("the role gone", ctx));
+	}));
+
+it("starts with everything off, and keeps it all through a restart", async () => {
+	t = await t.restart(context);
+	await asOwner(async (ctx) => {
+		const read = withTicks(await botOf(ctx), "read")!;
+		await until(read.profile, ({ soul }) => soul === "Terse.", within("the soul", ctx));
+		await until(read.memory, ({ entries }) => entries.length === 1, within("the memory", ctx));
+		await until(read.roles, ([one]) => one?.name === "Critic", within("the role", ctx));
+	});
+	await t.host.root(async (ctx) => {
+		const { thing } = await ctx.get(OneThing, { kind: SettingsKind.name });
+		const id = (await until(thing, (one) => one !== "", within("the settings", ctx))) as never;
+		const { settings } = withTicks(await ctx.get(SettingsKind.contract, { workspace: pi, thing: id }), "read")!;
+		assert.deepEqual(settings.value, FIRST_SETTINGS);
+	}, context);
+	assert.deepEqual(t.errors, []);
+});
+
+it("changes only the settings' fields it is given", async () => {
+	const id = await t.host.root(async (ctx) => {
+		const { thing } = await ctx.get(OneThing, { kind: SettingsKind.name });
+		return (await until(thing, (one) => one !== "", within("the settings", ctx))) as never;
+	}, context);
+	await asOwner(async (ctx) => {
+		const edit = withTicks(await ctx.get(SettingsKind.contract, { workspace: pi, thing: id }), "edit")!;
+		const model = { provider: "p" as never, model: "m" as never, thinking: "off" } as const;
+		await Promise.all([
+			edit.set({ dream: { everyHours: 6 } }, ctx),
+			edit.set({ dream: { model } }, ctx),
+			edit.set({ archive: { idleHours: 24 } }, ctx),
+			edit.set({ paused: true }, ctx),
+		]);
+		const { dream, archive } = FIRST_SETTINGS;
+		const changed = {
+			paused: true,
+			dream: { ...dream, everyHours: 6, model },
+			archive: { ...archive, idleHours: 24 },
+		};
+		await until(edit.settings, ({ paused }) => paused, within("the settings", ctx));
+		assert.deepEqual(edit.settings.value, changed);
+		await edit.set({ dream: { model: null } }, ctx);
+		await until(edit.settings, ({ dream: now }) => now.model === null, within("no model", ctx));
+		assert.deepEqual(edit.settings.value, { ...changed, dream: { ...changed.dream, model: null } });
+		await edit.set(FIRST_SETTINGS, ctx);
+	});
+});
+
+it("doesn't make a bot again that a person deleted", async () => {
+	await asOwner(async (ctx) => {
+		const [row] = await rowsOf(ctx);
+		const place = withTicks(await ctx.get(Workspace, { workspace: project }), "move")!;
+		await place.removeThing({ thing: row!.thing }, ctx);
+	});
+	t = await t.restart(context);
+	const by = { kind: "person", person: owner.person } as const;
+	const next = await t.host.root(async (ctx) => {
+		const things = await ctx.get(Things, {});
+		const machine = await until((await ctx.get(OneThing, { kind: ThisDevice.name })).thing, (id) => id !== "", ctx);
+		const input = { machine, folder: join(t.home, "app") as FolderPath } as never;
+		return (await makeWorkspace(things, Project, { workspace: pi, name: "Next", input, by }, ctx)).workspace;
+	}, context);
+	await asOwner(async (ctx) => {
+		// The next project's bot is there: the plugin went through all projects.
+		const { list } = await ctx.get(ThingsList, { workspace: next, kind: BotKind.name, from: "" });
+		await until(list, ({ rows }) => rows.length === 1, within("the next bot", ctx));
+		const own = await ctx.get(ThingsList, { workspace: project, kind: BotKind.name, from: "" });
+		assert.equal((await until(own.list, () => true, ctx)).rows.length, 0);
+	});
+});

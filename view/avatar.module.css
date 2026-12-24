@@ -1,0 +1,36 @@
+.avatar {
+	display: block;
+	flex: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+	.avatar[data-motion="playful"] {
+		animation: sway 4s ease-in-out infinite;
+	}
+
+	.avatar[data-working]:not([data-motion="still"]) {
+		animation: bob 1s ease-in-out infinite alternate;
+	}
+}
+
+@keyframes sway {
+	0%,
+	80%,
+	100% {
+		rotate: 0deg;
+	}
+
+	86% {
+		rotate: -8deg;
+	}
+
+	93% {
+		rotate: 8deg;
+	}
+}
+
+@keyframes bob {
+	to {
+		translate: 0 -2px;
+	}
+}

@@ -1,0 +1,85 @@
+import assert from "node:assert/strict";
+import { it } from "node:test";
+import { epochNow } from "@earendil-works/pi-roam/v1";
+import { CHANGES_KEPT, CHANGES_SIZE, MEMORY_MAX, type MemoryEdit } from "../contract.ts";
+import { changeMemory, type Kept, NO_MEMORY, undoMemory } from "../src/memory.ts";
+
+let ids = 0;
+const edit = (kept: Kept, change: string, what: MemoryEdit) =>
+	changeMemory(kept, what, { change, by: { kind: "plugin" }, at: epochNow(), newId: () => `e${++ids}` }).kept;
+const fact = (text: string) => ({ section: "facts", text, confidence: "high" }) as const;
+const texts = (kept: Kept) => kept.memory.entries.map(({ text }) => text);
+
+it("adds, updates and removes entries at the revision read", () => {
+	const one = edit(NO_MEMORY, "a", { add: [fact("one"), fact("two")] });
+	const [first, second] = one.memory.entries;
+	const two = edit(one, "b", { update: [{ ...first!, text: "uno" }], remove: [second!] });
+	assert.deepEqual(texts(two), ["uno"]);
+	assert.throws(() => edit(two, "c", { update: [{ ...first!, text: "ein" }] }), /changed since you read it/);
+	assert.throws(() => edit(two, "c", { remove: [second!] }), /there is no entry/);
+});
+
+it("keeps an entry's author until its text changes", () => {
+	const person = { kind: "person", person: "ann" as never } as const;
+	const agent = { kind: "agent", session: "s" as never } as const;
+	const by = (kept: Kept, author: typeof person | typeof agent, what: MemoryEdit) =>
+		changeMemory(kept, what, { change: `by${++ids}`, by: author, at: epochNow(), newId: () => `e${++ids}` }).kept;
+	let kept = by(NO_MEMORY, person, { add: [fact("one")] });
+	const update = (fields: object) => {
+		const { id, rev } = kept.memory.entries[0]!;
+		kept = by(kept, agent, { update: [{ id, rev, ...fields }] });
+		return kept.memory.entries[0]!.by;
+	};
+	assert.deepEqual(update({}), person, "confirmed");
+	assert.deepEqual(update({ text: "one", section: "lessons", confidence: "low" }), person, "the same text");
+	assert.deepEqual(kept.changes[0]!.by, agent, "the change is the agent's");
+	assert.deepEqual(update({ text: "two" }), agent);
+});
+
+it("makes a change with the same id once", () => {
+	const one = edit(NO_MEMORY, "a", { add: [fact("one")] });
+	assert.equal(edit(one, "a", { add: [fact("one")] }), one);
+});
+
+it("undoes a change, and leaves what changed since", () => {
+	const one = edit(NO_MEMORY, "a", { add: [fact("one"), fact("two")] });
+	const [first, second] = one.memory.entries;
+	const two = edit(one, "b", { update: [{ ...first!, text: "uno" }], remove: [second!], add: [fact("three")] });
+	assert.deepEqual(texts(undoMemory(two, "b")).sort(), ["one", "two"]);
+	const three = edit(two, "c", { update: [{ ...two.memory.entries[0]!, text: "ein" }] });
+	const undone = undoMemory(three, "b");
+	assert.deepEqual(texts(undone).sort(), ["ein", "two"]);
+	assert.throws(() => undoMemory(undone, "b"), /undone already/);
+});
+
+it("refuses to grow past the limit, not to shrink", () => {
+	const full = Array.from({ length: MEMORY_MAX / 2_000 }, () => fact("x".repeat(2_000)));
+	const kept = edit(NO_MEMORY, "a", { add: full });
+	assert.throws(() => edit(kept, "b", { add: [fact("more")] }), /remove or shorten/);
+	assert.equal(edit(kept, "b", { remove: [kept.memory.entries[0]!] }).memory.entries.length, full.length - 1);
+});
+
+it("keeps the newest changes that fit, by number and by size", () => {
+	const full = Array.from({ length: MEMORY_MAX / 1_000 }, () => fact("x".repeat(1_000)));
+	let large = edit(NO_MEMORY, "first", { add: full });
+	for (let at = 0; at < 30; at++)
+		large = edit(large, `c${at}`, { update: large.memory.entries.map(({ id, rev }) => ({ id, rev })) });
+	assert.ok(JSON.stringify(large.changes).length <= CHANGES_SIZE + 100);
+	assert.deepEqual(
+		large.changes.slice(0, 2).map(({ id }) => id),
+		["c29", "c28"],
+	);
+	assert.equal(undoMemory(large, "c29").memory.entries.length, full.length);
+
+	let small = NO_MEMORY;
+	for (let at = 0; at < 60; at++) small = edit(small, `s${at}`, { add: [fact("y")] });
+	assert.equal(small.changes.length, CHANGES_KEPT);
+
+	const tiny = Array.from({ length: 3_000 }, () => fact("z"));
+	const huge = edit(small, "huge", { add: tiny });
+	assert.deepEqual(
+		huge.changes.map(({ id }) => id),
+		["huge"],
+		"the newest stays, however large",
+	);
+});

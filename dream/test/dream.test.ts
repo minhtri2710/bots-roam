@@ -1,0 +1,588 @@
+// Dream Mode and the archiving on a real server with real session workers and the test model, through stops and restarts.
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { mkdir } from "node:fs/promises";
+import { join } from "node:path";
+import { after, before, it } from "node:test";
+import { setTimeout as sleep } from "node:timers/promises";
+import { fileURLToPath } from "node:url";
+import {
+	type Ctx,
+	BACKGROUND_CONTEXT as context,
+	type FolderPath,
+	idOf,
+	type PiRoamPrincipal,
+	type SessionId,
+	sessionOf,
+	type ThingId,
+	ThingsList,
+	until,
+	uuidv7,
+	Workspace,
+	type WorkspaceId,
+	withTicks,
+} from "@earendil-works/pi-roam/v1";
+import { Project } from "@earendil-works/pi-roam/v1/coding";
+import { ThisDevice } from "@earendil-works/pi-roam/v1/environments";
+import { makeThing, makeWorkspace, OneThing, Things } from "@earendil-works/pi-roam/v1/server";
+import { AgentConversation, AgentKind, SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
+import { SshHost } from "@earendil-works/pi-roam/v1/ssh";
+import {
+	callAnswer,
+	ids,
+	owner as machineOwner,
+	type PagePerson,
+	TEST_MODEL_PROVIDER,
+	type TestServer,
+	testModelProvider,
+	testServer,
+	within,
+} from "@earendil-works/pi-roam/v1/testing";
+import type { ConversationView } from "@earendil-works/pi-roam/v1/web";
+import {
+	type BotId,
+	BotKind,
+	CoordinatorKind,
+	type DreamRun,
+	FIRST_SETTINGS,
+	type Settings,
+	SettingsKind,
+} from "../../contract.ts";
+import { archiveIdle } from "../archive.ts";
+import { startDue } from "../dream.ts";
+import { rowNow } from "../places.ts";
+import { DreamStore } from "../store.ts";
+
+type Call = Ctx<PiRoamPrincipal>;
+const ROOT = fileURLToPath(new URL("../../", import.meta.url));
+const HOUR = 3_600_000;
+const FACT = { section: "facts", text: "The tests need a database.", confidence: "high" } as const;
+const ANSWER = JSON.stringify({ add: [FACT], note: "Learned about the tests." });
+const ROLE = { name: "Reviewer", icon: "shield", color: "#6366f1", instruction: "Ask it.", prompt: "" } as const;
+
+let t: TestServer;
+let owner: PagePerson;
+let pi: WorkspaceId;
+let provider: Awaited<ReturnType<typeof testModelProvider>>;
+let made = 0;
+
+const asServer = <A>(act: (ctx: Call) => Promise<A>): Promise<A> => t.host.root(act, context);
+const asOwner = async <A>(act: (ctx: Call) => Promise<A>): Promise<A> =>
+	(await t.client(owner, context)).root(act, context);
+const by = () => ({ kind: "person", person: owner.person }) as const;
+
+before(async () => {
+	t = await testServer({ plugins: [ROOT, TEST_MODEL_PROVIDER] }, context);
+	owner = await machineOwner(t, context);
+	pi = await asServer(async (ctx) => (await ctx.get(Things, {})).pi({}, ctx));
+	provider = await testModelProvider(t, { workspace: pi, by: owner, script: [ANSWER] }, context);
+});
+after(() => t?.close(context));
+
+async function newProject(): Promise<WorkspaceId> {
+	const name = `App ${++made}`;
+	const folder = join(t.home, `app-${made}`);
+	await mkdir(folder);
+	return asServer(async (ctx) => {
+		const machine = await until((await ctx.get(OneThing, { kind: ThisDevice.name })).thing, (id) => id !== "", ctx);
+		const input = { machine, folder: folder as FolderPath } as never;
+		return (await makeWorkspace(await ctx.get(Things, {}), Project, { workspace: pi, name, input, by: by() }, ctx))
+			.workspace;
+	});
+}
+
+const newSession = (workspace: WorkspaceId, name: string, from = provider): Promise<SessionId> =>
+	asServer(async (ctx) => {
+		const input = { model: { provider: from, model: ids.model("faux-1"), thinking: "off" } } as const;
+		const args = { workspace, name, input, by: by() };
+		return sessionOf((await makeWorkspace(await ctx.get(Things, {}), SessionWorkspace, args, ctx)).workspace);
+	});
+
+/** Sends `text` to a session's main agent and waits until its conversation holds `answer` and rests. */
+async function say(session: SessionId, text: string, answer = "Learned about the tests.", rests = true): Promise<void> {
+	await asOwner(async (ctx) => {
+		const things = await ctx.get(ThingsList, { workspace: session, kind: AgentKind.name, from: "" });
+		const [row] = (await until(things.list, ({ rows }) => rows.length > 0, within("the agent", ctx))).rows;
+		const { main } = await ctx.get(AgentKind.contract, { workspace: session, thing: idOf(AgentKind, row!)! });
+		const conversation = (await until(main, (key) => key !== null, within("the conversation", ctx)))!;
+		const held = await ctx.get(AgentConversation, { session, conversation });
+		const parts = { parts: [text], whenBusy: "steer" as const, requestId: uuidv7() };
+		await withTicks(held, "send")!.submit(parts, ctx);
+		const holds = (now: unknown) => {
+			const said = JSON.stringify((now as ConversationView | null)?.entries ?? []);
+			return said.includes(text) && said.slice(said.lastIndexOf(text)).includes(answer);
+		};
+		await until(withTicks(held, "read")!.view, holds, within(`the answer to ${text}`, ctx));
+	});
+	if (rests) await rested(session);
+}
+
+async function rested(session: SessionId): Promise<void> {
+	for (let tries = 0; tries < 200; tries++) {
+		const row = await asServer((ctx) => rowNow(session, ctx));
+		if (row?.summary?.run === "idle" && row.summary.busy === 0 && row.summary.answeredAt > 0) return;
+		await sleep(50);
+	}
+	assert.fail("the session never rested");
+}
+
+async function botIn(workspace: WorkspaceId, ctx: Call) {
+	const things = await ctx.get(ThingsList, { workspace, kind: BotKind.name, from: "" });
+	const [row] = (await until(things.list, ({ rows }) => rows.length > 0, within("the bot", ctx))).rows;
+	const thing: BotId = idOf(BotKind, row!)!;
+	return {
+		thing: thing as unknown as ThingId,
+		bot: withTicks(await ctx.get(BotKind.contract, { workspace, thing }), "edit")!,
+	};
+}
+
+const setSettings = (settings: Partial<Settings>) =>
+	asServer(async (ctx) => {
+		const { thing } = await ctx.get(OneThing, { kind: SettingsKind.name });
+		const id = (await until(thing, (one) => one !== "", within("the settings", ctx))) as never;
+		await withTicks(await ctx.get(SettingsKind.contract, { workspace: pi, thing: id }), "edit")!.set(settings, ctx);
+	});
+
+/** The bot's runs and memory once `count` runs ended and none is open. */
+const settled = (workspace: WorkspaceId, count: number) =>
+	asOwner(async (ctx) => {
+		const { bot } = await botIn(workspace, ctx);
+		const { runs } = await until(
+			bot.dreams,
+			(now) => now.open === null && now.runs.length >= count,
+			within(`${count} runs`, ctx),
+		);
+		assert.equal(runs.length, count);
+		const changes = await bot.memoryChanges({}, ctx);
+		const { entries } = await until(bot.memory, () => true, ctx);
+		return { runs: runs as readonly DreamRun[], entries, changes };
+	});
+
+const dreamNow = (workspace: WorkspaceId) => asOwner(async (ctx) => (await botIn(workspace, ctx)).bot.dreamNow(ctx));
+const archived = async (session: SessionId) => (await asServer((ctx) => rowNow(session, ctx))) === undefined;
+const sweep = (now: number) => asServer((ctx) => archiveIdle(now, new Map(), ctx));
+
+it("dreams on demand: the memory changes under the run's id, and a person undoes it", async () => {
+	const app = await newProject();
+	const session = await newSession(app, "One");
+	await say(session, "Remember the database.");
+	await dreamNow(app);
+	const { runs, entries, changes } = await settled(app, 1);
+	assert.equal(runs[0]!.error, "");
+	assert.deepEqual(runs[0]!.sessions, [session]);
+	assert.deepEqual(runs[0]!.by, { kind: "person", person: owner.person });
+	assert.ok(runs[0]!.tokens > 0);
+	assert.deepEqual(
+		entries.map(({ text, by: who }) => [text, who]),
+		[[FACT.text, { kind: "plugin" }]],
+	);
+	assert.deepEqual([changes[0]!.id, changes[0]!.note], [runs[0]!.id, "Learned about the tests."]);
+	await asOwner(async (ctx) => {
+		const { bot } = await botIn(app, ctx);
+		await bot.undoMemory({ change: runs[0]!.id }, ctx);
+		await until(bot.memory, ({ entries: left }) => left.length === 0, within("the undo", ctx));
+	});
+
+	await dreamNow(app);
+	const second = await settled(app, 2);
+	assert.deepEqual([second.runs[0]!.sessions, second.runs[0]!.tokens], [[], 0], "nothing is read twice");
+});
+
+it("dreams on schedule only where it is on, due, and not paused", async () => {
+	const app = await newProject();
+	const session = await newSession(app, "One");
+	await say(session, "Remember the database.");
+	const startAt = (now: number) => asServer((ctx) => startDue(now, ctx));
+	const isOpen = () =>
+		asServer(async (ctx) => {
+			const { thing } = await botIn(app, ctx);
+			const row = (await (await ctx.get(DreamStore, {})).rows.of.page({ thing }, 1, ctx)).items[0];
+			return row !== undefined;
+		});
+	await startAt(Date.now());
+	assert.equal(await isOpen(), false, "off by default");
+
+	const pause = (paused: boolean) => asOwner(async (ctx) => (await botIn(app, ctx)).bot.pause({ paused }, ctx));
+	await pause(true);
+	await setSettings({ dream: { ...FIRST_SETTINGS.dream, on: true } });
+	await startAt(Date.now());
+	assert.equal(await isOpen(), false, "never a paused bot");
+	await assert.rejects(dreamNow(app), /paused/);
+	await pause(false);
+	await setSettings({ paused: true });
+	await startAt(Date.now());
+	assert.equal(await isOpen(), false, "never where all are paused");
+	await assert.rejects(dreamNow(app), /paused/);
+	await asOwner(async (ctx) => {
+		const things = await ctx.get(ThingsList, { workspace: session, kind: BotKind.name, from: "" });
+		const [row] = (await until(things.list, ({ rows }) => rows.length > 0, within("the bot below", ctx))).rows;
+		const below = await ctx.get(BotKind.contract, { workspace: session, thing: idOf(BotKind, row!)! });
+		await assert.rejects(async () => withTicks(below, "edit")!.dreamNow(ctx), /paused/);
+	});
+
+	await setSettings({ paused: false });
+	await startAt(Date.now());
+	// The loop looks once a minute: a restart makes it look now.
+	t = await t.restart(context);
+	const { runs, entries } = await settled(app, 1);
+	assert.deepEqual([runs[0]!.by, runs[0]!.error, entries.length], [{ kind: "plugin" }, "", 1]);
+	await startAt(Date.now() + 25 * HOUR);
+	await settled(app, 1);
+	await setSettings({ dream: FIRST_SETTINGS.dream });
+});
+
+it("ends a run without a change when the bot was paused meanwhile", async () => {
+	const app = await newProject();
+	await say(await newSession(app, "One"), "Remember the database.");
+	await asOwner(async (ctx) => (await botIn(app, ctx)).bot.pause({ paused: true }, ctx));
+	await asServer(async (ctx) => {
+		const { thing } = await botIn(app, ctx);
+		await (await ctx.get(DreamStore, {})).start({ thing, by: { kind: "plugin" } }, ctx);
+	});
+	t = await t.restart(context);
+	const { runs, entries } = await settled(app, 1);
+	assert.match(runs[0]!.error, /paused/);
+	assert.equal(entries.length, 0);
+});
+
+it("reads no private session, and no more than the budget", async () => {
+	const app = await newProject();
+	const secret = await newSession(app, "Secret");
+	await say(secret, "Nobody may know.");
+	await asOwner(async (ctx) => {
+		const held = await ctx.get(Workspace, { workspace: secret as unknown as WorkspaceId });
+		await withTicks(held, "share")!.setPrivate({ private: true }, ctx);
+	});
+	await dreamNow(app);
+	assert.deepEqual((await settled(app, 1)).runs[0]!.sessions, []);
+
+	await setSettings({ dream: { ...FIRST_SETTINGS.dream, maxTokens: 1_000 } });
+	const long = await newSession(app, "Long");
+	for (const text of ["First.", "Second.", "Third."]) await say(long, `${text} ${"word ".repeat(500)}`);
+	await dreamNow(app);
+	const { runs } = await settled(app, 2);
+	assert.deepEqual(runs[0]!.sessions, [long]);
+	assert.ok(runs[0]!.tokens > 0 && runs[0]!.tokens < 3_000, `${runs[0]!.tokens} tokens`);
+	await setSettings({ dream: FIRST_SETTINGS.dream });
+});
+
+/** The rows exactly as a server leaves them that stops after the answer, or after the memory changed too; the run's id. */
+const answeredRun = (app: WorkspaceId, session: SessionId, applied = false) =>
+	asServer(async (ctx) => {
+		const { thing, bot } = await botIn(app, ctx);
+		const store = await ctx.get(DreamStore, {});
+		await store.start({ thing, by: { kind: "plugin" } }, ctx);
+		const run = (await store.rows.of.page({ thing }, 1, ctx)).items[0]!.open!;
+		const edit = { add: [FACT], note: "Stored." };
+		const { touchedAt } = (await rowNow(session, ctx))!;
+		const read = [{ session, entry: 1_000, at: touchedAt as never }];
+		await store.reading({ thing, id: run.id, sessions: [session] }, ctx);
+		await store.answered({ thing, id: run.id, answer: { edit, tokens: 7, read } }, ctx);
+		if (applied) await bot.changeMemory({ ...edit, id: run.id }, ctx);
+		return run.id;
+	});
+
+const placing = async (workspace: WorkspaceId, ctx: Call) =>
+	withTicks(await ctx.get(Workspace, { workspace }), "move")!;
+const setPrivate = (workspace: SessionId | WorkspaceId, on: boolean) =>
+	asOwner(async (ctx) => {
+		const held = await ctx.get(Workspace, { workspace: workspace as WorkspaceId });
+		await withTicks(held, "share")!.setPrivate({ private: on }, ctx);
+	});
+
+for (const [how, away] of [
+	["made private", (session: SessionId) => setPrivate(session, true)],
+	[
+		"moved out",
+		async (session: SessionId, app: WorkspaceId) => {
+			const to = await newProject();
+			const args = { workspace: session as unknown as WorkspaceId, to };
+			await asOwner(async (ctx) => (await placing(app, ctx)).moveWorkspace(args, ctx));
+		},
+	],
+	[
+		"archived",
+		(session: SessionId, app: WorkspaceId) => {
+			const args = { workspace: session as unknown as WorkspaceId, archived: true };
+			return asOwner(async (ctx) => (await placing(app, ctx)).archiveWorkspace(args, ctx));
+		},
+	],
+] as const)
+	it(`drops the answer when a session it read was ${how} before the memory changes`, async () => {
+		const app = await newProject();
+		const session = await newSession(app, "One");
+		await say(session, "Remember the database.");
+		await answeredRun(app, session);
+		await away(session, app);
+		t = await t.restart(context);
+		const { runs, entries, changes } = await settled(app, 1);
+		assert.match(runs[0]!.error, /answer was dropped/);
+		assert.deepEqual([runs[0]!.tokens, entries.length, changes.length], [7, 0, 0]);
+	});
+
+it("starts no run for a private session's news", async () => {
+	const app = await newProject();
+	const session = await newSession(app, "One");
+	await say(session, "Remember the database.");
+	await setPrivate(session, true);
+	await setSettings({ dream: { ...FIRST_SETTINGS.dream, on: true } });
+	const started = () =>
+		asServer(async (ctx) => {
+			await startDue(Date.now(), ctx);
+			const { thing } = await botIn(app, ctx);
+			return (await (await ctx.get(DreamStore, {})).rows.of.page({ thing }, 1, ctx)).items[0]?.open != null;
+		});
+	assert.equal(await started(), false);
+	await setPrivate(session, false);
+	assert.equal(await started(), true);
+	await setSettings({ dream: FIRST_SETTINGS.dream });
+	t = await t.restart(context);
+	await settled(app, 1);
+});
+
+for (const [stop, applied] of [
+	["between the answer and the memory", false],
+	["between the memory and the run's end", true],
+] as const)
+	it(`neither loses nor doubles a run when the server stops ${stop}`, async () => {
+		const app = await newProject();
+		const session = await newSession(app, "One");
+		await say(session, "Remember the database.");
+		const id = await answeredRun(app, session, applied);
+		t = await t.restart(context);
+		const { runs, entries, changes } = await settled(app, 1);
+		assert.deepEqual([runs[0]!.id, runs[0]!.error, runs[0]!.tokens], [id, "", 7]);
+		assert.equal(entries.length, 1);
+		assert.deepEqual(
+			changes.map((change) => [change.id, change.note]),
+			[[id, "Stored."]],
+		);
+		t = await t.restart(context);
+		assert.equal((await settled(app, 1)).entries.length, 1);
+	});
+
+it("ends each run once, whenever the server stops", async () => {
+	const app = await newProject();
+	const session = await newSession(app, "One");
+	for (const [at, delay] of [0, 30, 120, 300, 700].entries()) {
+		await say(session, `Remember this too: ${at}.`);
+		await dreamNow(app);
+		await sleep(delay);
+		t = await t.restart(context);
+		const { runs, entries, changes } = await settled(app, at + 1);
+		assert.deepEqual([runs[0]!.error, entries.length, changes.length], ["", at + 1, at + 1], `after ${delay} ms`);
+	}
+});
+
+it("tells why a run failed, changes nothing, and reads the same again", async () => {
+	const app = await newProject();
+	const chatty = await testModelProvider(
+		t,
+		{ workspace: pi, by: owner, name: "Chatty", script: ["Hello there."] },
+		context,
+	);
+	const session = await newSession(app, "One", chatty);
+	await say(session, "Hi.", "Hello there.");
+	await dreamNow(app);
+	const failed = await settled(app, 1);
+	assert.match(failed.runs[0]!.error, /not the JSON/);
+	assert.equal(failed.entries.length, 0);
+	const model = { provider, model: ids.model("faux-1"), thinking: "off" } as const;
+	await setSettings({ dream: { ...FIRST_SETTINGS.dream, model } });
+	await dreamNow(app);
+	const none = (await settled(app, 2)).runs[0]!;
+	assert.match(none.error, /none of the bot's sessions runs on faux-1/);
+	assert.equal(none.tokens, 0, "never on another model than the one chosen");
+	await newSession(app, "Two");
+	await dreamNow(app);
+	const again = await settled(app, 3);
+	await setSettings({ dream: FIRST_SETTINGS.dream });
+	assert.deepEqual([again.runs[0]!.error, again.runs[0]!.sessions, again.entries.length], ["", [session], 1]);
+});
+
+it("archives an idle session, but not the newest, one with a role, or before its time; a Restore stands", async () => {
+	const app = await newProject();
+	const role = await newSession(app, "Role");
+	const idle = await newSession(app, "Idle");
+	const newest = await newSession(app, "Newest");
+	for (const session of [role, idle, newest]) await say(session, "Hi.");
+	await asOwner(async (ctx) => (await botIn(app, ctx)).bot.setRole({ session: role, ...ROLE }, ctx));
+	const later = Date.now() + 73 * HOUR;
+	await sweep(later);
+	assert.equal(await archived(idle), false, "off by default");
+	await setSettings({ archive: { on: true, idleHours: 72 } });
+	await sweep(Date.now() + 71 * HOUR);
+	assert.equal(await archived(idle), false, "not before its time");
+	await asOwner(async (ctx) => (await botIn(app, ctx)).bot.pause({ paused: true }, ctx));
+	await sweep(later);
+	assert.equal(await archived(idle), false, "not of a paused bot");
+	await asOwner(async (ctx) => (await botIn(app, ctx)).bot.pause({ paused: false }, ctx));
+	await sweep(later);
+	assert.deepEqual([await archived(idle), await archived(role), await archived(newest)], [true, false, false]);
+
+	const restored = { workspace: idle as unknown as WorkspaceId, archived: false };
+	await asOwner(async (ctx) =>
+		withTicks(await ctx.get(Workspace, { workspace: app }), "move")!.archiveWorkspace(restored, ctx),
+	);
+	await sweep(later);
+	assert.equal(await archived(idle), false, "a person's Restore stands");
+	await say(idle, "Go on.");
+	await say(newest, "Hi again.");
+	await sweep(Date.now() + 73 * HOUR);
+	assert.equal(await archived(idle), true, "until it went on and rests again");
+});
+
+async function scripted(name: string, ...script: string[]) {
+	return testModelProvider(t, { workspace: pi, by: owner, name, script }, context);
+}
+const code = (text: string) => callAnswer("codemode", { code: text });
+
+it("counts a coordinator's session for both: its bot's dreams, its newest, its pause", async () => {
+	const app = await newProject();
+	const shared = await newSession(app, "Shared");
+	await say(shared, "Remember the database.");
+	const newest = await newSession(app, "Newest");
+	await say(newest, "Hi.");
+	const chief = await asServer(async (ctx) => {
+		const made = { workspace: pi, name: "Chief", input: {}, by: by() };
+		return (await makeThing(await ctx.get(Things, {}), CoordinatorKind, made, ctx)).thing;
+	});
+	const asChief = <A>(act: (held: Awaited<ReturnType<typeof hold>>, ctx: Call) => Promise<A>) =>
+		asOwner(async (ctx) => act(await hold(ctx), ctx));
+	const hold = async (ctx: Call) =>
+		withTicks(await ctx.get(CoordinatorKind.contract, { workspace: pi, thing: chief }), "edit")!;
+	await asChief((held, ctx) => held.takeOn({ session: shared }, ctx));
+
+	await dreamNow(app);
+	assert.deepEqual((await settled(app, 1)).runs[0]!.sessions.toSorted(), [shared, newest].toSorted());
+	await asChief(async (held, ctx) => {
+		await held.dreamNow(ctx);
+		const { runs } = await until(held.dreams, (now) => now.runs.length === 1, within("the coordinator's run", ctx));
+		assert.deepEqual([runs[0]!.sessions, runs[0]!.error], [[shared], ""], "each has read on its own");
+	});
+
+	await setSettings({ archive: { on: true, idleHours: 72 } });
+	const later = Date.now() + 73 * HOUR;
+	await sweep(later);
+	assert.equal(await archived(shared), false, "the coordinator's newest");
+	await asChief(async (held, ctx) => {
+		await held.takeOn({ session: newest }, ctx);
+		await held.pause({ paused: true }, ctx);
+	});
+	await sweep(later);
+	assert.equal(await archived(shared), false, "not of a paused coordinator");
+	await asChief((held, ctx) => held.pause({ paused: false }, ctx));
+	await sweep(later);
+	assert.deepEqual([await archived(shared), await archived(newest)], [true, false]);
+	await setSettings({ archive: FIRST_SETTINGS.archive });
+});
+
+const runs = (command: string) => {
+	const { stdout } = spawnSync("pgrep", ["-f", command], { encoding: "utf8" });
+	return stdout.trim() !== "";
+};
+
+it("archives no session while a program runs in its terminal, nor while a machine can't tell", async (test) => {
+	const app = await newProject();
+	const program = `sleep ${40_000 + (process.pid % 10_000)}`;
+	// A kept terminal outlives the server.
+	test.after(() => spawnSync("pkill", ["-f", program]));
+	const opens = await scripted(
+		"Opens",
+		code(`return await tools.pi__terminals__tools__open({ name: "dev", command: "${program}" })`),
+		"Opened.",
+		code('return await tools.pi__terminals__tools__close({ window: "dev" })'),
+		"Closed.",
+	);
+	const holds = await newSession(app, "Holds", opens);
+	await say(holds, "Open it.", "Opened.");
+	const plain = await newSession(app, "Plain");
+	await say(plain, "Hi.");
+	await say(await newSession(app, "Newest"), "Hi.");
+	for (let tries = 0; !runs(program) && tries < 100; tries++) await sleep(50);
+	assert.equal(runs(program), true);
+	await setSettings({ archive: { on: true, idleHours: 72 } });
+	const later = () => Date.now() + 73 * HOUR;
+
+	const host = await asServer(async (ctx) => {
+		const input = { address: { host: "127.0.0.1", port: 1 }, hostKeys: [], signIn: { kind: "system" as const } };
+		return makeThing(await ctx.get(Things, {}), SshHost, { workspace: pi, name: "Away", input, by: by() }, ctx);
+	});
+	await sweep(later());
+	assert.deepEqual([await archived(holds), await archived(plain)], [false, false], "a machine is away");
+	await asServer(async (ctx) => (await ctx.get(Things, {})).remove({ thing: host.thing }, ctx));
+
+	await sweep(later());
+	await sleep(1_000);
+	assert.deepEqual([await archived(holds), await archived(plain)], [false, true]);
+	assert.equal(runs(program), true, "its program goes on");
+	await say(holds, "Close it.", "Closed.");
+	await say(await newSession(app, "Newer"), "Hi.");
+	await sweep(later());
+	assert.equal(await archived(holds), true, "once nothing runs there");
+	await setSettings({ archive: FIRST_SETTINGS.archive });
+});
+
+it("archives no session whose subagent is at work", async () => {
+	const app = await newProject();
+	// A subagent has no spawn: the same script makes it sleep.
+	const delegating = await scripted(
+		"Delegating",
+		code(`try { return await tools.pi__subagents__tools__spawn({ name: "sub", task: "Work." }) }
+catch { return await tools.bash({ command: "sleep 60" }) }`),
+		"Delegated.",
+	);
+	const session = await newSession(app, "Delegates", delegating);
+	await say(session, "Go.", "Delegated.", false);
+	await sleep(1_000);
+	await say(await newSession(app, "Newest"), "Hi.");
+	await setSettings({ archive: { on: true, idleHours: 72 } });
+	await sweep(Date.now() + 73 * HOUR);
+	const row = await asServer((ctx) => rowNow(session, ctx));
+	assert.ok(row !== undefined, "archived");
+	await setSettings({ archive: FIRST_SETTINGS.archive });
+});
+
+it("archives no session that is at work or waits for a person", async () => {
+	const app = await newProject();
+	const asking = await testModelProvider(
+		t,
+		{
+			workspace: pi,
+			by: owner,
+			name: "Asking",
+			script: [
+				callAnswer("codemode", {
+					code: 'return await tools.pi__things__workspace__ask({ question: "Which one?" })',
+				}),
+				"Asked.",
+			],
+		},
+		context,
+	);
+	const working = await testModelProvider(
+		t,
+		{
+			workspace: pi,
+			by: owner,
+			name: "Working",
+			script: [callAnswer("codemode", { code: 'return await tools.bash({ command: "sleep 60" })' }), "Done."],
+		},
+		context,
+	);
+	const waits = await newSession(app, "Waits", asking);
+	await say(waits, "Ask me.", "Asked.");
+	const works = await newSession(app, "Works", working);
+	await say(works, "Work.", "sleep 60", false);
+	const newest = await newSession(app, "Newest");
+	await say(newest, "Hi.");
+	const rows = await asServer((ctx) => Promise.all([waits, works].map((one) => rowNow(one, ctx))));
+	assert.deepEqual(
+		rows.map((row) => row?.summary?.run),
+		["idle", "busy"],
+	);
+	await sweep(Date.now() + 73 * HOUR);
+	assert.deepEqual([await archived(waits), await archived(works)], [false, false]);
+	await setSettings({ archive: FIRST_SETTINGS.archive });
+	assert.deepEqual(t.errors, []);
+});

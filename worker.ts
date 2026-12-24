@@ -1,0 +1,308 @@
+// The agent's side: the bot, its memory and the project's roles in the prompt, the tools that change them, and a
+// coordinator's tools and its gate on editing.
+import {
+	agentTool,
+	arr,
+	type Context,
+	contribute,
+	defineFacet,
+	epochNow,
+	obj,
+	oneOf,
+	opt,
+	type PiRoamPrincipal,
+	type Self,
+	type SessionId,
+	type Static,
+	sessionOf,
+	str,
+	WorkspaceId,
+	withTicks,
+} from "@earendil-works/pi-roam/v1";
+import { conversationKey } from "@earendil-works/pi-roam/v1/harness";
+import { type ConversationId, chord, hook, section, ToolTask } from "@earendil-works/pi-roam/v1/worker";
+import {
+	againWhen,
+	answered,
+	defineTool,
+	getThingWith,
+	type HeldThing,
+	SessionSettings,
+	thingHarness,
+} from "@earendil-works/pi-roam/v1/worker/harness";
+import {
+	BotKind,
+	CoordinatorKind,
+	ENTRY,
+	EntryDraft,
+	FIRST_SETTINGS,
+	Inspected,
+	type MemoryEdit,
+	Overview,
+	SettingsKind,
+} from "./contract.ts";
+import { dreamWorker } from "./dream/worker.ts";
+import { botsPlugin } from "./plugin.ts";
+import { ROLE_PRESETS } from "./presets.ts";
+import { type Bot, botMemoryText, botText, coordinatorText, memoryText, readRef, rolesText } from "./src/prompt.ts";
+import { quotedAll } from "./src/words.ts";
+
+type Held = HeldThing<typeof BotKind> | HeldThing<typeof CoordinatorKind>;
+
+export default defineFacet((host) => {
+	dreamWorker(host);
+	contribute(host, botsPlugin.id("agent"), (self) => {
+		const live = new Live(self);
+		thingHarness(self, SettingsKind, (things) => {
+			live.settings = things.at(-1);
+			return {};
+		});
+		thingHarness(self, BotKind, (things, { here }) => {
+			const held = things.at(-1);
+			if (held === undefined) return {};
+			const session = sessionOf(here.info.value.workspace);
+			const bot = () => live.bot(held);
+			return {
+				description: "The project's bot: its memory, and which of the project's sessions has a standing role.",
+				tools: [remember(BotKind, held, session), readMemory(BotKind, bot), ...roleTools(held, session)],
+				prompt: [
+					section("project_bot", () => {
+						const now = bot();
+						return now && botText(now);
+					}),
+					section("project_memory", () => {
+						const now = bot();
+						return now && botMemoryText(now, epochNow());
+					}),
+					section("project_roles", ({ conversationId }) => {
+						const read = withTicks(held.ref, "read");
+						return read && rolesText(read.roles.value, session, live.isMain(conversationId));
+					}),
+				],
+			};
+		});
+		thingHarness(self, CoordinatorKind, (things, { here }) => {
+			const session = sessionOf(here.info.value.workspace);
+			const reads = things.flatMap((thing) => withTicks(thing.ref, "read") ?? []);
+			const again = againWhen(
+				reads.map(({ sessions }) => sessions),
+				(sessions) => sessions.includes(session),
+			);
+			const held = things.find((thing) => withTicks(thing.ref, "read")?.sessions.value.includes(session));
+			if (held === undefined) return { again };
+			const bot = () => live.bot(held);
+			return {
+				again,
+				description: "The coordinator this session took on: the projects and their bots, and its own memory.",
+				tools: [
+					remember(CoordinatorKind, held, session),
+					readMemory(CoordinatorKind, bot),
+					...coordinatorTools(held),
+				],
+				hooks: [gate],
+				prompt: [
+					section("coordinator", () => {
+						const now = bot();
+						return now && coordinatorText(now, epochNow());
+					}),
+				],
+			};
+		});
+	});
+});
+
+class Live {
+	settings: HeldThing<typeof SettingsKind> | undefined;
+	readonly #session;
+
+	constructor(self: Self<PiRoamPrincipal>) {
+		this.#session = self.registry(SessionSettings);
+	}
+
+	isMain(id: ConversationId): boolean {
+		const now = this.#session.value;
+		return now?.known === true && now.main === conversationKey(id);
+	}
+
+	bot(held: Held): Bot | undefined {
+		const read =
+			held.kind === BotKind.name
+				? withTicks((held as HeldThing<typeof BotKind>).ref, "read")
+				: withTicks((held as HeldThing<typeof CoordinatorKind>).ref, "read");
+		if (!read) return undefined;
+		const all = (this.settings && withTicks(this.settings.ref, "read")?.settings.value) ?? FIRST_SETTINGS;
+		return {
+			name: read.name.value,
+			profile: read.profile.value,
+			paused: all.paused || read.paused.value,
+			memory: read.memory.value,
+		};
+	}
+}
+
+/** Coordinators don't edit, also not from a script or a subagent. */
+const gate = hook(ToolTask, {
+	beforeTool: ({ name }) =>
+		name === "edit" || name === "write"
+			? { block: "This session is a coordinator: message a session of the project to have files changed." }
+			: undefined,
+});
+
+const Ref = str({ min: 3, max: 60 });
+const Remember = obj({
+	add: opt(arr(EntryDraft, { max: 50 })),
+	update: opt(
+		arr(
+			obj({
+				ref: Ref,
+				section: opt(ENTRY.section),
+				text: opt(ENTRY.text),
+				confidence: opt(ENTRY.confidence),
+			}),
+			{ max: 200 },
+		),
+	),
+	remove: opt(arr(Ref, { max: 200 })),
+	note: opt(str({ max: 1_000 })),
+});
+
+const editOf = ({ update, remove, ...rest }: Static<typeof Remember>): MemoryEdit => ({
+	...rest,
+	...(update && { update: update.map(({ ref, ...fields }) => ({ ...readRef(ref), ...fields })) }),
+	...(remove && { remove: remove.map(readRef) }),
+});
+
+function remember(Kind: typeof BotKind | typeof CoordinatorKind, { thing }: Held, session: SessionId) {
+	return defineTool({
+		name: agentTool(Kind.name, "remember"),
+		description:
+			"Changes the memory, all or nothing; people see it and can undo it. add: one short entry per fact, lesson or preference. " +
+			"update and remove name an entry by its ref (the first part of its tag, such as k3f9x2a1.4); an update with a ref alone confirms the entry as of today. " +
+			"note: why. Answers the memory as it is now, with the new refs.",
+		parameters: Remember,
+		structuredOutputSchema: obj({ memory: str() }),
+		execute: async (args, api, context) => {
+			// The call's own id, a task's being its session's: run again after a restart, it changes nothing twice.
+			const edit = { ...editOf(args), id: `${session}:${api.taskId}` };
+			const { memory } = await chord(
+				async (ctx) =>
+					Kind === BotKind
+						? (await getThingWith(BotKind, thing as never, "work", ctx)).changeMemory(edit, ctx)
+						: (await getThingWith(CoordinatorKind, thing as never, "work", ctx)).changeMemory(edit, ctx),
+				context,
+			);
+			return answered({ memory: memoryText(memory, epochNow()) });
+		},
+	});
+}
+
+function readMemory(Kind: typeof BotKind | typeof CoordinatorKind, bot: () => Bot | undefined) {
+	return defineTool({
+		name: agentTool(Kind.name, "memory"),
+		description: "Reads the memory as it is now, each entry tagged [ref | date | confidence], stale ones marked.",
+		parameters: obj({}),
+		structuredOutputSchema: obj({ memory: str() }),
+		replay: "safe",
+		execute: async () => {
+			const now = bot();
+			if (now === undefined) throw new Error("The bot isn't loaded: try again");
+			return answered({ memory: memoryText(now.memory, epochNow()) });
+		},
+	});
+}
+
+function roleTools({ thing, ref }: HeldThing<typeof BotKind>, session: SessionId) {
+	const working = <T>(
+		call: (bot: Awaited<ReturnType<typeof getThingWith<typeof BotKind, "work">>>, ctx: Ctx) => Promise<T>,
+		context: Context,
+	) => chord(async (ctx) => call(await getThingWith(BotKind, thing, "work", ctx), ctx), context);
+	return [
+		defineTool({
+			name: agentTool(BotKind.name, "roles"),
+			description: "The project's sessions with a standing role, or the one of that name (none: an empty list).",
+			parameters: obj({ name: opt(str({ max: 80 })) }),
+			structuredOutputSchema: obj({
+				roles: arr(obj({ name: str(), session: str(), instruction: str() })),
+			}),
+			replay: "safe",
+			execute: async ({ name }) => {
+				const roles = withTicks(ref, "read")?.roles.value ?? [];
+				const wanted = name?.trim().toLowerCase();
+				return answered({
+					roles: roles
+						.filter((role) => wanted === undefined || role.name.toLowerCase() === wanted)
+						.map(({ name, session, instruction }) => quotedAll({ name, session, instruction })),
+				});
+			},
+		}),
+		defineTool({
+			name: agentTool(BotKind.name, "take_role"),
+			scope: "main",
+			description:
+				"Gives this session one of the ready-made standing roles in the project, only when a person asks for it. Only a person writes another role or changes one a person set, on the Bots page.",
+			parameters: obj({ preset: oneOf(...(ROLE_PRESETS.map(({ name }) => name) as [string, ...string[]])) }),
+			structuredOutputSchema: obj({ name: str() }),
+			execute: async ({ preset }, _api, context) => {
+				const role = ROLE_PRESETS.find(({ name }) => name === preset)!;
+				return answered(
+					await working(async (bot, ctx) => {
+						const rev = bot.roles.value.find((one) => one.session === session)?.rev;
+						const set = await bot.setRole({ session, ...(rev === undefined ? {} : { rev }), ...role }, ctx);
+						return { name: set.name };
+					}, context),
+				);
+			},
+		}),
+		defineTool({
+			name: agentTool(BotKind.name, "leave_role"),
+			scope: "main",
+			description:
+				"Takes this session's standing role away, only when a person asks for it; refused when it has none.",
+			parameters: obj({}),
+			structuredOutputSchema: obj({}),
+			execute: async (_args, _api, context) => {
+				await working((bot, ctx) => bot.removeRole({ session }, ctx), context);
+				return answered({});
+			},
+		}),
+	];
+}
+
+type Ctx = Parameters<Parameters<typeof chord>[0]>[0];
+
+function coordinatorTools({ thing }: HeldThing<typeof CoordinatorKind>) {
+	return [
+		defineTool({
+			name: agentTool(CoordinatorKind.name, "list"),
+			description:
+				"The projects below the coordinator's place, each with its bot and its sessions with a role, and the coordinators there. Private projects and sessions don't show.",
+			parameters: obj({}),
+			structuredOutputSchema: Overview,
+			replay: "safe",
+			execute: async (_args, _api, context) =>
+				answered(
+					await chord(
+						async (ctx) =>
+							quotedAll(await (await getThingWith(CoordinatorKind, thing, "work", ctx)).overview({}, ctx)),
+						context,
+					),
+				),
+		}),
+		defineTool({
+			name: agentTool(CoordinatorKind.name, "inspect"),
+			description:
+				"One project (project from list): its bot with its memory, and its last active sessions with their state (working, needs-you, failed, none: idle). What a session last answered: Agent to agent's answer tool.",
+			parameters: obj({ project: WorkspaceId }),
+			structuredOutputSchema: Inspected,
+			replay: "safe",
+			execute: async (args, _api, context) =>
+				answered(
+					await chord(
+						async (ctx) =>
+							quotedAll(await (await getThingWith(CoordinatorKind, thing, "work", ctx)).inspect(args, ctx)),
+						context,
+					),
+				),
+		}),
+	];
+}
