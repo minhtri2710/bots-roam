@@ -1,13 +1,14 @@
 import { defineFacet, Translations } from "@earendil-works/pi-roam/v1";
-import { appView, GroupIcon, SmartToyIcon, thingPage } from "@earendil-works/pi-roam/v1/web";
+import { appView, GroupIcon, requestForm, SmartToyIcon, thingPage } from "@earendil-works/pi-roam/v1/web";
 import { CodingRailActions, CodingRailSections } from "@earendil-works/pi-roam/v1/web/coding";
-import { BotKind, BotsApp, CoordinatorKind, messages, SettingsKind } from "./contract.ts";
+import { BotKind, BotsApp, CoordinatorKind, JobRequest, messages, ProfileRequest, SettingsKind } from "./contract.ts";
 import { botsPlugin } from "./plugin.ts";
 import { BotsAppView, botsRoute } from "./view/app.tsx";
 import { BotPage, CoordinatorPage } from "./view/bot.tsx";
 import { BOT_READ, COORDINATOR_READ } from "./view/data.ts";
 import { messages as viewMessages } from "./view/messages.ts";
 import { BotsButton, RAIL_ACTIONS } from "./view/rail.tsx";
+import { JobDescription, JobForm, ProfileDescription, ProfileForm } from "./view/requests.tsx";
 import { MakeSettings, SETTINGS_READ, Settings } from "./view/settings.tsx";
 
 export default defineFacet((_host, self) => {
@@ -23,6 +24,8 @@ export default defineFacet((_host, self) => {
 		{ slot: "header", part: botsPlugin.id("open"), order: 3, component: BotsButton },
 	]);
 	self.contribute(CodingRailActions, RAIL_ACTIONS);
+	requestForm(self, JobRequest, JobForm, { icon: SmartToyIcon, description: JobDescription });
+	requestForm(self, ProfileRequest, ProfileForm, { icon: SmartToyIcon, description: ProfileDescription });
 	thingPage(self, BotKind, {
 		title: messages.message("bot"),
 		icon: SmartToyIcon,
