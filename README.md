@@ -62,8 +62,9 @@ and the run says so. Each run shows what it read, its tokens and what it changed
 dreams changed nothing, its page says so.
 
 **Archiving** puts away sessions idle for the time you set. Never the newest of a bot, one with a role, one at work, one
-waiting for a person, one whose last run was stopped, one with a terminal still open (a program or just a shell), or one
-of a paused bot. Nothing is deleted: restore a session from the coding rail's Archive, and it has the full idle time again.
+waiting for a person, one whose last run was stopped, one with a job that isn't closed, one with a terminal still open (a
+program or just a shell), or one of a paused bot. Nothing is deleted: restore a session from the coding rail's Archive,
+and it has the full idle time again.
 
 ## What to open so that sessions can message each other
 
