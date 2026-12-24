@@ -194,7 +194,7 @@ const en = {
 	jobs: "Jobs",
 	jobsLine: "Work a coordinator hands to a new session of this project.",
 	jobsLineCoordinator: "Work it handed to new sessions in projects.",
-	jobsMode: "Coordinators may open jobs here",
+	jobsMode: "Coordinators may open jobs",
 	jobsAsk: "Ask first",
 	jobsOn: "Yes",
 	jobsOff: "No",
