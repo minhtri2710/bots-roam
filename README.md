@@ -13,8 +13,22 @@ threads (sessions with a role) and its dreams. Everyone sees what they may see i
 **Needs you**, on top of the app, lists across projects the open requests you can answer, each a link to where you answer
 it, and the jobs that wait for you: waiting, failed, stopped, or reported and not accepted yet. Accept or drop them there,
 or open their session. A job's report is its agent's word; one whose run ended without a report shows its last answer,
-marked as without evidence. All jobs of a bot or a coordinator are on its page, the closed ones folded, and a project's
-bot page says whether coordinators may open jobs there and how many at once.
+marked as without evidence. All jobs of a bot or a coordinator are on its page, the closed ones folded.
+
+**Jobs** are how a coordinator hands out work. Its agent opens one in a project with a title, a goal and how to tell that it
+is done (`beowulf__bots__coordinator__open_job`). A person with Editor in the project approves it in Pi's Inbox, declines it,
+or picks "Always allow in this project". The job then gets a new session there, with the project's defaults for folder,
+machine and model. That session is told that the work comes from a coordinator and not from a person, to leave uncommitted
+work alone, to use a git worktree of its own, and not to push, publish, deploy, merge or delete unless the goal says that a
+person asked for it. It ends with a report: done with evidence, or blocked. The coordinator is told once when a job is
+reported, failed, stopped or declined; it looks at it (`jobs`) and closes it (`close_job`). Reported is not accepted.
+Accepting, by the coordinator or a person, archives the session once it is idle with no terminal open; dropping stops it
+and leaves it there. On a project's bot page people with Editor say whether coordinators may open jobs (ask first, on, off)
+and how many at once (1 to 3; ask first and 1 at the start), and stop or close a job.
+
+**Proposals**: an agent can propose a new role or character for its project's bot, and a coordinator's for itself or a
+project's bot (`propose_profile`). People with Editor there see the text now and the proposed one in the Inbox, and apply or
+decline it. If the bot changed meanwhile, nothing is written. A new proposal replaces the one still open.
 
 **A project's bot** is made by the plugin, once per project, named after it. Delete it and it stays away. People with
 Editor in the project change its name, role, character ("soul") and look. Its sessions get all but the look in their prompt.
@@ -33,10 +47,10 @@ session is restored or moved back the role counts again, unless another session 
 
 **Coordinators** live outside projects, for example in Pi. A person with Editor there lets a session take one on. That
 session then gets the coordinator's character and memory, can't use `edit` and `write`, and has `list` (projects, bots,
-roles, coordinators) and `inspect` (one project: its bot, memory, and last sessions with their state).
+roles, coordinators), `inspect` (one project: its bot, memory, and last sessions with their state) and the tools for jobs.
 
 **Pause** a bot, or every bot at a place in the settings: its agents are told to start nothing for other sessions, and
-Dream Mode and the archiving leave it alone.
+Dream Mode and the archiving leave it alone, and no new job is opened. Jobs already running go on.
 
 **The settings** are the thing "Bots" in Pi, everything off at first; changing them needs Admin. A project may have its own,
 which then apply there instead.
@@ -79,6 +93,23 @@ Only a session's main agent can send. The receiver may answer each message once;
   fewer when they are large (200,000 characters together); an older change can't be undone.
 - Tags and line ends in names, roles and memory are changed for the agents (`<` reads `&lt;`), so that no text can pass for
   another part of the prompt. It still is text agents read: what an agent wrote into a memory reaches the whole project.
+
+**Jobs**
+
+- A coordinator has at most 6 jobs open and opens at most 20 in 24 hours. A reported job counts as open until it is closed.
+- The rules a job's session gets (its own worktree, no push, no deploy) are instructions to its agent, not a lock. What the
+  session can really do is what the project's settings allow.
+- A report is the word of the job's agent. Nothing checks its evidence but the coordinator or you.
+- Once a job is approved, its session is open to everyone in the project, like any session made there.
+- If a job is dropped, or a proposal replaced, while its request is still open, the request stays in the Inbox: a plugin
+  can't take one back. Approving it then does nothing.
+- A job whose session is archived, deleted or made Private is closed as dropped. The coordinator learns only that it can't be
+  seen any more.
+- When a job may no longer be opened just after its session was made (say, the bot was paused at that moment), the empty
+  session stays.
+- A message to a job's session goes on with its work, also after its report. After "blocked" it can report once more, as done.
+- A job's state follows its session within a few seconds.
+- Coordinators can't give jobs to coordinators, a job's session opens none, and no job goes to a session that is there already.
 
 **The app**
 
