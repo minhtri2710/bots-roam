@@ -1,0 +1,220 @@
+// Jobs coordinators opened: each with its state, its agent's report and what a person may do, and a project's rule for them.
+import { Button } from "@earendil-works/elanor-react";
+import { CodingApp } from "@earendil-works/pi-roam/v1/coding";
+import {
+	ConfirmSheet,
+	ErrorLine,
+	PickRow,
+	RowList,
+	useAction,
+	useLinks,
+	useMessages,
+	useSheet,
+	useThing,
+} from "@earendil-works/pi-roam/v1/web";
+import { useState } from "react";
+import { BotKind, BotsApp, JOB_MODES, JOBS_MAX, type Job } from "../contract.ts";
+import type { BotHeld } from "./data.ts";
+import { messages, type Words } from "./messages.ts";
+import { InboxLink, Part } from "./parts.tsx";
+import styles from "./view.module.css";
+
+const MODE = { ask: "jobsAsk", on: "jobsOn", off: "jobsOff" } as const;
+const STATE = {
+	asked: "jobAsked",
+	opening: "jobOpening",
+	running: "jobRunning",
+	waiting: "jobWaiting",
+	failed: "jobFailed",
+	stopped: "jobStopped",
+} as const;
+const WHY = {
+	"no-report": "whyNoReport",
+	"run-stopped": "whyRunStopped",
+	"run-failed": "whyRunFailed",
+	declined: "whyDeclined",
+	expired: "whyExpired",
+	gone: "whyGone",
+	"let-go": "whyLetGo",
+	paused: "whyPaused",
+	off: "whyOff",
+	full: "whyFull",
+	"not-made": "whyNotMade",
+} as const;
+
+function stateOfJob({ state, report, closed }: Job, t: Words): string {
+	if (state === "closed") return t(closed?.outcome === "accepted" ? "jobAccepted" : "jobDropped");
+	if (state === "reported") return t(report?.outcome === "blocked" ? "jobBlocked" : "jobReported");
+	return t(STATE[state]);
+}
+
+/** The jobs of one bot or coordinator, the closed ones folded. `names`: which name each row adds to its own. */
+export function JobsPart({
+	jobs,
+	names,
+	held,
+}: {
+	jobs: readonly Job[];
+	names: "project" | "coordinator";
+	held?: BotHeld;
+}) {
+	const { t } = useMessages(messages);
+	const [showsClosed, setShowsClosed] = useState(false);
+	const open = jobs.filter(({ state }) => state !== "closed");
+	const closed = jobs.filter(({ state }) => state === "closed");
+	const list = (rows: readonly Job[]) => (
+		<ul className={styles.list}>
+			{rows.map((job) => (
+				<JobRow job={job} key={job.id} name={names === "project" ? job.projectName : job.coordinatorName} />
+			))}
+		</ul>
+	);
+	return (
+		<Part line={t(names === "project" ? "jobsLineCoordinator" : "jobsLine")} title={t("jobs")}>
+			{held === undefined ? null : <JobRules held={held} />}
+			{open.length === 0 ? <p>{t("noJobs")}</p> : list(open)}
+			{closed.length === 0 ? null : (
+				<div>
+					<Button aria-expanded={showsClosed} hierarchy="tertiary" onClick={() => setShowsClosed(!showsClosed)}>
+						{t("closedJobs", closed.length)}
+					</Button>
+					{showsClosed ? list(closed) : null}
+				</div>
+			)}
+		</Part>
+	);
+}
+
+function JobRules({ held }: { readonly held: BotHeld }) {
+	const { t } = useMessages(messages);
+	const action = useAction(held);
+	const { mode, max } = held.data.jobSettings;
+	const set = held.can.edit?.setJobs;
+	const save = set && ((next: Parameters<typeof set>[0]) => void action.run((ctx) => set(next, ctx)));
+	return (
+		<>
+			<RowList>
+				<PickRow
+					label={t("jobsMode")}
+					options={JOB_MODES.map((value) => ({ value, label: t(MODE[value]) }))}
+					presentation="dropdown"
+					value={mode}
+					{...(save && { onPick: (value: typeof mode) => save({ mode: value, max }) })}
+				/>
+				{mode === "off" ? null : (
+					<PickRow
+						label={t("jobsMax")}
+						options={Array.from({ length: JOBS_MAX }, (_, at) => String(at + 1)).map((value) => ({
+							value,
+							label: value,
+						}))}
+						presentation="dropdown"
+						value={String(max)}
+						{...(save && { onPick: (value: string) => save({ mode, max: Number(value) }) })}
+					/>
+				)}
+			</RowList>
+			{action.error === undefined ? null : <ErrorLine text={action.error} />}
+		</>
+	);
+}
+
+const NOTHING = [] as const;
+const DONE = ["reported", "failed", "stopped"];
+
+/** `linked`: its title leads to its project's bot. */
+export function JobRow({ job, name, linked = false }: { job: Job; name: string; linked?: boolean }) {
+	const { t } = useMessages(messages);
+	const links = useLinks();
+	const sheet = useSheet();
+	const [open, setOpen] = useState(false);
+	const { state, report, session } = job;
+	const live = state !== "closed" && job.canAct;
+	const hold = useThing(BotKind, job.project, live ? job.bot : undefined, NOTHING);
+	const held = hold.kind === "ready" ? hold.held : undefined;
+	const action = useAction(held);
+	const edit = held?.can.edit;
+	const why = job.why === "none" ? undefined : t(WHY[job.why]);
+	const toBot = links.href({ kind: "workspace", workspace: job.project }, { kind: "app", app: BotsApp });
+	return (
+		<li className={styles.job} data-bot-job={job.id}>
+			<p className={styles.text}>{linked ? <a href={toBot}>{job.title}</a> : job.title}</p>
+			<p className={styles.quiet}>{[stateOfJob(job, t), name, t("when", job.changedAt)].join(" · ")}</p>
+			{why === undefined ? null : <p className={styles.quiet}>{why}</p>}
+			{job.hidden ? <p className={styles.quiet}>{t("jobHidden")}</p> : null}
+			{report === null ? null : (
+				<div className={styles.said}>
+					<p className={styles.label}>{t(report.outcome === "none" ? "lastAnswer" : "agentReport")}</p>
+					<p className={open ? styles.text : styles.clamped}>{report.summary}</p>
+				</div>
+			)}
+			{open ? (
+				<dl className={styles.facts}>
+					{report === null || report.evidence === "" ? null : <Fact name={t("evidence")} text={report.evidence} />}
+					{job.detail === "" ? null : <Fact name={t("jobDetail")} text={job.detail} />}
+					<Fact name={t("goal")} text={job.goal} />
+					<Fact name={t("doneWhen")} text={job.doneWhen} />
+					{job.closed === null || job.closed.note === "" ? null : (
+						<Fact name={t("jobNote")} text={job.closed.note} />
+					)}
+				</dl>
+			) : null}
+			<div className={styles.jobActs}>
+				{live && job.request !== null ? <InboxLink request={job.request}>{t("answerRequest")}</InboxLink> : null}
+				{edit !== undefined && DONE.includes(state) ? (
+					<Button
+						disabled={action.pending}
+						hierarchy="secondary"
+						onClick={() => void action.run((ctx) => edit.closeJob({ job: job.id, outcome: "accepted" }, ctx))}
+					>
+						{t("accept")}
+					</Button>
+				) : null}
+				{edit !== undefined && (state === "running" || state === "waiting") ? (
+					<Button
+						disabled={action.pending}
+						hierarchy="tertiary"
+						onClick={() => void action.run((ctx) => edit.stopJob({ job: job.id }, ctx))}
+					>
+						{t("stop")}
+					</Button>
+				) : null}
+				{edit === undefined ? null : (
+					<Button disabled={action.pending} hierarchy="tertiary" onClick={() => sheet.open("drop")}>
+						{t("drop")}
+					</Button>
+				)}
+				{session === null || job.hidden ? null : (
+					<a
+						className={styles.link}
+						href={links.href({ kind: "workspace", workspace: session }, { kind: "app", app: CodingApp })}
+					>
+						{t("openSession")}
+					</a>
+				)}
+				<Button aria-expanded={open} hierarchy="tertiary" onClick={() => setOpen(!open)}>
+					{t(open ? "lessDetails" : "details")}
+				</Button>
+			</div>
+			{action.error === undefined ? null : <ErrorLine text={action.error} />}
+			{edit !== undefined && sheet.isOpen("drop") ? (
+				<ConfirmSheet
+					act={t("drop")}
+					onClose={sheet.close}
+					onConfirm={(ctx) => edit.closeJob({ job: job.id, outcome: "dropped" }, ctx)}
+					text={t(session === null ? "dropUnopened" : "dropText")}
+					title={t("dropTitle", job.title)}
+				/>
+			) : null}
+		</li>
+	);
+}
+
+export function Fact({ name, text }: { readonly name: string; readonly text: string }) {
+	return (
+		<div>
+			<dt className={styles.label}>{name}</dt>
+			<dd className={styles.text}>{text}</dd>
+		</div>
+	);
+}

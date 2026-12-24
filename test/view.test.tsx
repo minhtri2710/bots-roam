@@ -32,9 +32,12 @@ import {
 	type Entry,
 	FIRST_JOB_SETTINGS,
 	FIRST_SETTINGS,
+	type Job,
+	JobsForMe,
 	type Look,
 	type MemoryChange,
 	type Profile,
+	type Proposal,
 	SettingsKind,
 	type SpecialRole,
 } from "../contract.ts";
@@ -42,6 +45,7 @@ import { BotsAppView, type BotsRoute, botsRoute } from "../view/app.tsx";
 import { dreamsIdle, lookOf } from "../view/data.ts";
 import { lookFrom } from "../view/look.ts";
 import { RAIL_ACTIONS } from "../view/rail.tsx";
+import { JobForm, ProfileForm } from "../view/requests.tsx";
 import { Settings } from "../view/settings.tsx";
 import web from "../web.tsx";
 
@@ -98,7 +102,17 @@ const INBOX: StandIn = {
 			RequestInbox,
 			() => {
 				const actionablePage = async () => ({
-					rows: [{ workspace: pi, conversation: { session: fix, key: "1" } }],
+					rows: [
+						{
+							request: "q1",
+							type: "pi.things.question",
+							description: "Which cart?",
+							place: "Root › Shop › Fix the cart",
+							workspace: fix,
+							conversation: { session: fix, key: "1" },
+						},
+						{ request: "q2", description: "May Otto open a job?", place: "Shop", workspace: shop },
+					],
 				});
 				return {
 					revision: constant("1"),
@@ -114,6 +128,47 @@ const INBOX: StandIn = {
 /** Members that only log their calls. */
 const answers = (names: string[], answer: (name: string, args: never, ctx: never) => unknown) =>
 	Object.fromEntries(names.map((name) => [name, (args: never, ctx: never) => answer(name, args, ctx)]));
+
+const job = (id: string, fields: Partial<Job>): Job => ({
+	id,
+	coordinator: otto,
+	coordinatorName: "Otto",
+	project: shop,
+	projectName: "Shop",
+	bot,
+	session: sessionOf(land),
+	asker: sessionOf(docs),
+	title: `Job ${id}`,
+	goal: "Make the cart fast.",
+	doneWhen: "The cart opens within a second.",
+	state: "running",
+	request: null,
+	report: null,
+	why: "none",
+	detail: "",
+	askedAt: 1 as EpochMs,
+	openedAt: 2 as EpochMs,
+	changedAt: 3 as EpochMs,
+	closed: null,
+	canAct: true,
+	hidden: false,
+	...fields,
+});
+const REPORTED = job("done", {
+	state: "reported",
+	report: { outcome: "done", summary: "The cart is fast.", evidence: "npm test: 12 passed" },
+});
+const STOPPED = job("cut", {
+	state: "stopped",
+	why: "no-report",
+	report: { outcome: "none", summary: "I think it works.", evidence: "" },
+});
+const CLOSED = job("old", { state: "closed", closed: { outcome: "accepted", by: person, note: "Good." } });
+const ASKED = job("new", { state: "asked", session: null, request: "q2" as never });
+const jobsForMe = (jobs: Job[]): StandIn => ({
+	serve: (host) =>
+		host.serve(JobsForMe, () => ({ jobs: constant(jobs) }) as never, { admit: () => constant(allow({})) }),
+});
 
 let page: PageStandIns | undefined;
 /** What another person changes while the page is open. */
@@ -133,10 +188,22 @@ const IN_SHOP: Place = { focus: { kind: "workspace", workspace: shop }, path: [P
 async function opened(
 	{ focus = null, path = [PI_ROW], route = "bot" }: Place = {},
 	{
-		ticks = ["read", "edit"],
+		ticks = ["read", "edit", "follow"],
 		withBot = true,
 		runs = [],
-	}: { ticks?: string[]; withBot?: boolean; runs?: DreamRun[] } = {},
+		jobs = [],
+		proposal = null,
+		mine = [],
+		inbox = true,
+	}: {
+		inbox?: boolean;
+		ticks?: string[];
+		withBot?: boolean;
+		runs?: DreamRun[];
+		jobs?: Job[];
+		proposal?: Proposal | null;
+		mine?: Job[];
+	} = {},
 ) {
 	const roles = standInValue<SpecialRole[]>([ROLE]);
 	const paused = standInValue<boolean>(false);
@@ -182,7 +249,8 @@ async function opened(
 				{ selection: BotSessions, workspace: docs, rows: [] },
 			],
 			serve: [
-				INBOX,
+				...(inbox ? [INBOX] : []),
+				jobsForMe(mine),
 				standIn(
 					BotKind,
 					({ self, answer }) =>
@@ -192,8 +260,8 @@ async function opened(
 							memory: () => standInValue(shared.memory).watch(self),
 							dreams: () => standInValue(shared.dreams).watch(self),
 							roles: () => roles.watch(self),
-							jobs: () => standInValue([]).watch(self),
-							proposal: () => standInValue(null).watch(self),
+							jobs: () => standInValue(jobs).watch(self),
+							proposal: () => standInValue(proposal).watch(self),
 							jobSettings: () => standInValue(FIRST_JOB_SETTINGS).watch(self),
 							ownJob: () => standInValue(null).watch(self),
 							...answers(["setJobs", "stopJob", "closeJob", "report", "propose"], answer),
@@ -230,8 +298,8 @@ async function opened(
 							memory: () => standInValue({ rev: 0, entries: [] }).watch(self),
 							dreams: () => standInValue(shared.dreams).watch(self),
 							sessions: () => standInValue([sessionOf(fix)]).watch(self),
-							jobs: () => standInValue([]).watch(self),
-							proposal: () => standInValue(null).watch(self),
+							jobs: () => standInValue(jobs).watch(self),
+							proposal: () => standInValue(proposal).watch(self),
 							...answers(["openJob", "seeJobs", "closeOwnJob", "propose"], answer),
 							memoryChanges: async () => [],
 							...Object.fromEntries(
@@ -392,6 +460,113 @@ it("counts a dream as idle only when that is sure", () => {
 	assert.equal(dreamsIdle(runs, [change("other", 9)], 9), true, "all since the first dream are");
 });
 
+it("puts what needs the reader on top: requests with their place, and jobs to accept or drop", async () => {
+	const at = await opened({}, { mine: [REPORTED, STOPPED] });
+	const needs = within(await at.screen.findByRole("region", { name: "Needs you" }));
+	const which = await needs.findByRole("link", { name: "Which cart?" });
+	assert.match(which.getAttribute("href")!, new RegExp(fix));
+	assert.match(needs.getByRole("link", { name: "May Otto open a job?" }).getAttribute("href")!, /~inbox\/q2/);
+	needs.getByText("A question in Shop › Fix the cart");
+	needs.getByText(/^Reported done, not accepted yet · Shop/);
+	needs.getByText("The cart is fast.");
+	needs.getByText("Its last answer, without evidence");
+	await at.user.click((await needs.findAllByRole("button", { name: "Accept" }))[0]!);
+	await waitFor(() => assert.deepEqual(calls(at, "closeJob"), [{ job: "done", outcome: "accepted" }]));
+	await at.user.click(needs.getAllByRole("button", { name: "Drop" })[1]!);
+	const ask = within(await at.screen.findByRole("dialog"));
+	await at.user.click(ask.getByRole("button", { name: "Drop" }));
+	await waitFor(() => assert.deepEqual(calls(at, "closeJob")[1], { job: "cut", outcome: "dropped" }));
+	assert.deepEqual(at.errors, []);
+});
+
+it("lists a bot's jobs with what can be done, the closed ones folded, and the project's rule", async () => {
+	const at = await opened(IN_SHOP, { jobs: [ASKED, job("busy", {}), CLOSED] });
+	const jobs = within(await at.screen.findByRole("region", { name: "Jobs" }));
+	assert.match((await jobs.findByRole("link", { name: "Answer" })).getAttribute("href")!, /~inbox\/q2/);
+	jobs.getByText(/^Working · Otto/);
+	await at.user.click(await jobs.findByRole("button", { name: "Stop" }));
+	await waitFor(() => assert.deepEqual(calls(at, "stopJob"), [{ job: "busy" }]));
+	assert.equal(jobs.queryByText("Job old"), null);
+	await at.user.click(jobs.getByRole("button", { name: "1 closed job" }));
+	jobs.getByText("Job old");
+	jobs.getByText("Ask first");
+});
+
+it("shows no section when nothing needs the reader", async () => {
+	const at = await opened({}, { inbox: false });
+	await rowOf(at, "Mara");
+	assert.equal(at.screen.queryByText("Needs you"), null);
+});
+
+const TEXT = { role: "Keeper", soul: "Kind." };
+const PROPOSAL: Proposal = {
+	id: "p1",
+	session: sessionOf(fix),
+	at: 1 as EpochMs,
+	why: "Clearer.",
+	now: TEXT,
+	next: TEXT,
+	request: "q3" as never,
+	state: "open",
+	by: null,
+	note: "",
+};
+
+it("says that an agent proposes a text", async () => {
+	const at = await opened(IN_SHOP, { proposal: PROPOSAL });
+	const look = await at.screen.findByRole("link", { name: "Look at it" });
+	assert.match(look.getAttribute("href")!, /~inbox\/q3/);
+});
+
+it("says that a proposed text was not applied", async () => {
+	const at = await opened(IN_SHOP, { proposal: { ...PROPOSAL, request: null, state: "changed" } });
+	await at.screen.findByText(/not applied: the bot had changed meanwhile/);
+});
+
+/** A form as Pi's Inbox shows it. */
+const formProps = <P,>(input: unknown, sent: unknown[]) =>
+	({
+		input,
+		canAnswer: true,
+		compact: false,
+		pending: false,
+		refreshing: false,
+		failed: false,
+		answer: async (value: unknown) => void sent.push(value),
+		decline: async () => void sent.push("declined"),
+	}) as P;
+
+it("asks whether a coordinator may open a job, with its goal and when it is done", async () => {
+	const at = await opened();
+	const sent: unknown[] = [];
+	const { id, title, goal, doneWhen } = ASKED;
+	const input = { job: id, workspace: shop, bot, coordinator: "Otto", project: "Shop", title, goal, doneWhen };
+	at.render(<JobForm {...formProps<Parameters<typeof JobForm>[0]>(input, sent)} />);
+	await at.screen.findByText("Make the cart fast.");
+	await at.screen.findByText("The cart opens within a second.");
+	for (const name of ["Approve", "Always allow in this project", "Decline"])
+		await at.user.click(await button(at, name));
+	assert.deepEqual(sent, [{ choice: "approve" }, { choice: "always" }, "declined"]);
+});
+
+it("compares a proposed text with the one now, and offers no Apply once the bot changed", async () => {
+	const now = { role: PROFILE.role, soul: PROFILE.soul };
+	const next = { ...now, soul: "Kind." };
+	const at = await opened({}, { proposal: PROPOSAL });
+	const sent: unknown[] = [];
+	const input = { proposal: "p1", workspace: shop, thing: { kind: "bot", id: bot }, name: "Mara", now, next };
+	at.render(<ProfileForm {...formProps<Parameters<typeof ProfileForm>[0]>(input, sent)} />);
+	const soul = within(await at.screen.findByRole("region", { name: "Soul" }));
+	soul.getByText("Terse.");
+	soul.getByText("Kind.");
+	assert.equal(at.screen.queryByRole("region", { name: "Role" }), null, "only what changes");
+	await at.user.click(await button(at, "Apply"));
+	assert.deepEqual(sent, [{}]);
+	theirs.profile.set({ ...PROFILE, rev: 5, soul: "Theirs." });
+	await at.screen.findByText(/can't be applied any more/);
+	assert.equal(((await button(at, "Apply")) as HTMLButtonElement).disabled, true);
+});
+
 it("opens the role form for the session the address asks for, and gives it a preset", async () => {
 	const at = await opened({
 		focus: { kind: "workspace", workspace: fix },
@@ -427,12 +602,12 @@ it("shows a coordinator and lets a session go", async () => {
 });
 
 it("shows a reader everything and offers no change", async () => {
-	const at = await opened(IN_SHOP, { ticks: ["read"] });
+	const at = await opened(IN_SHOP, { ticks: ["read", "follow"], jobs: [{ ...REPORTED, canAct: false }] });
 	await at.screen.findByText("Prices are in cents.");
 	const main = within(at.screen.getByRole("main"));
 	assert.deepEqual(
 		main.getAllByRole("button").map((one) => one.textContent),
-		["Changes"],
+		["Details", "Changes"],
 	);
 });
 

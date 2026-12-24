@@ -1,0 +1,108 @@
+// The forms of the two requests, in Pi's Inbox: may a coordinator open a job, and may a proposed text become a bot's.
+import { Button } from "@earendil-works/elanor-react";
+import type { Static } from "@earendil-works/pi-roam/v1";
+import { ErrorLine, type RequestFormProps, useMessages, useThing } from "@earendil-works/pi-roam/v1/web";
+import type { ReactNode } from "react";
+import { BotKind, CoordinatorKind, type JobRequest, type ProfileRequest } from "../contract.ts";
+import { Fact } from "./jobs.tsx";
+import { messages } from "./messages.ts";
+import styles from "./view.module.css";
+
+type JobProps = RequestFormProps<Static<typeof JobRequest.input>, Static<typeof JobRequest.answer>>;
+type ProfileProps = RequestFormProps<Static<typeof ProfileRequest.input>, Static<typeof ProfileRequest.answer>>;
+
+export function JobDescription({ input }: Pick<JobProps, "input">) {
+	const { t } = useMessages(messages);
+	return t("jobRequest", input.coordinator, input.project, input.title);
+}
+
+export function ProfileDescription({ input }: Pick<ProfileProps, "input">) {
+	const { t } = useMessages(messages);
+	return t("profileRequest", input.name);
+}
+
+export function JobForm(form: JobProps) {
+	const { t } = useMessages(messages);
+	const { input, pending, answer } = form;
+	return (
+		<Form
+			acts={
+				<>
+					<Button disabled={pending} hierarchy="secondary" onClick={() => void answer({ choice: "always" })}>
+						{t("approveAlways")}
+					</Button>
+					<Button disabled={pending} onClick={() => void answer({ choice: "approve" })}>
+						{t("approve")}
+					</Button>
+				</>
+			}
+			form={form}
+		>
+			<dl className={styles.facts}>
+				<Fact name={t("goal")} text={input.goal} />
+				<Fact name={t("doneWhen")} text={input.doneWhen} />
+			</dl>
+			<p className={styles.quiet}>{t("jobRequestLine", input.project)}</p>
+		</Form>
+	);
+}
+
+const PROFILE = ["profile", "proposal"] as const;
+
+export function ProfileForm(form: ProfileProps) {
+	const { t } = useMessages(messages);
+	const { input, pending, answer, canAnswer } = form;
+	const { thing, workspace, now, next } = input;
+	const bot = useThing(BotKind, workspace, canAnswer && thing.kind === "bot" ? thing.id : undefined, PROFILE);
+	const coordinator = useThing(
+		CoordinatorKind,
+		workspace,
+		canAnswer && thing.kind === "coordinator" ? thing.id : undefined,
+		PROFILE,
+	);
+	const hold = thing.kind === "bot" ? bot : coordinator;
+	const data = hold.kind === "ready" ? hold.held.data : undefined;
+	const stale =
+		data !== undefined &&
+		(data.profile.role !== now.role || data.profile.soul !== now.soul || data.proposal?.id !== input.proposal);
+	return (
+		<Form
+			acts={
+				<Button disabled={pending || stale} onClick={() => void answer({})}>
+					{t("apply")}
+				</Button>
+			}
+			form={form}
+		>
+			{(["role", "soul"] as const).map((field) =>
+				now[field] === next[field] ? null : (
+					<section aria-label={t(field)} className={styles.compare} key={field}>
+						<Fact name={t("fieldNow", t(field))} text={now[field] || t("empty")} />
+						<Fact name={t("fieldNext", t(field))} text={next[field] || t("empty")} />
+					</section>
+				),
+			)}
+			{stale ? <ErrorLine text={t("proposalStale")} /> : null}
+		</Form>
+	);
+}
+
+/** What is asked and its buttons, while it can be answered; in a transcript's card only the way to it. */
+function Form({ form, acts, children }: { form: JobProps | ProfileProps; acts: ReactNode; children: ReactNode }) {
+	const { t } = useMessages(messages);
+	const { compact, pending, refreshing, failed, canAnswer, decline, openSheet } = form;
+	return (
+		<div className={styles.request} hidden={refreshing} inert={refreshing || pending}>
+			{compact ? null : children}
+			{failed ? <ErrorLine text={t("answerFailed")} /> : null}
+			{canAnswer ? (
+				<div className={styles.ends}>
+					<Button disabled={pending} hierarchy="tertiary" onClick={() => void decline()}>
+						{t("decline")}
+					</Button>
+					{compact ? <Button onClick={openSheet}>{t("lookAtIt")}</Button> : acts}
+				</div>
+			) : null}
+		</div>
+	);
+}

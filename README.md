@@ -10,6 +10,12 @@ menu and "Special thread" in a session's. Left are the coordinators and the proj
 do in words, and the sessions; right is the one you picked: who it is, its memory with the changes and Undo, its special
 threads (sessions with a role) and its dreams. Everyone sees what they may see in Pi Roam; changing a bot needs Editor.
 
+**Needs you**, on top of the app, lists across projects the open requests you can answer, each a link to where you answer
+it, and the jobs that wait for you: waiting, failed, stopped, or reported and not accepted yet. Accept or drop them there,
+or open their session. A job's report is its agent's word; one whose run ended without a report shows its last answer,
+marked as without evidence. All jobs of a bot or a coordinator are on its page, the closed ones folded, and a project's
+bot page says whether coordinators may open jobs there and how many at once.
+
 **A project's bot** is made by the plugin, once per project, named after it. Delete it and it stays away. People with
 Editor in the project change its name, role, character ("soul") and look. Its sessions get all but the look in their prompt.
 

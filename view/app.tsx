@@ -39,6 +39,7 @@ import { BOT_READ, COORDINATOR_READ, lookOf, summaryOf, useAllPaused } from "./d
 import { BotForm } from "./editor.tsx";
 import { lookFrom, randomLook } from "./look.ts";
 import { messages } from "./messages.ts";
+import { NeedsYou } from "./needs.tsx";
 import { SessionLink, Waiting } from "./parts.tsx";
 import styles from "./view.module.css";
 import { useWaiting, WaitingSessions } from "./waiting.tsx";
@@ -89,6 +90,7 @@ function Shown({ path, focus, route }: AppProps<BotsRoute>) {
 	return (
 		<div className={styles.app} data-picked={shown === null ? undefined : ""}>
 			<nav aria-label={t("bots")} className={styles.side}>
+				<NeedsYou />
 				<Coordinators at={at} current={focus?.kind === "thing" ? focus.thing : undefined} />
 				<h2 className={styles.sideTitle}>{t("projects")}</h2>
 				{scope?.kind === Project.name ? (

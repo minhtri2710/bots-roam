@@ -31,9 +31,10 @@ import {
 	useSettings,
 } from "./data.ts";
 import { BotForm } from "./editor.tsx";
+import { JobsPart } from "./jobs.tsx";
 import { MemoryPart, useChanges } from "./memory.tsx";
 import { messages } from "./messages.ts";
-import { Part, SessionLink } from "./parts.tsx";
+import { InboxLink, Part, SessionLink } from "./parts.tsx";
 import { RolesPart } from "./roles.tsx";
 import styles from "./view.module.css";
 import { WaitingSessions } from "./waiting.tsx";
@@ -48,6 +49,7 @@ export function BotPage({
 }) {
 	return (
 		<Page held={held} id={thing} workspace={workspace}>
+			<JobsPart held={held as BotHeld} jobs={held.data.jobs} names="coordinator" />
 			<RolesPart asked={asked} held={held as BotHeld} project={workspace} />
 		</Page>
 	);
@@ -60,6 +62,7 @@ export function CoordinatorPage({
 }: Pick<ThingViewProps<typeof CoordinatorKind, typeof COORDINATOR_READ>, "held" | "thing" | "workspace">) {
 	return (
 		<Page held={held} id={thing} workspace={workspace}>
+			<JobsPart jobs={held.data.jobs} names="project" />
 			<TakenPart held={held} workspace={workspace} />
 		</Page>
 	);
@@ -80,7 +83,7 @@ function Page({
 	const sheet = useSheet();
 	const action = useAction(held);
 	const allPaused = useAllPaused(workspace);
-	const { name, profile, paused } = held.data;
+	const { name, profile, paused, proposal } = held.data;
 	const look = lookOf(id, profile);
 	const edit = held.can.edit;
 	return (
@@ -115,6 +118,16 @@ function Page({
 				{action.error === undefined || sheet.isOpen("edit") ? null : <ErrorLine text={action.error} />}
 				<Part title={t("soul")}>
 					<p className={profile.soul === "" ? styles.quiet : styles.text}>{profile.soul || t("noSoul")}</p>
+					{edit !== undefined && proposal?.state === "open" && proposal.request !== null ? (
+						<p>
+							{t("proposalOpen")} <InboxLink request={proposal.request}>{t("lookAtIt")}</InboxLink>
+						</p>
+					) : null}
+					{edit !== undefined && (proposal?.state === "changed" || proposal?.state === "refused") ? (
+						<p className={styles.quiet}>
+							{t(proposal.state === "changed" ? "proposalChanged" : "proposalRefused")}
+						</p>
+					) : null}
 				</Part>
 				{children}
 				<MemoryPart held={held} />
