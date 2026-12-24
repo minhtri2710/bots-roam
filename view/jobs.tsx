@@ -135,6 +135,15 @@ export function JobRow({ job, name, linked = false }: { job: Job; name: string; 
 	const action = useAction(held);
 	const edit = held?.can.edit;
 	const why = job.why === "none" ? undefined : t(WHY[job.why]);
+	const unproven = state === "failed" || state === "stopped";
+	const openSession = session !== null && !job.hidden && (
+		<a
+			className={unproven ? styles.framed : styles.link}
+			href={links.href({ kind: "workspace", workspace: session }, { kind: "app", app: CodingApp })}
+		>
+			{t("openSession")}
+		</a>
+	);
 	const toBot = links.href({ kind: "workspace", workspace: job.project }, { kind: "app", app: BotsApp });
 	return (
 		<li className={styles.job} data-bot-job={job.id}>
@@ -160,11 +169,14 @@ export function JobRow({ job, name, linked = false }: { job: Job; name: string; 
 				</dl>
 			) : null}
 			<div className={styles.jobActs}>
-				{live && job.request !== null ? <InboxLink request={job.request}>{t("answerRequest")}</InboxLink> : null}
+				{live && state === "asked" && job.request !== null ? (
+					<InboxLink request={job.request}>{t("answerRequest")}</InboxLink>
+				) : null}
+				{unproven ? openSession : null}
 				{edit !== undefined && DONE.includes(state) ? (
 					<Button
 						disabled={action.pending}
-						hierarchy="secondary"
+						hierarchy={unproven ? "tertiary" : "secondary"}
 						onClick={() => void action.run((ctx) => edit.closeJob({ job: job.id, outcome: "accepted" }, ctx))}
 					>
 						{t("accept")}
@@ -184,14 +196,7 @@ export function JobRow({ job, name, linked = false }: { job: Job; name: string; 
 						{t("drop")}
 					</Button>
 				)}
-				{session === null || job.hidden ? null : (
-					<a
-						className={styles.link}
-						href={links.href({ kind: "workspace", workspace: session }, { kind: "app", app: CodingApp })}
-					>
-						{t("openSession")}
-					</a>
-				)}
+				{unproven ? null : openSession}
 				<Button aria-expanded={open} hierarchy="tertiary" onClick={() => setOpen(!open)}>
 					{t(open ? "lessDetails" : "details")}
 				</Button>

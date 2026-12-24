@@ -52,10 +52,13 @@ import {
 	COORDINATOR_JOBS_A_DAY,
 	type CoordinatorId,
 	CoordinatorKind,
+	FIRST_SETTINGS,
 	type Job,
 	type JobSettings,
 	JobsForMe,
+	SettingsKind,
 } from "../../contract.ts";
+import { archiveIdle } from "../../dream/archive.ts";
 import { rowNow, rowsOf } from "../../dream/places.ts";
 import { BotsStore } from "../../src/store.ts";
 import { holds, mayEdit } from "../follow.ts";
@@ -281,6 +284,40 @@ it("makes no second session and sends no second goal, wherever the server stoppe
 	await sleep(3_000);
 	assert.deepEqual(await heard(), [1, 1, 1, 1]);
 	for (const { id } of [...jobs, last]) await closeOwn(boss, id, "dropped");
+});
+
+it("archives no idle session with an open job, but does once the job is closed", async () => {
+	const project = await newProject(["Did it."], ON);
+	const boss = await newCoordinator();
+	const { job } = await openJob(boss, project);
+	const session = (await becomes(job, "stopped")).session!;
+	const run = async () => (await asServer((ctx) => rowNow(session, ctx)))?.summary?.run;
+	assert.equal(await run(), "idle", "its run ended by itself: only the job keeps it");
+	await asServer(async (ctx) => {
+		const things = await ctx.get(Things, {});
+		const settings = { ...FIRST_SETTINGS, archive: { on: true, idleHours: 72 } };
+		const at = { workspace: project.app, by: by() };
+		await makeThing(things, SettingsKind, { ...at, name: "Bots", input: { settings } }, ctx);
+		// The newest of a bot always stays.
+		const newest = sessionOf(
+			(await makeWorkspace(things, SessionWorkspace, { ...at, name: "Newest", input: {} }, ctx)).workspace,
+		);
+		const text = {
+			text: "Hi.",
+			author: { kind: "plugin", plugin: "beowulf.bots", name: "Bots" },
+			requestId: "hi",
+			whenBusy: "followUp",
+		};
+		await (await ctx.get(SessionControl, { session: newest })).send(text as never, ctx);
+	});
+	const sweep = () => asServer((ctx) => archiveIdle(Date.now() + 73 * 3_600_000, new Map(), ctx));
+	await sweep();
+	assert.equal(await isArchived(session), false);
+	await closeOwn(boss, job, "dropped");
+	await becomes(job, ({ todo }) => todo === "none", "closed and stopped");
+	assert.equal(await run(), "idle");
+	await sweep();
+	assert.equal(await isArchived(session), true, "nothing else kept it");
 });
 
 it("opens a job once a person approved it; its agent reports, the coordinator is told once and accepts", async () => {

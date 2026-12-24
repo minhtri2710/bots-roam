@@ -226,13 +226,19 @@
 	gap: var(--semantic-dimension-space-gap-small);
 }
 
-.jobActs .link {
+.jobActs a {
 	padding-inline: var(--semantic-dimension-space-padding-x-small);
 	text-decoration: none;
 }
 
-.jobActs .link:hover {
+.jobActs a:hover {
 	text-decoration: underline;
+}
+
+.jobActs .framed {
+	padding: var(--semantic-dimension-space-padding-x-small) var(--semantic-dimension-space-padding-small);
+	border: var(--semantic-dimension-border-width-small) solid currentColor;
+	border-radius: var(--semantic-dimension-radius-small);
 }
 
 .said {

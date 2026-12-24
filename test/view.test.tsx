@@ -536,11 +536,41 @@ const formProps = <P,>(input: unknown, sent: unknown[]) =>
 		decline: async () => void sent.push("declined"),
 	}) as P;
 
-it("asks whether a coordinator may open a job, with its goal and when it is done", async () => {
-	const at = await opened();
-	const sent: unknown[] = [];
+const jobInput = () => {
 	const { id, title, goal, doneWhen } = ASKED;
-	const input = { job: id, workspace: shop, bot, coordinator: "Otto", project: "Shop", title, goal, doneWhen };
+	return { job: id, workspace: shop, bot, coordinator: "Otto", project: "Shop", title, goal, doneWhen };
+};
+
+it("offers only Decline for a job that no longer waits for an answer", async () => {
+	const dropped = { ...ASKED, state: "closed", request: null, closed: { outcome: "dropped", by: person, note: "" } };
+	const at = await opened({}, { jobs: [dropped as Job] });
+	const sent: unknown[] = [];
+	at.render(<JobForm {...formProps<Parameters<typeof JobForm>[0]>(jobInput(), sent)} />);
+	await at.screen.findByText("This job no longer waits for an answer. Approving it would open nothing.");
+	for (const name of ["Approve", "Always allow in this project"])
+		assert.equal(((await button(at, name)) as HTMLButtonElement).disabled, true, name);
+	await at.user.click(await button(at, "Decline"));
+	assert.deepEqual(sent, ["declined"]);
+});
+
+it("frames Open session, not Accept, for a job that nothing proves", async () => {
+	const failed = job("bad", { state: "failed", why: "run-failed", request: "q2" as never });
+	const at = await opened(IN_SHOP, { jobs: [STOPPED, failed, REPORTED] });
+	const region = await at.screen.findByRole("region", { name: "Jobs" });
+	const jobs = within(region);
+	await waitFor(() => assert.equal(jobs.getAllByRole("button", { name: "Accept" }).length, 3));
+	const order = [...region.querySelectorAll("[data-bot-job]")].map((row) =>
+		[...row.querySelectorAll("a, button")].map((x) => x.textContent).filter((x) => /Accept|Open session/.test(x!)),
+	);
+	assert.equal(jobs.queryByRole("link", { name: "Answer" }), null, "its request was answered");
+	const unproven = ["Open session", "Accept"];
+	assert.deepEqual(order, [unproven, unproven, ["Accept", "Open session"]]);
+});
+
+it("asks whether a coordinator may open a job, with its goal and when it is done", async () => {
+	const at = await opened({}, { jobs: [ASKED] });
+	const sent: unknown[] = [];
+	const input = jobInput();
 	at.render(<JobForm {...formProps<Parameters<typeof JobForm>[0]>(input, sent)} />);
 	await at.screen.findByText("Make the cart fast.");
 	await at.screen.findByText("The cart opens within a second.");

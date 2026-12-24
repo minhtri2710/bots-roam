@@ -245,6 +245,7 @@ const en = {
 		`${coordinator} wants to open a job in ${project}: ${title}`,
 	jobRequestLine: (project: string) =>
 		`Approve, and a new session in ${project} starts on this right away. You accept or drop its result later.`,
+	jobStale: "This job no longer waits for an answer. Approving it would open nothing.",
 	approve: "Approve",
 	approveAlways: "Always allow in this project",
 	decline: "Decline",

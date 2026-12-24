@@ -21,17 +21,27 @@ export function ProfileDescription({ input }: Pick<ProfileProps, "input">) {
 	return t("profileRequest", input.name);
 }
 
+const JOBS = ["jobs"] as const;
+
 export function JobForm(form: JobProps) {
 	const { t } = useMessages(messages);
-	const { input, pending, answer } = form;
+	const { input, pending, answer, canAnswer } = form;
+	const hold = useThing(BotKind, input.workspace, canAnswer ? input.bot : undefined, JOBS);
+	// A dropped job's request can't be withdrawn: it stays open, and approving it opens nothing.
+	const stale =
+		hold.kind === "ready" && !hold.held.data.jobs.some(({ id, state }) => id === input.job && state === "asked");
 	return (
 		<Form
 			acts={
 				<>
-					<Button disabled={pending} hierarchy="secondary" onClick={() => void answer({ choice: "always" })}>
+					<Button
+						disabled={pending || stale}
+						hierarchy="secondary"
+						onClick={() => void answer({ choice: "always" })}
+					>
 						{t("approveAlways")}
 					</Button>
-					<Button disabled={pending} onClick={() => void answer({ choice: "approve" })}>
+					<Button disabled={pending || stale} onClick={() => void answer({ choice: "approve" })}>
 						{t("approve")}
 					</Button>
 				</>
@@ -42,7 +52,11 @@ export function JobForm(form: JobProps) {
 				<Fact name={t("goal")} text={input.goal} />
 				<Fact name={t("doneWhen")} text={input.doneWhen} />
 			</dl>
-			<p className={styles.quiet}>{t("jobRequestLine", input.project)}</p>
+			{stale ? (
+				<ErrorLine text={t("jobStale")} />
+			) : (
+				<p className={styles.quiet}>{t("jobRequestLine", input.project)}</p>
+			)}
 		</Form>
 	);
 }

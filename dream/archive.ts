@@ -1,5 +1,5 @@
 // The archiving of idle sessions. Never the newest of a bot, one with a role, one at work, one waiting for a person, or
-// one with a program running in a terminal, or one whose last run was stopped; nothing is deleted. A restored session
+// one with a program running in a terminal, one whose last run was stopped, or one with an open job; nothing is deleted. A restored session
 // counts as used from then on: Pi Roam keeps no such time, so this follows the sessions that come back.
 import {
 	type EpochMs,
@@ -14,6 +14,7 @@ import {
 	withTicks,
 } from "@earendil-works/pi-roam/v1";
 import { type BotId, BotKind, type Settings } from "../contract.ts";
+import { sessionsAtWork } from "../jobs/store.ts";
 import { botsPlugin } from "../plugin.ts";
 import { DreamWork } from "./contract.ts";
 import { isPaused } from "./dream.ts";
@@ -77,7 +78,7 @@ export async function archiveIdle(now: number, asked: Map<SessionId, number>, ct
 	const store = await ctx.get(DreamStore, {});
 	const programs = await ctx.get(SessionPrograms, {});
 	const bots = await botsNow(ctx);
-	const spared = new Set<SessionId>();
+	const spared = await sessionsAtWork(ctx);
 	const rows = new Map<SessionId, { row: Row; bots: Bot[] }>();
 	for (const bot of bots) {
 		const sessions = await sessionsOf(bot, ctx);
@@ -125,7 +126,7 @@ export async function archiveIdle(now: number, asked: Map<SessionId, number>, ct
 		// Again: the look above may be from before other sessions were archived.
 		running = await programs.running({}, ctx);
 		if (running === null) return;
-		if (running.includes(session)) continue;
+		if (running.includes(session) || (await sessionsAtWork(ctx)).has(session)) continue;
 		await store.archiving({ session, touchedAt: touchedAt as EpochMs }, ctx);
 		await above.archiveWorkspace({ workspace: session as unknown as WorkspaceId, archived: true }, ctx);
 	}
