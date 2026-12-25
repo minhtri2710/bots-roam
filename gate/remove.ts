@@ -10,6 +10,7 @@ import {
 	type PersonId,
 	PI_WORKSPACE,
 	type PiRoamPrincipal,
+	reportError,
 	type Self,
 	type SessionId,
 	ThingsList,
@@ -27,12 +28,14 @@ import { SessionPrograms } from "../dream/programs.ts";
 import { holds, isSeen } from "../jobs/follow.ts";
 import { find, git, trash, whole, workingFolders } from "../looks/run.ts";
 import { standingNow } from "../src/place.ts";
-import { quoted } from "../src/words.ts";
+import { line, quoted } from "../src/words.ts";
 import { folderOf } from "./server.ts";
 
 type Call = Ctx<PiRoamPrincipal>;
 type Folder = { machine: string; folder: string };
 type Going = { at: Folder; machine: MachineHost; unsaved: string };
+/** The refusal that says how a removal ended, and why. */
+type Ended = (how: string, why: string) => Error;
 const refused = (text: string) => invalid("args", `bots: ${text}`);
 const OUT_MAX = 20_000_000;
 /** For all that is read of one folder. */
@@ -191,9 +194,9 @@ async function runsIn(machine: MachineHost, folder: string, root: Call): Promise
 }
 
 /** Moves the folder to the Trash, or says what became of it. Answers whether a new one stands where it was. */
-async function toTrash({ at: { folder }, machine, unsaved }: Going, root: Call): Promise<boolean> {
+async function toTrash({ at: { folder }, machine, unsaved }: Going, ended: Ended, root: Call): Promise<boolean> {
 	if ((await unsavedIn(machine, folder, root)) !== unsaved || (await runsIn(machine, folder, root)))
-		throw refused("nothing was taken away: something changed in the folder, or started there, just now");
+		throw ended("nothing was taken away", "something changed in the folder, or started there, just now");
 	const failed = await trash(machine, folder, root).then(
 		() => undefined,
 		(error: Error) => error.message,
@@ -203,10 +206,9 @@ async function toTrash({ at: { folder }, machine, unsaved }: Going, root: Call):
 	const isWhole = left.ok && (await unsavedIn(machine, folder, root)) === unsaved;
 	if (failed === undefined && left.ok && !isWhole) return true;
 	const why = failed ?? "trash: the folder is still there";
-	throw refused(
-		isWhole
-			? `nothing was taken away: ${why}`
-			: `the project stays, but part of its folder may be in the Trash: ${why}`,
+	throw ended(
+		isWhole ? "nothing was taken away" : "the project stays, but part of its folder may be in the Trash",
+		why,
 	);
 }
 
@@ -345,7 +347,13 @@ export function removeMembers(
 					);
 				// Away from this call: a Stop leaves nothing half done.
 				await runtime.value.host.root(async (rest) => {
-					const isNew = going !== undefined && (await toTrash(going, rest));
+					const ended: Ended = (how, why) => {
+						// Then nobody hears the answer. The log doesn't get why: that may name folders.
+						if (root.abortSignal?.aborted)
+							reportError(`bots: taking the project ${line(now.name)} away, after a Stop`, how, rest);
+						return refused(`${how}: ${why}`);
+					};
+					const isNew = going !== undefined && (await toTrash(going, ended, rest));
 					try {
 						// The move may take minutes, in which a session can start.
 						if (going !== undefined && (await isAtWork(project, going, rest)))
@@ -356,7 +364,7 @@ export function removeMembers(
 						await parent.archiveWorkspace({ workspace: project, archived: true }, rest);
 					} catch (error) {
 						const gone = going === undefined ? "" : "its folder is in the Trash, but ";
-						throw refused(`${gone}the project couldn't be archived: ${(error as Error).message}`);
+						throw ended(`${gone}the project couldn't be archived`, (error as Error).message);
 					}
 				}, BACKGROUND_CONTEXT);
 				return { archived: true, trashed: going !== undefined };

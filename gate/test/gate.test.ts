@@ -7,7 +7,7 @@ import { existsSync } from "node:fs";
 import { chmod, mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { after, before, it } from "node:test";
+import { after, before, it, mock } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import {
@@ -375,7 +375,8 @@ mode=$(cat "${bag}.mode" 2>/dev/null)
 [ "$mode" = stuck ] && exit 1
 [ "$mode" = part ] && rm "$1/notes.txt" && exit 1
 [ "$mode" = slow ] && touch "${bag}.slow" && sleep 2
-[ "$mode" = held ] && touch "${bag}.held" && while [ ! -e "${bag}.go" ]; do sleep 0.1; done
+case "$mode" in held*) touch "${bag}.held" && while [ ! -e "${bag}.go" ]; do sleep 0.1; done ;; esac
+[ "$mode" = held-part ] && rm "$1/notes.txt" && echo "can't move $1" >&2 && exit 1
 /bin/mv "$1" "${bag}/"
 [ "$mode" = again ] && mkdir "$1" && echo new > "$1/new.txt"
 [ "$mode" != late ]
@@ -779,6 +780,33 @@ it("leaves the project when a session starts in it while the folder goes", () =>
 		assert.match(await removed, /its folder is in the Trash, but .* it stays, because something runs in it/);
 		assert.deepEqual([existsSync(at), await isArchived()], [false, false]);
 		await writeFile(end, "");
+		for (const one of ["mode", "held", "go"]) await rm(`${bag}.${one}`);
+	}));
+
+it("logs how a removal ended that failed after a Stop, with nothing private but the project's name", () =>
+	withTrash(async () => {
+		const { project, at, bag, isArchived } = await removable("unheard");
+		await writeFile(`${bag}.mode`, "held-part");
+		const one = await boss(removing(project), "Done.");
+		await go(one);
+		await reply((await held(one))[0]!, true);
+		for (let tries = 0; tries < 400 && !existsSync(`${bag}.held`); tries++) await sleep(50);
+		const log = mock.method(console, "error", () => {});
+		try {
+			await asServer(async (ctx) => (await ctx.get(SessionControl, { session: one.session })).stop({}, ctx));
+			await writeFile(`${bag}.go`, "");
+			const told = () =>
+				log.mock.calls.map((call) => String(call.arguments[0])).filter((text) => /unheard/.test(text));
+			for (let tries = 0; tries < 200 && told().length === 0; tries++) await sleep(50);
+			assert.equal(told().length, 1);
+			assert.match(
+				told()[0]!,
+				/bots: taking the project unheard away, after a Stop: the project stays, but part of its folder may be in the Trash$/,
+			);
+		} finally {
+			log.mock.restore();
+		}
+		assert.deepEqual([existsSync(at), await isArchived()], [true, false]);
 		for (const one of ["mode", "held", "go"]) await rm(`${bag}.${one}`);
 	}));
 

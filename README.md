@@ -78,9 +78,10 @@ after that goes along.
 
 When the move to the Trash fails, the project stays as it was, and the coordinator is told whether the folder is still whole. When
 something started in the project during the move, or a new folder stands where the old one was, the project stays too, with its
-folder in the Trash, and the coordinator is told so. A Stop doesn't end a move that has begun. If Pi's server ends in the middle,
-the folder may be in the Trash with the project still there. To take all back, put the folder back from the Trash and press Restore in Pi's Archive. Nothing is deleted for good:
-emptying the Trash and Pi's own Delete are yours.
+folder in the Trash, and the coordinator is told so. A Stop doesn't end a move that has begun; if that then fails, Pi's server
+log says how it ended. If Pi's server ends in the middle, the folder may be in the Trash with the project still there. To take
+all back, put the folder back from the Trash and press Restore in Pi's Archive. Nothing is deleted for good: emptying the Trash
+and Pi's own Delete are yours.
 
 **The settings** are the thing "Bots" in Pi; what runs by itself, and the microphone, is off at first, but for the one retry of
 a job that failed, which is on. Changing them needs Admin. A project may have its own, which then apply there instead.
