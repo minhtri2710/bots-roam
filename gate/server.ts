@@ -1,8 +1,96 @@
-// look_at on the server, for a coordinator's agents. Not here yet: it refuses.
-import { invalid } from "@earendil-works/pi-roam/v1";
+// Whose calls are held, and look_at, on the server.
+import {
+	allow,
+	type Ctx,
+	constant,
+	deny,
+	type FacetHost,
+	forbidden,
+	invalid,
+	type PiRoamPrincipal,
+	type Self,
+	type SessionId,
+	type Static,
+	type WorkspaceId,
+} from "@earendil-works/pi-roam/v1";
+import { Project } from "@earendil-works/pi-roam/v1/coding";
+import { ServerRuntime, Things, WorkspaceKindOf } from "@earendil-works/pi-roam/v1/server";
+import { MachineConnections, reachMachine } from "@earendil-works/pi-roam/v1/server/environments";
+import { nearestDefaults } from "@earendil-works/pi-roam/v1/server/sessions";
+import type { CoordinatorId } from "../contract.ts";
+import { holds, isSeen } from "../jobs/follow.ts";
+import { Programs } from "../src/programs.ts";
+import { BotsStore } from "../src/store.ts";
+import { Gate, type LOOK_AT, LOOKED_MAX, type LookedAt } from "./contract.ts";
+import { commandOf } from "./look.ts";
 
-export const gateMembers = () => ({
-	lookAt: () => {
-		throw invalid("args", "bots: look_at isn't here yet");
-	},
-});
+type Call = Ctx<PiRoamPrincipal>;
+const refused = (text: string) => invalid("args", `bots: ${text}`);
+
+export function serveGate(host: FacetHost<PiRoamPrincipal>): void {
+	host.serve(
+		Gate,
+		(_params, principal, _admitted, self) => {
+			const store = self.get(BotsStore, {});
+			return {
+				holds: async (_args, ctx) => {
+					if (principal.kind !== "worker") throw forbidden("bots: a session's worker asks this");
+					const { items } = await store.sessions.of.page({ session: principal.session }, 1, ctx);
+					return items.length > 0;
+				},
+			};
+		},
+		{
+			admit: (_params, principal) =>
+				constant(principal.kind === "worker" ? allow({}) : deny("bots: a session's worker asks this")),
+		},
+	);
+}
+
+/** Where a project's sessions start: its folder and the machine that has it. */
+export async function folderOf(project: WorkspaceId, root: Call) {
+	const { location } = await nearestDefaults(project, root);
+	return location?.kind === "folder" ? location.location : undefined;
+}
+
+/** A coordinator's; `reader` answers the calling session, or refuses one that didn't take it on. */
+export function gateMembers(
+	self: Self<PiRoamPrincipal>,
+	{ thing, reader }: { thing: CoordinatorId; reader: () => SessionId },
+) {
+	const runtime = self.registry(ServerRuntime);
+	const machines = self.registry(MachineConnections);
+	return {
+		lookAt: (
+			{ project, what, ref }: { project: WorkspaceId; what: (typeof LOOK_AT)[number]; ref?: string },
+			ctx: Call,
+		): Promise<Static<typeof LookedAt>> =>
+			runtime.value.host.root(async (root) => {
+				const asker = reader();
+				const command = commandOf(what, ref);
+				if ("why" in command) throw refused(command.why);
+				const seen =
+					(await holds({ coordinator: thing, asker }, root)) &&
+					(await isSeen({ coordinator: thing, project, session: null }, root)) &&
+					(await root.get(WorkspaceKindOf, { workspace: project })).kind.value === Project.name;
+				if (!seen) throw refused("there is no such project here: take one from list");
+				const at = await folderOf(project, root);
+				const machine =
+					at && (await reachMachine(await root.get(Things, {}), machines.value, project, at.machine, root));
+				if (!at || !machine) throw refused("the project's machine can't be reached now");
+				try {
+					const { exitCode, stdout, stderr, cut } = await new Programs(machine.env, at.folder).run(
+						command,
+						LOOKED_MAX,
+						root,
+					);
+					// gh answers the checks that wait or failed with an exit code of their own.
+					const ok = exitCode === 0 || (what === "checks" && stdout.trim() !== "");
+					return { ok: ok ? "yes" : "no", text: ok ? stdout + (cut ? "\n[cut]" : "") : stderr || stdout };
+				} catch (error) {
+					root.abortSignal?.throwIfAborted();
+					return { ok: "no", text: (error as Error).message };
+				}
+			}, ctx),
+	};
+}

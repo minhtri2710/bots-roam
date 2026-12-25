@@ -20,7 +20,7 @@ import {
 	withTicks,
 } from "@earendil-works/pi-roam/v1";
 import { conversationKey } from "@earendil-works/pi-roam/v1/harness";
-import { type ConversationId, chord, hook, section, ToolTask } from "@earendil-works/pi-roam/v1/worker";
+import { type ConversationId, chord, section } from "@earendil-works/pi-roam/v1/worker";
 import {
 	againWhen,
 	answered,
@@ -49,6 +49,7 @@ import {
 	SettingsKind,
 } from "./contract.ts";
 import { dreamWorker } from "./dream/worker.ts";
+import { byPerson, gateWorker, lookAtTool } from "./gate/worker.ts";
 import { looksPrompt, looksTools } from "./looks/worker.ts";
 import { botsPlugin } from "./plugin.ts";
 import { ROLE_PRESETS } from "./presets.ts";
@@ -59,6 +60,7 @@ type Held = HeldThing<typeof BotKind> | HeldThing<typeof CoordinatorKind>;
 
 export default defineFacet((host) => {
 	dreamWorker(host);
+	gateWorker(host);
 	contribute(host, botsPlugin.id("agent"), (self) => {
 		const live = new Live(self);
 		thingHarness(self, SettingsKind, (things) => {
@@ -117,9 +119,9 @@ export default defineFacet((host) => {
 					...coordinatorTools(held),
 					...jobTools(held),
 					proposeCoordinated(held),
+					lookAtTool(held),
 					...looksTools(held),
 				],
-				hooks: [gate],
 				prompt: [
 					section("coordinator", () => {
 						const now = bot();
@@ -160,14 +162,6 @@ class Live {
 		};
 	}
 }
-
-/** Coordinators don't edit, also not from a script or a subagent. */
-const gate = hook(ToolTask, {
-	beforeTool: ({ name }) =>
-		name === "edit" || name === "write"
-			? { block: "This session is a coordinator: message a session of the project to have files changed." }
-			: undefined,
-});
 
 const Ref = str({ min: 3, max: 60 });
 const Remember = obj({
@@ -362,10 +356,13 @@ function jobTools({ thing }: HeldThing<typeof CoordinatorKind>) {
 			name: agentTool(CoordinatorKind.name, "open_job"),
 			scope: "main",
 			description:
-				"Opens a job in a project (project from list): a new session there works on it alone and knows only what you write. goal: the task with all it needs; say so if a person asked for a push, a deploy or a deletion. doneWhen: how anyone can check it. asked: a person has to approve it first; opening: it starts now. Don't wait: you are told when it is reported, failed, stopped or declined.",
+				"Opens a job in a project (project from list): a new session there works on it alone and knows only what you write. goal: the task with all it needs; say so if a person asked for a push, a deploy or a deletion. doneWhen: how anyone can check it. asked: a person has to approve it first, always so when no person's message started this run; opening: it starts now. Don't wait: you are told when it is reported, failed, stopped or declined.",
 			parameters: obj({ project: WorkspaceId, ...JOB }),
 			structuredOutputSchema: obj({ job: JobId, state: oneOf("asked", "opening") }),
-			execute: async (args, _api, context) => answered(await working((one, ctx) => one.openJob(args, ctx), context)),
+			execute: async (args, api, context) => {
+				const said = { ...args, byPerson: await byPerson(api, context) };
+				return answered(await working((one, ctx) => one.openJob(said, ctx), context));
+			},
 		}),
 		defineTool({
 			name: agentTool(CoordinatorKind.name, "jobs"),

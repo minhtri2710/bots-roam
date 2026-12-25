@@ -60,7 +60,6 @@ import {
 } from "../../contract.ts";
 import { archiveIdle } from "../../dream/archive.ts";
 import { rowNow, rowsOf } from "../../dream/places.ts";
-import { botsPlugin } from "../../plugin.ts";
 import { BotsStore } from "../../src/store.ts";
 import { holds, mayEdit } from "../follow.ts";
 import { type JobRow, JobStore } from "../store.ts";
@@ -154,8 +153,10 @@ async function newCoordinator(name = "Goat", script = ["Noted."]): Promise<Boss>
 }
 const working = async ({ coordinator, session }: Boss, ctx: Call) =>
 	withTicks(await ctx.get(CoordinatorKind.contract, { workspace: place(session), thing: coordinator }), "work")!;
-const openJob = (boss: Boss, { app }: App, said: Partial<typeof SAID> = {}) =>
-	asAgent(boss.session, async (ctx) => (await working(boss, ctx)).openJob({ project: app, ...SAID, ...said }, ctx));
+const openJob = (boss: Boss, { app }: App, said: Partial<typeof SAID & { byPerson: boolean }> = {}) =>
+	asAgent(boss.session, async (ctx) =>
+		(await working(boss, ctx)).openJob({ project: app, ...SAID, byPerson: true, ...said }, ctx),
+	);
 const seeJobs = (boss: Boss) => asAgent(boss.session, async (ctx) => (await working(boss, ctx)).seeJobs({}, ctx));
 const closeOwn = (boss: Boss, job: string, outcome: "accepted" | "dropped") =>
 	asAgent(boss.session, async (ctx) => (await working(boss, ctx)).closeOwnJob({ job, outcome }, ctx));
@@ -852,7 +853,8 @@ it("gives a coordinator's agent the job tools, and a job's agent report but none
 		"Closed.",
 	]);
 	await asServer(async (ctx) => {
-		const author = { kind: "plugin", plugin: botsPlugin.name, name: "Test" } as const;
+		// A person's message: a run nobody started asks first.
+		const author = { kind: "person", person: owner.person, name: "Me" } as const;
 		const control = await ctx.get(SessionControl, { session: boss.session });
 		await control.send({ text: "Go.", author, requestId: "go", whenBusy: "followUp" }, ctx);
 	});

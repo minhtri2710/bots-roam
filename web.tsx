@@ -4,6 +4,7 @@ import { CodingRailActions, CodingRailSections } from "@earendil-works/pi-roam/v
 import { BotKind, BotsApp, CoordinatorKind, JobRequest, messages, ProfileRequest, SettingsKind } from "./contract.ts";
 import { Door } from "./door/door.tsx";
 import { messages as doorMessages } from "./door/messages.ts";
+import { CallRequest } from "./gate/contract.ts";
 import { messages as looksMessages } from "./looks/messages.ts";
 import { botsPlugin } from "./plugin.ts";
 import { BotsAppView, botsRoute } from "./view/app.tsx";
@@ -11,7 +12,14 @@ import { BotPage, CoordinatorPage } from "./view/bot.tsx";
 import { BOT_READ, COORDINATOR_READ } from "./view/data.ts";
 import { messages as viewMessages } from "./view/messages.ts";
 import { BotsButton, RAIL_ACTIONS } from "./view/rail.tsx";
-import { JobDescription, JobForm, ProfileDescription, ProfileForm } from "./view/requests.tsx";
+import {
+	CallDescription,
+	CallForm,
+	JobDescription,
+	JobForm,
+	ProfileDescription,
+	ProfileForm,
+} from "./view/requests.tsx";
 import { MakeSettings, SETTINGS_READ, Settings } from "./view/settings.tsx";
 import { messages as voiceMessages } from "./voice/messages.ts";
 
@@ -35,6 +43,7 @@ export default defineFacet((_host, self) => {
 	self.contribute(CodingRailActions, RAIL_ACTIONS);
 	requestForm(self, JobRequest, JobForm, { icon: SmartToyIcon, description: JobDescription });
 	requestForm(self, ProfileRequest, ProfileForm, { icon: SmartToyIcon, description: ProfileDescription });
+	requestForm(self, CallRequest, CallForm, { icon: SmartToyIcon, description: CallDescription });
 	pageHold(self, Door);
 	thingPage(self, BotKind, {
 		title: messages.message("bot"),

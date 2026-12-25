@@ -1,5 +1,5 @@
 // The gate's request, and what look_at may ask for. No import from ../contract.ts: that one imports this.
-import { obj, oneOf, participant, str } from "@earendil-works/pi-roam/v1";
+import { bool, method, obj, oneOf, participant, Server, str } from "@earendil-works/pi-roam/v1";
 import { messages } from "../messages.ts";
 import { botsPlugin } from "../plugin.ts";
 
@@ -20,9 +20,18 @@ export const CallRequest = botsPlugin.request("call", {
 	notice: false,
 });
 
+/** For a session's worker alone: whether that session took a coordinator on, so that its calls are held. */
+export const Gate = botsPlugin.remote("gate", {
+	version: 1,
+	params: {},
+	hostAddress: () => Server(),
+	admission: obj({}),
+	methods: { holds: method(obj({}), bool()) },
+});
+
 /** The fixed read-only commands of look_at. `ref`: a branch, commit, pull request or run, as `what` takes it. */
 export const LOOK_AT = ["status", "log", "diff", "show", "pull-requests", "runs", "checks"] as const;
 export const REF_MAX = 200;
 export const LOOKED_MAX = 20_000;
-/** `text` is a program's output, cut at `LOOKED_MAX`: nobody's word. */
+/** `text` is a program's output, cut at `LOOKED_MAX`: nobody's word. `ok`: whether the command went well. */
 export const LookedAt = obj({ ok: oneOf("yes", "no"), text: str() });
