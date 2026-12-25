@@ -23,8 +23,7 @@ export function useNeeds() {
 export function NeedsYou() {
 	const { t } = useMessages(messages);
 	const needs = useNeeds();
-	if (needs.error !== undefined) return <ErrorLine text={needs.error} />;
-	if (needs.jobs.length === 0 && needs.requests.length === 0) return null;
+	if (needs.error === undefined && needs.jobs.length === 0 && needs.requests.length === 0) return null;
 	return (
 		<section aria-label={t("needsYou")} className={styles.needs}>
 			<h2 className={styles.sideTitle}>{t("needsYou")}</h2>
@@ -36,26 +35,28 @@ export function NeedsYou() {
 /** `none`: what it says when nothing waits. */
 export function NeedsList({ error, jobs, requests, none }: ReturnType<typeof useNeeds> & { readonly none?: string }) {
 	const { t } = useMessages(messages);
-	if (error !== undefined) return <ErrorLine text={error} />;
-	if (jobs.length === 0 && requests.length === 0) return <p className={styles.quiet}>{none}</p>;
+	if (error === undefined && jobs.length === 0 && requests.length === 0) return <p className={styles.quiet}>{none}</p>;
 	return (
-		<ul className={styles.list}>
-			{requests.slice(0, FEW).map(({ request, conversation, description, place, workspace }) => (
-				<li className={styles.job} key={request}>
-					<InboxLink place={workspace} request={request} session={conversation?.session}>
-						{description}
-					</InboxLink>
-					<p className={styles.quiet}>{t("requestIn", place.replace(/^Root › /, ""))}</p>
-				</li>
-			))}
-			{requests.length > FEW ? (
-				<li className={styles.job}>
-					<InboxLink place={requests[0]!.workspace}>{t("moreRequests", requests.length - FEW)}</InboxLink>
-				</li>
-			) : null}
-			{jobs.map((job) => (
-				<JobRow job={job} key={job.id} linked name={job.projectName} />
-			))}
-		</ul>
+		<>
+			{error === undefined ? null : <ErrorLine text={error} />}
+			<ul className={styles.list}>
+				{requests.slice(0, FEW).map(({ request, conversation, description, place, workspace }) => (
+					<li className={styles.job} key={request}>
+						<InboxLink place={workspace} request={request} session={conversation?.session}>
+							{description}
+						</InboxLink>
+						<p className={styles.quiet}>{t("requestIn", place.replace(/^Root › /, ""))}</p>
+					</li>
+				))}
+				{requests.length > FEW ? (
+					<li className={styles.job}>
+						<InboxLink place={requests[0]!.workspace}>{t("moreRequests", requests.length - FEW)}</InboxLink>
+					</li>
+				) : null}
+				{jobs.map((job) => (
+					<JobRow job={job} key={job.id} linked name={job.projectName} />
+				))}
+			</ul>
+		</>
 	);
 }

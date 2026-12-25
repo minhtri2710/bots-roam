@@ -44,7 +44,7 @@ export function MemoryPart({ held }: { readonly held: AnyHeld }) {
 	const { entries } = held.data.memory;
 	const change = held.can.edit?.changeMemory;
 	const now = Date.now();
-	const write = (edit: MemoryEdit) => action.run((ctx) => change!(edit, ctx));
+	const write = (edit: MemoryEdit, by = action) => by.run((ctx) => change!(edit, ctx));
 	const edit = (entry: Entry | undefined) => {
 		setPicked(entry);
 		sheet.open("entry");
@@ -137,15 +137,16 @@ export function MemoryPart({ held }: { readonly held: AnyHeld }) {
 			{showsChanges ? <Changes held={held} /> : null}
 			{sheet.isOpen("entry") ? (
 				<EntryForm
-					action={action}
 					changed={entries.find(({ id }) => id === picked?.id)?.rev !== picked?.rev}
 					entry={picked}
 					onClose={sheet.close}
-					onSave={async (draft) => {
+					held={held}
+					onSave={async (draft, action) => {
 						const done = await write(
 							picked === undefined
 								? { add: [draft] }
 								: { update: [{ id: picked.id, rev: picked.rev, ...draft }] },
+							action,
 						);
 						if (done.kind === "done") sheet.close();
 					}}
@@ -165,19 +166,20 @@ export function MemoryPart({ held }: { readonly held: AnyHeld }) {
 }
 
 function EntryForm({
+	held,
 	entry,
-	action,
 	changed,
 	onSave,
 	onClose,
 }: {
+	readonly held: AnyHeld;
 	readonly entry: Entry | undefined;
-	readonly action: { readonly pending: boolean; readonly error: string | undefined };
 	readonly changed: boolean;
-	readonly onSave: (draft: EntryDraft) => void;
+	readonly onSave: (draft: EntryDraft, action: ReturnType<typeof useAction>) => void;
 	readonly onClose: () => void;
 }) {
 	const { t } = useMessages(messages);
+	const action = useAction(held);
 	const [text, setText] = useState(entry?.text ?? "");
 	const [section, setSection] = useState<EntryDraft["section"]>(entry?.section ?? "facts");
 	const [confidence, setConfidence] = useState<EntryDraft["confidence"]>(entry?.confidence ?? "high");
@@ -187,7 +189,7 @@ function EntryForm({
 				className={styles.form}
 				onSubmit={(event) => {
 					event.preventDefault();
-					onSave({ text: text.trim(), section, confidence });
+					onSave({ text: text.trim(), section, confidence }, action);
 				}}
 			>
 				<ControlAndLabel label={t("text")}>

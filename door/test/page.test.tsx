@@ -101,7 +101,11 @@ async function opened({
 	done = [],
 	mine = [],
 	inbox = false,
+	jobsFail = false,
+	ticks = ["read", "edit", "follow"],
 }: {
+	jobsFail?: boolean;
+	ticks?: string[];
 	talks?: Talk[];
 	running?: Job[];
 	done?: Job[];
@@ -120,7 +124,7 @@ async function opened({
 				kind: PI,
 				name: "Pi",
 				things: [
-					{ thing: otto, kind: CoordinatorKind.name, name: "Otto", ticks: ["read", "edit", "follow"] },
+					{ thing: otto, kind: CoordinatorKind.name, name: "Otto", ticks },
 					{ thing: ann, kind: CoordinatorKind.name, name: "Ann", ticks: ["read"] },
 					{ thing: all, kind: SettingsKind.name, name: "Bots", ticks: ["read"] },
 				],
@@ -164,6 +168,7 @@ async function opened({
 		} as Parameters<typeof pageStandIns>[0],
 		context,
 	);
+	if (jobsFail) page.behavior.failHolds(JobsForMe, "The jobs can't be read.");
 	// The door is there by itself, as on every page.
 	page.render(null);
 	return page;
@@ -243,4 +248,17 @@ it("shows the looks, what is broken in them, and mutes a project", async () => {
 		]),
 	);
 	assert.deepEqual(at.errors, []);
+});
+
+it("keeps the rest for a person who may not follow the coordinator, and when the jobs that wait can't be read", async () => {
+	const at = await opened({
+		...{ talks: [talk(otto, "Otto")], running: [job("Run A", {})] },
+		...{ inbox: true, jobsFail: true, ticks: ["read"] },
+	});
+	await at.user.click(await button(at, "Coordinator: 1 waiting for you"));
+	const needs = within(await at.screen.findByRole("region", { name: "Needs you" }));
+	needs.getByText("Which cart?");
+	needs.getByText("The jobs can't be read.");
+	await at.screen.findByText("Run A");
+	await at.screen.findByRole("region", { name: "Conversation with Otto" });
 });

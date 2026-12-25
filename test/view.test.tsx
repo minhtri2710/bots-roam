@@ -177,7 +177,12 @@ let theirs: {
 	profile: ReturnType<typeof standInValue<Profile>>;
 	roles: ReturnType<typeof standInValue<SpecialRole[]>>;
 };
-afterEach(() => page?.close(context));
+/** The method the server refuses, as when the place was archived meanwhile. */
+let refused: string | undefined;
+afterEach(() => {
+	refused = undefined;
+	return page?.close(context);
+});
 
 type Place = { focus?: Target | null; path?: AppProps["path"]; route?: BotsRoute };
 const row = (workspace: typeof pi, kind: AppProps["path"][number]["kind"], name: string) =>
@@ -196,8 +201,10 @@ async function opened(
 		proposal = null,
 		mine = [],
 		inbox = true,
+		jobsFail = false,
 	}: {
 		inbox?: boolean;
+		jobsFail?: boolean;
 		ticks?: string[];
 		withBot?: boolean;
 		runs?: DreamRun[];
@@ -315,6 +322,7 @@ async function opened(
 			],
 			// As the server does: an edit from an older revision than the one stored is refused.
 			answers: ({ method, args }: { method: string; args: { rev?: number } }) => {
+				if (method === refused) throw invalid("args", "bots: refused");
 				const now = { editProfile: theirs.profile, setRole: theirs.roles }[method]?.value;
 				const rev = Array.isArray(now) ? now[0]?.rev : now?.rev;
 				if (args.rev !== undefined && args.rev !== rev) throw invalid("args", "bots: read it again");
@@ -323,6 +331,7 @@ async function opened(
 		} as Parameters<typeof pageStandIns>[0],
 		context,
 	);
+	if (jobsFail) page.behavior.failHolds(JobsForMe, "The jobs can't be read.");
 	const nav = { value: route, inner: [], go: () => {}, replace: () => {} };
 	page.render(<BotsAppView focus={focus} path={path} root={null} route={nav} />);
 	return page;
@@ -395,6 +404,32 @@ for (const [who, place] of [
 		);
 		assert.equal((at.screen.getByRole("textbox", { name: "Role" }) as HTMLInputElement).value, "Mine");
 	});
+
+it("forgets why a form was not saved once it is closed", async () => {
+	const at = await opened(IN_SHOP);
+	const cancelled = async (open: string | RegExp, method: string, fill?: () => Promise<void>) => {
+		refused = method;
+		await at.user.click(await button(at, open));
+		await fill?.();
+		await at.user.click(await button(at, "Save"));
+		await at.screen.findByText(/refused/);
+		await at.user.click(await button(at, "Cancel"));
+		await waitFor(() => assert.ok(at.screen.queryByRole("dialog") === null));
+		assert.ok(at.screen.queryByText(/refused/) === null, `${open}, closed`);
+		await at.user.click(await button(at, open));
+		await button(at, "Cancel");
+		assert.ok(at.screen.queryByText(/refused/) === null, `${open}, opened again`);
+		await at.user.click(await button(at, "Cancel"));
+		await waitFor(() => assert.ok(at.screen.queryByRole("dialog") === null));
+	};
+	await cancelled("Edit", "editProfile");
+	await cancelled("Add an entry", "changeMemory", async () =>
+		at.user.type(await at.screen.findByRole("textbox", { name: "Text" }), "Ship."),
+	);
+	await cancelled("New coordinator", "makeThing", async () =>
+		at.user.type(await at.screen.findByRole("textbox", { name: "Name" }), "Ann"),
+	);
+});
 
 it("says so when another person changed the role that is being edited", async () => {
 	const at = await opened(IN_SHOP);
@@ -496,6 +531,41 @@ it("lists a bot's jobs with what can be done, the closed ones folded, and the pr
 	await at.user.click(jobs.getByRole("button", { name: "1 closed job" }));
 	jobs.getByText("Job old");
 	jobs.getByText("Ask first");
+});
+
+it("keeps the requests in sight when the jobs can't be read, and says so", async () => {
+	const at = await opened({}, { jobsFail: true });
+	const needs = within(await at.screen.findByRole("region", { name: "Needs you" }));
+	await needs.findByRole("link", { name: "Which cart?" });
+	needs.getByText("The jobs can't be read.");
+});
+
+for (const [who, place, name] of [
+	["a bot", IN_SHOP, "Mara"],
+	["a coordinator", COORDINATOR, "Otto"],
+] as const)
+	it(`shows ${who} to a person who may not follow its jobs`, async () => {
+		const at = await opened(place, { ticks: ["read", "edit"], jobs: [REPORTED] });
+		await at.screen.findByRole("heading", { name });
+		await button(at, "Edit");
+		assert.ok(at.screen.queryByText(REPORTED.title) === null);
+		assert.deepEqual(at.errors, []);
+	});
+
+it("lets a guest of one project go from its bot to the list, which a phone shows alone, and back", async () => {
+	const guest: Place = { focus: { kind: "workspace", workspace: shop }, path: [SHOP_ROW] };
+	const picked = () => document.querySelector("[data-picked]") !== null;
+	const at = await opened(guest);
+	const back = (await at.screen.findByText("All bots")).closest("a")!.getAttribute("href")!;
+	const bot = (await rowOf(at, "Mara")).getAllByRole("link")[0]!.getAttribute("href")!;
+	assert.ok(picked());
+	assert.notEqual(back, bot);
+	assert.match(back, /\/~list\?/);
+	assert.deepEqual(botsRoute.parse(["~list"]), { value: "list", inner: [] });
+	await at.close(context);
+	const list = await opened({ ...guest, route: "list" });
+	await list.screen.findByRole("region", { name: "Needs you" });
+	assert.ok(!picked());
 });
 
 it("shows no section when nothing needs the reader", async () => {
@@ -601,6 +671,16 @@ it("compares a proposed text with the one now, and offers no Apply once the bot 
 	theirs.profile.set({ ...PROFILE, rev: 5, soul: "Theirs." });
 	await at.screen.findByText(/can't be applied any more/);
 	assert.equal(((await button(at, "Apply")) as HTMLButtonElement).disabled, true);
+});
+
+it("offers no Apply once the bot changed, also to a person who may not follow its proposals", async () => {
+	const now = { role: PROFILE.role, soul: PROFILE.soul };
+	const at = await opened({}, { ticks: ["read", "edit"], proposal: PROPOSAL });
+	theirs.profile.set({ ...PROFILE, rev: 5, soul: "Theirs." });
+	const thing = { kind: "bot", id: bot };
+	const input = { proposal: "p1", workspace: shop, thing, name: "Mara", now, next: { ...now, soul: "Kind." } };
+	at.render(<ProfileForm {...formProps<Parameters<typeof ProfileForm>[0]>(input, [])} />);
+	await at.screen.findByText(/can't be applied any more/);
 });
 
 it("opens the role form for the session the address asks for, and gives it a preset", async () => {

@@ -15,27 +15,10 @@ import {
 import { COLORS, lookFrom } from "./look.ts";
 import type { Words } from "./messages.ts";
 
-export const BOT_READ = [
-	"name",
-	"profile",
-	"paused",
-	"memory",
-	"dreams",
-	"roles",
-	"jobs",
-	"jobSettings",
-	"proposal",
-] as const;
-export const COORDINATOR_READ = [
-	"name",
-	"profile",
-	"paused",
-	"memory",
-	"dreams",
-	"sessions",
-	"jobs",
-	"proposal",
-] as const;
+export const BOT_READ = ["name", "profile", "paused", "memory", "dreams", "roles", "jobSettings"] as const;
+export const COORDINATOR_READ = ["name", "profile", "paused", "memory", "dreams", "sessions"] as const;
+/** Read apart: a person may read a bot and not follow it. */
+export const FOLLOW_READ = ["jobs", "proposal"] as const;
 export type BotHeld = ThingViewProps<typeof BotKind, typeof BOT_READ>["held"];
 export type CoordinatorHeld = ThingViewProps<typeof CoordinatorKind, typeof COORDINATOR_READ>["held"];
 export type AnyHeld = BotHeld | CoordinatorHeld;

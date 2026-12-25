@@ -11,7 +11,7 @@ import { RoleIcon } from "./role-icon.tsx";
 import styles from "./view.module.css";
 import { useWaiting } from "./waiting.tsx";
 
-type Unready =
+export type Unready =
 	| { readonly kind: "loading" }
 	| { readonly kind: "unavailable" }
 	| { readonly kind: "failed"; readonly error: string };

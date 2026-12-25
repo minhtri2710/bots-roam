@@ -16,7 +16,7 @@ import { useState } from "react";
 import { BotKind, BotsApp, JOB_MODES, JOBS_MAX, type Job } from "../contract.ts";
 import type { BotHeld } from "./data.ts";
 import { messages, type Words } from "./messages.ts";
-import { InboxLink, Part } from "./parts.tsx";
+import { InboxLink, Part, type Unready, Waiting } from "./parts.tsx";
 import styles from "./view.module.css";
 
 const MODE = { ask: "jobsAsk", on: "jobsOn", off: "jobsOff" } as const;
@@ -50,16 +50,17 @@ function stateOfJob({ state, report, closed }: Job, t: Words): string {
 
 /** The jobs of one bot or coordinator, the closed ones folded. `names`: which name each row adds to its own. */
 export function JobsPart({
-	jobs,
+	hold,
 	names,
 	held,
 }: {
-	jobs: readonly Job[];
+	hold: Unready | { readonly kind: "ready"; readonly held: { readonly data: { readonly jobs: readonly Job[] } } };
 	names: "project" | "coordinator";
 	held?: BotHeld;
 }) {
 	const { t } = useMessages(messages);
 	const [showsClosed, setShowsClosed] = useState(false);
+	const jobs = hold.kind === "ready" ? hold.held.data.jobs : [];
 	const open = jobs.filter(({ state }) => state !== "closed");
 	const closed = jobs.filter(({ state }) => state === "closed");
 	const list = (rows: readonly Job[]) => (
@@ -72,7 +73,7 @@ export function JobsPart({
 	return (
 		<Part line={t(names === "project" ? "jobsLineCoordinator" : "jobsLine")} title={t("jobs")}>
 			{held === undefined ? null : <JobRules held={held} />}
-			{open.length === 0 ? <p>{t("noJobs")}</p> : list(open)}
+			{hold.kind !== "ready" ? <Waiting hold={hold} /> : open.length === 0 ? <p>{t("noJobs")}</p> : list(open)}
 			{closed.length === 0 ? null : (
 				<div>
 					<Button aria-expanded={showsClosed} hierarchy="tertiary" onClick={() => setShowsClosed(!showsClosed)}>
