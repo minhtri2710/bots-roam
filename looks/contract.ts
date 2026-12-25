@@ -42,6 +42,7 @@ export const NO_LOOKS: Looks = { next: null, wakes: 0, held: 0, projects: [] };
 export const Mute = obj({ project: WorkspaceId, muted: bool() });
 
 export const CHOICES_MAX = 6;
+export const ANSWER_MAX = 4_000;
 /** `matter`: what it is about, the same each time (such as a pull request's address): one open request for each. */
 export const PersonAsk = {
 	matter: str({ min: 1, max: 200 }),
@@ -49,17 +50,19 @@ export const PersonAsk = {
 	why: str({ min: 1, max: 1_000 }),
 	choices: opt(arr(str({ min: 1, max: 200 }), { max: CHOICES_MAX })),
 };
-/** `open`: asked already. `dismissed`: a person dismissed the matter and nothing changed since. */
+/** `open`: it waits there already. `dismissed`: a person dismissed the matter and nothing changed since. */
 export const Asked = obj({ state: oneOf("asked", "open", "dismissed") });
 
 /** A coordinator tells or asks its person something. Dismissing it is the request's own decline. */
 export const PersonRequest = botsPlugin.request("ask", {
 	version: 1,
 	input: obj({ coordinator: str(), ...PersonAsk }),
-	answer: obj({ choice: opt(str()), text: opt(str({ max: 4_000 })) }),
+	answer: obj({ choice: opt(str({ max: 200 })), text: opt(str({ max: ANSWER_MAX })) }),
 	answeredBy: { atLeast: editor },
 	raisedBy: "agents",
 	title: messages.message("requestAsk"),
 	describe: ({ coordinator, what }) => `${coordinator}: ${what}`,
 	waiting: "Waiting for a person's answer",
+	// The plugin sends the answer to the session that asked.
+	notice: false,
 });

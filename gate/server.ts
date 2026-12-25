@@ -19,7 +19,7 @@ import { MachineConnections, reachMachine } from "@earendil-works/pi-roam/v1/ser
 import { nearestDefaults } from "@earendil-works/pi-roam/v1/server/sessions";
 import type { CoordinatorId } from "../contract.ts";
 import { holds, isSeen } from "../jobs/follow.ts";
-import { Programs } from "../src/programs.ts";
+import { gh, git, githubRepo, whole } from "../looks/run.ts";
 import { BotsStore } from "../src/store.ts";
 import { Gate, type LOOK_AT, LOOKED_MAX, type LookedAt } from "./contract.ts";
 import { commandOf } from "./look.ts";
@@ -79,11 +79,14 @@ export function gateMembers(
 					at && (await reachMachine(await root.get(Things, {}), machines.value, project, at.machine, root));
 				if (!at || !machine) throw refused("the project's machine can't be reached now");
 				try {
-					const { exitCode, stdout, stderr, cut } = await new Programs(machine.env, at.folder).run(
-						command,
-						LOOKED_MAX,
-						root,
-					);
+					const [program, ...args] = command;
+					const run = (more: readonly string[]) => git(machine, at.folder, more, LOOKED_MAX, root);
+					const github = async () => {
+						const repo = githubRepo(await whole(run(["remote", "-v"]), "git"));
+						if (repo === null) throw new Error("the project has no repository on github.com");
+						return gh(machine, [...args, `--repo=github.com/${repo}`], LOOKED_MAX, root);
+					};
+					const { exitCode, stdout, stderr, cut } = await (program === "git" ? run(args) : github());
 					// gh answers the checks that wait or failed with an exit code of their own.
 					const ok = exitCode === 0 || (what === "checks" && stdout.trim() !== "");
 					return { ok: ok ? "yes" : "no", text: ok ? stdout + (cut ? "\n[cut]" : "") : stderr || stdout };

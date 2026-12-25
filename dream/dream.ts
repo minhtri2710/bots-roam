@@ -6,6 +6,8 @@ import { withTicks } from "@earendil-works/pi-roam/v1";
 import type { ConversationKey, ModelChoice } from "@earendil-works/pi-roam/v1/harness";
 import type { EntryRecord } from "@earendil-works/pi-roam/v1/server";
 import { AgentConversation } from "@earendil-works/pi-roam/v1/sessions";
+import { isPersonal } from "../about/server.ts";
+import { PERSONAL } from "../contract.ts";
 import { openTo } from "../src/place.ts";
 import { DreamWork } from "./contract.ts";
 import { anywhere, type Bot, botsNow, type Call, heldBot, mainOn, type Row, sessionsOf, settingsAt } from "./places.ts";
@@ -19,7 +21,7 @@ const PAGES_MAX = 20;
 /** A run begun this often without an end is given up; the next one reads the same again. */
 export const TRIES_MAX = 4;
 const PAUSED = "the bot is paused";
-const LEFT = "a session it read was made private, moved or archived meanwhile, so its answer was dropped";
+const LEFT = "a session it read was made private, moved, archived or personal meanwhile, so its answer was dropped";
 
 const isFresh = (read: readonly Bookmark[], { session, touchedAt, summary }: Row) =>
 	(summary?.answeredAt ?? 0) > 0 && touchedAt > (read.find((one) => one.session === session)?.at ?? 0);
@@ -45,10 +47,13 @@ export async function startDue(now: number, ctx: Call): Promise<void> {
 	}
 }
 
-/** Whether all `sessions` are still the bot's, and open to whoever sees its memory. */
+/** Whether all `sessions` are still the bot's, open to whoever sees its memory, and hold nothing known about a person. */
 async function stillOpen(bot: Bot, sessions: readonly SessionId[], ctx: Call): Promise<boolean> {
 	const its = new Set((await sessionsOf(bot, ctx)).map(({ session }) => session));
-	for (const session of sessions) if (!its.has(session) || !(await openTo(bot.workspace, session, ctx))) return false;
+	for (const session of sessions) {
+		if (!its.has(session) || !(await openTo(bot.workspace, session, ctx))) return false;
+		if (await isPersonal(session, ctx)) return false;
+	}
 	return true;
 }
 
@@ -111,9 +116,12 @@ export async function dream(bot: Bot, run: OpenRun, bookmarks: readonly Bookmark
 		const { dream: settings } = await settingsAt(bot.workspace, ctx);
 		const fresh: Row[] = [];
 		const all = await sessionsOf(bot, ctx);
+		let personal = false;
 		for (const row of all) {
 			if (fresh.length === SESSIONS_MAX) break;
-			if (isFresh(bookmarks, row) && (await openTo(bot.workspace, row.session, ctx))) fresh.push(row);
+			if (!isFresh(bookmarks, row) || !(await openTo(bot.workspace, row.session, ctx))) continue;
+			if (await isPersonal(row.session, ctx)) personal = true;
+			else fresh.push(row);
 		}
 		let budget = bytesFor(settings.maxTokens);
 		const seen: Bookmark[] = [];
@@ -127,7 +135,7 @@ export async function dream(bot: Bot, run: OpenRun, bookmarks: readonly Bookmark
 			told.push({ row, told: part.told });
 		}
 		const [first] = told;
-		if (first === undefined) return void (await finish("", [], 0, seen));
+		if (first === undefined) return void (await finish(personal ? PERSONAL : "", [], 0, seen));
 		sessions = told.map(({ row }) => row.session);
 		const { model } = settings;
 		const on =

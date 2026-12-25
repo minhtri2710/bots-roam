@@ -205,9 +205,11 @@ export const DreamRun = obj({
 	by: By,
 	sessions: arr(SessionId),
 	tokens: int({ min: 0 }),
-	/** Empty when it went well. */
+	/** Empty when it went well; `PERSONAL` when it read nothing for that reason. */
 	error: str(),
 });
+/** Every session with news may hold what is known about a person, which others who read the memory must not learn. */
+export const PERSONAL = "personal";
 export type DreamRun = Static<typeof DreamRun>;
 export const Dreams = obj({
 	open: union([obj({ id: EntryId, startedAt: EpochMs, sessions: arr(SessionId) }), nul()]),
@@ -586,9 +588,13 @@ export const CoordinatorKind = CoordinatorKindV2.evolve((e) =>
 					obj({ project: WorkspaceId, what: oneOf(...LOOK_AT), ref: opt(str({ min: 1, max: REF_MAX })) }),
 					LookedAt,
 				),
-				/** The memory about the one person who can open the calling session; null where that isn't so. */
-				aboutPerson: method(obj({}), union([Memory, nul()])),
-				rememberPerson: method(MemoryEdit, MemoryAnswer),
+				/**
+				 * The memory about the one person who can open the calling session; null where that isn't so, or `persons`,
+				 * whose messages are in the run, has anybody else.
+				 */
+				aboutPerson: method(obj({ persons: arr(PersonId) }), union([Memory, nul()])),
+				/** Refused unless `person`, whose messages alone are in the run, is that one. */
+				rememberPerson: method(obj({ person: PersonId, edit: MemoryEdit }), MemoryAnswer),
 			},
 		})
 		/** `byPerson`: a person started the run that asks. Left out, a person is asked first, whatever the project's mode. */

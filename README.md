@@ -63,8 +63,11 @@ which then apply there instead.
 **Dream Mode** reads, at an interval or on "Dream now", what was said in a bot's sessions since the last time, asks a model
 once what is worth keeping, and changes the memory. It has no tools, never changes an entry a person wrote, and never reads
 Private sessions. If a session it read is made Private, moved or archived before the memory changes, the answer is dropped
-and the run says so. Each run shows what it read, its tokens and what it changed, and can be undone. When a bot's last 5
-dreams changed nothing, its page says so.
+and the run says so. It also leaves out every session whose agent was ever told what is known about a person, and every
+session with a coordinator that only one person can open: others can read a bot's memory, so nothing personal may get there.
+This holds for a coordinator's dreams and for a project bot's. If nothing else has news, the run reads nothing, asks no
+model, and the page says why. Each run shows what it read, its tokens and what it changed, and can be undone. When a bot's
+last 5 dreams changed nothing, its page says so.
 
 **Archiving** puts away sessions idle for the time you set. Never the newest of a bot, one with a role, one at work, one
 waiting for a person, one whose last run was stopped, one with a job that isn't closed, one with a terminal still open (a
@@ -84,7 +87,32 @@ To check evidence without `bash` its agent has `look_at`: a project's status, lo
 runs and checks, each a fixed command that only reads, run on the project's machine in its folder. `gh` has to be signed in
 there for the last three.
 
+**A job that fails, or ends without a report**, is tried once more by itself, in the same session and with a message that
+says so. If it ends that way again its coordinator is told, once, and asks you one question. One that somebody stopped, on the
+Bots page or in its session, is never tried again, nor one that was dropped or declined. "Try a failed job once more" in the
+settings turns this off; it is on at first.
+
 ### Looks
+
+Off until an Admin turns them on in the settings. Then each coordinator that a session took on looks at the projects below
+its place, every 30 minutes at first (5 minutes to a day): the branches and tags in the project's folder and, when a remote
+is on github.com, its pull requests and runs, asked of `gh` as whoever is signed in there on the project's machine. Fixed
+commands that only read do this, without a model. The first look only learns what is there. While nothing is new, no message
+is sent and no model is called.
+
+- **Worth a wake**: a run that failed on the default branch or on the newest commit of your own open pull request; a pull
+  request that asks for your review by name; changes requested on your own. What is found in one round, in all projects, is
+  one message to the session with the coordinator that was last active. The rest, such as moved branches, others' pull
+  requests and runs that failed elsewhere, waits for a summary, at most once a day.
+- **Held back** in the quiet hours (22 to 7 at first, by the clock of the machine Pi runs on), above the wakes a day (6 at
+  first, the summary among them), and while the coordinator or the project's bot is paused or looks are off there. It comes
+  with the next wake, unless it is over by then. Private projects are neither looked at nor told of.
+- **Mute** a project and its changes aren't told; those found while it is muted aren't told later either.
+- **A look that fails** shows as broken with the reason, and the project is looked at less often until it works again.
+- The coordinator decides whether you need to know. If so it puts the question or news into the Inbox of whoever has Editor
+  in its session (`beowulf__bots__coordinator__ask_person`): pick an answer, write one, or dismiss it. Your answer goes back
+  to the session. There is one open request for each matter, and one you dismissed comes back only when the pull request, run
+  or job it is about changed. A coordinator asks about 20 matters in 24 hours at most.
 
 ### The door
 
@@ -119,6 +147,15 @@ What it needs, and the page says which is missing:
 
 ### What it knows about you
 
+Coordinators share one memory about you, over all projects: your preferences, lessons and facts about you. You alone see it
+here, in the door's sheet; owners of this Pi don't. You edit, clear and undo it like a bot's memory. An agent adds to it with
+`beowulf__bots__coordinator__remember_person`, only in a run your own messages started, and each change shows with an Undo.
+
+An agent is told it only in a session that took a coordinator on, that you alone can open, and with nothing Private from it up
+to Pi. The server checks that before every request to the model, so it stops as soon as somebody else gets access, and with a
+second owner it is told nowhere, since owners open everything. It isn't added in a run with a message of somebody else, also
+when they lost access since, or of another session's agent, nor for subagents. It goes to the coordinator's model provider with the request and isn't stored in the conversation.
+
 ## What to open so that sessions can message each other
 
 Messages are Pi Roam's own Agent to agent. By default nothing needs opening: one Agent to agent thing in Pi covers every
@@ -142,6 +179,12 @@ Only a session's main agent can send. The receiver may answer each message once;
 - What a person allows runs as it is: a `bash` command can change files.
 - The gate is this plugin's: while the plugin is off, or failed to load, nothing is held. A session let go by its coordinator
   is a session like any other again; a call that waited then still waits.
+- What a coordinator's agent says of you in its answers, and what it writes when it remembers something, is part of that
+  conversation: somebody you let into the session later can read it. Dream Mode never reads such a session,
+  but it does read what that agent sends elsewhere, such as a job's text in a project's session.
+- `look_at` finds pull requests, runs and checks only for a repository on github.com, and `log`, `diff` and `show` don't go into
+  submodules.
+- Clearing what it knows about you keeps the last changes, so that you can undo it; their text goes as newer ones push it out.
 - `read` opens any file the session's machine lets it read, without asking.
 - When a memory or a role changes, the prompt of all the project's sessions changes: each one's next turn is not read from
   the provider's cache, so it costs more.
@@ -169,6 +212,8 @@ Only a session's main agent can send. The receiver may answer each message once;
 - A message to a job's session goes on with its work, also after its report. After "blocked" it can report once more, as done.
 - A job's state follows its session within a few seconds, slower with many open jobs: about 12 seconds for 12. One that only
   waits for an answer to its request is looked at when the answer comes, else once a minute.
+- A job is tried again only while it could be opened: not when its bot or coordinator is paused, or jobs are off in the project.
+  A retry that fails at once shows up to 10 seconds later. Jobs that had ended before the update to 0.3.0 are left alone.
 - A page shows at most 200 open and 20 closed jobs.
 - Coordinators can't give jobs to coordinators, a job's session opens none, and no job goes to a session that is there already.
 - The reason given for a proposal is shown to the project's people, also when its agent wrote it in a Private session.
@@ -180,6 +225,19 @@ Only a session's main agent can send. The receiver may answer each message once;
 - A spoken answer is at most 400 characters.
 - An answer that finishes while you record isn't read aloud.
 - Anyone who can read the session can hear its answers and use the microphone there.
+
+**Looks**
+
+- A look doesn't fetch: a branch others pushed shows once somebody fetches it. Pull requests and runs come from GitHub itself.
+- Only github.com. A project whose remote is elsewhere, GitHub Enterprise too, has its branches looked at and nothing else.
+- Of runs and pull requests a look reads the last 100, and 50 of your own and of those asking for your review. More runs than
+  that between two looks are missed. More than 3,000 branches and tags show as broken.
+- A review asked of a team you are in isn't one asked of you by name: it doesn't wake.
+- "You" is whoever is signed in to `gh` on the project's machine. Without `gh`, or signed out, a project on GitHub shows as
+  broken; its branches are still looked at.
+- While the machine sleeps nothing is looked at; one look follows when it wakes.
+- Two coordinators above the same project both look at it and both tell.
+- Messages about jobs aren't looks: they come at once, outside the quiet hours and the wakes a day.
 
 **The app**
 

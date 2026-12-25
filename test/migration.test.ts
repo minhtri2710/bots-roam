@@ -43,13 +43,16 @@ after(async () => {
 	if (folder !== "") await rm(folder, { recursive: true, force: true });
 });
 
-it("keeps everything 0.1.0 stored: bots, memories, roles, a coordinator and its session, settings, dreams", async () => {
+// Bots, memories, roles, a coordinator and its session, settings, dreams. It took over a minute on a busy machine.
+it("keeps everything 0.1.0 stored", { timeout: 300_000 }, async () => {
 	folder = await mkdtemp(join(tmpdir(), "bots-first-"));
 	const first = join(folder, "first");
 	const plugin = join(folder, "bots-roam");
 	await mkdir(first);
-	const tar = execFileSync("git", ["archive", FIRST], { cwd: ROOT, maxBuffer: 64 * 1024 * 1024 });
-	execFileSync("tar", ["-x", "-C", first], { input: tar });
+	// By a file: tar may stop before the end of its input, which fails a pipe now and then.
+	const tar = join(folder, "first.tar");
+	execFileSync("git", ["archive", "-o", tar, FIRST], { cwd: ROOT });
+	execFileSync("tar", ["-xf", tar, "-C", first]);
 	await symlink(join(ROOT, "node_modules"), join(first, "node_modules"));
 	await symlink(first, plugin);
 	const old: Code = {

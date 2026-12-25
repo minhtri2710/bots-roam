@@ -32,13 +32,13 @@ import {
 } from "../contract.ts";
 import { DreamWork } from "../dream/contract.ts";
 import { isPaused } from "../dream/dream.ts";
-import { type Bot, type Call, heldBot, rowNow, rowsOf } from "../dream/places.ts";
+import { type Bot, type Call, heldBot, rowNow, rowsOf, settingsAt } from "../dream/places.ts";
 import { SessionPrograms } from "../dream/programs.ts";
 import { botsPlugin } from "../plugin.ts";
 import { standingNow } from "../src/place.ts";
 import { BotsStore } from "../src/store.ts";
 import { allOf, type JobRow, JobStore, type ProposalRow, type Step } from "./store.ts";
-import { goalText, newsText } from "./text.ts";
+import { goalText, newsText, retryText } from "./text.ts";
 
 const PLUGIN = { kind: "plugin", plugin: botsPlugin.name } as const;
 const AUTHOR = { ...PLUGIN, name: "Bots" } as const;
@@ -47,6 +47,8 @@ const ENTRIES = 50;
 const PAGE = 100;
 /** How long an answer may take to start the asking session's next run. */
 const ANSWER_MS = 60_000;
+/** How long a session may take to show the run that a retry started, in place of the one before. */
+const RETRY_MS = 10_000;
 const DETAIL_MAX = 1_000;
 
 type Server = Pick<Host<PiRoamPrincipal>, "root">;
@@ -154,6 +156,8 @@ export async function followJob(id: string, host: Server, ctx: Call): Promise<vo
 	job = await now();
 	if (job?.state === "opening") await open(job, ctx);
 	if (job?.state === "running" || job?.state === "waiting") await followRun(job, host, ctx);
+	job = await now();
+	if (job?.retrying) await retry(job, ctx);
 	job = await now();
 	if (job !== undefined && job.tell > 0) await tell(job, ctx);
 	if (job !== undefined && job.todo !== "none") await finish(job, ctx);
@@ -270,7 +274,7 @@ const send = async (session: SessionId, text: string, requestId: string, ctx: Ca
 	(await ctx.get(SessionControl, { session })).send({ text, author: AUTHOR, requestId, whenBusy: "followUp" }, ctx);
 
 /** The last thing the session's agent said, which stands where a report is missing. */
-async function lastAnswer(session: SessionId, ctx: Call) {
+export async function lastAnswer(session: SessionId, ctx: Call) {
 	const { answers } = await (await ctx.get(SessionControl, { session })).answer({ entries: ENTRIES }, ctx);
 	const summary = (answers.at(-1)?.text ?? "").slice(0, REPORT_MAX);
 	return { outcome: "none", summary, evidence: "" } as const;
@@ -301,21 +305,59 @@ async function askedBy(session: SessionId, answeredAt: number, host: Server, ctx
 	);
 }
 
-async function followRun({ id, state, session }: JobRow, host: Server, ctx: Call): Promise<void> {
+/** Whether a job that ended by itself is tried again: once, while nothing keeps it from being opened. */
+async function mayRetry(job: JobRow, ctx: Call): Promise<boolean> {
+	return job.retries < (await settingsAt(job.project, ctx)).retries && (await hindrance(job, ctx)) === null;
+}
+
+/**
+ * Sends the message of a retry, once: its id is its own. A person may stop, drop or see the job reported between the step
+ * that decided it and the message; then the run it started ends at once.
+ */
+async function retry({ id, state, session, retries, why, detail }: JobRow, ctx: Call): Promise<void> {
+	const store = await ctx.get(JobStore, {});
+	const sent = { retrying: false, why: "none", detail: "" } as const;
+	if (state === "running") {
+		await send(session!, retryText({ why, detail }), `${id}:retry:${retries}`, ctx);
+		if ((await store.step({ id, from: ["running"], to: sent }, ctx)) !== null) return;
+	}
+	await (await ctx.get(SessionControl, { session: session! })).stop({}, ctx);
+	await store.sent({ id }, ctx);
+}
+
+async function followRun(job: JobRow, host: Server, ctx: Call): Promise<void> {
+	const { id, state, session } = job;
+	if (job.retrying) return;
 	const row = await rowNow(session!, ctx);
 	if (!row?.summary) return;
 	const store = await ctx.get(JobStore, {});
 	const step = (to: Step, tell = false) => store.step({ id, from: ["running", "waiting"], to, tell }, ctx);
 	const { run, busy, answeredAt, reason } = row.summary;
+	// What a person's Stop leaves, and nothing tells it from another's: never tried again, whatever still works there.
+	if (run === "stopped") {
+		await step({ state: "stopped", why: "run-stopped", report: await lastAnswer(session!, ctx) }, true);
+		return;
+	}
 	const asked = await askedBy(session!, answeredAt, host, ctx);
+	const isBefore = job.retries > 0 && answeredAt <= job.changedAt && Date.now() - job.changedAt < RETRY_MS;
 	if (asked === "open") {
 		if (state !== "waiting") await step({ state: "waiting" });
-	} else if (busy > 0 || run === "busy" || (run === "idle" && (answeredAt === 0 || asked === "answered"))) {
+	} else if (
+		busy > 0 ||
+		run === "busy" ||
+		isBefore ||
+		(run === "idle" && (answeredAt === 0 || asked === "answered"))
+	) {
 		if (state !== "running") await step({ state: "running" });
 	} else {
+		if (await mayRetry(job, ctx)) {
+			const why = run === "failed" ? "run-failed" : "no-report";
+			await step({ state: "running", why, detail: reason ?? "", retries: job.retries + 1, retrying: true });
+			return;
+		}
 		const report = await lastAnswer(session!, ctx);
 		if (run === "failed") await step({ state: "failed", why: "run-failed", detail: reason ?? "", report }, true);
-		else await step({ state: "stopped", why: run === "stopped" ? "run-stopped" : "no-report", report }, true);
+		else await step({ state: "stopped", why: "no-report", report }, true);
 	}
 }
 

@@ -47,8 +47,10 @@ it("keeps the settings, jobs and proposals 0.2.0 stored, and goes on with an ope
 	const second = join(folder, "second");
 	const plugin = join(folder, "bots-roam");
 	await mkdir(second);
-	const tar = execFileSync("git", ["archive", SECOND], { cwd: ROOT, maxBuffer: 64 * 1024 * 1024 });
-	execFileSync("tar", ["-x", "-C", second], { input: tar });
+	// By a file: tar may stop before the end of its input, which fails a pipe now and then.
+	const tar = join(folder, "second.tar");
+	execFileSync("git", ["archive", "-o", tar, SECOND], { cwd: ROOT });
+	execFileSync("tar", ["-xf", tar, "-C", second]);
 	await symlink(join(ROOT, "node_modules"), join(second, "node_modules"));
 	await symlink(second, plugin);
 	const old: Code = {
@@ -96,7 +98,7 @@ it("keeps the settings, jobs and proposals 0.2.0 stored, and goes on with an ope
 	const ids = await asServer(async (ctx) => {
 		const store = await ctx.get(old.jobs.JobStore, {});
 		const of = { bot, coordinator, coordinatorName: "Goat", project, projectName: "App", asker, ...SAID };
-		const ask = async (title: string) => (await store.ask({ job: { ...of, title }, state: "asked", max: 3 }, ctx)).id;
+		const ask = async (title: string) => (await store.ask({ job: { ...of, title }, state: "asked", max: 9 }, ctx)).id;
 		const step = (id: string, from: nowJobs.JobRow["state"], to: nowJobs.Step) =>
 			store.step({ id, from: [from], to }, ctx);
 		const [open, reported, closed] = [await ask("Open"), await ask("Reported"), await ask("Closed")];
@@ -104,7 +106,21 @@ it("keeps the settings, jobs and proposals 0.2.0 stored, and goes on with an ope
 		await step(reported, "asked", { state: "reported", report, tries: 2 });
 		const over = { outcome: "accepted", by, note: "Good." } as const;
 		await step(closed, "asked", { state: "closed", report, closed: over, tries: 1 });
-		return { open, reported, closed };
+		const things = await ctx.get(Things, {});
+		const ended = async (title: string, to: nowJobs.Step) => {
+			const { workspace } = await makeWorkspace(
+				things,
+				SessionWorkspace,
+				{ workspace: project, name: title, input: { shared: true }, by },
+				ctx,
+			);
+			const id = await ask(title);
+			await step(id, "asked", { ...to, session: sessionOf(workspace), tries: 1 });
+			return id;
+		};
+		const failed = await ended("Failed", { state: "failed", why: "run-failed", detail: "No model." });
+		const stopped = await ended("Stopped", { state: "stopped", why: "no-report" });
+		return { open, reported, closed, failed, stopped };
 	});
 	await asOwner(async (ctx) => {
 		const held = withTicks(await ctx.get(old.contract.CoordinatorKind.contract, goat), "read")!;
@@ -126,7 +142,7 @@ it("keeps the settings, jobs and proposals 0.2.0 stored, and goes on with an ope
 			const store = await ctx.get(code.jobs.JobStore, {});
 			const held = await ctx.get(code.contract.SettingsKind.contract, { workspace: pi, thing: settings as never });
 			const jobs = [];
-			for (const id of [ids.open, ids.reported, ids.closed])
+			for (const id of [ids.open, ids.reported, ids.closed, ids.failed, ids.stopped])
 				jobs.push((await store.jobs.one.page({ id }, 1, ctx)).items[0]!);
 			const proposals = (await store.proposals.of.page({ thing: coordinator as never }, 1, ctx)).items;
 			return { settings: withTicks(held, "read")!.settings.value, jobs, proposals };
@@ -146,6 +162,8 @@ it("keeps the settings, jobs and proposals 0.2.0 stored, and goes on with an ope
 			["Open", "asked", 0],
 			["Reported", "reported", 2],
 			["Closed", "closed", 1],
+			["Failed", "failed", 1],
+			["Stopped", "stopped", 1],
 		],
 	);
 	assert.equal("retries" in before.jobs[0]!, false);
@@ -158,7 +176,7 @@ it("keeps the settings, jobs and proposals 0.2.0 stored, and goes on with an ope
 	const { looks, retries, voice } = now.FIRST_SETTINGS;
 	assert.deepEqual(await all({ contract: now, jobs: nowJobs }), {
 		settings: { ...before.settings, looks, retries, voice },
-		jobs: before.jobs.map((row) => ({ ...row, retries: 0 })),
+		jobs: before.jobs.map((row) => ({ ...row, retries: 0, retrying: false, stoppedBy: null })),
 		proposals: before.proposals,
 	});
 	assert.deepEqual([looks.on, voice.listen, voice.speak], [false, false, false]);
@@ -170,7 +188,7 @@ it("keeps the settings, jobs and proposals 0.2.0 stored, and goes on with an ope
 		const held = withTicks(await ctx.get(now.CoordinatorKind.contract, goat), "follow")!;
 		const declined = ({ id, why }: now.Job) => id === ids.open && why === "declined";
 		const jobs = await until(held.jobs, (list) => list.some(declined), within("the declined job", ctx));
-		assert.equal(jobs.length, 3);
+		assert.equal(jobs.length, 5);
 		assert.deepEqual(held.looks.value, { next: null, wakes: 0, held: 0, projects: [] });
 	});
 	const recent = await asServer(async (ctx) => {
@@ -178,5 +196,12 @@ it("keeps the settings, jobs and proposals 0.2.0 stored, and goes on with an ope
 		return (await store.jobs.closedSince.page({ since: 0 as never }, 10, ctx)).items.map(({ title }) => title);
 	});
 	assert.deepEqual(recent, ["Open", "Closed"]);
+	// Those that had ended before the update stay as they were: no retry starts them again.
+	await sleep(5_000);
+	const later = (await all({ contract: now, jobs: nowJobs })).jobs.slice(3);
+	assert.deepEqual(
+		later,
+		before.jobs.slice(3).map((row) => ({ ...row, retries: 0, retrying: false, stoppedBy: null })),
+	);
 	assert.deepEqual(t.errors, []);
 });

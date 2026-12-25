@@ -7,7 +7,6 @@ import {
 	defineFacet,
 	epochNow,
 	type Host,
-	invalid,
 	obj,
 	type PiRoamPrincipal,
 	type Reference,
@@ -30,6 +29,7 @@ import {
 } from "@earendil-works/pi-roam/v1/server";
 import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import { aboutMembers, serveAbout } from "./about/server.ts";
+import { AboutStore } from "./about/store.ts";
 import {
 	BotKind,
 	BotProjects,
@@ -60,12 +60,13 @@ import { PersonRequest } from "./looks/contract.ts";
 import { looksGone, looksMembers, serveLooks } from "./looks/server.ts";
 import { botsPlugin } from "./plugin.ts";
 import { isPreset } from "./presets.ts";
-import { changeMemory, type Kept, MemoryError, NO_MEMORY, undoMemory } from "./src/memory.ts";
+import { changeMemory, type Kept, NO_MEMORY, undoMemory } from "./src/memory.ts";
 import { inspect, overview } from "./src/overview.ts";
 import { standingNow } from "./src/place.ts";
 import { serveProjectBots } from "./src/projects.ts";
 import { attachRoles } from "./src/roles.ts";
 import { BotsStore, serveStore } from "./src/store.ts";
+import { plain, refused, shortId } from "./src/stored.ts";
 import { serveVoice } from "./voice/server.ts";
 
 type Call = Ctx<PiRoamPrincipal>;
@@ -96,16 +97,6 @@ const SettingsValue = botsPlugin.thingValue(SettingsKind, "choices", {
 	},
 });
 
-const refused = (error: unknown) =>
-	invalid(
-		"args",
-		`bots: ${(error as Error).message}`,
-		error instanceof MemoryError ? { message: error.words } : undefined,
-	);
-/** A copy of a stored value: what is kept or answered may not outlive the live draft. */
-const plain = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
-/** Short: agents name entries by it, and every prompt carries it. */
-const shortId = () => uuidv7().replaceAll("-", "").slice(-10);
 const byOf = (caller: Caller): By => (caller.kind === "server" ? { kind: "plugin" } : caller);
 
 type Value<T> = { readonly value: Watchable<T>; update(fn: (now: T) => T, ctx: Call): Promise<null> };
@@ -254,6 +245,7 @@ export default defineFacet((host, self) => {
 		},
 		workspaceGone: async (workspace, ctx) => {
 			await (await ctx.get(BotsStore, {})).gone({ what: { workspace } }, ctx);
+			await (await ctx.get(AboutStore, {})).forget({ session: workspace as unknown as SessionId }, ctx);
 			await jobsGone({ workspace }, ctx);
 		},
 	});
@@ -275,8 +267,8 @@ export default defineFacet((host, self) => {
 				...members,
 				...coordinatorMembers(self, { thing, caller, reader: () => reader() }),
 				...gateMembers(self, { thing, reader: () => reader() }),
-				...looksMembers(),
-				...aboutMembers(),
+				...looksMembers(self, { thing, caller, reader: () => reader() }),
+				...aboutMembers(self, { reader: () => reader() }),
 				sessions: () => self.derive([taken], ([{ rows }]) => rows.map(({ session }) => session)),
 				changeMemory: (edit, ctx) => {
 					if (caller.kind === "agent") reader();
@@ -305,7 +297,7 @@ export default defineFacet((host, self) => {
 			await (await ctx.get(BotsStore, {})).gone({ what: { coordinator } }, ctx);
 			await dreamGone(coordinator, ctx);
 			await jobsGone({ coordinator }, ctx);
-			await looksGone(coordinator);
+			await looksGone(coordinator, ctx);
 		},
 	});
 	thingServer(host, SettingsKind, {

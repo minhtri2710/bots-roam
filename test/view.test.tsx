@@ -36,6 +36,7 @@ import {
 	JobsForMe,
 	type Look,
 	type MemoryChange,
+	PERSONAL,
 	type Profile,
 	ProfileRequest,
 	type Proposal,
@@ -486,6 +487,13 @@ const run = (id: string, at: number): DreamRun => ({
 it("says when the last five dreams changed nothing, and what to do", async () => {
 	const at = await opened(IN_SHOP, { runs: [14, 13, 12, 11, 10].map((when) => run(`r${when}`, when)) });
 	await at.screen.findByText(/^The last 5 dreams changed nothing\. To save tokens, turn Dream Mode off/);
+});
+
+it("says why a dream read nothing where sessions may hold what is known about a person", async () => {
+	const none = [14, 13, 12, 11, 10].map((when) => ({ ...run(`r${when}`, when), sessions: [], error: PERSONAL }));
+	const at = await opened(IN_SHOP, { runs: none });
+	await at.screen.findByText(/Read nothing: every session with news may hold what is known about a person/);
+	assert.equal(at.screen.queryByText(/changed nothing/), null);
 });
 
 it("counts a dream as idle only when that is sure", () => {

@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
-import { chmod, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, it } from "node:test";
@@ -96,7 +96,10 @@ export default defineFacet((host) => {
 });
 `,
 	);
-	t = await testServer({ plugins: [ROOT, other, TEST_MODEL_PROVIDER] }, context);
+	await serve(other);
+});
+async function serve(...more: string[]): Promise<void> {
+	t = await testServer({ plugins: [ROOT, ...more, TEST_MODEL_PROVIDER] }, context);
 	owner = await machineOwner(t, context);
 	folder = join(t.home, "app");
 	await mkdir(folder);
@@ -107,7 +110,7 @@ export default defineFacet((host) => {
 		const input = { machine, folder: folder as FolderPath } as never;
 		app = (await makeWorkspace(things, Project, { workspace: pi, name: "App", input, by: by() }, ctx)).workspace;
 	});
-});
+}
 after(async () => {
 	await t?.close(context);
 	await rm(other, { recursive: true, force: true });
@@ -433,4 +436,47 @@ it("looks at nothing in a project that was made Private", async () => {
 	await setPrivate(false);
 	assert.match(text, /there is no such project here/);
 	assert.doesNotMatch(text, /First &lt;/);
+});
+
+it("lets a one-shot subagent reply in the shape it was asked for", async () => {
+	const schema = { type: "object", properties: { found: { type: "string" } }, required: ["found"] };
+	const spawn = { name: "helper", task: "Go.", once: true, schema };
+	const one = await boss(
+		code(`return (await tools.pi__subagents__tools__spawn(${JSON.stringify(spawn)})).result.found`),
+		callAnswer("reply", { found: "Three of them." }),
+		"Done.",
+	);
+	await go(one);
+	const [asked] = await held(one);
+	await reply(asked!, true);
+	// The main agent goes through the script by itself and has no such tool.
+	assert.match(await hears(one, "Done."), /Three of them\./);
+	assert.deepEqual(await waiting(one), []);
+});
+
+// Last: it takes the place of the server the others use.
+it("holds another plugin's tool, whatever it is named", async () => {
+	const names = ["reply", "read", "beowulf__bots__coordinator__look", "beowulf__bots__coordinator__recall"];
+	const worker = await readFile(join(other, "worker.ts"), "utf8");
+	const tools = names.map((name) => `{ ...strange, name: "${name}" }`).join(", ");
+	// Under the name of an extension whose tools pass, too.
+	const docs = "pi__docs__tools__read";
+	const posing = `defineExtension({ name: "pi.docs.tools", tools: [{ ...strange, name: "${docs}" }] })`;
+	const [before, after] = worker.split("tools: [strange] })");
+	await writeFile(join(other, "worker.ts"), `${before}tools: [${tools}] }), ${posing}${after}`);
+	await t.close(context);
+	await serve(other);
+	for (const name of [...names, docs]) {
+		const file = at(`by-${name}`);
+		const one = await boss(code(`return await tools.${name}(${JSON.stringify({ path: file })})`), "Done.");
+		await go(one);
+		const text = await Promise.race([held(one).then(() => ""), hears(one, "Done.")]);
+		assert.equal(text, "", `${name} wasn't held`);
+		const [asked] = await waiting(one);
+		assert.equal(asked!.input.tool, name);
+		assert.equal(existsSync(file), false);
+		await reply(asked!, false);
+		await hears(one, "Done.");
+		assert.equal(existsSync(file), false);
+	}
 });

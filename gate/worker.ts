@@ -9,6 +9,7 @@ import {
 	obj,
 	oneOf,
 	opt,
+	type PersonId,
 	type PiRoamPrincipal,
 	type RequestId,
 	str,
@@ -16,9 +17,10 @@ import {
 	WorkspaceId,
 } from "@earendil-works/pi-roam/v1";
 import { MessagesKind } from "@earendil-works/pi-roam/v1/agent-to-agent";
-import { INPUT_ENTRY, inputAuthor } from "@earendil-works/pi-roam/v1/harness";
+import { conversationKey, INPUT_ENTRY, inputAuthor } from "@earendil-works/pi-roam/v1/harness";
 import {
 	CODEMODE_TOOL_NAME,
+	type ConversationId,
 	type Cursor,
 	chord,
 	defineExtension,
@@ -44,58 +46,93 @@ import { block } from "../src/words.ts";
 import { CALL_MAX, CallRequest, Gate, LOOK_AT, LookedAt, REF_MAX } from "./contract.ts";
 
 const of = (name: string, verbs: readonly string[]) => verbs.map((verb) => agentTool(name, verb));
-/** By name, so that a tool that comes later is held until somebody adds it here. */
-const FREE: ReadonlySet<string> = new Set([
-	CODEMODE_TOOL_NAME,
-	"read",
-	// How a one-shot subagent answers.
-	"reply",
-	...of("pi.docs.tools", ["list", "read"]),
-	...of("pi.context.tools", ["search", "read", "handoff"]),
-	...of("pi.subagents.tools", ["list", "answer"]),
-	...of(MessagesKind.name, ["list", "answer"]),
-	...of(Workspace.name, [
-		...["things", "workspaces", "open", "archived", "preview_move", "preview_private", "preview_invite"],
-		...["roles", "candidates", "groups", "group", "requests", "request_schema"],
-		...["ask", "ask_elevation", "request"],
-	]),
-	...of(BotKind.name, ["memory", "roles", "report", "propose_profile"]),
-	...of(CoordinatorKind.name, [
-		...["remember", "memory", "propose_profile", "list", "inspect", "open_job", "jobs", "close_job"],
-		...["look_at", "ask_person", "remember_person"],
-	]),
+/**
+ * What passes, by the extension that brings it: another plugin may give a tool of its own any of these names. A tool that
+ * comes later is held until somebody adds it here.
+ */
+const FREE: ReadonlyMap<string, readonly string[]> = new Map([
+	["codemode", [CODEMODE_TOOL_NAME]],
+	["pi.tools.coding", ["read"]],
+	["pi.docs.tools", of("pi.docs.tools", ["list", "read"])],
+	["pi.context.tools", [...of("pi.context.tools", ["search", "read"]), "handoff"]],
+	["pi.subagents.tools", of("pi.subagents.tools", ["list", "answer"])],
+	[MessagesKind.name, of(MessagesKind.name, ["list", "answer"])],
+	[
+		"pi.harness.places",
+		of(Workspace.name, [
+			...["things", "workspaces", "open", "archived", "preview_move", "preview_private", "preview_invite"],
+			...["roles", "candidates", "groups", "group", "requests", "request_schema"],
+			...["ask", "ask_elevation", "request"],
+		]),
+	],
+	[BotKind.name, of(BotKind.name, ["memory", "roles", "report", "propose_profile"])],
+	[
+		CoordinatorKind.name,
+		of(CoordinatorKind.name, [
+			...["remember", "memory", "propose_profile", "list", "inspect", "open_job", "jobs", "close_job"],
+			...["look_at", "ask_person", "remember_person"],
+		]),
+	],
 ]);
+/** The extension with a one-shot subagent's `reply`, by which it answers: its conversation's own. */
+const replyOf = (id: ConversationId) => `pi.harness.reply.${conversationKey(id)}`;
+
+/** Whether `tool` is one of those that pass. `isPlugins`: whether a plugin installed an extension under that name itself. */
+async function isFree(
+	tool: string,
+	isPlugins: (extension: string) => boolean,
+	api: HookApi,
+	context: Context,
+): Promise<boolean> {
+	// The last one that brings or wraps a tool is the one whose code runs.
+	const from = (await api.agent(context)).extensions.findLast(
+		({ tools, wraps }) =>
+			tools?.some(({ name }) => name === tool) || wraps?.some((wrap) => wrap.kind === "tool" && wrap.tool === tool),
+	)?.name;
+	if (from === undefined || isPlugins(from)) return false;
+	return from === replyOf(api.conversationId) ? tool === "reply" : FREE.get(from)?.includes(tool) === true;
+}
 const WHY = "A coordinator's session acts outside its own tools only with a person's yes to each call.";
 const ASKED = "bots.asked";
 type Asked = { request: RequestId; shown: string };
 
 /** The tools that do less in a run no person started. */
 const TOLD: ReadonlySet<string> = new Set(of(CoordinatorKind.name, ["open_job", "remember_person"]));
-const STARTED = "bots.by-person";
+const STARTED = "bots.started-by";
 const PAGE = 100;
 
-/** Whether only people's own messages are in the run: not a look's, a job's change or another agent's. In doubt, no. */
-async function startedByPerson(api: HookApi, context: Context): Promise<boolean> {
+/** Whose messages are in the run, by kind, and the people among them; what isn't plainly somebody's counts as "other". */
+export async function authorsOf(
+	api: HookApi,
+	context: Context,
+): Promise<{ kinds: ReadonlySet<string>; persons: PersonId[] }> {
+	const kinds = new Set<string>();
+	const persons = new Set<PersonId>();
 	const first = (await api.snapshot(LiveDoc, api.conversationId, context))?.run?.first;
-	if (first === undefined) return false;
-	let people = false;
+	if (first === undefined) return { kinds, persons: [] };
 	let cursor: Cursor | undefined;
 	do {
 		const page = await api.entries({ minEntryId: first, order: "ascending" }, PAGE, cursor, context);
 		for (const entry of page.items) {
 			const author = inputAuthor(entry);
 			if (author === undefined) continue;
-			if (author.kind !== "person" || entry.kind !== INPUT_ENTRY) return false;
-			people = true;
+			kinds.add(entry.kind === INPUT_ENTRY ? author.kind : "other");
+			if (author.kind === "person") persons.add(author.person);
 		}
 		cursor = page.next;
 	} while (cursor !== undefined);
-	return people;
+	return { kinds, persons: [...persons] };
 }
 
-/** What the gate found out about the run of the call that asks; without the gate, no. */
-export const byPerson = async (api: Pick<ToolExecutionApi, "memo">, context: Context): Promise<boolean> =>
-	(await api.memo<boolean>(STARTED, context)) === true;
+/** The people whose messages alone are in the run: none where a look's, a job's change or another agent's is. In doubt, none. */
+async function peopleAlone(api: HookApi, context: Context): Promise<PersonId[]> {
+	const { kinds, persons } = await authorsOf(api, context);
+	return kinds.size === 1 && kinds.has("person") ? persons : [];
+}
+
+/** The people who alone started the run of the call that asks, as the gate found out; without the gate, none. */
+export const startedBy = async (api: Pick<ToolExecutionApi, "memo">, context: Context): Promise<PersonId[]> =>
+	(await api.memo<PersonId[]>(STARTED, context)) ?? [];
 
 /** The arguments as a person reads them, whole: what would hide or turn round text is written out. */
 const shownOf = (args: unknown) =>
@@ -104,38 +141,39 @@ const shownOf = (args: unknown) =>
 		(mark) => `\\u{${mark.codePointAt(0)!.toString(16)}}`,
 	);
 
-const gate = hook(ToolTask, {
-	beforeTool: async (call, api, context) => {
-		if (TOLD.has(call.name)) await api.memo<boolean>(STARTED, await startedByPerson(api, context), context);
-		if (FREE.has(call.name)) return undefined;
-		const asked = await api.memo<Asked>(ASKED, context);
-		// One that was asked about waits for its answer, also when the coordinator was let go since.
-		if (asked === undefined && !(await chord(async (ctx) => (await ctx.get(Gate, {})).holds({}, ctx), context)))
-			return undefined;
-		if (call.name === "edit" || call.name === "write")
-			return { block: "This session is a coordinator: message a session of the project to have files changed." };
-		const shown = shownOf(call.arguments);
-		if (asked !== undefined && asked.shown !== shown)
-			return { block: "This call changed after a person was asked about it." };
-		if (shown.length > CALL_MAX || call.name.length > 200)
-			return { block: `This call is too long to show a person whole (${shown.length} characters).` };
-		const settled = asked && (await api.readSignal(RequestSettled, asked.request, context));
-		if (settled?.kind === "value")
-			return settled.value.status === "resolved" ? undefined : { block: refusal(settled.value.status) };
-		const gated = { conversationId: api.conversationId, callId: call.id, taskId: api.taskId };
-		let receipt: Awaited<ReturnType<typeof raiseAsAgents>>;
-		try {
-			const input = { tool: call.name, arguments: shown };
-			receipt = await raiseAsAgents(CallRequest, { input, why: WHY }, withRequestInvocation(gated, context));
-		} catch (error) {
-			if (asked === undefined) throw error;
-			return { sleep: { signals: [RequestSettled.key(asked.request)] } };
-		}
-		if (asked === undefined) await api.memo<Asked>(ASKED, { request: receipt.request, shown }, context);
-		if (receipt.status !== "open" && receipt.status !== "resolved") return { block: refusal(receipt.status) };
-		return { sleep: { signals: [RequestSettled.key(receipt.request)] } };
-	},
-});
+const gate = (isPlugins: (extension: string) => boolean) =>
+	hook(ToolTask, {
+		beforeTool: async (call, api, context) => {
+			if (TOLD.has(call.name)) await api.memo<PersonId[]>(STARTED, await peopleAlone(api, context), context);
+			if (await isFree(call.name, isPlugins, api, context)) return undefined;
+			const asked = await api.memo<Asked>(ASKED, context);
+			// One that was asked about waits for its answer, also when the coordinator was let go since.
+			if (asked === undefined && !(await chord(async (ctx) => (await ctx.get(Gate, {})).holds({}, ctx), context)))
+				return undefined;
+			if (call.name === "edit" || call.name === "write")
+				return { block: "This session is a coordinator: message a session of the project to have files changed." };
+			const shown = shownOf(call.arguments);
+			if (asked !== undefined && asked.shown !== shown)
+				return { block: "This call changed after a person was asked about it." };
+			if (shown.length > CALL_MAX || call.name.length > 200)
+				return { block: `This call is too long to show a person whole (${shown.length} characters).` };
+			const settled = asked && (await api.readSignal(RequestSettled, asked.request, context));
+			if (settled?.kind === "value")
+				return settled.value.status === "resolved" ? undefined : { block: refusal(settled.value.status) };
+			const gated = { conversationId: api.conversationId, callId: call.id, taskId: api.taskId };
+			let receipt: Awaited<ReturnType<typeof raiseAsAgents>>;
+			try {
+				const input = { tool: call.name, arguments: shown };
+				receipt = await raiseAsAgents(CallRequest, { input, why: WHY }, withRequestInvocation(gated, context));
+			} catch (error) {
+				if (asked === undefined) throw error;
+				return { sleep: { signals: [RequestSettled.key(asked.request)] } };
+			}
+			if (asked === undefined) await api.memo<Asked>(ASKED, { request: receipt.request, shown }, context);
+			if (receipt.status !== "open" && receipt.status !== "resolved") return { block: refusal(receipt.status) };
+			return { sleep: { signals: [RequestSettled.key(receipt.request)] } };
+		},
+	});
 
 const refusal = (status: string) =>
 	status === "declined"
@@ -144,7 +182,9 @@ const refusal = (status: string) =>
 
 export function gateWorker(host: FacetHost<PiRoamPrincipal>): void {
 	contribute(host, botsPlugin.id("gate"), (part) => {
-		part.contribute(HarnessPlugins, [defineExtension({ name: botsPlugin.id("gate"), hooks: [gate] })]);
+		const plugins = part.registry(HarnessPlugins);
+		const hooks = [gate((extension) => plugins.value.has(extension))];
+		part.contribute(HarnessPlugins, [defineExtension({ name: botsPlugin.id("gate"), hooks })]);
 	});
 }
 

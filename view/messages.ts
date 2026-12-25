@@ -145,6 +145,9 @@ const en = {
 
 	memory: "Memory",
 	memoryLine: "What its sessions share. Their agents read it as notes and may add to it.",
+	about: "What it knows about you",
+	aboutLine:
+		"Shared by your coordinators. Only you see it here, and they read it only in a session nobody else can open.",
 	noMemory: "Nothing remembered yet.",
 	memorySize: (used: number, most: number) =>
 		`${used.toLocaleString("en")} of ${most.toLocaleString("en")} characters`,
@@ -183,6 +186,8 @@ const en = {
 	dreaming: (sessions: number) => `Dreaming over ${count(sessions, "session")}`,
 	dreamRun: (sessions: number, tokens: number) =>
 		`Read ${count(sessions, "session")}, ${tokens.toLocaleString("en")} tokens`,
+	dreamPersonal:
+		"Read nothing: every session with news may hold what is known about a person, and others can read this memory.",
 	noDream: "It has not dreamed yet.",
 	dreamsIdle: (runs: number) => `The last ${runs} dreams changed nothing.`,
 	dreamsIdleOff: "To save tokens, turn Dream Mode off for this bot: in the Bots settings that apply here.",

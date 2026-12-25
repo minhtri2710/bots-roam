@@ -19,6 +19,7 @@ import {
 	obj,
 	oneOf,
 	opt,
+	PersonId,
 	type PiRoamPrincipal,
 	queries,
 	query,
@@ -93,8 +94,15 @@ const ROW_V1 = {
 	changedAt: EpochMs,
 };
 const JobRowV1 = obj(ROW_V1);
-/** `retries`: how often it was tried again after it failed or stopped by itself. */
-export const JobRow = obj({ ...ROW_V1, retries: int({ min: 0 }) });
+export const JobRow = obj({
+	...ROW_V1,
+	/** How often it was tried again after it failed or stopped by itself. */
+	retries: int({ min: 0 }),
+	/** The message that starts the last retry is still to be sent. */
+	retrying: bool(),
+	/** The person who stopped it on the Bots page. */
+	stoppedBy: union([PersonId, nul()]),
+});
 export type JobRow = Static<typeof JobRow>;
 /** What a step may change. */
 const Step = obj({
@@ -108,6 +116,8 @@ const Step = obj({
 	closed: opt(ClosedOrNull),
 	tries: opt(int({ min: 0 })),
 	retries: opt(int({ min: 0 })),
+	retrying: opt(bool()),
+	stoppedBy: opt(union([PersonId, nul()])),
 	todo: opt(Todo),
 });
 export type Step = Static<typeof Step>;
@@ -151,6 +161,8 @@ export const JobStore = botsPlugin.local("job-store", {
 		/** Changes a job in one of the states `from`; null when it is in none of them. `tell`: the coordinator is told. */
 		step: method(obj({ id: JobId, from: arr(State), to: Step, tell: opt(bool()) }), union([JobRow, nul()])),
 		told: method(obj({ id: JobId, tell: int() })),
+		/** A retry's message is sent, or not wanted any more. */
+		sent: method(obj({ id: JobId })),
 		/** Its session was archived or stopped. */
 		done: method(obj({ id: JobId })),
 		/** Refused past the day's most. */
@@ -191,7 +203,10 @@ const Jobs = evolveTable(JobsV1, (t) =>
 	t
 		.json(
 			"row",
-			json(JobRow, { version: 2, migrate: (old) => ({ ...(old as Static<typeof JobRowV1>), retries: 0 }) }),
+			json(JobRow, {
+				version: 2,
+				migrate: (old) => ({ ...(old as Static<typeof JobRowV1>), retries: 0, retrying: false, stoppedBy: null }),
+			}),
 		)
 		.dropIndex("closed")
 		.index("ended", ["closed", "changedAt"]),
@@ -303,6 +318,7 @@ export function serveJobStore(host: FacetHost<PiRoamPrincipal>): void {
 						...job,
 						...{ id: uuidv7(), mark: uuidv7(), state, session: null, request: null, report: null },
 						...{ why: "none", detail: "", openedAt: null, closed: null, tries: 0, retries: 0, todo: "none" },
+						...{ retrying: false, stoppedBy: null },
 						...{ rev: 0, tell: 0, askedAt: at, changedAt: at },
 					});
 				}, ctx),
@@ -318,6 +334,7 @@ export function serveJobStore(host: FacetHost<PiRoamPrincipal>): void {
 			step: ({ id, from, to, tell }, ctx) => self.tx((tx) => change(tx, id, from, to, tell), ctx),
 			told: ({ id, tell }, ctx) =>
 				self.tx((tx) => patch(tx, id, (row) => (row.tell === tell ? { ...row, tell: 0 } : row)), ctx),
+			sent: ({ id }, ctx) => self.tx((tx) => patch(tx, id, (row) => ({ ...row, retrying: false })), ctx),
 			done: ({ id }, ctx) => self.tx((tx) => patch(tx, id, (row) => ({ ...row, todo: "none" })), ctx),
 			propose: (row, ctx) =>
 				self.tx(async (tx) => {
