@@ -47,8 +47,10 @@ it("keeps the settings, jobs and proposals 0.2.0 stored, and goes on with an ope
 	const second = join(folder, "second");
 	const plugin = join(folder, "bots-roam");
 	await mkdir(second);
-	const tar = execFileSync("git", ["archive", SECOND], { cwd: ROOT, maxBuffer: 64 * 1024 * 1024 });
-	execFileSync("tar", ["-x", "-C", second], { input: tar });
+	// By a file: tar may stop before the end of its input, which fails a pipe now and then.
+	const tar = join(folder, "second.tar");
+	execFileSync("git", ["archive", "-o", tar, SECOND], { cwd: ROOT });
+	execFileSync("tar", ["-xf", tar, "-C", second]);
 	await symlink(join(ROOT, "node_modules"), join(second, "node_modules"));
 	await symlink(second, plugin);
 	const old: Code = {

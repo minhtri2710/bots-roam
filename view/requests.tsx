@@ -132,13 +132,16 @@ export function ProfileForm(form: ProfileProps) {
 }
 
 /** What is asked and its buttons, while it can be answered; in a transcript's card only the way to it. */
-function Form({
+export function Form({
 	form,
 	acts,
+	declines,
 	children,
 }: {
-	form: JobProps | ProfileProps | CallProps;
+	form: Pick<JobProps, "compact" | "pending" | "refreshing" | "failed" | "canAnswer" | "decline" | "openSheet">;
 	acts: ReactNode;
+	/** What declining is called, where it isn't Decline. */
+	declines?: string;
 	children: ReactNode;
 }) {
 	const { t } = useMessages(messages);
@@ -150,7 +153,7 @@ function Form({
 			{canAnswer ? (
 				<div className={styles.ends}>
 					<Button disabled={pending} hierarchy="tertiary" onClick={() => void decline()}>
-						{t("decline")}
+						{declines ?? t("decline")}
 					</Button>
 					{compact ? <Button onClick={openSheet}>{t("lookAtIt")}</Button> : acts}
 				</div>

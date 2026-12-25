@@ -5,6 +5,8 @@ import { BotKind, BotsApp, CoordinatorKind, JobRequest, messages, ProfileRequest
 import { Door } from "./door/door.tsx";
 import { messages as doorMessages } from "./door/messages.ts";
 import { CallRequest } from "./gate/contract.ts";
+import { AskDescription, AskForm } from "./looks/ask.tsx";
+import { PersonRequest } from "./looks/contract.ts";
 import { messages as looksMessages } from "./looks/messages.ts";
 import { botsPlugin } from "./plugin.ts";
 import { BotsAppView, botsRoute } from "./view/app.tsx";
@@ -43,6 +45,7 @@ export default defineFacet((_host, self) => {
 	self.contribute(CodingRailActions, RAIL_ACTIONS);
 	requestForm(self, JobRequest, JobForm, { icon: SmartToyIcon, description: JobDescription });
 	requestForm(self, ProfileRequest, ProfileForm, { icon: SmartToyIcon, description: ProfileDescription });
+	requestForm(self, PersonRequest, AskForm, { icon: SmartToyIcon, description: AskDescription });
 	requestForm(self, CallRequest, CallForm, { icon: SmartToyIcon, description: CallDescription });
 	pageHold(self, Door);
 	thingPage(self, BotKind, {

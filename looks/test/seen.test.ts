@@ -1,0 +1,84 @@
+// What a look makes of what git and gh said, and which hours are quiet.
+import assert from "node:assert/strict";
+import { it } from "node:test";
+import type { EpochMs } from "@earendil-works/pi-roam/v1";
+import { FIRST_SETTINGS } from "../../contract.ts";
+import { isQuiet } from "../look.ts";
+import { githubRepo } from "../run.ts";
+import { githubSeen, partAfter, REFS_MAX, refsSeen } from "../seen.ts";
+
+it("finds the repository on github.com, and takes no other host for it", () => {
+	const of = (...urls: string[]) => githubRepo(urls.map((url, at) => `r${at}\t${url} (fetch)`).join("\n"));
+	for (const url of [
+		"git@github.com:acme/shop.git",
+		"https://github.com/acme/shop",
+		"https://kim:secret@github.com/acme/shop.git/",
+		"ssh://git@ssh.github.com:443/acme/shop.git",
+		"git@github-work:acme/shop.git",
+	])
+		assert.equal(of(url), "acme/shop", url);
+	for (const url of [
+		"https://github.evil.com/acme/shop",
+		"https://evilgithub.com/acme/shop",
+		"https://github/acme/shop",
+		"https://github.com@evil.com/acme/shop",
+		"git@github.com:--repo=x/shop",
+		"git@github.com:acme/..",
+		"git@github.com:acme/shop/more",
+		"/srv/github/acme/shop",
+		"../github/shop",
+	])
+		assert.equal(of(url), null, url);
+	assert.equal(
+		githubRepo("origin\tgit@github.com:me/shop (fetch)\nupstream\tgit@github.com:acme/shop (fetch)"),
+		"acme/shop",
+	);
+	assert.equal(githubRepo(""), null);
+});
+
+it("takes an old run or pull request that comes back into the list for no news", () => {
+	const runs = (...ids: number[]) =>
+		ids.map((id) => ({ databaseId: id, attempt: 1, conclusion: "failure", event: "push", headBranch: "main" }));
+	const seen = (...ids: number[]) => ({
+		part: "github",
+		seen: githubSeen("acme/shop", { branch: "main", pulls: [], own: [], reviews: [], runs: runs(...ids) }),
+	});
+	const first = partAfter(undefined, seen(9, 8), 1 as EpochMs, false);
+	assert.deepEqual(first.held, []);
+	const next = partAfter(first, seen(10, 9, 7), 2 as EpochMs, false);
+	assert.deepEqual(
+		next.held.map(({ item }) => item),
+		["run:10"],
+	);
+	assert.throws(() =>
+		githubSeen("a/b", { branch: "", pulls: [{ number: "1/../x" }], own: [], reviews: [], runs: [] }),
+	);
+});
+
+it("reads branches and tags, and says so when there are too many", () => {
+	const seen = refsSeen(
+		"a1 refs/heads/main\nb2 refs/remotes/origin/HEAD\nb2 refs/remotes/origin/main\nc3 refs/tags/v1\n",
+	);
+	assert.deepEqual(
+		seen.map(({ says }) => says?.text),
+		["main", "origin/main", "v1"],
+	);
+	assert.throws(
+		() => refsSeen(Array.from({ length: REFS_MAX + 1 }, (_one, at) => `a refs/heads/${at}`).join("\n")),
+		/more than/,
+	);
+});
+
+it("knows the quiet hours, also over midnight", () => {
+	const at = (hour: number, quietFrom: number, quietTo: number) =>
+		isQuiet(new Date(2026, 0, 5, hour, 30).getTime(), { ...FIRST_SETTINGS.looks, quietFrom, quietTo });
+	assert.deepEqual(
+		[21, 22, 3, 7].map((hour) => at(hour, 22, 7)),
+		[false, true, true, false],
+	);
+	assert.deepEqual(
+		[8, 9, 16, 17].map((hour) => at(hour, 9, 17)),
+		[false, true, true, false],
+	);
+	assert.equal(at(5, 5, 5), false);
+});
