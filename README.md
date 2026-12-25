@@ -69,7 +69,8 @@ once what is worth keeping, and changes the memory. It has no tools, never chang
 Private sessions. If a session it read is made Private, moved or archived before the memory changes, the answer is dropped
 and the run says so. It also leaves out every session whose agent was ever told what is known about a person, and every
 session with a coordinator that only one person can open: others can read a bot's memory, so nothing personal may get there.
-This holds for a coordinator's dreams and for a project bot's. If nothing else has news, the run reads nothing, asks no
+This holds for a coordinator's dreams and for a project bot's. So where you are the only person, a coordinator's own dreams
+read nothing of its sessions. If nothing else has news, the run reads nothing, asks no
 model, and the page says why. Each run shows what it read, its tokens and what it changed, and can be undone. When a bot's
 last 5 dreams changed nothing, its page says so.
 
@@ -219,6 +220,9 @@ Only a session's main agent can send. The receiver may answer each message once;
   waits for an answer to its request is looked at when the answer comes, else once a minute.
 - A job is tried again only while it could be opened: not when its bot or coordinator is paused, or jobs are off in the project.
   A retry that fails at once shows up to 10 seconds later. Jobs that had ended before the update to 0.3.0 are left alone.
+- A Stop in the job's session can be missed, and the job then tried once more, when only a subagent was at work there, or
+  when the session's process died right after the Stop and somebody started a run before the job was looked at. Stop it on
+  the Bots page to be sure.
 - A page shows all open and at most 20 closed jobs.
 - Coordinators can't give jobs to coordinators, a job's session opens none, and no job goes to a session that is there already.
 - The reason given for a proposal is shown to the project's people, also when its agent wrote it in a Private session.
