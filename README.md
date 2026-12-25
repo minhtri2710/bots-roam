@@ -63,8 +63,11 @@ which then apply there instead.
 **Dream Mode** reads, at an interval or on "Dream now", what was said in a bot's sessions since the last time, asks a model
 once what is worth keeping, and changes the memory. It has no tools, never changes an entry a person wrote, and never reads
 Private sessions. If a session it read is made Private, moved or archived before the memory changes, the answer is dropped
-and the run says so. Each run shows what it read, its tokens and what it changed, and can be undone. When a bot's last 5
-dreams changed nothing, its page says so.
+and the run says so. It also leaves out every session whose agent was ever told what is known about a person, and every
+session with a coordinator that only one person can open: others can read a bot's memory, so nothing personal may get there.
+This holds for a coordinator's dreams and for a project bot's. If nothing else has news, the run reads nothing, asks no
+model, and the page says why. Each run shows what it read, its tokens and what it changed, and can be undone. When a bot's
+last 5 dreams changed nothing, its page says so.
 
 **Archiving** puts away sessions idle for the time you set. Never the newest of a bot, one with a role, one at work, one
 waiting for a person, one whose last run was stopped, one with a job that isn't closed, one with a terminal still open (a
@@ -150,8 +153,8 @@ Only a session's main agent can send. The receiver may answer each message once;
 - The gate is this plugin's: while the plugin is off, or failed to load, nothing is held. A session let go by its coordinator
   is a session like any other again; a call that waited then still waits.
 - What a coordinator's agent says of you in its answers, and what it writes when it remembers something, is part of that
-  conversation: somebody you let into the session later can read it, and Dream Mode may sum it up into the coordinator's own
-  memory.
+  conversation: somebody you let into the session later can read it. Dream Mode never reads such a session,
+  but it does read what that agent sends elsewhere, such as a job's text in a project's session.
 - `look_at` finds pull requests, runs and checks only for a repository on github.com, and `log`, `diff` and `show` don't go into
   submodules.
 - Clearing what it knows about you keeps the last changes, so that you can undo it; their text goes as newer ones push it out.

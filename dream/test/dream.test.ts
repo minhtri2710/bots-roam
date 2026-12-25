@@ -32,6 +32,7 @@ import {
 	ids,
 	owner as machineOwner,
 	type PagePerson,
+	person,
 	TEST_MODEL_PROVIDER,
 	type TestServer,
 	testModelProvider,
@@ -39,17 +40,19 @@ import {
 	within,
 } from "@earendil-works/pi-roam/v1/testing";
 import type { ConversationView } from "@earendil-works/pi-roam/v1/web";
+import { AboutStore } from "../../about/store.ts";
 import {
 	type BotId,
 	BotKind,
 	CoordinatorKind,
 	type DreamRun,
 	FIRST_SETTINGS,
+	PERSONAL,
 	type Settings,
 	SettingsKind,
 } from "../../contract.ts";
 import { archiveIdle } from "../archive.ts";
-import { startDue } from "../dream.ts";
+import { dream, startDue } from "../dream.ts";
 import { rowNow } from "../places.ts";
 import { DreamStore } from "../store.ts";
 
@@ -485,6 +488,8 @@ const code = (text: string) => callAnswer("codemode", { code: text });
 
 it("counts a coordinator's session for both: its bot's dreams, its newest, its pause", async () => {
 	const app = await newProject();
+	// With a second person there, nothing known about one of them reaches these sessions.
+	await person(t, { name: "Vic", in: [app], role: "viewer" }, context);
 	const shared = await newSession(app, "Shared");
 	await say(shared, "Remember the database.");
 	const newest = await newSession(app, "Newest");
@@ -521,6 +526,71 @@ it("counts a coordinator's session for both: its bot's dreams, its newest, its p
 	await sweep(later);
 	assert.deepEqual([await archived(shared), await archived(newest)], [true, false]);
 	await setSettings({ archive: FIRST_SETTINGS.archive });
+});
+
+it("reads no session that was told what is known about a person, or may be, in anyone's dream", async () => {
+	const app = await newProject();
+	const told = await newSession(app, "Told");
+	const chief = await asServer(async (ctx) => {
+		const input = { workspace: pi, name: "Mine", input: {}, by: by() };
+		return (await makeThing(await ctx.get(Things, {}), CoordinatorKind, input, ctx)).thing;
+	});
+	const hold = async (ctx: Call) =>
+		withTicks(await ctx.get(CoordinatorKind.contract, { workspace: pi, thing: chief }), "edit")!;
+	const coordinatorDreams = (count: number) =>
+		asOwner(async (ctx) => {
+			const held = await hold(ctx);
+			await held.dreamNow(ctx);
+			const ended = (now: typeof held.dreams.value) => now.open === null && now.runs.length === count;
+			return (await until(held.dreams, ended, within("the run", ctx))).runs[0]!;
+		});
+	const nothing = ({ sessions, tokens, error }: DreamRun) =>
+		assert.deepEqual([sessions, tokens, error], [[], 0, PERSONAL]);
+	const wasTold = () => asServer(async (ctx) => (await ctx.get(AboutStore, {})).wasTold({ session: told }, ctx));
+	await say(told, "Before.");
+	await asOwner(async (ctx) => (await hold(ctx)).takeOn({ session: told }, ctx));
+
+	// Not told yet, but its next run would be.
+	assert.equal(await wasTold(), false);
+	nothing(await coordinatorDreams(1));
+	await dreamNow(app);
+	nothing((await settled(app, 1)).runs[0]!);
+
+	await say(told, "What do you know about me?");
+	assert.equal(await wasTold(), true);
+	// Neither a second person nor letting the coordinator go makes it something to learn from.
+	await person(t, { name: "Kim", in: [app], role: "viewer" }, context);
+	nothing(await coordinatorDreams(2));
+	await asOwner(async (ctx) => (await hold(ctx)).letGo({ session: told }, ctx));
+	await dreamNow(app);
+	const { runs: ended, entries } = await settled(app, 2);
+	nothing(ended[0]!);
+	assert.deepEqual(entries, []);
+
+	// Another session of the same bot is read; the one that was told is not.
+	const other = await newSession(app, "Other");
+	await say(other, "Remember the database.");
+	await dreamNow(app);
+	assert.deepEqual((await settled(app, 3)).runs[0]!.sessions, [other]);
+});
+
+it("drops an answer from a session that was told about a person before the memory changed", async () => {
+	const app = await newProject();
+	const session = await newSession(app, "Later");
+	await say(session, "Remember the database.");
+	await asServer(async (ctx) => {
+		const { thing } = await botIn(app, ctx);
+		const store = await ctx.get(DreamStore, {});
+		await store.start({ thing, by: by() }, ctx);
+		const run = (await store.rows.of.page({ thing }, 1, ctx)).items[0]!.open!;
+		const answer = { edit: { add: [FACT] }, tokens: 5, read: [] };
+		await (await ctx.get(AboutStore, {})).tell({ session }, ctx);
+		const bot = { thing, coordinator: false, workspace: app, name: "Bot" };
+		await dream(bot, { ...run, sessions: [session], answer }, [], ctx);
+	});
+	const { runs: ended, entries } = await settled(app, 1);
+	assert.match(ended[0]!.error, /personal meanwhile/);
+	assert.deepEqual(entries, []);
 });
 
 const runs = (command: string) => {

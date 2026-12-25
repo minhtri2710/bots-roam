@@ -205,9 +205,11 @@ export const DreamRun = obj({
 	by: By,
 	sessions: arr(SessionId),
 	tokens: int({ min: 0 }),
-	/** Empty when it went well. */
+	/** Empty when it went well; `PERSONAL` when it read nothing for that reason. */
 	error: str(),
 });
+/** Every session with news may hold what is known about a person, which others who read the memory must not learn. */
+export const PERSONAL = "personal";
 export type DreamRun = Static<typeof DreamRun>;
 export const Dreams = obj({
 	open: union([obj({ id: EntryId, startedAt: EpochMs, sessions: arr(SessionId) }), nul()]),

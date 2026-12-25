@@ -186,6 +186,8 @@ const en = {
 	dreaming: (sessions: number) => `Dreaming over ${count(sessions, "session")}`,
 	dreamRun: (sessions: number, tokens: number) =>
 		`Read ${count(sessions, "session")}, ${tokens.toLocaleString("en")} tokens`,
+	dreamPersonal:
+		"Read nothing: every session with news may hold what is known about a person, and others can read this memory.",
 	noDream: "It has not dreamed yet.",
 	dreamsIdle: (runs: number) => `The last ${runs} dreams changed nothing.`,
 	dreamsIdleOff: "To save tokens, turn Dream Mode off for this bot: in the Bots settings that apply here.",

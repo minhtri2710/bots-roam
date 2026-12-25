@@ -1,6 +1,7 @@
 // The memory about each person, by person. Version 1 ships with 0.3.0. Server code of this plugin only: it checks no caller.
 import {
 	arr,
+	bool,
 	epochNow,
 	eq,
 	type FacetHost,
@@ -12,6 +13,7 @@ import {
 	type PiRoamPrincipal,
 	queries,
 	query,
+	SessionId,
 	str,
 	uuidv7,
 } from "@earendil-works/pi-roam/v1";
@@ -28,6 +30,8 @@ const Abouts = botsPlugin.table("about", {
 	key: ["person"],
 });
 
+const Told = botsPlugin.table("about-told", { version: 1, columns: { session: SessionId }, key: ["session"] });
+
 export const AboutStore = botsPlugin.local("about-store", {
 	version: 1,
 	params: {},
@@ -35,6 +39,11 @@ export const AboutStore = botsPlugin.local("about-store", {
 		kept: queries(KeptAbout, { of: obj({ person: PersonId }) }),
 		change: method(obj({ person: PersonId, edit: MemoryEdit, by: By }), MemoryAnswer),
 		undo: method(obj({ person: PersonId, change: str() }), MemoryAnswer),
+		/** Notes for good that an agent of the session is told what is known about a person. */
+		tell: method(obj({ session: SessionId })),
+		wasTold: method(obj({ session: SessionId }), bool()),
+		/** The session is gone. Safe to repeat. */
+		forget: method(obj({ session: SessionId })),
 		/** Persons removed from this Pi. Safe to repeat. */
 		gone: method(obj({ persons: arr(PersonId) })),
 	},
@@ -43,6 +52,7 @@ export const AboutStore = botsPlugin.local("about-store", {
 export function serveAboutStore(host: FacetHost<PiRoamPrincipal>): void {
 	host.serve(AboutStore, (_params, self) => {
 		const abouts = self.table(Abouts);
+		const told = self.table(Told);
 		const write = <A>(
 			person: PersonId,
 			move: (now: Kept) => { kept: Kept; change: A },
@@ -70,6 +80,17 @@ export function serveAboutStore(host: FacetHost<PiRoamPrincipal>): void {
 				return write(person, (now) => changeMemory(now, edit, made), ctx);
 			},
 			undo: ({ person, change }, ctx) => write(person, (now) => ({ kept: undoMemory(now, change), change }), ctx),
+			tell: ({ session }, ctx) =>
+				self.tx(async (tx) => {
+					if ((await tx.get(told, { session })) === undefined) tx.put(told, { session });
+					return null;
+				}, ctx),
+			wasTold: ({ session }, ctx) => self.tx(async (tx) => (await tx.get(told, { session })) !== undefined, ctx),
+			forget: ({ session }, ctx) =>
+				self.tx(async (tx) => {
+					if ((await tx.get(told, { session })) !== undefined) tx.delete(told, { session });
+					return null;
+				}, ctx),
 			gone: ({ persons }, ctx) =>
 				self.tx(async (tx) => {
 					tx.deleteWhere(abouts, (row) => inArray(row.person, persons));

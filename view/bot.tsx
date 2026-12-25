@@ -16,7 +16,7 @@ import {
 	useWorkspace,
 } from "@earendil-works/pi-roam/v1/web";
 import { type ReactNode, useState } from "react";
-import type { BotKind, CoordinatorKind, Look } from "../contract.ts";
+import { type BotKind, type CoordinatorKind, type Look, PERSONAL } from "../contract.ts";
 import { Avatar } from "./avatar.tsx";
 import {
 	type AnyHeld,
@@ -218,10 +218,14 @@ function DreamPart({
 			) : (
 				<p>
 					{t("when", last.at)} ·{" "}
-					{last.error === "" ? t("dreamRun", last.sessions.length, last.tokens) : t("dreamFailed", last.error)}
+					{last.error === PERSONAL
+						? t("dreamPersonal")
+						: last.error === ""
+							? t("dreamRun", last.sessions.length, last.tokens)
+							: t("dreamFailed", last.error)}
 				</p>
 			)}
-			{idle ? (
+			{idle && last?.error !== PERSONAL ? (
 				<p>
 					{t("dreamsIdle", IDLE_DREAMS)}
 					{on ? ` ${t("dreamsIdleOff")}` : ""}

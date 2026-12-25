@@ -29,6 +29,7 @@ import {
 } from "@earendil-works/pi-roam/v1/server";
 import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import { aboutMembers, serveAbout } from "./about/server.ts";
+import { AboutStore } from "./about/store.ts";
 import {
 	BotKind,
 	BotProjects,
@@ -244,6 +245,7 @@ export default defineFacet((host, self) => {
 		},
 		workspaceGone: async (workspace, ctx) => {
 			await (await ctx.get(BotsStore, {})).gone({ what: { workspace } }, ctx);
+			await (await ctx.get(AboutStore, {})).forget({ session: workspace as unknown as SessionId }, ctx);
 			await jobsGone({ workspace }, ctx);
 		},
 	});

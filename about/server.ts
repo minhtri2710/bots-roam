@@ -24,6 +24,7 @@ import { botsPlugin } from "../plugin.ts";
 import { NO_MEMORY } from "../src/memory.ts";
 import { peopleOnly } from "../src/people.ts";
 import { openTo } from "../src/place.ts";
+import { BotsStore } from "../src/store.ts";
 import { refused } from "../src/stored.ts";
 import { AboutMe } from "./contract.ts";
 import { AboutStore, serveAboutStore } from "./store.ts";
@@ -73,6 +74,16 @@ async function onlyPerson(session: SessionId, root: Call): Promise<PersonId | nu
 	return inside.length === 1 ? inside[0]! : null;
 }
 
+/**
+ * Whether what is known about a person may be in what `session`'s agent says: it was told once, or would be now. Such a
+ * session is nothing to learn from for a memory that others read.
+ */
+export async function isPersonal(session: SessionId, root: Call): Promise<boolean> {
+	if (await (await root.get(AboutStore, {})).wasTold({ session }, root)) return true;
+	const { items } = await (await root.get(BotsStore, {})).sessions.of.page({ session }, 1, root);
+	return items.length > 0 && (await onlyPerson(session, root)) !== null;
+}
+
 /** A coordinator's, for its agents; `reader` answers the calling session, or refuses one that didn't take it on. */
 export function aboutMembers(self: Self<PiRoamPrincipal>, { reader }: { reader: () => SessionId }) {
 	const runtime = self.registry(ServerRuntime);
@@ -86,6 +97,7 @@ export function aboutMembers(self: Self<PiRoamPrincipal>, { reader }: { reader: 
 				const person = await onlyPerson(session, root);
 				if (person === null) return null;
 				const store = await root.get(AboutStore, {});
+				await store.tell({ session }, root);
 				return ((await store.kept.of.page({ person }, 1, root)).items[0] ?? NO_MEMORY).memory;
 			}, ctx),
 		rememberPerson: (edit: MemoryEdit, ctx: Call) =>
@@ -96,6 +108,7 @@ export function aboutMembers(self: Self<PiRoamPrincipal>, { reader }: { reader: 
 						new Error("nothing is kept about a person in a session that others can open or that is Private"),
 					);
 				const store = await root.get(AboutStore, {});
+				await store.tell({ session }, root);
 				return store.change({ person, edit, by: { kind: "agent", session } }, root);
 			}, ctx),
 	};
