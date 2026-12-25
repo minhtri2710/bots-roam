@@ -54,6 +54,7 @@ import {
 import { serveDoor } from "./door/server.ts";
 import { dreamGone, dreamMembers, serveDreams } from "./dream/server.ts";
 import { CallRequest } from "./gate/contract.ts";
+import { removeMembers } from "./gate/remove.ts";
 import { gateMembers, serveGate } from "./gate/server.ts";
 import { botMembers, coordinatorMembers, jobsGone, serveJobs } from "./jobs/server.ts";
 import { PersonRequest } from "./looks/contract.ts";
@@ -267,6 +268,7 @@ export default defineFacet((host, self) => {
 				...members,
 				...coordinatorMembers(self, { thing, caller, reader: () => reader() }),
 				...gateMembers(self, { thing, reader: () => reader() }),
+				...removeMembers(self, { thing, reader: () => reader() }),
 				...looksMembers(self, { thing, caller, reader: () => reader() }),
 				...aboutMembers(self, { reader: () => reader() }),
 				sessions: () => self.derive([taken], ([{ rows }]) => rows.map(({ session }) => session)),

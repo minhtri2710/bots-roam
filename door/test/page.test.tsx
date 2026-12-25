@@ -211,6 +211,9 @@ it("counts and lists what needs the reader, what runs and what was done today", 
 	await at.user.click(running.getByRole("button", { name: "1 more" }));
 	running.getByText("Run F");
 	const done = await part("Done today");
+	done.getByText("1");
+	assert.equal(done.queryByText("Prices"), null);
+	await at.user.click(done.getByRole("button", { name: "Done today" }));
 	done.getByText("Prices");
 	assert.equal(done.queryByText("Old"), null);
 	assert.deepEqual(at.errors, []);
@@ -269,6 +272,7 @@ it("keeps what needs the reader and the conversation when today's jobs can't be 
 	await at.screen.findByRole("region", { name: "Conversation with Otto" });
 	const part = (name: string) => within(at.screen.getByRole("region", { name }));
 	part("Needs you").getByText("Which cart?");
+	await at.user.click(await button(at, "Done today"));
 	for (const name of ["Running", "Done today"]) part(name).getByText("Today can't be read.");
 	await button(at, "Looks at projects");
 });

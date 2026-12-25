@@ -39,7 +39,7 @@ import {
 } from "@earendil-works/pi-roam/v1/testing";
 import { BotKind, CoordinatorKind, SettingsKind } from "../../contract.ts";
 import { rowNow } from "../../dream/places.ts";
-import { JobStore, type Step } from "../../jobs/store.ts";
+import { allOf, JobStore, type Step } from "../../jobs/store.ts";
 import { look } from "../../looks/look.ts";
 
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
@@ -107,7 +107,7 @@ async function world(script: string[]) {
 			});
 		const shown = async () => {
 			await b.wait(`document.querySelector(${JSON.stringify(FIELD)}) !== null`);
-			await b.wait(`document.querySelector("${SHEET}").textContent.includes("Update the prices")`);
+			await b.wait(`/\\d/.test(document.querySelector('${SHEET} section[aria-label="Done today"]')?.textContent)`);
 			await b.settled("[data-sheet-frame]");
 		};
 		const closed = () => b.wait(`document.querySelector("${SHEET}") === null`);
@@ -152,7 +152,10 @@ it("opens from two pages by button and key, and sends what the person writes", {
 		const sectionText = (name: string) => b.text(`${SHEET} section[aria-label="${name}"]`);
 		assert.match(await sectionText("Needs you"), /Speed up the cart/);
 		assert.match(await sectionText("Running"), /Fix the total/);
+		assert.doesNotMatch(await sectionText("Done today"), /Update the prices/, "folded at first");
+		await b.click(`${SHEET} section[aria-label="Done today"] button`);
 		assert.match(await sectionText("Done today"), /Update the prices/);
+		await b.click(`${SHEET} section[aria-label="Done today"] button`);
 		await b.type(FIELD, "How is the cart?");
 		await b.enter();
 		await b.wait(`document.querySelector("${SHEET}").textContent.includes("The cart is being fixed.")`);
@@ -538,3 +541,57 @@ for (const [size, viewport] of VIEWPORTS)
 			}
 		},
 	);
+
+const LONG =
+	"Sorted all eight pull requests against main. Go on with 166, 165 and 168; write 163, 162, 164 and 169 anew from main; close 167, since main has most of it another way. Nothing was pushed.";
+const MARKED =
+	"**The job is done.** Three go on.\n\nLook in `/tmp` for the rest.\n\nWhat I lack is **pausing a bot**, so you do that.";
+
+it(
+	"gives the conversation most of the room when much was done and nothing runs",
+	{ skip, timeout: 110_000 },
+	async () => {
+		const { p, b, asServer, shown, closed, shot, fits } = await world([MARKED]);
+		try {
+			await asServer(async (ctx) => {
+				const store = await ctx.get(JobStore, {});
+				const items = await allOf((options) => store.jobs.open.page({}, 100, ctx, options));
+				const report = { outcome: "done", summary: LONG, evidence: "gh pr list" } as const;
+				const by = { kind: "person", person: p.as.person } as const;
+				for (const { id, state } of items)
+					await store.step(
+						{
+							id,
+							from: [state],
+							to: { state: "closed", why: "none", report, closed: { outcome: "accepted", by, note: "" } },
+						},
+						ctx,
+					);
+			});
+			for (const [size, viewport] of VIEWPORTS) {
+				await b.size(viewport);
+				await p.open("/");
+				await b.click("[data-door]");
+				await shown();
+				if (size === VIEWPORTS[0][0]) {
+					await b.type(FIELD, "How is it?");
+					await b.enter();
+				}
+				await b.wait(`document.querySelector("${SHEET}").textContent.includes("pausing a bot")`);
+				await sleep(1_000);
+				await shot(`crowded-${size}`);
+				await fits();
+				const { height } = await b.box(`${SHEET} section[aria-label^="Conversation"]`);
+				const { height: whole } = await b.box(SHEET);
+				assert.ok(height >= whole * 0.7, `the conversation has ${height} of ${whole} px`);
+				await b.click(`${SHEET} section[aria-label="Done today"] button`);
+				await shot(`crowded-${size}-done`);
+				await fits();
+				await b.escape();
+				await closed();
+			}
+		} finally {
+			await p.close(context);
+		}
+	},
+);

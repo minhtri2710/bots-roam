@@ -578,6 +578,19 @@ const CoordinatorKindV2 = CoordinatorKindV1.evolve(
 	FOLLOW.data,
 );
 
+export const Removal = obj({
+	name: str(),
+	folder: union([str(), nul()]),
+	why: str(),
+	unsaved: str(),
+	atWork: bool(),
+});
+/** What a person reads before they allow it. */
+export const REMOVE = {
+	name: str({ max: 500 }),
+	trash: opt(obj({ folder: str({ max: 4_096 }), unsaved: str({ max: 1_000 }) })),
+};
+
 const CoordinatorKindV3 = CoordinatorKindV2.evolve((e) =>
 	e
 		.addMembers({
@@ -624,12 +637,22 @@ export const CoordinatorKind = CoordinatorKindV3.evolve((e) =>
 					obj({ project: WorkspaceId, paused: bool(), persons: arr(PersonId) }),
 					obj({ paused: bool() }),
 				),
+				/** `folder`: null when it may not go to the Trash, and `why`. `unsaved`: what only it has, in words. */
+				checkRemoval: method(obj({ project: WorkspaceId }), Removal),
+				/**
+				 * Archives the project, its folder to the Trash first when `trash` is given. Refused unless `name` and `trash`
+				 * are as `checkRemoval` would answer now, and `persons` may all archive it.
+				 */
+				removeProject: method(
+					obj({ project: WorkspaceId, ...REMOVE, persons: arr(PersonId) }),
+					obj({ archived: bool(), trashed: bool() }),
+				),
 			},
 		})
 		.changeTick("work", {
 			gives: [
 				...["read", "changeMemory", "overview", "inspect", "openJob", "seeJobs", "closeOwnJob", "propose"],
-				...["askPerson", "lookAt", "aboutPerson", "rememberPerson", "pauseBot"],
+				...["askPerson", "lookAt", "aboutPerson", "rememberPerson", "pauseBot", "checkRemoval", "removeProject"],
 			] as const,
 		}),
 );

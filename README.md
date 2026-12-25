@@ -55,12 +55,20 @@ session is restored or moved back the role counts again, unless another session 
 
 **Coordinators** live outside projects, for example in Pi. A person with Editor there lets a session take one on. That
 session then gets the coordinator's character and memory, and has `list` (projects, bots, roles, coordinators), `inspect`
-(one project: its bot, memory, and last sessions with their state), `look_at`, `pause_bot` and the tools for jobs. What else it may do is
-under Safe.
+(one project: its bot, memory, and last sessions with their state), `look_at`, `pause_bot`, `check_removal`,
+`remove_project` and the tools for jobs. What else it may do is under Safe.
 
 **Pause** a bot, or every bot at a place in the settings: its agents are told to start nothing for other sessions, Dream
 Mode, the archiving and the looks leave it alone, and no new job is opened. Jobs already running go on. A coordinator pauses or
 resumes a project's bot when you tell it to (`pause_bot`): only in a run your own message started, and if you are Editor there.
+
+**Take a project away** by telling a coordinator to. It archives the project in Pi, with its sessions and bot, and if you ask for
+the folder too, moves that to the Trash with macOS's own `trash`. Each time you get a request that names the project, the folder
+and what only that folder has: files not committed, commits not pushed, stashes, other worktrees. Files that git ignores are
+not counted. It is refused when any of that changed since, while a session or terminal is at work there, and in a run your own
+message didn't start. The folder stays when it is a link, when it holds your home folder or Pi's data, or when another project
+uses it or one in or around it. To take it back, put the folder back from the Trash and press Restore in Pi's Archive. Nothing is
+deleted for good: emptying the Trash and Pi's own Delete are yours.
 
 **The settings** are the thing "Bots" in Pi; what runs by itself, and the microphone, is off at first, but for the one retry of
 a job that failed, which is on. Changing them needs Admin. A project may have its own, which then apply there instead.

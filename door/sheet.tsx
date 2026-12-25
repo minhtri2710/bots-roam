@@ -29,7 +29,7 @@ import { BotsApp, type Job } from "../contract.ts";
 import { JobRow } from "../view/jobs.tsx";
 import { messages as viewMessages } from "../view/messages.ts";
 import { NeedsList, useNeeds } from "../view/needs.tsx";
-import { Waiting } from "../view/parts.tsx";
+import { type Unready, Waiting } from "../view/parts.tsx";
 import view from "../view/view.module.css";
 import { VoicePart } from "../voice/voice.tsx";
 import { type Talk, Talks, Today, talkKey } from "./contract.ts";
@@ -63,29 +63,28 @@ export function DoorSheet({
 	// A job that waits for the reader is under Needs you.
 	const own = new Set(needs.jobs.map(({ id }) => id));
 	const since = Date.now() - DAY_MS;
+	const lists = today.kind === "ready" ? today.held.data : undefined;
+	const running = lists?.running.filter(({ id }) => !own.has(id));
+	const done = lists?.done.filter(({ changedAt }) => changedAt > since);
 	return (
 		<div className={styles.door} data-door-sheet="">
 			<div className={styles.now}>
-				<Block title={v("needsYou")}>
+				<Block
+					inline={needs.error === undefined && needs.jobs.length + needs.requests.length === 0}
+					title={v("needsYou")}
+				>
 					<NeedsList {...needs} none={t("nothingNeeds")} />
 				</Block>
-				<Block title={t("running")}>
-					{today.kind !== "ready" ? (
-						<Waiting hold={today} />
+				<Block inline={running?.length === 0} title={t("running")}>
+					{running === undefined ? (
+						<Waiting hold={today as Unready} />
 					) : (
-						<Jobs jobs={today.held.data.running.filter(({ id }) => !own.has(id))} none={t("nothingRuns")} />
+						<Jobs jobs={running} none={t("nothingRuns")} />
 					)}
 				</Block>
-				<Block title={t("done")}>
-					{today.kind !== "ready" ? (
-						<Waiting hold={today} />
-					) : (
-						<Jobs
-							jobs={today.held.data.done.filter(({ changedAt }) => changedAt > since)}
-							none={t("nothingDone")}
-						/>
-					)}
-				</Block>
+				<Fold count={done?.length} title={t("done")}>
+					{done === undefined ? <Waiting hold={today as Unready} /> : <Jobs jobs={done} none={t("nothingDone")} />}
+				</Fold>
 				{talk === undefined ? null : <LooksPart key={talk.coordinator} talk={talk} />}
 				<Fold title={t("about")}>
 					<AboutPart />
@@ -127,9 +126,18 @@ const nameOf = ({ name, sessionName, coordinator }: Talk, all: readonly Talk[]):
 		? name
 		: `${name} · ${sessionName}`;
 
-function Block({ title, children }: { readonly title: string; readonly children: ReactNode }) {
+/** `inline`: it has one line to say, beside its title. */
+function Block({
+	title,
+	inline = false,
+	children,
+}: {
+	readonly title: string;
+	readonly inline?: boolean;
+	readonly children: ReactNode;
+}) {
 	return (
-		<section aria-label={title} className={styles.block}>
+		<section aria-label={title} className={inline ? styles.line : styles.block}>
 			<h3 className={view.sideTitle}>{title}</h3>
 			{children}
 		</section>
@@ -140,10 +148,12 @@ function Block({ title, children }: { readonly title: string; readonly children:
 export function Fold({
 	title,
 	note,
+	count,
 	children,
 }: {
 	readonly title: string;
 	readonly note?: string | undefined;
+	readonly count?: number | undefined;
 	readonly children: ReactNode;
 }) {
 	const [open, setOpen] = useState(false);
@@ -164,6 +174,7 @@ export function Fold({
 				>
 					{title}
 				</Button>
+				{count === undefined ? null : <span className={view.quiet}>{count}</span>}
 				{note === undefined ? null : <span className={view.stale}>{note}</span>}
 			</div>
 			{open ? children : null}

@@ -105,6 +105,13 @@ export async function git(on: On, cwd: string, args: readonly string[], limit: n
 export const gh = (on: Pick<MachineHost, "env" | "home">, args: readonly string[], limit: number, context: Context) =>
 	run(on, ["gh", ...args], { cwd: on.home, vars: GH_ENV, limit }, context);
 
+/** Moves `folder` to the Trash of the machine's user, as macOS's own `trash` does it; fails when it is still there. */
+export async function trash(on: Pick<MachineHost, "env" | "home">, folder: string, context: Context): Promise<void> {
+	await whole(run(on, ["trash", folder], { cwd: on.home, vars: {}, limit: NAMES_MAX }, context), "trash");
+	const left = await on.env.exists(folder, context);
+	if (!left.ok || left.value) throw new Error("trash: the folder is still there");
+}
+
 /** The stdout of a program that has to end well and whole; else its first words of complaint. */
 export async function whole(running: Promise<Output>, what: string): Promise<string> {
 	const { exitCode, stdout, stderr, cut } = await running;

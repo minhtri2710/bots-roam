@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
-import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, it } from "node:test";
@@ -359,6 +359,144 @@ it("pauses and resumes a project's bot when a person asks, without a request, an
 	);
 	assert.equal(await isPaused(), false);
 });
+
+/** A project with a repository of its own, and a `trash` that only moves within the test's folder. */
+async function removable(name: string) {
+	const bin = join(other, "bin");
+	const bag = join(other, "bag");
+	await mkdir(bin, { recursive: true });
+	await mkdir(bag, { recursive: true });
+	await writeFile(join(bin, "trash"), `#!/bin/sh\nexec /bin/mv "$1" "${bag}/"\n`);
+	await chmod(join(bin, "trash"), 0o755);
+	const at = join(await realpath(t.home), name);
+	await mkdir(at);
+	execFileSync("git", ["init", "-q", "-b", "main"], { cwd: at });
+	await writeFile(join(at, "notes.txt"), "only here");
+	const project = await asServer(async (ctx) => {
+		const machine = (await ctx.get(OneThing, { kind: ThisDevice.name })).thing.value;
+		const args = { workspace: pi, name, input: { machine, folder: at as FolderPath } as never, by: by() };
+		return (await makeWorkspace(await ctx.get(Things, {}), Project, args, ctx)).workspace;
+	});
+	const isArchived = () =>
+		asServer(
+			async (ctx) =>
+				(await (await ctx.get(Things, {})).archivedOf({ workspaces: [project] }, ctx))[0]?.archived === true,
+		);
+	return { project, at, bag, isArchived };
+}
+async function withTrash<A>(act: () => Promise<A>): Promise<A> {
+	const path = process.env.PATH;
+	process.env.PATH = `${join(other, "bin")}:${path}`;
+	try {
+		return await act();
+	} finally {
+		process.env.PATH = path;
+	}
+}
+const removing = (project: string, more = "trash: { folder: seen.folder, unsaved: seen.unsaved }") =>
+	code(`const seen = await ${C}check_removal({ project: "${project}" });
+		return await ${C}remove_project({ project: "${project}", name: seen.name, ${more} })`);
+
+it("takes a project away with its folder only after a yes, and both can come back", () =>
+	withTrash(async () => {
+		const { project, at, bag, isArchived } = await removable("gone");
+		const no = await boss(removing(project), "Done.");
+		await go(no);
+		const [asked] = await held(no);
+		assert.equal(asked!.input.tool, "beowulf__bots__coordinator__remove_project");
+		const shown = JSON.parse(asked!.input.arguments);
+		assert.deepEqual([shown.name, shown.trash.folder], ["gone", at]);
+		assert.match(shown.trash.unsaved, /1 changed or new files not committed/);
+		await sleep(300);
+		assert.deepEqual([existsSync(at), await isArchived()], [true, false]);
+		await reply(asked!, false);
+		await hears(no, "Done.");
+		assert.deepEqual([existsSync(at), await isArchived()], [true, false]);
+
+		const yes = await boss(removing(project), "Done.");
+		await go(yes);
+		await reply((await held(yes))[0]!, true);
+		await hears(yes, "Done.");
+		assert.deepEqual([existsSync(at), await isArchived()], [false, true]);
+		assert.equal(await readFile(join(bag, "gone", "notes.txt"), "utf8"), "only here");
+		await asOwner(async (ctx) =>
+			withTicks(await ctx.get(Workspace, { workspace: pi }), "move")!.archiveWorkspace(
+				{ workspace: project, archived: false },
+				ctx,
+			),
+		);
+		assert.equal(await isArchived(), false);
+	}));
+
+it("archives alone when the folder wasn't asked for", () =>
+	withTrash(async () => {
+		const { project, at, isArchived } = await removable("kept");
+		const one = await boss(removing(project, ""), "Done.");
+		await go(one);
+		await reply((await held(one))[0]!, true);
+		await hears(one, "Done.");
+		assert.deepEqual([existsSync(at), await isArchived()], [true, true]);
+	}));
+
+it("takes nothing away that changed since the person was asked, nor in a run nobody started", () =>
+	withTrash(async () => {
+		const { project, at, isArchived } = await removable("changed");
+		const one = await boss(removing(project), "Done.");
+		await go(one);
+		const [asked] = await held(one);
+		await writeFile(join(at, "more.txt"), "new");
+		await reply(asked!, true);
+		assert.match(await hears(one, "Done."), /isn't as the person was told/);
+		const told = await boss(removing(project), "Done.");
+		await asServer(async (ctx) => {
+			const author = { kind: "plugin", plugin: "beowulf.bots", name: "Bots" };
+			const message = { text: "Remove it.", author, requestId: uuidv7(), whenBusy: "followUp" };
+			await (await ctx.get(SessionControl, { session: told.session })).send(message as never, ctx);
+		});
+		await reply((await held(told))[0]!, true);
+		assert.match(await hears(told, "Done."), /only a person who may archive the project/);
+		assert.deepEqual([existsSync(at), await isArchived()], [true, false]);
+	}));
+
+it("leaves a folder that another project or the home folder is in, or that is a link", () =>
+	withTrash(async () => {
+		const { project, at } = await removable("outer");
+		const inner = join(at, "inner");
+		await mkdir(inner);
+		const link = join(await realpath(t.home), "link");
+		await mkdir(link);
+		const make = (name: string, folder: string) =>
+			asServer(async (ctx) => {
+				const machine = (await ctx.get(OneThing, { kind: ThisDevice.name })).thing.value;
+				const args = { workspace: pi, name, input: { machine, folder: folder as FolderPath } as never, by: by() };
+				return (await makeWorkspace(await ctx.get(Things, {}), Project, args, ctx)).workspace;
+			});
+		const linked = await make("linked", link);
+		await rm(link, { recursive: true });
+		await symlink(at, link);
+		const home = await make("home", await realpath(t.home));
+		await make("inner", inner);
+		const one = await boss("Done.");
+		const check = (which: WorkspaceId) =>
+			t.host.root(
+				async (ctx) => {
+					const at = { workspace: place(one.session), thing: one.coordinator };
+					const boss = withTicks(await ctx.get(CoordinatorKind.contract, at), "work")!;
+					return boss.checkRemoval({ project: which }, ctx);
+				},
+				context,
+				{ principal: { kind: "worker", session: one.session } },
+			);
+		for (const [which, why] of [
+			[project, /uses the same folder/],
+			[linked, /is a link/],
+			[home, /home folder/],
+		] as const) {
+			const seen = await check(which);
+			assert.equal(seen.folder, null);
+			assert.match(seen.why, why);
+		}
+	}));
 
 it("keeps holding a call after the coordinator was let go, and refuses edits", async () => {
 	const one = await boss(

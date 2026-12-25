@@ -4,7 +4,7 @@
 	flex-direction: column;
 	gap: var(--semantic-dimension-space-gap-medium);
 	min-inline-size: 0;
-	block-size: calc(85dvh - 8rem);
+	block-size: calc(85dvh - 7rem);
 	color: var(--semantic-color-text-primary);
 	font: var(--semantic-typography-ui-primary);
 }
@@ -15,18 +15,34 @@
 }
 
 .now {
-	display: grid;
+	display: flex;
 	flex: 0 1 auto;
-	grid-auto-rows: max-content;
-	grid-template-columns: minmax(0, 1fr);
+	flex-wrap: wrap;
 	align-content: start;
 	align-items: start;
-	gap: var(--semantic-dimension-space-gap-medium);
+	gap: var(--semantic-dimension-space-gap-small) var(--semantic-dimension-space-gap-medium);
 	max-block-size: 45%;
 	overflow-y: auto;
 	overscroll-behavior: contain;
 	padding-block-end: var(--semantic-dimension-space-padding-small);
 	border-block-end: var(--semantic-dimension-border-width-small) solid var(--semantic-color-border-secondary);
+}
+
+/* Each has a row of its own; folded ones stand side by side. */
+.now > * {
+	flex: 0 0 100%;
+}
+
+.now > .block:has(> .fold):not([data-open]) {
+	flex: 0 1 auto;
+}
+
+.line {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: baseline;
+	column-gap: var(--semantic-dimension-space-gap-small);
+	min-inline-size: 0;
 }
 
 .block {
@@ -78,12 +94,7 @@
 /* From here the sheet is a modal, below it fills a phone's screen. */
 @media (width >= 48rem) {
 	.now {
-		grid-template-columns: repeat(2, minmax(0, 1fr));
 		max-block-size: 50%;
-	}
-
-	.block:first-child {
-		grid-column: 1 / -1;
 	}
 }
 

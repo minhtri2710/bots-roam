@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.4.0]
+
+- A coordinator takes a project away when you ask: archived in Pi and, if you want, its folder in the Trash. You allow each one,
+  and the request says what only that folder has.
+- The coordinator's sheet gives the talk most of the room: what is empty takes one line, and what was done today is folded.
+
 ## [0.3.1]
 
 - A coordinator pauses and resumes a project's bot when a person who is Editor there asks it to.
