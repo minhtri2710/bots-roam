@@ -12,6 +12,13 @@ export const line = (text: string): string => quoted(text).replace(/\s*\n\s*/g, 
 /** What an agent wrote after reading `quoted` text, with the tags it stands for. */
 export const unquoted = (text: string): string => text.replaceAll("&lt;", "<");
 
+/** `text` that is nobody's word to the reader, with no line that could pass for one of ours. */
+export const block = (text: string, max = Number.POSITIVE_INFINITY): string => {
+	const all = quoted(text);
+	const cut = all.length > max ? `${all.slice(0, max)} [cut]` : all;
+	return cut.replace(/^/gm, "> ");
+};
+
 /** `text` as a title: one line, without marks that hide or turn round what it says; empty when it shows nothing. */
 export function titled(text: string): string {
 	// The two joiners stay: letters and emoji need them.

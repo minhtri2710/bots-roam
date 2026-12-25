@@ -1,20 +1,13 @@
 // What the agents of a job are told, pure. What another agent wrote comes quoted, every line marked, and says so.
 import { agentTool } from "@earendil-works/pi-roam/v1";
 import { BotKind, CoordinatorKind } from "../contract.ts";
-import { line, quoted } from "../src/words.ts";
+import { block, line } from "../src/words.ts";
 import type { JobRow } from "./store.ts";
 
 /** How much of a report wakes the coordinator; the whole one is in its jobs. */
 const TOLD_MAX = 2_000;
 const REPORT = agentTool(BotKind.name, "report");
 const tool = (verb: string) => agentTool(CoordinatorKind.name, verb);
-
-/** `text` with no line that could pass for one of ours. */
-const block = (text: string, max = Number.POSITIVE_INFINITY): string => {
-	const all = quoted(text);
-	const cut = all.length > max ? `${all.slice(0, max)} [cut]` : all;
-	return cut.replace(/^/gm, "> ");
-};
 
 export const goalText = ({ id, coordinatorName, projectName, title, goal, doneWhen }: JobRow): string =>
 	[

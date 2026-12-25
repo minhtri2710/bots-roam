@@ -2,8 +2,12 @@
 
 ## [0.3.0]
 
+- A coordinator's session, its subagents too, does by itself only what reads, its own tools and asking a person. Every other
+  call, `bash` and messages to other sessions among them, waits for a person's yes to that one call.
+- A coordinator checks a project's repository, pull requests, runs and checks with `look_at`, without `bash`.
+- A job a coordinator wants in a run no person started asks first, also where jobs are always allowed.
 - The settings have looks, the retry of failed jobs and voice. What runs by itself, and the microphone, is off until you
-  turn it on; the settings, bots, memories and jobs of 0.2.0 are kept.
+  turn it on, but for the one retry of a job that failed, which is on; the settings, bots, memories and jobs of 0.2.0 are kept.
 - Looks: a coordinator notices failed runs, reviews asked of you, changes requested on your pull requests, and once a day
   what else changed, without a model call while nothing is new. Quiet hours, a daily cap and a mute per project hold it back.
 - A coordinator can put a question or news into your Inbox, one open request for each matter.

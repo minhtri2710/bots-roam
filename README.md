@@ -17,11 +17,12 @@ marked as without evidence. All jobs of a bot or a coordinator are on its page, 
 
 **Jobs** are how a coordinator hands out work. Its agent opens one in a project with a title, a goal and how to tell that it
 is done (`beowulf__bots__coordinator__open_job`). A person with Editor in the project approves it in Pi's Inbox, declines it,
-or picks "Always allow in this project". The job then gets a new session there, with the project's defaults for folder,
+or picks "Always allow in this project". That covers jobs asked for in a run people started: one a coordinator wants in a run
+of its own, after a look or a job's change, always asks first. The job then gets a new session there, with the project's defaults for folder,
 machine and model. That session is told that the work comes from a coordinator and not from a person, to leave uncommitted
 work alone, to use a git worktree of its own, and not to push, publish, deploy, merge or delete unless the goal says that a
 person asked for it. It ends with a report: done with evidence, or blocked. The coordinator is told once when a job is
-reported, failed, stopped or declined; it looks at it (`jobs`) and closes it (`close_job`). Reported is not accepted.
+reported, failed, stopped or declined, at once: these messages are not held back by the looks' daily limit or quiet hours. It looks at it (`jobs`) and closes it (`close_job`). Reported is not accepted.
 Accepting, by the coordinator or a person, archives the session once it is idle with no terminal open; dropping stops it
 and leaves it there. On a project's bot page people with Editor say whether coordinators may open jobs (ask first, on, off)
 and how many at once (1 to 3; ask first and 1 at the start), and stop or close a job.
@@ -48,12 +49,14 @@ session is restored or moved back the role counts again, unless another session 
 
 **Coordinators** live outside projects, for example in Pi. A person with Editor there lets a session take one on. That
 session then gets the coordinator's character and memory, can't use `edit` and `write`, and has `list` (projects, bots,
-roles, coordinators), `inspect` (one project: its bot, memory, and last sessions with their state) and the tools for jobs.
+roles, coordinators), `inspect` (one project: its bot, memory, and last sessions with their state), `look_at` and the tools
+for jobs. What else it does waits for a person's yes: see Safe.
 
 **Pause** a bot, or every bot at a place in the settings: its agents are told to start nothing for other sessions, and
 Dream Mode and the archiving leave it alone, and no new job is opened. Jobs already running go on.
 
-**The settings** are the thing "Bots" in Pi; what runs by itself, and the microphone, is off at first. Changing them needs
+**The settings** are the thing "Bots" in Pi; what runs by itself, and the microphone, is off at first, but for the one retry of
+a job that failed, which is on. Changing them needs
 Admin. A project may have its own,
 which then apply there instead.
 
@@ -69,6 +72,17 @@ program or just a shell), or one of a paused bot. Nothing is deleted: restore a 
 and it has the full idle time again.
 
 ### Safe
+
+A session that took a coordinator on, its subagents too, does by itself only what reads (files, docs, its earlier messages,
+places and things, what other sessions answered), what its coordinator's own tools do, and asking a person. `edit` and `write`
+are refused. Every other call, `bash`, a message to another session, a new subagent and any tool of another plugin among
+them, waits: a person sees the tool and everything it is called with, under the call and in the Inbox, and allows that one
+call or declines it. There is no "always". A call nobody answers doesn't run, and one too long to show whole
+(20,000 characters) is refused.
+
+To check evidence without `bash` its agent has `look_at`: a project's status, log, diff, a commit or file, pull requests,
+runs and checks, each a fixed command that only reads, run on the project's machine in its folder. `gh` has to be signed in
+there for the last three.
 
 ### Looks
 
@@ -118,7 +132,10 @@ Only a session's main agent can send. The receiver may answer each message once;
   for people in that session who can't open those projects. What is Private, or inside a
   Private place, never shows. Give a coordinator only to a session whose people may know this.
 - The role of a Private session is told to that session alone, and on the page to people who can open it.
-- The ban on editing covers the `edit` and `write` tools. A coordinator can still change files with `bash`.
+- What a person allows runs as it is: a `bash` command can change files.
+- The gate is this plugin's: while the plugin is off, or failed to load, nothing is held. A session let go by its coordinator
+  is a session like any other again; a call that waited then still waits.
+- `read` opens any file the session's machine lets it read, without asking.
 - When a memory or a role changes, the prompt of all the project's sessions changes: each one's next turn is not read from
   the provider's cache, so it costs more.
 - Only a session that took a coordinator on changes its memory.

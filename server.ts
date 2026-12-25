@@ -54,7 +54,7 @@ import {
 import { serveDoor } from "./door/server.ts";
 import { dreamGone, dreamMembers, serveDreams } from "./dream/server.ts";
 import { CallRequest } from "./gate/contract.ts";
-import { gateMembers } from "./gate/server.ts";
+import { gateMembers, serveGate } from "./gate/server.ts";
 import { botMembers, coordinatorMembers, jobsGone, serveJobs } from "./jobs/server.ts";
 import { PersonRequest } from "./looks/contract.ts";
 import { looksGone, looksMembers, serveLooks } from "./looks/server.ts";
@@ -198,6 +198,7 @@ export default defineFacet((host, self) => {
 	serveProjectBots(host);
 	serveDreams(host);
 	serveJobs(host);
+	serveGate(host);
 	// A plugin adds its request types in one call.
 	serveRequestTypes(self, [JobRequest, ProfileRequest, CallRequest, PersonRequest]);
 	serveLooks(host);
@@ -273,7 +274,7 @@ export default defineFacet((host, self) => {
 			return {
 				...members,
 				...coordinatorMembers(self, { thing, caller, reader: () => reader() }),
-				...gateMembers(),
+				...gateMembers(self, { thing, reader: () => reader() }),
 				...looksMembers(self, { thing, caller, reader: () => reader() }),
 				...aboutMembers(),
 				sessions: () => self.derive([taken], ([{ rows }]) => rows.map(({ session }) => session)),

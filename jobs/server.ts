@@ -286,7 +286,11 @@ export function coordinatorMembers(
 	return {
 		...followed(self, { thing, caller, of: "ofCoordinator" }),
 		openJob: async (
-			{ project, ...said }: { project: WorkspaceId; title: string; goal: string; doneWhen: string },
+			{
+				project,
+				byPerson = false,
+				...said
+			}: { project: WorkspaceId; title: string; goal: string; doneWhen: string; byPerson?: boolean },
 			ctx: Call,
 		) =>
 			asServer(async (root) => {
@@ -297,7 +301,7 @@ export function coordinatorMembers(
 				const why = await hindrance({ bot, coordinator: thing, project, asker }, root);
 				if (why !== null) throw refused(HINDERED[why]);
 				const { mode, max } = (await jobSettingsOf(project, bot, root)).jobSettings.value;
-				const state = mode === "on" ? "opening" : "asked";
+				const state = mode === "on" && byPerson ? "opening" : "asked";
 				const home = (await homeOf(thing, root))!;
 				const me = { thing: thing as unknown as ThingId, coordinator: true, workspace: home, name: "" };
 				const coordinatorName = (await heldBot(me, root)).name.value;

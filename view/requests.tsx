@@ -1,14 +1,17 @@
-// The forms of the two requests, in Pi's Inbox: may a coordinator open a job, and may a proposed text become a bot's.
+// The forms of the requests, in Pi's Inbox: may a coordinator open a job, may a proposed text become a bot's, and may a
+// coordinator's session make one call.
 import { Button } from "@earendil-works/elanor-react";
 import type { Static } from "@earendil-works/pi-roam/v1";
 import { ErrorLine, type RequestFormProps, useMessages, useThing } from "@earendil-works/pi-roam/v1/web";
 import type { ReactNode } from "react";
 import { BotKind, CoordinatorKind, type JobRequest, type ProfileRequest } from "../contract.ts";
+import type { CallRequest } from "../gate/contract.ts";
 import { Fact } from "./jobs.tsx";
 import { messages } from "./messages.ts";
 import styles from "./view.module.css";
 
 type JobProps = RequestFormProps<Static<typeof JobRequest.input>, Static<typeof JobRequest.answer>>;
+type CallProps = RequestFormProps<Static<typeof CallRequest.input>, Static<typeof CallRequest.answer>>;
 type ProfileProps = RequestFormProps<Static<typeof ProfileRequest.input>, Static<typeof ProfileRequest.answer>>;
 
 export function JobDescription({ input }: Pick<JobProps, "input">) {
@@ -19,6 +22,33 @@ export function JobDescription({ input }: Pick<JobProps, "input">) {
 export function ProfileDescription({ input }: Pick<ProfileProps, "input">) {
 	const { t } = useMessages(messages);
 	return t("profileRequest", input.name);
+}
+
+export function CallDescription({ input }: Pick<CallProps, "input">) {
+	const { t } = useMessages(messages);
+	return t("callRequest", input.tool);
+}
+
+/** The call whole, and a yes to it alone. */
+export function CallForm(form: CallProps) {
+	const { t } = useMessages(messages);
+	const { input, pending, answer } = form;
+	return (
+		<Form
+			acts={
+				<Button disabled={pending} onClick={() => void answer({})}>
+					{t("allowOnce")}
+				</Button>
+			}
+			form={form}
+		>
+			<dl className={styles.facts}>
+				<Fact name={t("callTool")} text={input.tool} />
+				<Fact name={t("callArguments")} text={input.arguments} />
+			</dl>
+			<p className={styles.quiet}>{t("callRequestLine")}</p>
+		</Form>
+	);
 }
 
 const JOBS = ["jobs"] as const;
