@@ -79,6 +79,11 @@
 	}
 }
 
+/* The microphone takes its room from the lists, so that the answer it reads aloud can be read too. */
+.door:has([data-voice]) .now {
+	max-block-size: 30%;
+}
+
 @media (width < 48rem) {
 	.door {
 		block-size: 100%;
