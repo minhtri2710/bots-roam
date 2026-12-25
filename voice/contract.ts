@@ -1,25 +1,64 @@
 // Speech in and out, on the Mac this Pi runs on.
-import { bytes, method, obj, oneOf, Server, type Static, str } from "@earendil-works/pi-roam/v1";
+import {
+	bool,
+	bytes,
+	EpochMs,
+	method,
+	nul,
+	obj,
+	oneOf,
+	Server,
+	SessionId,
+	type Static,
+	str,
+	union,
+} from "@earendil-works/pi-roam/v1";
 import { LANGUAGES } from "../contract.ts";
 import { botsPlugin } from "../plugin.ts";
+import { RECORDING_BYTES } from "./wav.ts";
 
-/** `off`: the settings say so. `no-model`: macOS has no speech model for the language yet. */
-export const VOICE_STATES = ["ready", "off", "not-macos", "no-model", "downloading", "failed"] as const;
-const Language = oneOf(...LANGUAGES);
-export const VoiceState = obj({ listen: oneOf(...VOICE_STATES), speak: oneOf(...VOICE_STATES), detail: str() });
+/**
+ * `off`: the settings say so. `no-tools`: Apple's compiler isn't there. `no-model`: macOS has no speech model for the
+ * language yet. `no-voice`: the voice isn't installed. `unsupported`: macOS knows no such language.
+ */
+export const VOICE_STATES = [
+	"ready",
+	"off",
+	"not-macos",
+	"old-macos",
+	"no-tools",
+	"no-model",
+	"no-voice",
+	"downloading",
+	"unsupported",
+	"failed",
+] as const;
+export const VoiceState = obj({
+	language: oneOf(...LANGUAGES),
+	listen: oneOf(...VOICE_STATES),
+	speak: oneOf(...VOICE_STATES),
+	/** What went wrong, in the machine's words. */
+	detail: str(),
+	/** The reader may get the model. */
+	canDownload: bool(),
+});
 export type VoiceState = Static<typeof VoiceState>;
 
-/** For people only. No method sends, approves or answers anything: a transcript is an answer to its caller. */
+/**
+ * For people only, each call about a session whose conversation they may read: the settings nearest to it hold. No method
+ * sends, approves or answers anything: a transcript is an answer to its caller.
+ */
 export const Voice = botsPlugin.remote("voice", {
 	version: 1,
 	params: {},
 	hostAddress: () => Server(),
 	admission: obj({}),
 	methods: {
-		check: method(obj({ language: Language }), VoiceState),
-		transcribe: method(obj({ audio: bytes(), mime: str({ max: 100 }), language: Language }), obj({ text: str() })),
-		say: method(obj({ text: str({ max: 20_000 }), language: Language }), obj({ audio: bytes(), mime: str() })),
-		/** Gets macOS's speech model for the language: Admins only. */
-		download: method(obj({ language: Language })),
+		check: method(obj({ session: SessionId }), VoiceState),
+		transcribe: method(obj({ session: SessionId, audio: bytes({ max: RECORDING_BYTES }) }), obj({ text: str() })),
+		/** The newest finished answer after a time, spoken; null when there is none, or nothing in it to speak. */
+		speak: method(obj({ session: SessionId, after: EpochMs }), union([bytes(), nul()])),
+		/** Starts getting macOS's speech model for the language: for Admins of this Pi. `check` says how it goes. */
+		download: method(obj({ session: SessionId })),
 	},
 });

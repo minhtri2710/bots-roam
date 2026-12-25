@@ -9,6 +9,8 @@
 - A job a coordinator wants in a run no person started asks first, also where jobs are always allowed.
 - The settings have looks, the retry of failed jobs and voice. What runs by itself, and the microphone, is off until you
   turn it on, but for the one retry of a job that failed, which is on; the settings, bots, memories and jobs of 0.2.0 are kept.
+- Voice: talk to a coordinator, in Vietnamese or English, and hear its answers. macOS on the machine Pi runs on turns the
+  recording into text, which waits in the message box until you send it.
 
 ## [0.2.0]
 

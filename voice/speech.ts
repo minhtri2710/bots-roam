@@ -1,0 +1,216 @@
+// Speech to text and back by macOS's own programs. Everything is started by path with a list of arguments, never a shell.
+import { execFile } from "node:child_process";
+import { createHash } from "node:crypto";
+import { access, mkdir, mkdtemp, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { promisify } from "node:util";
+import type { MessageData } from "@earendil-works/pi-roam/v1";
+import type { VoiceState } from "./contract.ts";
+import { LISTEN_SWIFT } from "./listen.ts";
+import { messages } from "./messages.ts";
+import type { Language } from "./text.ts";
+import { isWav } from "./wav.ts";
+
+type State = VoiceState["listen"];
+type Found = { readonly state: State; readonly detail: string };
+export type RunOptions = { readonly timeoutMs: number; readonly signal?: AbortSignal | undefined };
+/** The machine: a test gives its own. `run` answers what a program printed and fails when it did. */
+export type Machine = {
+	readonly platform: string;
+	readonly release: string;
+	readonly run: (file: string, args: readonly string[], options: RunOptions) => Promise<string>;
+};
+
+/** How many recordings are transcribed, and answers spoken, at once. */
+export const AT_ONCE = 2;
+const TRANSCRIPT_MAX = 20_000;
+/** macOS 26. */
+const DARWIN_MIN = 25;
+const LOCALES = { vi: "vi-VN", en: "en-US" } as const;
+const VOICES = { vi: ["Linh", "vi_VN"], en: ["Samantha", "en_US"] } as const;
+const TEMPORARY = "tmp-";
+const LISTEN_STATES: Readonly<Record<string, State>> = {
+	installed: "ready",
+	downloading: "downloading",
+	missing: "no-model",
+	unsupported: "unsupported",
+};
+
+export class VoiceError extends Error {
+	readonly words: MessageData;
+
+	constructor(text: string, words: MessageData) {
+		super(text);
+		this.words = words;
+	}
+}
+
+export const runHere: Machine["run"] = async (file, args, { timeoutMs, signal }) => {
+	const { stdout } = await promisify(execFile)(file, [...args], {
+		timeout: timeoutMs,
+		killSignal: "SIGKILL",
+		maxBuffer: 1024 * 1024,
+		signal,
+	});
+	return stdout;
+};
+
+const whyOf = (error: unknown) => {
+	const { stderr, message } = error as { stderr?: string; message: string };
+	return (stderr?.trim() || message).slice(0, 300);
+};
+
+export class Speech {
+	readonly #machine: Machine;
+	/** This plugin's own: the helper, and a temporary folder for each call. */
+	readonly #folder: string;
+	readonly #downloads = new Map<Language, "under-way" | { readonly failed: string }>();
+	#helper: Promise<string> | undefined;
+	#transcribing = 0;
+	#speaking = 0;
+	#live: AbortSignal | undefined;
+
+	constructor(machine: Machine, folder: string) {
+		this.#machine = machine;
+		this.#folder = folder;
+	}
+
+	/** Removes what a server that was cut off left behind. A download ends with `live`. */
+	async open(live: AbortSignal | undefined): Promise<void> {
+		this.#live = live;
+		const left = await readdir(this.#folder).catch(() => []);
+		for (const name of left)
+			if (name.startsWith(TEMPORARY)) await rm(join(this.#folder, name), { recursive: true, force: true });
+	}
+
+	async canListen(language: Language): Promise<Found> {
+		const missing = await this.#missing();
+		if (missing !== undefined) return { state: missing, detail: "" };
+		const download = this.#downloads.get(language);
+		if (download === "under-way") return { state: "downloading", detail: "" };
+		try {
+			const said = await this.#listen(["check", LOCALES[language]], { timeoutMs: 20_000 });
+			const state = LISTEN_STATES[said.trim()] ?? "failed";
+			return { state, detail: state === "no-model" ? (download?.failed ?? "") : "" };
+		} catch (error) {
+			return { state: "failed", detail: whyOf(error) };
+		}
+	}
+
+	async canSpeak(language: Language): Promise<Found> {
+		if (this.#machine.platform !== "darwin") return { state: "not-macos", detail: "" };
+		const [name, locale] = VOICES[language];
+		try {
+			const voices = await this.#machine.run("/usr/bin/say", ["-v", "?"], { timeoutMs: 20_000 });
+			const has = voices.split("\n").some((line) => line.startsWith(`${name} `) && line.includes(` ${locale} `));
+			return { state: has ? "ready" : "no-voice", detail: "" };
+		} catch (error) {
+			return { state: "failed", detail: whyOf(error) };
+		}
+	}
+
+	async transcribe(language: Language, audio: Uint8Array, signal?: AbortSignal): Promise<string> {
+		if (!isWav(audio)) throw new VoiceError("not a recording of the page", messages.message("badRecording"));
+		if (this.#transcribing >= AT_ONCE) throw new VoiceError("busy", messages.message("busy"));
+		this.#transcribing++;
+		try {
+			const { state } = await this.canListen(language);
+			if (state !== "ready")
+				throw new VoiceError(`can't transcribe: ${state}`, messages.message(state === "off" ? "voiceOff" : state));
+			return await this.#temporary(async (folder) => {
+				const file = join(folder, "recording.wav");
+				await writeFile(file, audio, { mode: 0o600 });
+				const said = await this.#listen(["transcribe", LOCALES[language], file], { timeoutMs: 120_000, signal });
+				return said.trim().slice(0, TRANSCRIPT_MAX);
+			});
+		} catch (error) {
+			if (error instanceof VoiceError) throw error;
+			throw new VoiceError(`not transcribed: ${whyOf(error)}`, messages.message("notWritten"));
+		} finally {
+			this.#transcribing--;
+		}
+	}
+
+	async say(language: Language, text: string, signal?: AbortSignal): Promise<Uint8Array> {
+		if (this.#machine.platform !== "darwin") throw new VoiceError("not macOS", messages.message("not-macos"));
+		if (this.#speaking >= AT_ONCE) throw new VoiceError("busy", messages.message("busy"));
+		this.#speaking++;
+		try {
+			return await this.#temporary(async (folder) => {
+				const file = join(folder, "answer.m4a");
+				const args = ["-v", VOICES[language][0], "-o", file, "--data-format=aac", "--", text];
+				await this.#machine.run("/usr/bin/say", args, { timeoutMs: 60_000, signal });
+				return new Uint8Array(await readFile(file));
+			});
+		} catch (error) {
+			throw new VoiceError(`not spoken: ${whyOf(error)}`, messages.message("notSpoken"));
+		} finally {
+			this.#speaking--;
+		}
+	}
+
+	/** Starts it and answers; one per language at once. */
+	async download(language: Language): Promise<void> {
+		if ((await this.canListen(language)).state !== "no-model" || this.#downloads.get(language) === "under-way")
+			return;
+		this.#downloads.set(language, "under-way");
+		this.#listen(["download", LOCALES[language]], { timeoutMs: 60 * 60_000, signal: this.#live }).then(
+			() => this.#downloads.delete(language),
+			(error) => this.#downloads.set(language, { failed: whyOf(error) }),
+		);
+	}
+
+	async #missing(): Promise<State | undefined> {
+		const { platform, release, run } = this.#machine;
+		if (platform !== "darwin") return "not-macos";
+		if (Number.parseInt(release, 10) < DARWIN_MIN) return "old-macos";
+		// Asked first: without the tools, starting the compiler opens a window on that Mac.
+		return run("/usr/bin/xcode-select", ["-p"], { timeoutMs: 20_000 }).then(
+			() => undefined,
+			() => "no-tools" as const,
+		);
+	}
+
+	async #listen(args: readonly string[], options: RunOptions): Promise<string> {
+		this.#helper ??= this.#compiled();
+		let helper: string;
+		try {
+			helper = await this.#helper;
+		} catch (error) {
+			this.#helper = undefined;
+			throw error;
+		}
+		return this.#machine.run(helper, args, options);
+	}
+
+	/** The helper's path, compiled once for each text of it. */
+	async #compiled(): Promise<string> {
+		const digest = createHash("sha256").update(LISTEN_SWIFT).digest("hex").slice(0, 16);
+		const helper = join(this.#folder, `listen-${digest}`);
+		const there = await access(helper).then(
+			() => true,
+			() => false,
+		);
+		if (there) return helper;
+		return this.#temporary(async (folder) => {
+			const [source, made] = [join(folder, "listen.swift"), join(folder, "listen")];
+			await writeFile(source, LISTEN_SWIFT);
+			const target = [`${process.arch === "arm64" ? "arm64" : "x86_64"}-apple-macos26.0`];
+			const args = ["-O", "-swift-version", "5", "-target", ...target, "-module-cache-path", join(folder, "cache")];
+			await this.#machine.run("/usr/bin/xcrun", ["swiftc", ...args, "-o", made, source], { timeoutMs: 180_000 });
+			await rename(made, helper);
+			return helper;
+		});
+	}
+
+	/** A folder of its own for one call, only this user's, gone when the call ends in any way. */
+	async #temporary<A>(act: (folder: string) => Promise<A>): Promise<A> {
+		await mkdir(this.#folder, { recursive: true, mode: 0o700 });
+		const folder = await mkdtemp(join(this.#folder, TEMPORARY));
+		try {
+			return await act(folder);
+		} finally {
+			await rm(folder, { recursive: true, force: true });
+		}
+	}
+}

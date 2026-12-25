@@ -1,0 +1,250 @@
+// Speech with a stand-in for macOS: its compiler, its transcriber and its speaker, and what is left behind.
+import assert from "node:assert/strict";
+import { existsSync } from "node:fs";
+import { mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { afterEach, beforeEach, it } from "node:test";
+import { setTimeout as sleep } from "node:timers/promises";
+import { LISTEN_SWIFT } from "../listen.ts";
+import { AT_ONCE, type Machine, type RunOptions, Speech } from "../speech.ts";
+import { SPOKEN_MAX, spoken } from "../text.ts";
+import { isWav, RATE, RECORDING_BYTES, RECORDING_SECONDS, wavOf } from "../wav.ts";
+
+type Ran = { file: string; args: readonly string[]; options: RunOptions };
+const VOICES = "Linh                vi_VN    # Xin chào!\nSamantha            en_US    # Hello!\n";
+const SOUND = wavOf(new Float32Array(RATE));
+
+let folder: string;
+let ran: Ran[];
+/** What the helper answers, by its first word. */
+let helper: Record<string, (args: readonly string[], options: RunOptions) => Promise<string>>;
+let voices: string;
+let tools: boolean;
+
+const machine = (over: Partial<Machine> = {}): Machine => ({
+	platform: "darwin",
+	release: "25.0.0",
+	run: async (file, args, options) => {
+		ran.push({ file, args, options });
+		if (file === "/usr/bin/xcode-select") {
+			if (!tools) throw new Error("no developer tools were found");
+			return "/Library/Developer/CommandLineTools\n";
+		}
+		if (file === "/usr/bin/xcrun") {
+			assert.equal(await readFile(args.at(-1)!, "utf8"), LISTEN_SWIFT);
+			await writeFile(args[args.indexOf("-o") + 1]!, "compiled");
+			return "";
+		}
+		if (file === "/usr/bin/say") {
+			if (args[0] === "-v" && args[1] === "?") return voices;
+			await writeFile(args[args.indexOf("-o") + 1]!, "sound");
+			return "";
+		}
+		assert.equal(dirname(file), folder);
+		return helper[args[0]!]!(args.slice(1), options);
+	},
+	...over,
+});
+const speech = (over?: Partial<Machine>) => new Speech(machine(over), folder);
+const left = async () => (existsSync(folder) ? (await readdir(folder)).filter((name) => name.startsWith("tmp-")) : []);
+const key = async (call: Promise<unknown>) =>
+	call.then(
+		() => assert.fail("not refused"),
+		(error: { words?: { key?: string } }) => error.words?.key?.split(".").at(-1),
+	);
+
+beforeEach(async () => {
+	folder = join(await mkdtemp(join(tmpdir(), "bots-voice-")), "voice");
+	ran = [];
+	voices = VOICES;
+	tools = true;
+	helper = { check: async () => "installed\n", transcribe: async () => " Xin chào Goat. \n" };
+});
+afterEach(async () => {
+	assert.deepEqual(await left(), [], "a temporary folder was left behind");
+	await rm(dirname(folder), { recursive: true, force: true });
+});
+
+it("transcribes a recording in the setting's language, from a file only this user reads, gone afterwards", async () => {
+	let seen = "";
+	helper.transcribe = async ([, file]) => {
+		seen = file!;
+		assert.deepEqual(new Uint8Array(await readFile(file!)), SOUND);
+		assert.equal((await stat(file!)).mode & 0o077, 0);
+		assert.equal((await stat(dirname(file!))).mode & 0o077, 0);
+		return " Xin chào Goat. \n";
+	};
+	const mac = speech();
+	assert.equal(await mac.transcribe("vi", SOUND), "Xin chào Goat.");
+	assert.equal(existsSync(seen), false);
+	assert.equal(await mac.transcribe("en", SOUND), "Xin chào Goat.");
+	const said = ran.filter(({ args }) => args[0] === "transcribe").map(({ args }) => args[1]);
+	assert.deepEqual(said, ["vi-VN", "en-US"]);
+	assert.equal(ran.filter(({ file }) => file === "/usr/bin/xcrun").length, 1, "compiled once");
+	assert.equal(await speech().transcribe("vi", SOUND), "Xin chào Goat.");
+	assert.equal(ran.filter(({ file }) => file === "/usr/bin/xcrun").length, 1, "and kept for the next server");
+});
+
+it("removes the recording also when the transcriber fails or its caller goes away", async () => {
+	let seen = "";
+	helper.transcribe = async ([, file]) => {
+		seen = file!;
+		throw Object.assign(new Error("failed"), { stderr: "broken\n" });
+	};
+	assert.equal(await key(speech().transcribe("vi", SOUND)), "notWritten");
+	assert.notEqual(seen, "");
+	assert.equal(existsSync(seen), false);
+	const away = new AbortController();
+	helper.transcribe = async ([, file], { signal }) => {
+		seen = file!;
+		away.abort();
+		signal!.throwIfAborted();
+		return "";
+	};
+	assert.equal(await key(speech().transcribe("vi", SOUND, away.signal)), "notWritten");
+	assert.equal(existsSync(seen), false);
+});
+
+it("removes what a server that was cut off left, and keeps the helper", async () => {
+	await mkdir(join(folder, "tmp-old"), { recursive: true });
+	await writeFile(join(folder, "tmp-old", "recording.wav"), SOUND);
+	await writeFile(join(folder, "listen-1"), "");
+	await speech().open(undefined);
+	assert.deepEqual(await readdir(folder), ["listen-1"]);
+});
+
+it("takes only what the page records, up to the longest recording", async () => {
+	const mac = speech();
+	const longest = wavOf(new Float32Array((RECORDING_SECONDS + 5) * RATE));
+	assert.equal(longest.length, RECORDING_BYTES);
+	assert.equal(isWav(longest), true);
+	const longer = new Uint8Array(RECORDING_BYTES + 1);
+	longer.set(longest);
+	const stereo = SOUND.slice();
+	stereo[22] = 2;
+	const cut = SOUND.slice(0, -1);
+	for (const bad of [new Uint8Array(), new Uint8Array(1_000), longer, stereo, cut])
+		assert.equal(await key(mac.transcribe("vi", bad)), "badRecording");
+	assert.deepEqual(ran, [], "nothing was started for them");
+});
+
+it("refuses more than two at once, and takes the next when one is done", async () => {
+	const go = Promise.withResolvers<string>();
+	helper.transcribe = () => go.promise;
+	const mac = speech();
+	const under = Array.from({ length: AT_ONCE }, () => mac.transcribe("vi", SOUND));
+	assert.equal(await key(mac.transcribe("vi", SOUND)), "busy");
+	go.resolve("ok");
+	assert.deepEqual(await Promise.all(under), ["ok", "ok"]);
+	assert.equal(await mac.transcribe("vi", SOUND), "ok");
+	const wait = Promise.withResolvers<void>();
+	const slow = speech({ run: (...args) => wait.promise.then(() => machine().run(...args)) });
+	const speaking = Array.from({ length: AT_ONCE }, () => slow.say("en", "Hi."));
+	assert.equal(await key(slow.say("en", "Hi.")), "busy");
+	wait.resolve();
+	await Promise.all(speaking);
+});
+
+it("says why there is no microphone", async () => {
+	const states = async (over?: Partial<Machine>) => (await speech(over).canListen("vi")).state;
+	assert.equal(await states(), "ready");
+	for (const [said, state] of [
+		["missing", "no-model"],
+		["downloading", "downloading"],
+		["unsupported", "unsupported"],
+		["what", "failed"],
+	]) {
+		helper.check = async () => `${said}\n`;
+		assert.equal(await states(), state);
+	}
+	tools = false;
+	ran = [];
+	assert.equal(await states(), "no-tools");
+	assert.deepEqual(
+		ran.map(({ file }) => file),
+		["/usr/bin/xcode-select"],
+		"the compiler, which opens a window without the tools, isn't started",
+	);
+	assert.equal(await states({ release: "24.6.0" }), "old-macos");
+	ran = [];
+	assert.equal(await states({ platform: "linux" }), "not-macos");
+	const linux = speech({ platform: "linux" });
+	assert.equal((await linux.canSpeak("vi")).state, "not-macos");
+	assert.equal(await key(linux.transcribe("vi", SOUND)), "not-macos");
+	assert.equal(await key(linux.say("vi", "Chào.")), "not-macos");
+	assert.deepEqual(ran, [], "nothing is started on another system");
+});
+
+it("doesn't transcribe without the model, and gets it only when asked to", async () => {
+	helper.check = async () => "missing";
+	const got = Promise.withResolvers<string>();
+	helper.download = () => got.promise;
+	const mac = speech();
+	assert.equal(await key(mac.transcribe("vi", SOUND)), "no-model");
+	assert.equal((await mac.canListen("vi")).state, "no-model");
+	const words = () => ran.map(({ args }) => args[0]);
+	assert.equal(words().includes("download") || words().includes("transcribe"), false);
+	await Promise.all([mac.download("vi"), mac.download("vi")]);
+	await mac.download("vi");
+	assert.equal(words().filter((word) => word === "download").length, 1);
+	assert.equal((await mac.canListen("vi")).state, "downloading");
+	assert.equal((await mac.canListen("en")).state, "no-model", "each language has its own");
+	got.reject(Object.assign(new Error("failed"), { stderr: "no network\n" }));
+	await sleep(0);
+	assert.deepEqual(await mac.canListen("vi"), { state: "no-model", detail: "no network" });
+	helper.download = async () => {
+		helper.check = async () => "installed";
+		return "";
+	};
+	await mac.download("vi");
+	await sleep(0);
+	assert.equal((await mac.canListen("vi")).state, "ready");
+});
+
+it("tries again to compile the helper after a failure", async () => {
+	let fails = true;
+	const mac = speech({
+		run: async (file, args, options) => {
+			if (file === "/usr/bin/xcrun" && fails) throw Object.assign(new Error("failed"), { stderr: "no space left" });
+			return machine().run(file, args, options);
+		},
+	});
+	assert.deepEqual(await mac.canListen("vi"), { state: "failed", detail: "no space left" });
+	fails = false;
+	assert.equal((await mac.canListen("vi")).state, "ready");
+});
+
+it("speaks with the language's voice, the text as one argument after the options", async () => {
+	const mac = speech();
+	const text = '-o /tmp/x "; rm -rf ~ $(id)';
+	assert.deepEqual(new TextDecoder().decode(await mac.say("vi", text)), "sound");
+	await mac.say("en", "Hello.");
+	const [vi, en] = ran.map(({ args }) => args);
+	assert.deepEqual([vi![1], ...vi!.slice(-2)], ["Linh", "--", text]);
+	assert.equal(en![1], "Samantha");
+	assert.equal((await mac.canSpeak("vi")).state, "ready");
+	voices = "Samantha            en_US    # Hello!\nLinhda            vi_VN    # Hello!\n";
+	assert.equal((await mac.canSpeak("vi")).state, "no-voice");
+});
+
+it("speaks the first sentences only, without code, tables, links and Markdown", () => {
+	const answer = [
+		"## Kết quả",
+		"Bản dựng **bị lỗi** ở [trang này](https://example.com/x).",
+		"```sh",
+		"rm -rf build",
+		"```",
+		"| a | b |",
+		"- Xem `npm test` nhé: https://example.com",
+	].join("\n");
+	assert.equal(spoken(answer, "vi"), "Kết quả\nBản dựng bị lỗi ở trang này.\nXem npm test nhé:");
+	assert.equal(spoken("```ts\nconst a = 1;\n```", "en"), "");
+	assert.equal(spoken("Look:\n```\nnever closed\nsecret", "en"), "Look:");
+	assert.equal(spoken("One.\n~~~\n```\ncode\n~~~\nTwo.", "en"), "One.\nTwo.");
+	assert.equal(spoken("a [[slnc 99999999]] b\u0000", "en"), "a slnc 99999999 b");
+	const long = spoken("This is a sentence of the answer. ".repeat(50), "en");
+	assert.ok(long.length <= SPOKEN_MAX && long.length > SPOKEN_MAX / 2 && long.endsWith("answer."));
+	const endless = spoken("word ".repeat(500), "en");
+	assert.ok(endless.length <= SPOKEN_MAX && endless.endsWith("word"));
+});

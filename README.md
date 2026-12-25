@@ -97,6 +97,25 @@ often the coordinator was woken, and Mute for a project; "What it knows about yo
 
 ### Voice
 
+Off until an Admin turns it on in the settings, listening and speaking each by itself, in Vietnamese or English.
+
+**Talk** to a coordinator: hold the microphone while you speak, or tap it to start and tap again to stop. What you said is
+written into the message box, for you to correct and send. Voice never sends a message and never approves or answers a request.
+
+**Answers** that finish while the coordinator is open are read aloud, their first sentences only and without code. Stop
+ends it. A browser that doesn't play sound by itself shows "Play the answer" instead.
+
+The recording goes to the Mac Pi runs on, is turned into text there by macOS and is then deleted. The text you send goes to
+the coordinator's model provider, like anything you type.
+
+What it needs, and the page says which is missing:
+
+- macOS on the machine Pi runs on; for the microphone macOS 26 and Apple's Command Line Tools (`xcode-select --install`):
+  a small program in this plugin is compiled there when it is first needed.
+- The page opened over https, or on that machine itself: browsers give no microphone otherwise.
+- macOS's speech model for the language. Where it is missing, an Admin can press Download; nothing is downloaded before.
+- The voices Linh (Vietnamese) or Samantha (English), for spoken answers.
+
 ### What it knows about you
 
 ## What to open so that sessions can message each other
@@ -152,6 +171,14 @@ Only a session's main agent can send. The receiver may answer each message once;
 - A page shows at most 200 open and 20 closed jobs.
 - Coordinators can't give jobs to coordinators, a job's session opens none, and no job goes to a session that is there already.
 - The reason given for a proposal is shown to the project's people, also when its agent wrote it in a Private session.
+
+**Voice**
+
+- A recording is at most 60 seconds, then it stops by itself and is written down. Two recordings and two answers are worked
+  on at once, for all people together.
+- A spoken answer is at most 400 characters.
+- An answer that finishes while you record isn't read aloud.
+- Anyone who can read the session can hear its answers and use the microphone there.
 
 **The app**
 
