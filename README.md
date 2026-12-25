@@ -18,14 +18,20 @@ marked as without evidence. All jobs of a bot or a coordinator are on its page, 
 **Jobs** are how a coordinator hands out work. Its agent opens one in a project with a title, a goal and how to tell that it
 is done (`beowulf__bots__coordinator__open_job`). A person with Editor in the project approves it in Pi's Inbox, declines it,
 or picks "Always allow in this project". That covers jobs asked for in a run people started: one a coordinator wants in a run
-of its own, after a look or a job's change, always asks first. The job then gets a new session there, with the project's defaults for folder,
-machine and model. That session is told that the work comes from a coordinator and not from a person, to leave uncommitted
-work alone, to use a git worktree of its own, and not to push, publish, deploy, merge or delete unless the goal says that a
-person asked for it. It ends with a report: done with evidence, or blocked. The coordinator is told once when a job is
-reported, failed, stopped or declined, at once: these messages are not held back by the looks' daily limit or quiet hours. It looks at it (`jobs`) and closes it (`close_job`). Reported is not accepted.
+of its own, after a look or a job's change, always asks first. The job then gets a new session there, with the project's
+defaults for folder, machine and model. That session is told that the work comes from a coordinator and not from a person, to
+leave uncommitted work alone, to use a git worktree of its own, and not to push, publish, deploy, merge or delete unless the
+goal says that a person asked for it. It ends with a report: done with evidence, or blocked. The coordinator is told once when a job is
+reported, failed, stopped or declined, at once: the looks' quiet hours and wakes a day don't hold these messages back. It
+looks at it (`jobs`) and closes it (`close_job`). Reported is not accepted.
 Accepting, by the coordinator or a person, archives the session once it is idle with no terminal open; dropping stops it
 and leaves it there. On a project's bot page people with Editor say whether coordinators may open jobs (ask first, on, off)
 and how many at once (1 to 3; ask first and 1 at the start), and stop or close a job.
+
+**A job that fails, or ends without a report**, is tried once more by itself, in the same session and with a message that
+says so. Only if it ends that way again is its coordinator told, once, and asks you one question. One that somebody stopped,
+on the Bots page or in its session, is never tried again, nor one that was dropped or declined. "Try a failed job once more"
+in the settings turns this off.
 
 **Proposals**: an agent can propose a new role or character for its project's bot, and a coordinator's for itself or a
 project's bot (`propose_profile`). People with Editor there see the text now and the proposed one in the Inbox, and apply or
@@ -48,17 +54,15 @@ session by it (`beowulf__bots__bot__roles`). A role counts while its session is 
 session is restored or moved back the role counts again, unless another session took the name meanwhile.
 
 **Coordinators** live outside projects, for example in Pi. A person with Editor there lets a session take one on. That
-session then gets the coordinator's character and memory, can't use `edit` and `write`, and has `list` (projects, bots,
-roles, coordinators), `inspect` (one project: its bot, memory, and last sessions with their state), `look_at` and the tools
-for jobs. What else it does waits for a person's yes: see Safe.
+session then gets the coordinator's character and memory, and has `list` (projects, bots, roles, coordinators), `inspect`
+(one project: its bot, memory, and last sessions with their state), `look_at` and the tools for jobs. What else it may do is
+under Safe.
 
-**Pause** a bot, or every bot at a place in the settings: its agents are told to start nothing for other sessions, and
-Dream Mode and the archiving leave it alone, and no new job is opened. Jobs already running go on.
+**Pause** a bot, or every bot at a place in the settings: its agents are told to start nothing for other sessions, Dream
+Mode, the archiving and the looks leave it alone, and no new job is opened. Jobs already running go on.
 
 **The settings** are the thing "Bots" in Pi; what runs by itself, and the microphone, is off at first, but for the one retry of
-a job that failed, which is on. Changing them needs
-Admin. A project may have its own,
-which then apply there instead.
+a job that failed, which is on. Changing them needs Admin. A project may have its own, which then apply there instead.
 
 **Dream Mode** reads, at an interval or on "Dream now", what was said in a bot's sessions since the last time, asks a model
 once what is worth keeping, and changes the memory. It has no tools, never changes an entry a person wrote, and never reads
@@ -87,11 +91,6 @@ To check evidence without `bash` its agent has `look_at`: a project's status, lo
 runs and checks, each a fixed command that only reads, run on the project's machine in its folder. `gh` has to be signed in
 there for the last three.
 
-**A job that fails, or ends without a report**, is tried once more by itself, in the same session and with a message that
-says so. If it ends that way again its coordinator is told, once, and asks you one question. One that somebody stopped, on the
-Bots page or in its session, is never tried again, nor one that was dropped or declined. "Try a failed job once more" in the
-settings turns this off; it is on at first.
-
 ### Looks
 
 Off until an Admin turns them on in the settings. Then each coordinator that a session took on looks at the projects below
@@ -119,9 +118,10 @@ is sent and no model is called.
 **Coordinator**, a button in the title bar of every page, opens a sheet; so does Cmd+Shift+J (Ctrl+Shift+J elsewhere), which
 you can change in Pi's keys. On a phone the sheet fills the screen. The number on the button counts what needs you. The sheet
 shows over all projects you may see what needs you, the jobs at work, and those closed in the last 24 hours. Below is the
-coordinator's own session: what you write there is your message, as in the session itself. With several coordinators you
-pick one, and Pi remembers it on all your devices. "Looks at projects" has the last and the next look, what failed, how
-often the coordinator was woken, and Mute for a project; "What it knows about you" is below.
+coordinator's own session: what you write there is your message, as in the session itself, and a call that waits for a yes
+can be allowed or declined there. With several coordinators you pick one, and Pi remembers it on all your devices. "Looks at
+projects" has the last and the next look, what failed, how often the coordinator was woken, and Mute for a project; under it
+is "What it knows about you".
 
 ### Voice
 
@@ -154,7 +154,8 @@ here, in the door's sheet; owners of this Pi don't. You edit, clear and undo it 
 An agent is told it only in a session that took a coordinator on, that you alone can open, and with nothing Private from it up
 to Pi. The server checks that before every request to the model, so it stops as soon as somebody else gets access, and with a
 second owner it is told nowhere, since owners open everything. It isn't added in a run with a message of somebody else, also
-when they lost access since, or of another session's agent, nor for subagents. It goes to the coordinator's model provider with the request and isn't stored in the conversation.
+when they lost access since, or of another session's agent, nor for subagents. It goes to the coordinator's model provider
+with the request and isn't stored in the conversation.
 
 ## What to open so that sessions can message each other
 
@@ -173,22 +174,22 @@ Only a session's main agent can send. The receiver may answer each message once;
 ## Limits
 
 - A coordinator's session sees the names, bots, memories and sessions of every project below the coordinator's place, also
-  for people in that session who can't open those projects. What is Private, or inside a
-  Private place, never shows. Give a coordinator only to a session whose people may know this.
+  for people in that session who can't open those projects; the looks' news and questions come there too. What is Private, or
+  inside a Private place, never shows. Give a coordinator only to a session whose people may know this.
 - The role of a Private session is told to that session alone, and on the page to people who can open it.
 - What a person allows runs as it is: a `bash` command can change files.
 - The gate is this plugin's: while the plugin is off, or failed to load, nothing is held. A session let go by its coordinator
   is a session like any other again; a call that waited then still waits.
 - What a coordinator's agent says of you in its answers, and what it writes when it remembers something, is part of that
-  conversation: somebody you let into the session later can read it. Dream Mode never reads such a session,
-  but it does read what that agent sends elsewhere, such as a job's text in a project's session.
+  conversation: somebody you let into the session later can read it. Dream Mode leaves that session out, but reads what the
+  agent sends elsewhere, such as a job's text in a project's session.
 - `look_at` finds pull requests, runs and checks only for a repository on github.com, and `log`, `diff` and `show` don't go into
   submodules.
 - Clearing what it knows about you keeps the last changes, so that you can undo it; their text goes as newer ones push it out.
 - `read` opens any file the session's machine lets it read, without asking.
 - When a memory or a role changes, the prompt of all the project's sessions changes: each one's next turn is not read from
   the provider's cache, so it costs more.
-- Only a session that took a coordinator on changes its memory.
+- Of the agents, only those of a session that took a coordinator on change its memory.
 - A session has one role and one coordinator at most. A memory holds 24,000 characters and its last 50 changes,
   fewer when they are large (200,000 characters together); an older change can't be undone.
 - Tags and line ends in names, roles and memory are changed for the agents (`<` reads `&lt;`), so that no text can pass for
@@ -237,7 +238,6 @@ Only a session's main agent can send. The receiver may answer each message once;
   broken; its branches are still looked at.
 - While the machine sleeps nothing is looked at; one look follows when it wakes.
 - Two coordinators above the same project both look at it and both tell.
-- Messages about jobs aren't looks: they come at once, outside the quiet hours and the wakes a day.
 
 **The app**
 
@@ -277,5 +277,5 @@ Only a session's main agent can send. The receiver may answer each message once;
 
 ## Develop
 
-`npm ci`, `npm run link`, then `npm run check` and `npm test`. The door's test in a real browser is run by itself; the head of
-`door/test/browser.test.ts` says how.
+`npm ci`, `npm run link`, then `npm run check` and `npm test`. The tests in a real browser are run by themselves; the heads of
+`door/test/browser.test.ts` and `voice/test/browser.test.ts` say how.

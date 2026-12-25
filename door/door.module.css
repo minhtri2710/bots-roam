@@ -19,6 +19,7 @@
 	flex: 0 1 auto;
 	grid-template-columns: minmax(0, 1fr);
 	align-content: start;
+	align-items: start;
 	gap: var(--semantic-dimension-space-gap-medium);
 	max-block-size: 45%;
 	overflow-y: auto;
@@ -30,8 +31,14 @@
 .block {
 	display: grid;
 	grid-template-columns: minmax(0, 1fr);
+	align-content: start;
 	gap: var(--semantic-dimension-space-gap-xx-small);
 	min-inline-size: 0;
+}
+
+/* Its room is there before what it holds is read. */
+.block[data-open] {
+	min-block-size: 12rem;
 }
 
 .fold {

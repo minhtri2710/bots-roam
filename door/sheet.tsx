@@ -23,7 +23,7 @@ import {
 	TranscriptDock,
 	useMarkRead,
 } from "@earendil-works/pi-roam/v1/web/transcript";
-import { type ReactNode, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { AboutPart } from "../about/about.tsx";
 import { BotsApp, type Job } from "../contract.ts";
 import { JobRow } from "../view/jobs.tsx";
@@ -147,8 +147,13 @@ export function Fold({
 	readonly children: ReactNode;
 }) {
 	const [open, setOpen] = useState(false);
+	const section = useRef<HTMLElement>(null);
+	// It opens at the end of the lists, where what it holds would be out of sight.
+	useEffect(() => {
+		if (open) section.current?.scrollIntoView({ block: "nearest" });
+	}, [open]);
 	return (
-		<section aria-label={title} className={styles.block}>
+		<section aria-label={title} className={styles.block} data-open={open || undefined} ref={section}>
 			<div className={styles.fold}>
 				<Button
 					aria-expanded={open}

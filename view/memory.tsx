@@ -190,7 +190,7 @@ function EntryForm({
 	onSave,
 	onClose,
 }: {
-	readonly held: AnyHeld;
+	readonly held: MemoryHeld;
 	readonly entry: Entry | undefined;
 	readonly changed: boolean;
 	readonly onSave: (draft: EntryDraft, action: ReturnType<typeof useAction>) => void;

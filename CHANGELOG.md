@@ -9,6 +9,9 @@
 - A job a coordinator wants in a run no person started asks first, also where jobs are always allowed.
 - A job that failed or ended without a report is tried once more before its coordinator hears of it. Never one a person
   stopped or dropped, and none that had ended before this version.
+- Looks: a coordinator notices failed runs, reviews asked of you, changes requested on your pull requests, and once a day
+  what else changed, without a model call while nothing is new. Quiet hours, a daily cap and a mute per project hold it back.
+- A coordinator can put a question or news into your Inbox, one open request for each matter.
 - Coordinators keep a memory about you, over all projects. Only you see it, with every change and Undo, and agents are told it
   only in a session nobody else can open. Dream Mode never reads a session that was told it.
 - The settings have looks, the retry of failed jobs and voice. What runs by itself, and the microphone, is off until you
@@ -18,9 +21,6 @@
 - A person who may read a bot but not follow its jobs sees its page without them, no longer "not available".
 - On a phone, a guest of one project gets from its bot to the list and to what needs them.
 - What needs you still shows the open requests when the jobs can't be read, and a form you cancel forgets its error.
-- Looks: a coordinator notices failed runs, reviews asked of you, changes requested on your pull requests, and once a day
-  what else changed, without a model call while nothing is new. Quiet hours, a daily cap and a mute per project hold it back.
-- A coordinator can put a question or news into your Inbox, one open request for each matter.
 
 ## [0.2.0]
 

@@ -4,10 +4,12 @@
 // The case with a microphone needs macOS, CHROMIUM=<chromium> and CHROMIUM_BIN=voice/test/chromium.sh.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdir, mkdtemp, rm } from "node:fs/promises";
+import { existsSync } from "node:fs";
+import { chmod, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, it } from "node:test";
+import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import {
 	type Ctx,
@@ -26,6 +28,7 @@ import { ThisDevice } from "@earendil-works/pi-roam/v1/environments";
 import { makeThing, makeWorkspace, OneThing, Things } from "@earendil-works/pi-roam/v1/server";
 import { AgentConversation, SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import {
+	callAnswer,
 	DESKTOP,
 	ids,
 	openPage,
@@ -37,6 +40,7 @@ import {
 import { BotKind, CoordinatorKind, SettingsKind } from "../../contract.ts";
 import { rowNow } from "../../dream/places.ts";
 import { JobStore, type Step } from "../../jobs/store.ts";
+import { look } from "../../looks/look.ts";
 
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
 const SHOTS = process.env.PI_ROAM_SHOTS ?? "/tmp/pi-roam-shots/";
@@ -303,3 +307,229 @@ it(
 		}
 	},
 );
+
+/** Answers the looks as gh does, from says.json: a repository's runs, or why it fails. */
+const GH = `#!${process.execPath}
+const { readFileSync } = require("node:fs");
+const args = process.argv.slice(2);
+const said = JSON.parse(readFileSync(require("node:path").join(__dirname, "says.json"), "utf8"));
+const repo = args.map((one) => said[one.replace(/^--repo=/, "").replace("github.com/", "")]).find(Boolean);
+if (typeof repo === "string") { process.stderr.write(repo + "\\n"); process.exit(1); }
+process.stdout.write(JSON.stringify(args[0] === "repo" ? { defaultBranchRef: { name: "main" } } : args[0] === "run" ? repo : []));
+`;
+const RUN = "https://github.com/acme/shop/actions/runs/2";
+const run = (id: number, conclusion: string) => ({
+	...{ databaseId: id, attempt: 1, workflowName: "CI", displayTitle: `Commit ${id}`, headBranch: "main" },
+	...{ headSha: `sha${id}`, status: "completed", conclusion, event: "push" },
+});
+const LOOK_MS = 31 * 60_000;
+async function eventually<A>(read: () => Promise<A>, done: (now: A) => boolean): Promise<void> {
+	for (let tries = 0; tries < 200; tries++) {
+		if (done(await read())) return;
+		await sleep(50);
+	}
+	assert.fail(`still ${JSON.stringify(await read())}`);
+}
+
+for (const [size, viewport] of VIEWPORTS)
+	it(
+		`shows real looks, what is known, a question and held calls at ${size} px`,
+		{ skip, timeout: 110_000 },
+		async () => {
+			const bin = await mkdtemp(join(tmpdir(), "bots-gh-"));
+			const path = process.env.PATH;
+			const says = (runs: object[]) =>
+				writeFile(
+					join(bin, "says.json"),
+					JSON.stringify({ "acme/shop": runs, "acme/docs": "HTTP 401: Bad credentials" }),
+				);
+			await writeFile(join(bin, "gh"), GH);
+			await chmod(join(bin, "gh"), 0o755);
+			await says([run(1, "success")]);
+			process.env.PATH = `${bin}:${path}`;
+			const question = "CI failed on main. Shall I have it fixed?";
+			const ask = { matter: RUN, what: question, why: "The release waits.", choices: ["Yes, fix it", "Leave it"] };
+			const touch = (name: string) => callAnswer("bash", { command: `touch ${join(bin, name)}` });
+			const { p, b, asServer, pi, shown, closed, shot, sent, fits } = await world([
+				callAnswer("codemode", {
+					code: `return await tools.beowulf__bots__coordinator__ask_person(${JSON.stringify(ask)})`,
+				}),
+				"I asked you in the Inbox.",
+				"Understood, I leave it.",
+				touch("first"),
+				"The first call ran.",
+				touch("second"),
+				"The second call ran.",
+			]);
+			try {
+				const shop = join(p.server.home, "shop");
+				const docs = join(p.server.home, "docs");
+				await mkdir(docs);
+				for (const folder of [shop, docs]) {
+					const git = (...args: string[]) => execFileSync("git", args, { cwd: folder, stdio: "pipe" });
+					git("init", "-q", "-b", "main");
+					git("remote", "add", "origin", `git@github.com:acme/${folder === shop ? "shop" : "docs"}.git`);
+				}
+				await asServer(async (ctx) => {
+					const machine = (await ctx.get(OneThing, { kind: ThisDevice.name })).thing.value;
+					const by = { kind: "person", person: p.as.person } as const;
+					const args = { workspace: pi, name: "Docs", input: { machine, folder: docs } as never, by };
+					await makeWorkspace(await ctx.get(Things, {}), Project, args, ctx);
+				});
+				const thing = await asServer(async (ctx) =>
+					until((await ctx.get(OneThing, { kind: SettingsKind.name })).thing, (id) => id !== "", ctx),
+				);
+				await (await p.server.client(p.as, context)).root(async (ctx) => {
+					const held = await ctx.get(SettingsKind.contract, { workspace: pi, thing: thing as never });
+					await withTicks(held, "edit")!.set({ looks: { on: true, quietFrom: 0, quietTo: 0 } }, ctx);
+				}, context);
+				let now = Date.now();
+				const looks = () => {
+					now += LOOK_MS;
+					return asServer((ctx) => look(now, ctx));
+				};
+				await looks();
+
+				await b.size(viewport);
+				const part = (name: string) => `${SHEET} section[aria-label="${name}"]`;
+				const has = (selector: string, text: string) =>
+					b.wait(
+						`document.querySelector(${JSON.stringify(selector)})?.textContent.includes(${JSON.stringify(text)})`,
+					);
+				/** Clicks what a person would: the last shown button or link in `within` with these words. */
+				const press = async (within: string, words: string) => {
+					const all = `[...document.querySelectorAll(${JSON.stringify(`${within} button, ${within} a`)})]`;
+					const one = `${all}.filter((e) => e.checkVisibility() && !e.disabled && [e.textContent.trim(), e.getAttribute("aria-label")].includes(${JSON.stringify(words)})).at(-1)`;
+					await b.wait(`${one} !== undefined`);
+					await b.evaluate(
+						`(() => { document.querySelector("[data-press]")?.removeAttribute("data-press"); const e = ${one}; e.dataset.press = ""; e.scrollIntoView({ block: "center" }); })()`,
+					);
+					await b.click("[data-press]");
+				};
+				/** No sheet moves, also one on top of another. */
+				const still = () =>
+					b.wait(
+						`[...document.querySelectorAll("[data-sheet-frame]")].every((e) => e.getAnimations().length === 0 && getComputedStyle(e).opacity === "1")`,
+					);
+				const open = async () => {
+					await p.open("/");
+					await b.click("[data-door]");
+					await shown();
+				};
+				const picture = async (name: string) => {
+					await still();
+					await shot(`all-${size}-${name}`);
+				};
+
+				await open();
+				/** What an opened part holds shows without scrolling. */
+				const opens = async (section: string, words: string) => {
+					await press(section, words);
+					await b.wait(
+						`(() => { const e = document.querySelector('${section}'); const top = e.children[1]?.getBoundingClientRect().top; return top + 60 < e.parentElement.getBoundingClientRect().bottom; })()`,
+					);
+				};
+				const LOOKS = part("Looks at projects");
+				await has(LOOKS, "1 look failed");
+				await opens(LOOKS, "Looks at projects");
+				for (const text of ["Next look: ", "Last look: ", "The last look failed: ", "HTTP 401: Bad credentials"])
+					await has(LOOKS, text);
+				await picture("looks");
+				await press(LOOKS, "Mute Shop");
+				await has(LOOKS, "Muted: changes here don't wake it");
+				await picture("muted");
+				await fits();
+				await press(LOOKS, "Unmute Shop");
+				await b.wait(`document.querySelector('${LOOKS} [aria-label="Mute Shop"]') !== null`);
+				await press(LOOKS, "Looks at projects");
+
+				const ABOUT = part("What it knows about you");
+				const FORM = "[data-sheet-frame] form";
+				const write = async (from: string, text: string) => {
+					await press(ABOUT, from);
+					await b.wait(`document.querySelector("${FORM} textarea") !== null`);
+					await still();
+					await b.evaluate(`document.querySelector("${FORM} textarea").select()`);
+					await b.call("Input.insertText", { text });
+					await press(FORM, "Save");
+					await has(`${ABOUT} [data-bot-entry]`, text);
+				};
+				await opens(ABOUT, "What it knows about you");
+				await write("Add an entry", "Likes short answers.");
+				await write("Edit entry", "Likes long answers.");
+				await press(ABOUT, "Changes");
+				await has(ABOUT, "Removed: Likes short answers.");
+				await picture("about-changed");
+				await fits();
+				await b.evaluate(
+					`[...document.querySelectorAll('${ABOUT} [data-bot-changes] button')].find((e) => e.textContent === "Undo").setAttribute("data-undo", ""), 0`,
+				);
+				await b.click("[data-undo]");
+				await has(`${ABOUT} [data-bot-entry]`, "Likes short answers.");
+				await has(ABOUT, "Undone");
+				await picture("about-undone");
+				await press(ABOUT, "What it knows about you");
+
+				await says([run(2, "failure"), run(1, "success")]);
+				await looks();
+				const NEEDS = part("Needs you");
+				await has(NEEDS, question);
+				await has(SHEET, "I asked you in the Inbox.");
+				assert.equal((await sent("no person sent this message")).length, 1);
+				await b.evaluate(`document.querySelector('${NEEDS}').scrollIntoView(), 0`);
+				await picture("question");
+				await fits();
+				await press(NEEDS, `Goat: ${question}`);
+				await closed();
+				await has("body", "Leave it");
+				await press("body", "Leave it");
+				await eventually(
+					() => sent("understood, i leave it."),
+					(all) => all.length === 1,
+				);
+				await picture("question-answered");
+
+				await open();
+				/** On a phone Enter is a new line. */
+				const send = async (text: string) => {
+					await b.type(FIELD, text);
+					await press(SHEET, "Send");
+				};
+				await send("Check the build.");
+				await has(NEEDS, "bash");
+				assert.ok(!existsSync(join(bin, "first")));
+				await picture("held");
+				await fits();
+				await press(`${SHEET}`, "Look at it");
+				await still();
+				await picture("held-whole");
+				await press("[data-sheet-frame]", "Allow this call");
+				await has(SHEET, "The first call ran.");
+				assert.ok(existsSync(join(bin, "first")));
+
+				await send("Once more.");
+				await has(NEEDS, "bash");
+				assert.ok(!existsSync(join(bin, "second")));
+				await b.click(`${NEEDS} a`);
+				await closed();
+				await has("body", "Look at it");
+				await picture("held-link");
+				await press("body", "Look at it");
+				await press("[data-sheet-frame]", "Allow this call");
+				await eventually(
+					() => sent("the second call ran."),
+					(all) => all.length === 1,
+				);
+				assert.ok(existsSync(join(bin, "second")));
+				await picture("held-answered");
+				assert.deepEqual(b.errors, []);
+			} catch (error) {
+				await shot(`all-${size}-FAILED`).catch(() => {});
+				throw error;
+			} finally {
+				process.env.PATH = path;
+				await p.close(context);
+				await rm(bin, { recursive: true, force: true });
+			}
+		},
+	);
