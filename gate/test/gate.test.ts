@@ -1,7 +1,8 @@
 // The gate on a real server with real session workers and the test model: what is held, what a yes and a no do, and who
 // can't get round it. A second plugin brings a tool this one was never told of.
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
+import { once } from "node:events";
 import { existsSync } from "node:fs";
 import { chmod, mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -632,6 +633,69 @@ it("takes nothing away while a session works in the folder or in a project insid
 		assert.deepEqual([existsSync(at), await isArchived(), await outer.isArchived()], [true, false, false]);
 	}));
 
+it("sees any program in the folder, a working tree named elsewhere, and files without git", () =>
+	withTrash(async () => {
+		const { project, at, isArchived } = await removable("odd");
+		const { check, remove } = removal(await boss("Done."), project);
+		const program = spawn("/bin/sleep", ["60"], { cwd: at, stdio: "ignore" });
+		try {
+			const seen = await check();
+			assert.equal(seen.atWork, true);
+			await assert.rejects(remove(seen), /another program is at work/);
+		} finally {
+			program.kill();
+			await once(program, "exit");
+		}
+		gitIn(at, "add", ".");
+		gitIn(at, "commit", "-qm", "one");
+		gitIn(at, "update-index", "--assume-unchanged", "notes.txt");
+		const before = await check();
+		assert.equal(before.atWork, false);
+		await writeFile(join(at, "notes.txt"), "edited unseen");
+		await assert.rejects(remove(before), /isn't as the person was told/);
+
+		const clean = join(at, ".git", "clean");
+		await mkdir(clean);
+		gitIn(at, "config", "core.worktree", clean);
+		const hidden = await check();
+		assert.deepEqual([hidden.folder, hidden.unsaved], [null, ""]);
+		assert.match(hidden.why, /can't be told/);
+
+		await rm(join(at, ".git"), { recursive: true });
+		const plain = await check();
+		assert.match(
+			plain.unsaved,
+			/^all of it: no git here, 1 files\. Not counted: folders of archived projects\. State/,
+		);
+		await writeFile(join(at, "more.txt"), "x");
+		await assert.rejects(remove(plain), /isn't as the person was told/);
+		assert.deepEqual([existsSync(at), await isArchived()], [true, false]);
+	}));
+
+it("lets a linked worktree go while others go on, and counts a remote in the folder under any spelling", () =>
+	withTrash(async () => {
+		const main = await removable("main-tree");
+		gitIn(main.at, "add", ".");
+		gitIn(main.at, "commit", "-qm", "one");
+		gitIn(main.at, "init", "-q", "--bare", ".git/away.git");
+		const link = join(other, "spelled");
+		await symlink(main.at, link);
+		gitIn(main.at, "remote", "add", "origin", join(link, ".git/away.git"));
+		gitIn(main.at, "push", "-q", "origin", "main");
+		const one = await boss("Done.");
+		assert.match((await removal(one, main.project).check()).unsaved, /1 commits not pushed/);
+
+		const linked = join(await realpath(t.home), "linked-tree");
+		gitIn(main.at, "worktree", "add", "-q", "-b", "side", linked);
+		const project = await projectAt(pi, "Linked tree", linked);
+		const { check, remove } = removal(one, project);
+		const seen = await check();
+		assert.match(seen.unsaved, /^its other commits are kept in /);
+		gitIn(main.at, "commit", "-q", "--allow-empty", "-m", "two");
+		assert.deepEqual(await remove(seen), { archived: true, trashed: true });
+		assert.deepEqual([existsSync(linked), existsSync(main.at)], [false, true]);
+	}));
+
 it("says what became of the folder when the Trash fails", () =>
 	withTrash(async () => {
 		const late = await removable("late");
@@ -641,8 +705,8 @@ it("says what became of the folder when the Trash fails", () =>
 		const stuck = await removable("stuck");
 		await writeFile(join(other, "bag.mode"), "stuck");
 		const two = removal(await boss("Done."), stuck.project);
-		await assert.rejects(two.remove(await two.check()), /is archived, but its folder may still be there/);
-		assert.deepEqual([existsSync(stuck.at), await stuck.isArchived()], [true, true]);
+		await assert.rejects(two.remove(await two.check()), /nothing was taken away/);
+		assert.deepEqual([existsSync(stuck.at), await stuck.isArchived()], [true, false]);
 		await rm(join(other, "bag.mode"));
 	}));
 

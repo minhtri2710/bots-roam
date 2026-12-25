@@ -14,6 +14,7 @@ import {
 	ThingsList,
 	Workspace,
 	type WorkspaceId,
+	withAbortSignal,
 	withTicks,
 } from "@earendil-works/pi-roam/v1";
 import { ServerRuntime, Things } from "@earendil-works/pi-roam/v1/server";
@@ -23,7 +24,7 @@ import { BotProjects, type CoordinatorId } from "../contract.ts";
 import { AllSessions, rowsOf } from "../dream/places.ts";
 import { SessionPrograms } from "../dream/programs.ts";
 import { holds, isSeen } from "../jobs/follow.ts";
-import { git, trash, whole } from "../looks/run.ts";
+import { find, git, trash, whole, workingFolders } from "../looks/run.ts";
 import { standingNow } from "../src/place.ts";
 import { quoted } from "../src/words.ts";
 import { folderOf } from "./server.ts";
@@ -32,7 +33,10 @@ type Call = Ctx<PiRoamPrincipal>;
 type Folder = { machine: string; folder: string };
 const refused = (text: string) => invalid("args", `bots: ${text}`);
 const OUT_MAX = 20_000_000;
-const NOT_COUNTED = "files git ignores, and folders of archived projects";
+/** For all that is read of one folder. */
+const READ_MS = 60_000;
+const ARCHIVED = "folders of archived projects";
+const NOT_COUNTED = `files git ignores, and ${ARCHIVED}`;
 /** Says nothing of a place the coordinator can't see. */
 const NOT_FROM_HERE = "it can't be done from here: a person does it in Pi";
 
@@ -45,23 +49,31 @@ const some = (count: number, what: string) => (count > 0 ? [`${count} ${what}`] 
 
 /**
  * What only this folder has, in words: a person reads them before they allow it. Ends with a mark of the state it was
- * read in, so that a change since is noticed where the counts stay the same.
+ * read in, so that a change since is noticed where the counts stay the same. Undefined when that can't be told.
  */
-async function unsavedIn(machine: MachineHost, folder: string, root: Call): Promise<string> {
+async function unsavedIn(machine: MachineHost, folder: string, root: Call): Promise<string | undefined> {
+	const limit = AbortSignal.any([AbortSignal.timeout(READ_MS), ...(root.abortSignal ? [root.abortSignal] : [])]);
+	const ctx = withAbortSignal(limit, root);
 	const state = createHash("sha256");
-	const read = async (cwd: string, ...args: string[]) => {
-		const text = await whole(git(machine, cwd, args, OUT_MAX, root), "git");
+	const read = (cwd: string, ...args: string[]) => whole(git(machine, cwd, args, OUT_MAX, ctx), "git");
+	const parts = async (end: string, cwd: string, ...args: string[]) => {
+		const text = await read(cwd, ...args);
 		state.update(`${args[0]}\0${text}\0`);
-		return text;
+		return text.split(end).filter((one) => one !== "");
 	};
-	const parts = async (end: string, cwd: string, ...args: string[]) =>
-		(await read(cwd, ...args)).split(end).filter((one) => one !== "");
 	const isThere = async (path: string) => {
-		const there = await machine.env.exists(path, root);
+		const there = await machine.env.exists(path, ctx);
 		return !there.ok || there.value;
+	};
+	const mark = async (paths: string[]) => {
+		for (let at = 0; at < paths.length; at += 50) {
+			const infos = await Promise.all(paths.slice(at, at + 50).map((path) => machine.env.fileInfo(path, ctx)));
+			for (const info of infos) state.update(info.ok ? `${info.value.size} ${info.value.mtimeMs}\0` : "-\0");
+		}
 	};
 	const filesOf = async (cwd: string) => {
 		const top = (await read(cwd, "rev-parse", "--show-toplevel")).replace(/\n$/, "");
+		if (!holdsPath(top, cwd)) throw new Error("its configuration names another working tree");
 		const status = [
 			"status",
 			"--porcelain",
@@ -72,27 +84,33 @@ async function unsavedIn(machine: MachineHost, folder: string, root: Call): Prom
 		];
 		const changed = (await parts("\0", cwd, ...status, "--", ".")).map((one) => `${top}/${one.slice(3)}`);
 		const tracked = await parts("\0", cwd, "ls-files", "-s", "-v", "-z");
-		for (let at = 0; at < changed.length; at += 50) {
-			const some = changed.slice(at, at + 50);
-			for (const info of await Promise.all(some.map((path) => machine.env.fileInfo(path, root))))
-				state.update(info.ok ? `${info.value.size} ${info.value.mtimeMs}\0` : "-\0");
-		}
 		// Git names a repository of its own in the tree with a "/" at the end, and a submodule by its mode.
 		const isRepository = (path: string) => path.endsWith("/");
+		const files = changed.filter((path) => !isRepository(path));
+		const unchecked = tracked.filter((one) => /^[a-zS] /.test(one));
+		await mark([...files, ...unchecked.map((one) => `${cwd}/${one.slice(one.indexOf("\t") + 1)}`)]);
 		return {
-			changed: changed.filter((path) => !isRepository(path)).length,
-			unchecked: tracked.filter((one) => /^[a-zS] /.test(one)).length,
+			changed: files.length,
+			unchecked: unchecked.length,
 			repositories: [
 				...changed.filter(isRepository).map((path) => path.slice(0, -1)),
 				...tracked.filter((one) => /^\S 160000 /.test(one)),
 			],
 		};
 	};
-	try {
+	const withoutGit = async () => {
+		const listed = await whole(find(machine, folder, OUT_MAX, ctx), "find");
+		const files = listed.split("\0").filter((path) => path !== "" && !path.endsWith("/.DS_Store"));
+		state.update(files.join("\0"));
+		await mark(files);
+		return [`all of it: no git here, ${files.length} files`];
+	};
+	const withGit = async () => {
 		const { changed, unchecked, repositories } = await filesOf(folder);
 		const common = (await read(folder, "rev-parse", "--path-format=absolute", "--git-common-dir")).replace(/\n$/, "");
 		const trees: string[] = [];
-		for (const one of await parts("\0", folder, "worktree", "list", "--porcelain", "-z")) {
+		// Not in the mark: the other worktrees go on elsewhere.
+		for (const one of (await read(folder, "worktree", "list", "--porcelain", "-z")).split("\0")) {
 			const path = one.startsWith("worktree ") ? one.slice(9) : folder;
 			if (path !== folder && (await isThere(path))) trees.push(path);
 		}
@@ -109,13 +127,16 @@ async function unsavedIn(machine: MachineHost, folder: string, root: Call): Prom
 		}
 		if (inside.length > 0) found.push(`${inside.length} worktrees in it, with ${lost} files not committed`);
 		if (holdsPath(folder, common)) {
-			// A remote that is itself in the folder saves nothing.
-			const away = (await parts("\n", folder, "remote", "-v")).flatMap((line) => {
+			const away: string[] = [];
+			for (const line of await parts("\n", folder, "remote", "-v")) {
 				const [, name, url = ""] = /^(\S+)\t(.*) \(fetch\)/.exec(line) ?? [];
-				const path = url.replace(/^file:\/\//, "");
-				const isAway = path.startsWith("/") ? !holdsPath(folder, path) : path.includes(":");
-				return name !== undefined && isAway ? [`--remotes=${name}`] : [];
-			});
+				if (name === undefined) continue;
+				// A remote that is itself in the folder saves nothing.
+				const path = url.replace(/^file:\/\/[^/]*/i, "");
+				const real = path.startsWith("/") ? await machine.env.canonicalPath(path, ctx) : undefined;
+				if (real === undefined ? path.includes(":") : real.ok && !holdsPath(folder, real.value))
+					away.push(`--remotes=${name}`);
+			}
 			const all = ["--exclude=refs/stash", "--exclude=refs/remotes/*", "--all", "--not", ...away, "--"];
 			const commits = await parts("\n", folder, "log", "--ignore-missing", "--format=%H", ...all);
 			const stashes = await parts("\n", folder, "stash", "list", "--format=%H");
@@ -130,14 +151,27 @@ async function unsavedIn(machine: MachineHost, folder: string, root: Call): Prom
 			found.push(...some(loose.length, "commits on no branch"), `its other commits are kept in ${common}`);
 		}
 		const own = repositories.filter((path) => !inside.includes(path)).length;
-		found.push(...some(own, "repositories in it, not looked into"));
-		const mark = state.digest("hex").slice(0, 12);
-		return `${found.join(", ") || "nothing git counts"}. Not counted: ${NOT_COUNTED}. State ${mark}`;
-	} catch (error) {
+		return [...found, ...some(own, "repositories in it, not looked into")];
+	};
+	try {
+		const top = await git(machine, folder, ["rev-parse", "--show-toplevel"], OUT_MAX, ctx);
+		const isWithout =
+			top.exitCode !== 0 &&
+			top.stderr.startsWith("fatal: not a git repository (or any") &&
+			!(await isThere(`${folder}/.git`));
+		const found = await (isWithout ? withoutGit() : withGit());
+		const said = `${found.join(", ") || "nothing git counts"}. Not counted: ${isWithout ? ARCHIVED : NOT_COUNTED}`;
+		return `${said}. State ${state.digest("hex").slice(0, 12)}`;
+	} catch {
 		root.abortSignal?.throwIfAborted();
-		const why = (error as Error).message.slice(0, 300);
-		return `not known, and a change from now on isn't noticed: ${why}. Not counted either: ${NOT_COUNTED}`;
+		return undefined;
 	}
+}
+
+/** Whether a program on the machine, of Pi or not, has its working folder in `folder`; also when that can't be told. */
+async function runsIn(machine: MachineHost, folder: string, root: Call): Promise<boolean> {
+	const folders = await workingFolders(machine, root);
+	return folders === undefined || folders.some((path) => holdsPath(folder, path));
 }
 
 /** Whether one of the session's agents works in `folder`. */
@@ -198,10 +232,16 @@ export function removeMembers(
 				(await canSee(row)) ? `the project ${other} uses the same folder, or one in or around it` : NOT_FROM_HERE,
 			);
 		}
-		return { ...none(""), unsaved: await unsavedIn(machine, at.folder, root), at, machine };
+		const unsaved = await unsavedIn(machine, at.folder, root);
+		if (unsaved === undefined) return none("what only it has can't be told: git or its files can't be read whole");
+		return { ...none(""), unsaved, at, machine };
 	};
-	/** Whether something runs in the project or what is in it, or, from anywhere in Pi, in the folder that is to go. */
-	const isAtWork = async (project: WorkspaceId, folder: Folder | undefined, root: Call): Promise<boolean> => {
+	/** Whether something runs in the project or what is in it, or, from anywhere, in the folder that is to go. */
+	const isAtWork = async (
+		project: WorkspaceId,
+		going: { at: Folder; machine: MachineHost } | undefined,
+		root: Call,
+	): Promise<boolean> => {
 		const running = await (await root.get(SessionPrograms, {})).running({}, root);
 		if (running === null) return true;
 		const busyIn = async (workspace: WorkspaceId) =>
@@ -211,25 +251,25 @@ export function removeMembers(
 				return works || running.includes(row as unknown as SessionId);
 			});
 		if ((await busyIn(project)).length > 0) return true;
-		if (folder === undefined) return false;
+		if (going === undefined) return false;
 		for (const { row } of await busyIn(PI_WORKSPACE))
-			if (await worksIn(row as WorkspaceId, folder, root)) return true;
-		return false;
+			if (await worksIn(row as WorkspaceId, going.at, root)) return true;
+		return runsIn(going.machine, going.at.folder, root);
 	};
 
 	return {
 		checkRemoval: ({ project }: { project: WorkspaceId }, ctx: Call) =>
 			runtime.value.host.root(async (root) => {
 				const now = await look(project, root);
-				const at = "at" in now ? now.at : undefined;
+				const going = "at" in now ? now : undefined;
 				const { name, inside, why, unsaved } = now;
 				return {
 					name,
 					inside,
-					folder: at?.folder ?? null,
+					folder: going?.at.folder ?? null,
 					why,
 					unsaved,
-					atWork: await isAtWork(project, at, root),
+					atWork: await isAtWork(project, going, root),
 				};
 			}, ctx),
 		removeProject: (
@@ -267,22 +307,31 @@ export function removeMembers(
 						throw refused("the folder, or what only it has, isn't as the person was told: check it again");
 				}
 				const going = said.trash !== undefined && "at" in now ? now : undefined;
-				if (await isAtWork(project, going?.at, root))
-					throw refused("a session or a terminal is at work in the project or its folder: have it stopped first");
+				if (await isAtWork(project, going, root))
+					throw refused(
+						"a session, a terminal or another program is at work in the project or its folder: have it stopped first",
+					);
 				const above = withTicks(await root.get(Workspace, { workspace: now.parent }), "move");
 				if (above === undefined) throw refused("the project can't be archived");
-				// First, so that a failure leaves the folder where it is.
+				// First, so that nothing new starts there while the folder goes.
 				await above.archiveWorkspace({ workspace: project, archived: true }, root);
 				if (going === undefined) return { archived: true, trashed: false };
+				const { folder } = going.at;
+				const putBack = async (why: string) => {
+					await above.archiveWorkspace({ workspace: project, archived: false }, root);
+					return refused(`nothing was taken away: ${why}`);
+				};
+				const isChanged = (await unsavedIn(going.machine, folder, root)) !== going.unsaved;
+				if (isChanged || (await runsIn(going.machine, folder, root)))
+					throw await putBack("something changed in the folder, or started there, just now");
 				try {
-					await trash(going.machine, going.at.folder, root);
+					await trash(going.machine, folder, root);
 				} catch (error) {
 					root.abortSignal?.throwIfAborted();
-					const left = await going.machine.env.exists(going.at.folder, root);
-					if (!left.ok || left.value)
-						throw refused(
-							`the project is archived, but its folder may still be there: ${(error as Error).message}`,
-						);
+					const left = await going.machine.env.exists(folder, root);
+					const why = (error as Error).message;
+					if (!left.ok) throw refused(`the project is archived, but its folder may still be there: ${why}`);
+					if (left.value) throw await putBack(why);
 				}
 				return { archived: true, trashed: true };
 			}, ctx),

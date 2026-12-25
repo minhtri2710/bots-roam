@@ -65,14 +65,14 @@ resumes a project's bot when you tell it to (`pause_bot`): only in a run your ow
 **Take a project away** by telling a coordinator to. It archives the project in Pi, with its sessions, its bot and the projects in
 it, and if you ask for the folder too, then moves that to the Trash with macOS's own `trash`. Each time you get a request that
 names the project, the projects in it, the folder and what only that folder has: files not committed, commits not pushed,
-stashes, worktrees, and repositories in it that weren't looked into. Not counted: files git ignores, and folders of archived
-projects. The request ends with a mark of the state it was read in, and the call is refused when that changed since. Where git
-can't read the folder, the request says that nothing is known and that a change isn't noticed. It is refused too while a session
-or terminal is at work in the project, in one inside it or in the folder, and in a run your own message didn't start: there the
-request still comes, and your yes does nothing. The folder stays when it is a link, when it holds your home folder or Pi's data,
-or when another project uses it or one in or around it. When the move to the Trash fails, the project is archived and the
-coordinator is told that the folder may still be there. To take it back, put the folder back from the Trash and press Restore in
-Pi's Archive. Nothing is deleted for good: emptying the Trash and Pi's own Delete are yours.
+stashes, worktrees, and repositories in it that weren't looked into; without git, how many files it has. Not counted: files git
+ignores, and folders of archived projects. The request ends with a mark of the state it was read in, and the call is refused when
+that changed since. It is refused too while a session or terminal is at work in the project or in one inside it, while any program
+has its working folder in the folder, and in a run your own message didn't start: there the request still comes, and your yes does
+nothing. A session that rests isn't at work: if it works in that folder, it loses it. The folder stays when it is a link, when it
+holds your home folder or Pi's data, when another project uses it or one in or around it, and when what only it has can't be told.
+When the move to the Trash fails and the folder is still there, the project is put back. To take all back, put the folder back from
+the Trash and press Restore in Pi's Archive. Nothing is deleted for good: emptying the Trash and Pi's own Delete are yours.
 
 **The settings** are the thing "Bots" in Pi; what runs by itself, and the microphone, is off at first, but for the one retry of
 a job that failed, which is on. Changing them needs Admin. A project may have its own, which then apply there instead.

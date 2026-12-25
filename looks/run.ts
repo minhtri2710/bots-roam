@@ -8,7 +8,9 @@ type On = Pick<MachineHost, "env">;
 /** `cut`: there was more than the bound, and the program was stopped there. */
 export type Output = { exitCode: number; stdout: string; stderr: string; cut: boolean };
 
-const TIME_MS = 20_000;
+const TIME_S = 20;
+/** A Trash on another volume may have to copy. */
+const TRASH_S = 300;
 const STDERR_MAX = 4_096;
 const NAMES_MAX = 64 * 1_024;
 
@@ -42,7 +44,12 @@ const GH_ENV = { GH_PROMPT_DISABLED: "1", GH_NO_UPDATE_NOTIFIER: "1", GH_PAGER: 
 async function run(
 	{ env }: On,
 	argv: readonly string[],
-	{ cwd, vars, limit }: { cwd: string; vars: Record<string, string>; limit: number },
+	{
+		cwd,
+		vars,
+		limit,
+		seconds = TIME_S,
+	}: { cwd: string; vars: Record<string, string>; limit: number; seconds?: number },
 	context: Context,
 ): Promise<Output> {
 	const { context: own, cancel } = withCancel(context);
@@ -51,7 +58,7 @@ async function run(
 		argv,
 		{
 			cwd,
-			timeout: TIME_MS,
+			timeout: seconds,
 			env: vars,
 			onOutput: (text, _context, { stream }) => {
 				if (stream === "stderr") {
@@ -105,9 +112,33 @@ export async function git(on: On, cwd: string, args: readonly string[], limit: n
 export const gh = (on: Pick<MachineHost, "env" | "home">, args: readonly string[], limit: number, context: Context) =>
 	run(on, ["gh", ...args], { cwd: on.home, vars: GH_ENV, limit }, context);
 
+/** The files and links below `folder`, each with its whole path and a NUL after it. */
+export const find = (on: On, folder: string, limit: number, context: Context) =>
+	run(on, ["find", folder, "!", "-type", "d", "-print0"], { cwd: folder, vars: { LC_ALL: "C" }, limit }, context);
+
+/** The working folder of every program the machine's user runs; undefined when that can't be told. */
+export async function workingFolders(on: Pick<MachineHost, "env" | "home">, context: Context) {
+	// Not on every PATH: macOS has it in /usr/sbin.
+	for (const lsof of ["lsof", "/usr/sbin/lsof"]) {
+		try {
+			const args = [lsof, "-w", "-n", "-P", "-d", "cwd", "-F0n"];
+			const { stdout, cut } = await run(on, args, { cwd: on.home, vars: {}, limit: 4_000_000 }, context);
+			// It ends with 1 also when it only couldn't read some.
+			const folders = stdout.split("\0").flatMap((one) => /^\n?n(\/.*)$/s.exec(one)?.[1] ?? []);
+			if (!cut && folders.length > 0) return folders;
+		} catch {
+			context.abortSignal?.throwIfAborted();
+		}
+	}
+	return undefined;
+}
+
 /** Moves `folder` to the Trash of the machine's user, as macOS's own `trash` does it; fails when it is still there. */
 export async function trash(on: Pick<MachineHost, "env" | "home">, folder: string, context: Context): Promise<void> {
-	await whole(run(on, ["trash", folder], { cwd: on.home, vars: {}, limit: NAMES_MAX }, context), "trash");
+	await whole(
+		run(on, ["trash", folder], { cwd: on.home, vars: {}, limit: NAMES_MAX, seconds: TRASH_S }, context),
+		"trash",
+	);
 	const left = await on.env.exists(folder, context);
 	if (!left.ok || left.value) throw new Error("trash: the folder is still there");
 }
