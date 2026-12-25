@@ -116,15 +116,32 @@ export const gh = (on: Pick<MachineHost, "env" | "home">, args: readonly string[
 export const find = (on: On, folder: string, limit: number, context: Context) =>
 	run(on, ["find", folder, "!", "-type", "d", "-print0"], { cwd: folder, vars: { LC_ALL: "C" }, limit }, context);
 
+/** A name as lsof writes it in the C locale: a backslash doubled, and each byte that isn't ASCII as \xhh. */
+const unescaped = (name: string) =>
+	Buffer.from(
+		name.replace(/\\(?:x([0-9a-f]{2})|(.))/gi, (_all, hex?: string, one?: string) =>
+			hex === undefined ? one! : String.fromCharCode(Number.parseInt(hex, 16)),
+		),
+		"latin1",
+	).toString();
+
 /** The working folder of every program the machine's user runs; undefined when that can't be told. */
 export async function workingFolders(on: Pick<MachineHost, "env" | "home">, context: Context) {
 	// Not on every PATH: macOS has it in /usr/sbin.
 	for (const lsof of ["lsof", "/usr/sbin/lsof"]) {
 		try {
 			const args = [lsof, "-w", "-n", "-P", "-d", "cwd", "-F0n"];
-			const { stdout, cut } = await run(on, args, { cwd: on.home, vars: {}, limit: 4_000_000 }, context);
+			const { stdout, cut } = await run(
+				on,
+				args,
+				{ cwd: on.home, vars: { LC_ALL: "C" }, limit: 4_000_000 },
+				context,
+			);
 			// It ends with 1 also when it only couldn't read some.
-			const folders = stdout.split("\0").flatMap((one) => /^\n?n(\/.*)$/s.exec(one)?.[1] ?? []);
+			const folders = stdout
+				.split("\0")
+				.flatMap((one) => /^\n?n(\/.*)$/s.exec(one)?.[1] ?? [])
+				.map(unescaped);
 			if (!cut && folders.length > 0) return folders;
 		} catch {
 			context.abortSignal?.throwIfAborted();

@@ -5,7 +5,7 @@
 - A coordinator takes a project away when you ask: archived in Pi and, if you want, its folder in the Trash. You allow each one,
   and the request says what only that folder has.
 - The coordinator's sheet gives the talk most of the room: what is empty takes one line, and what was done today is folded.
-- Git and gh are stopped after 20 seconds, as meant; before, the limit was hours.
+- Git and gh are stopped after 20 seconds, as meant; before, only the looks had a limit, of 90 seconds in all.
 
 ## [0.3.1]
 

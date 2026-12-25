@@ -645,7 +645,7 @@ export const CoordinatorKind = CoordinatorKindV3.evolve((e) =>
 				 */
 				checkRemoval: method(obj({ project: WorkspaceId }), Removal),
 				/**
-				 * Archives the project, then moves its folder to the Trash when `trash` is given. Refused unless all that is said
+				 * Archives the project, its folder moved to the Trash first when `trash` is given. Refused unless all that is said
 				 * of it is as `checkRemoval` would answer now, and `persons` may all archive it.
 				 */
 				removeProject: method(

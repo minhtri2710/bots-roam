@@ -1,7 +1,8 @@
-// Taking a project away for a coordinator: archived in Pi, then its folder in the Trash when asked. Both can be taken
+// Taking a project away for a coordinator: its folder in the Trash when asked, then the project archived in Pi. Both can be taken
 // back. A person allows the call and sees what it says; the server does it only while that is still true.
 import { createHash } from "node:crypto";
 import {
+	BACKGROUND_CONTEXT,
 	type Ctx,
 	callerKeyOf,
 	idOf,
@@ -31,6 +32,7 @@ import { folderOf } from "./server.ts";
 
 type Call = Ctx<PiRoamPrincipal>;
 type Folder = { machine: string; folder: string };
+type Going = { at: Folder; machine: MachineHost; unsaved: string };
 const refused = (text: string) => invalid("args", `bots: ${text}`);
 const OUT_MAX = 20_000_000;
 /** For all that is read of one folder. */
@@ -44,6 +46,9 @@ const holdsPath = (outer: string, inner: string) => inner === outer || inner.sta
 
 /** An agent gives text back as it read it, which is quoted. */
 const isSame = (said: string, now: string) => quoted(said) === quoted(now);
+
+/** What Finder writes when somebody only looks into a folder. */
+const isFinders = (path: string) => /(^|[/ ])\.DS_Store$/.test(path);
 
 const some = (count: number, what: string) => (count > 0 ? [`${count} ${what}`] : []);
 
@@ -82,7 +87,9 @@ async function unsavedIn(machine: MachineHost, folder: string, root: Call): Prom
 			"--untracked-files=all",
 			"--ignore-submodules=all",
 		];
-		const changed = (await parts("\0", cwd, ...status, "--", ".")).map((one) => `${top}/${one.slice(3)}`);
+		const listed = (await read(cwd, ...status, "--", ".")).split("\0").filter((one) => one !== "" && !isFinders(one));
+		state.update(`${listed.join("\0")}\0\0`);
+		const changed = listed.map((one) => `${top}/${one.slice(3)}`);
 		const tracked = await parts("\0", cwd, "ls-files", "-s", "-v", "-z");
 		// Git names a repository of its own in the tree with a "/" at the end, and a submodule by its mode.
 		const isRepository = (path: string) => path.endsWith("/");
@@ -100,10 +107,17 @@ async function unsavedIn(machine: MachineHost, folder: string, root: Call): Prom
 	};
 	const withoutGit = async () => {
 		const listed = await whole(find(machine, folder, OUT_MAX, ctx), "find");
-		const files = listed.split("\0").filter((path) => path !== "" && !path.endsWith("/.DS_Store"));
+		const files = listed.split("\0").filter((path) => path !== "" && !isFinders(path));
 		state.update(files.join("\0"));
 		await mark(files);
-		return [`all of it: no git here, ${files.length} files`];
+		const all = new Set(files);
+		const own = files.filter(
+			(path) => path.endsWith("/.git") || (path.endsWith("/HEAD") && all.has(path.replace(/HEAD$/, "config"))),
+		);
+		return [
+			`all of it: git doesn't keep this folder, ${files.length} files`,
+			...some(own.length, "repositories in it, not looked into"),
+		];
 	};
 	const withGit = async () => {
 		const { changed, unchecked, repositories } = await filesOf(folder);
@@ -171,7 +185,28 @@ async function unsavedIn(machine: MachineHost, folder: string, root: Call): Prom
 /** Whether a program on the machine, of Pi or not, has its working folder in `folder`; also when that can't be told. */
 async function runsIn(machine: MachineHost, folder: string, root: Call): Promise<boolean> {
 	const folders = await workingFolders(machine, root);
-	return folders === undefined || folders.some((path) => holdsPath(folder, path));
+	// lsof writes a control character in a way that can't be told from other text.
+	if (folders === undefined || /\p{Cc}/u.test(folder)) return true;
+	return folders.some((path) => holdsPath(folder.normalize(), path.normalize()));
+}
+
+/** Moves the folder to the Trash, or says what became of it. */
+async function toTrash({ at: { folder }, machine, unsaved }: Going, root: Call): Promise<void> {
+	if ((await unsavedIn(machine, folder, root)) !== unsaved || (await runsIn(machine, folder, root)))
+		throw refused("nothing was taken away: something changed in the folder, or started there, just now");
+	try {
+		await trash(machine, folder, root);
+	} catch (error) {
+		const why = (error as Error).message;
+		const left = await machine.env.exists(folder, root);
+		if (left.ok && !left.value) return;
+		const isWhole = left.ok && (await unsavedIn(machine, folder, root)) === unsaved;
+		throw refused(
+			isWhole
+				? `nothing was taken away: ${why}`
+				: `the project stays, but part of its folder may be in the Trash: ${why}`,
+		);
+	}
 }
 
 /** Whether one of the session's agents works in `folder`. */
@@ -237,11 +272,7 @@ export function removeMembers(
 		return { ...none(""), unsaved, at, machine };
 	};
 	/** Whether something runs in the project or what is in it, or, from anywhere, in the folder that is to go. */
-	const isAtWork = async (
-		project: WorkspaceId,
-		going: { at: Folder; machine: MachineHost } | undefined,
-		root: Call,
-	): Promise<boolean> => {
+	const isAtWork = async (project: WorkspaceId, going: Going | undefined, root: Call): Promise<boolean> => {
 		const running = await (await root.get(SessionPrograms, {})).running({}, root);
 		if (running === null) return true;
 		const busyIn = async (workspace: WorkspaceId) =>
@@ -311,29 +342,19 @@ export function removeMembers(
 					throw refused(
 						"a session, a terminal or another program is at work in the project or its folder: have it stopped first",
 					);
-				const above = withTicks(await root.get(Workspace, { workspace: now.parent }), "move");
-				if (above === undefined) throw refused("the project can't be archived");
-				// First, so that nothing new starts there while the folder goes.
-				await above.archiveWorkspace({ workspace: project, archived: true }, root);
-				if (going === undefined) return { archived: true, trashed: false };
-				const { folder } = going.at;
-				const putBack = async (why: string) => {
-					await above.archiveWorkspace({ workspace: project, archived: false }, root);
-					return refused(`nothing was taken away: ${why}`);
-				};
-				const isChanged = (await unsavedIn(going.machine, folder, root)) !== going.unsaved;
-				if (isChanged || (await runsIn(going.machine, folder, root)))
-					throw await putBack("something changed in the folder, or started there, just now");
-				try {
-					await trash(going.machine, folder, root);
-				} catch (error) {
-					root.abortSignal?.throwIfAborted();
-					const left = await going.machine.env.exists(folder, root);
-					const why = (error as Error).message;
-					if (!left.ok) throw refused(`the project is archived, but its folder may still be there: ${why}`);
-					if (left.value) throw await putBack(why);
-				}
-				return { archived: true, trashed: true };
+				// Away from this call: a Stop leaves nothing half done.
+				await runtime.value.host.root(async (rest) => {
+					if (going !== undefined) await toTrash(going, rest);
+					try {
+						const parent = withTicks(await rest.get(Workspace, { workspace: now.parent }), "move");
+						if (parent === undefined) throw new Error("its place is gone");
+						await parent.archiveWorkspace({ workspace: project, archived: true }, rest);
+					} catch (error) {
+						const gone = going === undefined ? "" : "its folder is in the Trash, but ";
+						throw refused(`${gone}the project couldn't be archived: ${(error as Error).message}`);
+					}
+				}, BACKGROUND_CONTEXT);
+				return { archived: true, trashed: going !== undefined };
 			}, ctx),
 	};
 }

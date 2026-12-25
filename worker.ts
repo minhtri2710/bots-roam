@@ -371,7 +371,7 @@ function jobTools({ thing }: HeldThing<typeof CoordinatorKind>) {
 			name: agentTool(CoordinatorKind.name, "remove_project"),
 			scope: "main",
 			description:
-				"Takes a project away, only when the person you talk to asks for that project: archives it in Pi with its sessions and bot and, with trash, then moves its folder to the Trash. Leave trash out unless they asked for the folder too. Call check_removal first and give name, inside, folder and unsaved exactly as it answered; tell the person what is unsaved and what is inside. A person allows each call. They get it back with Restore in Pi's Archive and from the Trash.",
+				"Takes a project away, only when the person you talk to asks for that project: archives it in Pi with its sessions and bot; with trash, its folder goes to the Trash first. Leave trash out unless they asked for the folder too. Call check_removal first and give name, inside, folder and unsaved exactly as it answered; tell the person what is unsaved and what is inside. A person allows each call. They get it back with Restore in Pi's Archive and from the Trash.",
 			parameters: obj({ project: WorkspaceId, ...REMOVE }),
 			structuredOutputSchema: obj({ archived: bool(), trashed: bool() }),
 			execute: async (args, api, context) => {

@@ -373,6 +373,8 @@ async function removable(name: string) {
 		`#!/bin/sh
 mode=$(cat "${bag}.mode" 2>/dev/null)
 [ "$mode" = stuck ] && exit 1
+[ "$mode" = part ] && rm "$1/notes.txt" && exit 1
+[ "$mode" = slow ] && touch "${bag}.slow" && sleep 2
 /bin/mv "$1" "${bag}/"
 [ "$mode" != late ]
 `,
@@ -665,7 +667,7 @@ it("sees any program in the folder, a working tree named elsewhere, and files wi
 		const plain = await check();
 		assert.match(
 			plain.unsaved,
-			/^all of it: no git here, 1 files\. Not counted: folders of archived projects\. State/,
+			/^all of it: git doesn't keep this folder, 1 files\. Not counted: folders of archived projects\. State/,
 		);
 		await writeFile(join(at, "more.txt"), "x");
 		await assert.rejects(remove(plain), /isn't as the person was told/);
@@ -696,6 +698,51 @@ it("lets a linked worktree go while others go on, and counts a remote in the fol
 		assert.deepEqual([existsSync(linked), existsSync(main.at)], [false, true]);
 	}));
 
+it("ends whole when the person stops the run while the folder goes", () =>
+	withTrash(async () => {
+		const { project, at, isArchived } = await removable("stopped");
+		await writeFile(join(other, "bag.mode"), "slow");
+		const one = await boss(removing(project), "Done.");
+		await go(one);
+		await reply((await held(one))[0]!, true);
+		for (let tries = 0; tries < 400 && !existsSync(join(other, "bag.slow")); tries++) await sleep(50);
+		await asServer(async (ctx) => (await ctx.get(SessionControl, { session: one.session })).stop({}, ctx));
+		for (let tries = 0; tries < 200 && !(await isArchived()); tries++) await sleep(50);
+		assert.deepEqual([existsSync(at), await isArchived()], [false, true]);
+		await rm(join(other, "bag.mode"));
+	}));
+
+it("finds a program in a folder with any name, and repositories in one git doesn't keep", () =>
+	withTrash(async () => {
+		const one = await boss("Done.");
+		for (const name of ["Dự án ba", "back\\slash \\x41", "caret^A"]) {
+			const { project, at } = await removable(name);
+			const program = spawn("/bin/sleep", ["60"], { cwd: at, stdio: "ignore" });
+			try {
+				assert.equal((await removal(one, project).check()).atWork, true, name);
+			} finally {
+				program.kill();
+				await once(program, "exit");
+			}
+			assert.equal((await removal(one, project).check()).atWork, false, name);
+		}
+		const { project, at } = await removable("holder");
+		await rm(join(at, ".git"), { recursive: true });
+		await mkdir(join(at, "sub"));
+		gitIn(join(at, "sub"), "init", "-q");
+		gitIn(at, "init", "-q", "--bare", "store.git");
+		assert.match((await removal(one, project).check()).unsaved, /, 2 repositories in it, not looked into\./);
+	}));
+
+it("lets a person look into the folder with Finder", () =>
+	withTrash(async () => {
+		const { project, at } = await removable("looked");
+		const { check, remove } = removal(await boss("Done."), project);
+		const seen = await check();
+		await writeFile(join(at, ".DS_Store"), "x");
+		assert.deepEqual(await remove(seen), { archived: true, trashed: true });
+	}));
+
 it("says what became of the folder when the Trash fails", () =>
 	withTrash(async () => {
 		const late = await removable("late");
@@ -707,6 +754,9 @@ it("says what became of the folder when the Trash fails", () =>
 		const two = removal(await boss("Done."), stuck.project);
 		await assert.rejects(two.remove(await two.check()), /nothing was taken away/);
 		assert.deepEqual([existsSync(stuck.at), await stuck.isArchived()], [true, false]);
+		await writeFile(join(other, "bag.mode"), "part");
+		await assert.rejects(two.remove(await two.check()), /the project stays, but part of its folder may be/);
+		assert.equal(await stuck.isArchived(), false);
 		await rm(join(other, "bag.mode"));
 	}));
 
