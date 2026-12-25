@@ -1,9 +1,12 @@
 // The jobs and proposals of a bot on the server: its members for them, and the loop that takes each one on.
 import {
+	allow,
 	type Caller,
 	type Context,
 	type Ctx,
+	constant,
 	contribute,
+	deny,
 	epochNow,
 	type FacetHost,
 	type Host,
@@ -41,6 +44,7 @@ import { peopleOnly } from "../src/people.ts";
 import { standingNow } from "../src/place.ts";
 import { attachHeld, givenAt } from "../src/roles.ts";
 import { titled } from "../src/words.ts";
+import { JobRun } from "./contract.ts";
 import {
 	answered,
 	botOf,
@@ -52,6 +56,7 @@ import {
 	isSeen,
 	isUnanswered,
 	jobSettingsOf,
+	lastAnswer,
 } from "./follow.ts";
 import { allOf, type JobRow, JobStore, serveJobStore } from "./store.ts";
 
@@ -389,6 +394,33 @@ export function serveJobs(host: FacetHost<PiRoamPrincipal>): void {
 			return { jobs: own.follow(attachJobs(() => runtime.value.host, caller, rows, true)) };
 		},
 		peopleOnly,
+	);
+	host.serve(
+		JobRun,
+		(_params, principal, _admitted, own) => {
+			const store = own.get(JobStore, {});
+			const runtime = own.registry(ServerRuntime);
+			return {
+				stopped: async (ctx) => {
+					if (principal.kind !== "worker") throw refused("a session's worker tells this");
+					const { session } = principal;
+					const job = (await store.jobs.ofSession.page({ session }, 1, ctx)).items[0];
+					const from: JobRow["state"][] = ["opening", "running", "waiting"];
+					if (job === undefined || !from.includes(job.state)) return null;
+					const report = await runtime.value.host.root((root) => lastAnswer(session, root), ctx);
+					await store.step(
+						{ id: job.id, from, to: { state: "stopped", why: "run-stopped", report }, tell: true },
+						ctx,
+					);
+					ring();
+					return null;
+				},
+			};
+		},
+		{
+			admit: (_params, principal) =>
+				constant(principal.kind === "worker" ? allow({}) : deny("bots: a session's worker tells this")),
+		},
 	);
 	contribute(host, botsPlugin.id("job-loop"), (part) => {
 		const runtime = part.registry(ServerRuntime);

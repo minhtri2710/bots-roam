@@ -631,6 +631,44 @@ it("never tries a job again that a person stopped, on the page or in its session
 	for (const { id } of [first, second]) await closeOwn(boss, id, "dropped");
 });
 
+it("counts a person's Stop also when more runs follow before the job is looked at", async () => {
+	const boss = await newCoordinator();
+	const stop = async (session: SessionId) => {
+		const conversation = (await asServer((root) => rowNow(session, root)))!.summary!.main;
+		await asOwner(async (ctx) =>
+			withTicks(await ctx.get(AgentConversation, { session, conversation }), "stop")!.abort(ctx),
+		);
+		return conversation;
+	};
+	// A subagent the Stop doesn't reach reports later, which starts a run.
+	const spawn = code('return await tools.pi__subagents__tools__spawn({ name: "helper", task: "Go." })');
+	const helped = await newProject([spawn, callAnswer("bash", { command: "sleep 6" }), "Helper done."], ON);
+	const first = await openJob(boss, helped);
+	const one = (await becomes(first.job, "running")).session!;
+	await hears(one, "sleep 6");
+	await stop(one);
+	// The person writes at once, which starts one too.
+	const written = await newProject([callAnswer("bash", { command: "sleep 60" }), "You're welcome."], ON);
+	const second = await openJob(boss, written);
+	const two = (await becomes(second.job, "running")).session!;
+	await hears(two, "sleep 60");
+	const conversation = await stop(two);
+	await asOwner(async (ctx) => {
+		const feed = withTicks(await ctx.get(AgentConversation, { session: two, conversation }), "send")!;
+		await feed.submit({ parts: ["Leave it, thanks."], whenBusy: "steer", requestId: "leave-it" } as never, ctx);
+	});
+	await hears(two, "You're welcome.");
+	await hears(one, 'outcome=\\"answered\\"');
+	await sleep(8_000);
+	for (const { job } of [first, second]) {
+		const row = (await rowOf(job))!;
+		assert.deepEqual([row.state, row.why, row.retries, row.retrying], ["stopped", "run-stopped", 0, false]);
+		assert.equal(count(await transcript(row.session!), AGAIN), 0);
+		assert.equal(count(await transcript(boss.session), `Job ${job}`), 1);
+		await closeOwn(boss, job, "dropped");
+	}
+});
+
 it("ends the run of a retry when a person stopped the job just before its message went out", async () => {
 	const boss = await newCoordinator();
 	const project = await newProject(["I think it works."], ON);

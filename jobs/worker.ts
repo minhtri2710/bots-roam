@@ -1,0 +1,23 @@
+// Tells the server of each Stop in the session's main conversation as it happens. The session shows only its last run, so
+// one that follows at once, a message's or a subagent's report's, would hide the Stop from the loop that looks at the jobs.
+import { contribute, type FacetHost, type PiRoamPrincipal } from "@earendil-works/pi-roam/v1";
+import { conversationKey } from "@earendil-works/pi-roam/v1/harness";
+import { chord, defineExtension, GenerationTask, hook } from "@earendil-works/pi-roam/v1/worker";
+import { HarnessPlugins, SessionSettings } from "@earendil-works/pi-roam/v1/worker/harness";
+import { botsPlugin } from "../plugin.ts";
+import { JobRun } from "./contract.ts";
+
+export function jobsWorker(host: FacetHost<PiRoamPrincipal>): void {
+	contribute(host, botsPlugin.id("job-stops"), (part) => {
+		const session = part.registry(SessionSettings);
+		const stops = hook(GenerationTask, {
+			onRunEnd: async (end, api, context) => {
+				const now = session.value;
+				if (now?.known !== true || now.main !== conversationKey(api.conversationId)) return;
+				if ((end.kind === "answered" ? end.cut : end.reason) !== "aborted") return;
+				await chord(async (ctx) => (await ctx.get(JobRun, {})).stopped(ctx), context);
+			},
+		});
+		part.contribute(HarnessPlugins, [defineExtension({ name: botsPlugin.id("job-stops"), hooks: [stops] })]);
+	});
+}

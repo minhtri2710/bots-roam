@@ -274,7 +274,7 @@ const send = async (session: SessionId, text: string, requestId: string, ctx: Ca
 	(await ctx.get(SessionControl, { session })).send({ text, author: AUTHOR, requestId, whenBusy: "followUp" }, ctx);
 
 /** The last thing the session's agent said, which stands where a report is missing. */
-async function lastAnswer(session: SessionId, ctx: Call) {
+export async function lastAnswer(session: SessionId, ctx: Call) {
 	const { answers } = await (await ctx.get(SessionControl, { session })).answer({ entries: ENTRIES }, ctx);
 	const summary = (answers.at(-1)?.text ?? "").slice(0, REPORT_MAX);
 	return { outcome: "none", summary, evidence: "" } as const;
@@ -333,9 +333,13 @@ async function followRun(job: JobRow, host: Server, ctx: Call): Promise<void> {
 	const store = await ctx.get(JobStore, {});
 	const step = (to: Step, tell = false) => store.step({ id, from: ["running", "waiting"], to, tell }, ctx);
 	const { run, busy, answeredAt, reason } = row.summary;
+	// What a person's Stop leaves, and nothing tells it from another's: never tried again, whatever still works there.
+	if (run === "stopped") {
+		await step({ state: "stopped", why: "run-stopped", report: await lastAnswer(session!, ctx) }, true);
+		return;
+	}
 	const asked = await askedBy(session!, answeredAt, host, ctx);
-	const isBefore =
-		job.retries > 0 && run !== "stopped" && answeredAt <= job.changedAt && Date.now() - job.changedAt < RETRY_MS;
+	const isBefore = job.retries > 0 && answeredAt <= job.changedAt && Date.now() - job.changedAt < RETRY_MS;
 	if (asked === "open") {
 		if (state !== "waiting") await step({ state: "waiting" });
 	} else if (
@@ -346,15 +350,14 @@ async function followRun(job: JobRow, host: Server, ctx: Call): Promise<void> {
 	) {
 		if (state !== "running") await step({ state: "running" });
 	} else {
-		// Stopped is what a person's Stop leaves, and nothing tells it from another's: never tried again.
-		if (run !== "stopped" && (await mayRetry(job, ctx))) {
+		if (await mayRetry(job, ctx)) {
 			const why = run === "failed" ? "run-failed" : "no-report";
 			await step({ state: "running", why, detail: reason ?? "", retries: job.retries + 1, retrying: true });
 			return;
 		}
 		const report = await lastAnswer(session!, ctx);
 		if (run === "failed") await step({ state: "failed", why: "run-failed", detail: reason ?? "", report }, true);
-		else await step({ state: "stopped", why: run === "stopped" ? "run-stopped" : "no-report", report }, true);
+		else await step({ state: "stopped", why: "no-report", report }, true);
 	}
 }
 

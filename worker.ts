@@ -47,6 +47,7 @@ import {
 } from "./contract.ts";
 import { dreamWorker } from "./dream/worker.ts";
 import { byPerson, gateWorker, lookAtTool } from "./gate/worker.ts";
+import { jobsWorker } from "./jobs/worker.ts";
 import { looksPrompt, looksTools } from "./looks/worker.ts";
 import { botsPlugin } from "./plugin.ts";
 import { ROLE_PRESETS } from "./presets.ts";
@@ -59,6 +60,7 @@ type Held = HeldThing<typeof BotKind> | HeldThing<typeof CoordinatorKind>;
 export default defineFacet((host) => {
 	dreamWorker(host);
 	gateWorker(host);
+	jobsWorker(host);
 	contribute(host, botsPlugin.id("agent"), (self) => {
 		const live = new Live(self);
 		thingHarness(self, SettingsKind, (things) => {
