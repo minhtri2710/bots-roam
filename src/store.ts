@@ -19,11 +19,15 @@ import { BotId, CoordinatorId, SpecialRole } from "../contract.ts";
 import { botsPlugin } from "../plugin.ts";
 
 export const BotsStore = botsPlugin.local("store", {
-	version: 1,
+	version: 2,
 	params: {},
 	members: {
 		roles: queries(SpecialRole, { ofBot: obj({ bot: BotId }) }),
-		sessions: queries(obj({ session: SessionId }), { ofCoordinator: obj({ coordinator: CoordinatorId }) }),
+		sessions: queries(obj({ session: SessionId, coordinator: CoordinatorId }), {
+			ofCoordinator: obj({ coordinator: CoordinatorId }),
+			/** The one it took on. */
+			of: obj({ session: SessionId }),
+		}),
 		/**
 		 * `role.rev` is the one read, 0 for none; answers the role with its new one. `away`: sessions whose role doesn't
 		 * count now; one of the same name goes, for its name is taken.
@@ -72,8 +76,14 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 			roles: self.queries(roles, { map: ({ role }) => role, reads: ["role"] }, { ofBot: rolesOf }),
 			sessions: self.queries(
 				taken,
-				{ map: ({ session }) => ({ session }), reads: ["session"] },
-				{ ofCoordinator: takenOf },
+				{
+					map: ({ session, coordinator }) => ({ session, coordinator }),
+					reads: ["session", "coordinator"],
+				},
+				{
+					ofCoordinator: takenOf,
+					of: ({ session }: { session: SessionId }) => query(Taken).where((row) => eq(row.session, session)),
+				},
 			),
 			setRole: ({ bot, role, away }, ctx) =>
 				self.tx(async (tx) => {

@@ -591,6 +591,8 @@ export const CoordinatorKind = CoordinatorKindV2.evolve((e) =>
 				rememberPerson: method(MemoryEdit, MemoryAnswer),
 			},
 		})
+		/** `byPerson`: a person started the run that asks. Left out, a person is asked first, whatever the project's mode. */
+		.args("openJob", obj({ project: WorkspaceId, ...JOB, byPerson: opt(bool()) }))
 		.changeTick("follow", { gives: [...FOLLOW.tick.gives, "looks"] })
 		.changeTick("work", {
 			gives: [

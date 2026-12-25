@@ -3,8 +3,12 @@
 ## [0.3.0]
 
 - A button and a key on every page open the coordinator: what needs you, what runs, what was done today, and the talk with it.
+- A coordinator's session, its subagents too, does by itself only what reads, its own tools and asking a person. Every other
+  call, `bash` and messages to other sessions among them, waits for a person's yes to that one call.
+- A coordinator checks a project's repository, pull requests, runs and checks with `look_at`, without `bash`.
+- A job a coordinator wants in a run no person started asks first, also where jobs are always allowed.
 - The settings have looks, the retry of failed jobs and voice. What runs by itself, and the microphone, is off until you
-  turn it on; the settings, bots, memories and jobs of 0.2.0 are kept.
+  turn it on, but for the one retry of a job that failed, which is on; the settings, bots, memories and jobs of 0.2.0 are kept.
 
 ## [0.2.0]
 
