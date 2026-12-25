@@ -213,7 +213,7 @@ it("counts and lists what needs the reader, what runs and what was done today", 
 	const done = await part("Done today");
 	done.getByText("1");
 	assert.equal(done.queryByText("Prices"), null);
-	await at.user.click(done.getByRole("button", { name: "Done today" }));
+	await at.user.click(done.getByRole("button", { name: "Done today: 1" }));
 	done.getByText("Prices");
 	assert.equal(done.queryByText("Old"), null);
 	assert.deepEqual(at.errors, []);

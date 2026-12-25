@@ -167,6 +167,7 @@ export function Fold({
 			<div className={styles.fold}>
 				<Button
 					aria-expanded={open}
+					aria-label={count === undefined ? undefined : `${title}: ${count}`}
 					density="compact"
 					hierarchy="tertiary"
 					iconEnd={open ? <ExpandLessIcon /> : <ExpandMoreIcon />}

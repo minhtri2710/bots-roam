@@ -19,6 +19,7 @@ import {
 	type RequestId,
 	type SessionId,
 	SessionRequests,
+	type Static,
 	sessionOf,
 	ThingsList,
 	until,
@@ -42,7 +43,7 @@ import {
 	testServer,
 	within,
 } from "@earendil-works/pi-roam/v1/testing";
-import { BotKind, type CoordinatorId, CoordinatorKind } from "../../contract.ts";
+import { BotKind, type CoordinatorId, CoordinatorKind, type Removal } from "../../contract.ts";
 import { JobStore } from "../../jobs/store.ts";
 import { CallRequest } from "../contract.ts";
 
@@ -366,7 +367,15 @@ async function removable(name: string) {
 	const bag = join(other, "bag");
 	await mkdir(bin, { recursive: true });
 	await mkdir(bag, { recursive: true });
-	await writeFile(join(bin, "trash"), `#!/bin/sh\nexec /bin/mv "$1" "${bag}/"\n`);
+	await writeFile(
+		join(bin, "trash"),
+		`#!/bin/sh
+mode=$(cat "${bag}.mode" 2>/dev/null)
+[ "$mode" = stuck ] && exit 1
+/bin/mv "$1" "${bag}/"
+[ "$mode" != late ]
+`,
+	);
 	await chmod(join(bin, "trash"), 0o755);
 	const at = join(await realpath(t.home), name);
 	await mkdir(at);
@@ -395,7 +404,7 @@ async function withTrash<A>(act: () => Promise<A>): Promise<A> {
 }
 const removing = (project: string, more = "trash: { folder: seen.folder, unsaved: seen.unsaved }") =>
 	code(`const seen = await ${C}check_removal({ project: "${project}" });
-		return await ${C}remove_project({ project: "${project}", name: seen.name, ${more} })`);
+		return await ${C}remove_project({ project: "${project}", name: seen.name, inside: seen.inside, ${more} })`);
 
 it("takes a project away with its folder only after a yes, and both can come back", () =>
 	withTrash(async () => {
@@ -496,6 +505,145 @@ it("leaves a folder that another project or the home folder is in, or that is a 
 			assert.equal(seen.folder, null);
 			assert.match(seen.why, why);
 		}
+		// Its folder is around those of every other test.
+		await asOwner(async (ctx) =>
+			withTicks(await ctx.get(Workspace, { workspace: pi }), "move")!.archiveWorkspace(
+				{ workspace: home, archived: true },
+				ctx,
+			),
+		);
+	}));
+
+const workingAs = async ({ coordinator, session }: Boss, ctx: Call) =>
+	withTicks(await ctx.get(CoordinatorKind.contract, { workspace: place(session), thing: coordinator }), "work")!;
+/** The project's removal as `one`'s worker asks the server for it, past the request. */
+const removal = (one: Boss, project: WorkspaceId) => {
+	const asWorker = <A>(act: (held: Awaited<ReturnType<typeof workingAs>>, ctx: Call) => Promise<A>) =>
+		t.host.root(async (ctx) => act(await workingAs(one, ctx), ctx), context, {
+			principal: { kind: "worker", session: one.session },
+		});
+	const check = () => asWorker((held, ctx) => held.checkRemoval({ project }, ctx));
+	const remove = ({ name, inside, folder, unsaved }: Static<typeof Removal>) =>
+		asWorker((held, ctx) =>
+			held.removeProject(
+				{ project, name, inside, trash: { folder: folder!, unsaved }, persons: [owner.person] },
+				ctx,
+			),
+		);
+	return { check, remove };
+};
+const gitIn = (cwd: string, ...args: string[]) =>
+	execFileSync("git", ["-c", "user.name=A", "-c", "user.email=a@example.com", ...args], { cwd, stdio: "pipe" });
+async function projectAt(workspace: WorkspaceId, name: string, folder: string): Promise<WorkspaceId> {
+	return asServer(async (ctx) => {
+		const machine = (await ctx.get(OneThing, { kind: ThisDevice.name })).thing.value;
+		const args = { workspace, name, input: { machine, folder: folder as FolderPath } as never, by: by() };
+		return (await makeWorkspace(await ctx.get(Things, {}), Project, args, ctx)).workspace;
+	});
+}
+/** A session that runs a program in `folder` until the file `end` is there. */
+async function busyIn(workspace: WorkspaceId, folder: string, end: string): Promise<void> {
+	const command = `touch ${end}.on; while [ ! -e ${end} ]; do sleep 0.1; done`;
+	const script = [callAnswer("bash", { command }), "Done."];
+	const provider = await testModelProvider(t, { workspace: pi, by: owner, name: `Model ${++made}`, script }, context);
+	const session = await asServer(async (ctx) => {
+		const machine = (await ctx.get(OneThing, { kind: ThisDevice.name })).thing.value;
+		const input = {
+			model: { provider, model: ids.model("faux-1"), thinking: "off" },
+			location: { kind: "folder", location: { machine, folder } },
+		} as never;
+		const args = { workspace, name: `Busy ${made}`, input, by: by() };
+		return sessionOf((await makeWorkspace(await ctx.get(Things, {}), SessionWorkspace, args, ctx)).workspace);
+	});
+	await go({ session } as Boss);
+	for (let tries = 0; tries < 400 && !existsSync(`${end}.on`); tries++) await sleep(50);
+	assert.ok(existsSync(`${end}.on`), "the program never ran");
+}
+
+it("tells what only the folder has, also where the repository hides it", () =>
+	withTrash(async () => {
+		const { project, at } = await removable("hidden");
+		const { check } = removal(await boss("Done."), project);
+		gitIn(at, "add", ".");
+		gitIn(at, "commit", "-qm", "one");
+		gitIn(at, "config", "status.showUntrackedFiles", "no");
+		await writeFile(join(at, "new.txt"), "x");
+		let { unsaved } = await check();
+		assert.match(unsaved, /1 changed or new files not committed, 1 commits not pushed/);
+		assert.match(unsaved, /Not counted: files git ignores/);
+
+		gitIn(at, "checkout", "-q", "--detach");
+		gitIn(at, "commit", "-q", "--allow-empty", "-m", "two");
+		gitIn(at, "tag", "kept");
+		gitIn(at, "checkout", "-q", "main");
+		gitIn(at, "update-index", "--assume-unchanged", "notes.txt");
+		({ unsaved } = await check());
+		assert.match(unsaved, /1 files git is told not to check, 2 commits not pushed/);
+
+		gitIn(at, "init", "-q", "--bare", ".git/away.git");
+		gitIn(at, "remote", "add", "origin", join(at, ".git/away.git"));
+		gitIn(at, "push", "-q", "origin", "main");
+		assert.match((await check()).unsaved, /2 commits not pushed/, "a remote in the folder saves nothing");
+
+		gitIn(at, "worktree", "add", "-q", "--detach", "tree");
+		await writeFile(join(at, "tree", "draft.txt"), "x");
+		gitIn(at, "init", "-q", "own");
+		({ unsaved } = await check());
+		assert.match(unsaved, /1 worktrees in it, with 1 files not committed/);
+		assert.match(unsaved, /1 repositories in it, not looked into/);
+	}));
+
+it("notices a change that leaves the counts as they were", () =>
+	withTrash(async () => {
+		const { project, at, isArchived } = await removable("same");
+		const { check, remove } = removal(await boss("Done."), project);
+		const seen = await check();
+		await writeFile(join(at, "notes.txt"), "something else");
+		await assert.rejects(remove(seen), /isn't as the person was told/);
+		assert.deepEqual([existsSync(at), await isArchived()], [true, false]);
+		assert.deepEqual(await remove(await check()), { archived: true, trashed: true });
+		assert.equal(existsSync(at), false);
+	}));
+
+it("takes nothing away while a session works in the folder or in a project inside, and names what is inside", () =>
+	withTrash(async () => {
+		const { project, at, isArchived } = await removable("busy");
+		const { check, remove } = removal(await boss("Done."), project);
+		const end = join(other, "end-one");
+		await busyIn(pi, at, end);
+		const seen = await check();
+		assert.equal(seen.atWork, true);
+		await assert.rejects(remove(seen), /is at work/);
+		await writeFile(end, "");
+
+		const outer = await removable("around");
+		const elsewhere = join(await realpath(t.home), "nested");
+		await mkdir(elsewhere);
+		const nested = await projectAt(outer.project, "Nested", elsewhere);
+		const two = removal(await boss("Done."), outer.project);
+		assert.deepEqual((await two.check()).inside, ["Nested"]);
+		const last = join(other, "end-two");
+		await busyIn(nested, elsewhere, last);
+		const now = await two.check();
+		assert.equal(now.atWork, true);
+		await assert.rejects(two.remove(now), /is at work/);
+		await assert.rejects(two.remove({ ...now, inside: [] }), /projects in it aren't as the person was told/);
+		await writeFile(last, "");
+		assert.deepEqual([existsSync(at), await isArchived(), await outer.isArchived()], [true, false, false]);
+	}));
+
+it("says what became of the folder when the Trash fails", () =>
+	withTrash(async () => {
+		const late = await removable("late");
+		await writeFile(join(other, "bag.mode"), "late");
+		const one = removal(await boss("Done."), late.project);
+		assert.deepEqual(await one.remove(await one.check()), { archived: true, trashed: true });
+		const stuck = await removable("stuck");
+		await writeFile(join(other, "bag.mode"), "stuck");
+		const two = removal(await boss("Done."), stuck.project);
+		await assert.rejects(two.remove(await two.check()), /is archived, but its folder may still be there/);
+		assert.deepEqual([existsSync(stuck.at), await stuck.isArchived()], [true, true]);
+		await rm(join(other, "bag.mode"));
 	}));
 
 it("keeps holding a call after the coordinator was let go, and refuses edits", async () => {
