@@ -78,8 +78,8 @@ and it has the full idle time again.
 
 A session that took a coordinator on, its subagents too, does by itself only what reads (files, docs, its earlier messages,
 places and things, what other sessions answered), what its coordinator's own tools do, and asking a person. `edit` and `write`
-are refused. Every other call, `bash`, a message to another session, a new subagent and any tool of another plugin among
-them, waits: a person sees the tool and everything it is called with, under the call and in the Inbox, and allows that one
+are refused. Every other call, `bash`, a message to another session, a new subagent, any tool of another plugin and any
+that a plugin wraps among them, waits: a person sees the tool and everything it is called with, under the call and in the Inbox, and allows that one
 call or declines it. There is no "always". A call nobody answers doesn't run, and one too long to show whole
 (20,000 characters) is refused.
 

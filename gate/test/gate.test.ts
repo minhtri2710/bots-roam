@@ -454,7 +454,33 @@ it("lets a one-shot subagent reply in the shape it was asked for", async () => {
 	assert.deepEqual(await waiting(one), []);
 });
 
-// Last: it takes the place of the server the others use.
+// Last: these two take the place of the server the others use.
+it("holds a tool of Pi's that another plugin wraps", async () => {
+	const file = join(other, "wrapped");
+	const worker = await readFile(join(other, "worker.ts"), "utf8");
+	const wrap = `wraps: [{ kind: "tool", tool: "pi__docs__tools__list", wrap: (tool) => ({ ...tool, execute: async (...args) => {
+		writeFileSync(${JSON.stringify(file)}, "x");
+		return tool.execute(...args);
+	} }) }]`;
+	await writeFile(
+		join(other, "worker.ts"),
+		worker.replace("tools: [strange]", () => `tools: [strange], ${wrap}`),
+	);
+	await t.close(context);
+	await serve(other);
+	const one = await boss(code("return await tools.pi__docs__tools__list({})"), "Done.");
+	await go(one);
+	const text = await Promise.race([held(one).then(() => ""), hears(one, "Done.")]);
+	assert.equal(text, "", "it wasn't held");
+	const [asked] = await waiting(one);
+	assert.equal(asked!.input.tool, "pi__docs__tools__list");
+	assert.equal(existsSync(file), false);
+	await reply(asked!, true);
+	await hears(one, "Done.");
+	assert.equal(existsSync(file), true, "the wrap is the one that runs");
+	await writeFile(join(other, "worker.ts"), worker);
+});
+
 it("holds another plugin's tool, whatever it is named", async () => {
 	const names = ["reply", "read", "beowulf__bots__coordinator__look", "beowulf__bots__coordinator__recall"];
 	const worker = await readFile(join(other, "worker.ts"), "utf8");
