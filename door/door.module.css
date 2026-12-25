@@ -1,10 +1,16 @@
+/* Pi's frame is made for a form; a conversation beside its lists needs more. */
+[data-sheet-frame="modal"]:has([data-door-sheet]) {
+	inline-size: min(80rem, 100%);
+	max-block-size: 92dvh;
+}
+
 /* The sheet's height is the window's, so that the lists above and the conversation below each scroll for themselves. */
 .door {
 	display: flex;
 	flex-direction: column;
 	gap: var(--semantic-dimension-space-gap-medium);
 	min-inline-size: 0;
-	block-size: calc(85dvh - 7rem);
+	block-size: calc(92dvh - 7rem);
 	color: var(--semantic-color-text-primary);
 	font: var(--semantic-typography-ui-primary);
 }
@@ -65,6 +71,15 @@
 	gap: var(--semantic-dimension-space-gap-small);
 }
 
+.main {
+	display: flex;
+	flex: 1;
+	flex-direction: column;
+	gap: var(--semantic-dimension-space-gap-medium);
+	min-block-size: 0;
+	min-inline-size: 0;
+}
+
 .talk {
 	display: flex;
 	flex: 1;
@@ -101,6 +116,28 @@
 /* The microphone takes its room from the lists, so that the answer it reads aloud can be read too. */
 .door:has([data-voice]) .now {
 	max-block-size: 30%;
+}
+
+/* Room for the lists beside the conversation, each with the whole height. */
+@media (width >= 64rem) {
+	.door {
+		flex-direction: row;
+		gap: var(--semantic-dimension-space-gap-large);
+	}
+
+	.now,
+	.door:has([data-voice]) .now {
+		flex: 0 0 20rem;
+		max-block-size: none;
+		padding-block-end: 0;
+		padding-inline-end: var(--semantic-dimension-space-padding-medium);
+		border-block-end: none;
+		border-inline-end: var(--semantic-dimension-border-width-small) solid var(--semantic-color-border-secondary);
+	}
+
+	.now > .block:has(> .fold):not([data-open]) {
+		flex: 0 0 100%;
+	}
 }
 
 @media (width < 48rem) {

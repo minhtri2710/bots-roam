@@ -90,32 +90,34 @@ export function DoorSheet({
 					<AboutPart />
 				</Fold>
 			</div>
-			{talks.length < 2 || talk === undefined ? null : (
-				<RowList>
-					<PickRow
-						label={t("talkTo")}
-						onPick={(key: string) => void action.run((ctx) => pick(key, ctx))}
-						options={talks.map((one) => ({ value: talkKey(one), label: nameOf(one, talks) }))}
-						presentation="dropdown"
-						value={talkKey(talk)}
-					/>
-				</RowList>
-			)}
-			{action.error === undefined ? null : <ErrorLine text={action.error} />}
-			<section
-				aria-label={talk === undefined ? t("conversation") : t("conversationWith", talk.name)}
-				className={styles.talk}
-			>
-				{told.kind !== "ready" ? (
-					<Waiting hold={told} />
-				) : talk === undefined ? (
-					<None />
-				) : talk.session === null ? (
-					<NoSession talk={talk} />
-				) : (
-					<Conversation key={talk.session} session={talk.session} />
+			<div className={styles.main}>
+				{talks.length < 2 || talk === undefined ? null : (
+					<RowList>
+						<PickRow
+							label={t("talkTo")}
+							onPick={(key: string) => void action.run((ctx) => pick(key, ctx))}
+							options={talks.map((one) => ({ value: talkKey(one), label: nameOf(one, talks) }))}
+							presentation="dropdown"
+							value={talkKey(talk)}
+						/>
+					</RowList>
 				)}
-			</section>
+				{action.error === undefined ? null : <ErrorLine text={action.error} />}
+				<section
+					aria-label={talk === undefined ? t("conversation") : t("conversationWith", talk.name)}
+					className={styles.talk}
+				>
+					{told.kind !== "ready" ? (
+						<Waiting hold={told} />
+					) : talk === undefined ? (
+						<None />
+					) : talk.session === null ? (
+						<NoSession talk={talk} />
+					) : (
+						<Conversation key={talk.session} session={talk.session} />
+					)}
+				</section>
+			</div>
 		</div>
 	);
 }

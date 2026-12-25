@@ -584,6 +584,10 @@ it(
 				const { height } = await b.box(`${SHEET} section[aria-label^="Conversation"]`);
 				const { height: whole } = await b.box(SHEET);
 				assert.ok(height >= whole * 0.7, `the conversation has ${height} of ${whole} px`);
+				if (size === "1280") {
+					const { width } = await b.box(`${SHEET} section[aria-label^="Conversation"]`);
+					assert.ok(width >= 750 && height >= 600, `the conversation is ${width} by ${height} px`);
+				}
 				await b.click(`${SHEET} section[aria-label="Done today"] button`);
 				await shot(`crowded-${size}-done`);
 				await fits();

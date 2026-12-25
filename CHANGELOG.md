@@ -1,7 +1,8 @@
 # Changelog
 
-## [Unreleased]
+## [0.4.1]
 
+- On a wide window the coordinator's sheet is larger, with its lists beside the talk.
 - A project stays when something starts in it while its folder goes to the Trash, and the coordinator is told so. It is also
   told that the folder is in the Trash when a new one stands where it was, no longer that a part of it may be.
 - When taking a project away fails after a Stop, the server's log says how it ended.
