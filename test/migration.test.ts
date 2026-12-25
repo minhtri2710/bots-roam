@@ -43,7 +43,8 @@ after(async () => {
 	if (folder !== "") await rm(folder, { recursive: true, force: true });
 });
 
-it("keeps everything 0.1.0 stored: bots, memories, roles, a coordinator and its session, settings, dreams", async () => {
+// Bots, memories, roles, a coordinator and its session, settings, dreams. It took over a minute on a busy machine.
+it("keeps everything 0.1.0 stored", { timeout: 300_000 }, async () => {
 	folder = await mkdtemp(join(tmpdir(), "bots-first-"));
 	const first = join(folder, "first");
 	const plugin = join(folder, "bots-roam");

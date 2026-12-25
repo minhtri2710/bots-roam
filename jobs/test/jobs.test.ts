@@ -569,6 +569,102 @@ it("marks a run without a report as stopped, with its last answer and no evidenc
 	await closeOwn(boss, broken.job, "dropped");
 });
 
+const AGAIN = "Nobody tries again after this";
+
+it("tries a job that ended by itself once more in its session, and tells the coordinator only how that ended", async () => {
+	const boss = await newCoordinator();
+	const good = await newProject(["I think it works.", ...REPORTS], ON);
+	const { job } = await openJob(boss, good);
+	const done = await becomes(job, "reported");
+	assert.equal(done.retries, 1);
+	const told = await hears(boss.session, "> Fixed.");
+	assert.equal(count(told, `Job ${job}`), 1, "nothing of the first end");
+	assert.equal(count(await transcript(done.session!), AGAIN), 1);
+
+	const bad = await newProject(["I think it works."], ON);
+	const second = await openJob(boss, bad);
+	const ended = await becomes(second.job, "stopped");
+	assert.deepEqual([ended.why, ended.retries, ended.retrying], ["no-report", 1, false]);
+	const news = await hears(boss.session, "It was tried once more by itself");
+	assert.match(news, /ask your person one question/);
+	assert.equal(count(news, `Job ${second.job}`), 1);
+	// Started again after a crash that came before it was noted as sent: the same message, once.
+	await asServer(async (ctx) => {
+		const store = await ctx.get(JobStore, {});
+		await store.step({ id: second.job, from: ["stopped"], to: { state: "running", retrying: true } }, ctx);
+	});
+	await becomes(second.job, (row) => row.state === "stopped" && !row.retrying, "stopped again");
+	assert.equal(count(await transcript(ended.session!), AGAIN), 1);
+	await closeOwn(boss, second.job, "dropped");
+	await closeOwn(boss, job, "accepted");
+});
+
+it("never tries a job again that a person stopped, on the page or in its session, or dropped", async () => {
+	const boss = await newCoordinator();
+	const hanging = () => newProject([callAnswer("bash", { command: "sleep 60" }), "Never."], ON);
+	const [onPage, inSession, dropped] = [await hanging(), await hanging(), await hanging()];
+	const jobs = [await openJob(boss, onPage), await openJob(boss, inSession), await openJob(boss, dropped)];
+	const [first, second, third] = [
+		await becomes(jobs[0]!.job, "running"),
+		await becomes(jobs[1]!.job, "running"),
+		await becomes(jobs[2]!.job, "running"),
+	];
+	for (const { session } of [first, second, third]) await hears(session!, "sleep 60");
+	await editBot(onPage, (bot, ctx) => bot.stopJob({ job: first.id }, ctx));
+	await asOwner(async (ctx) => {
+		const conversation = (await asServer((root) => rowNow(second.session!, root)))!.summary!.main;
+		const held = await ctx.get(AgentConversation, { session: second.session!, conversation });
+		await withTicks(held, "stop")!.abort(ctx);
+	});
+	await editBot(dropped, (bot, ctx) => bot.closeJob({ job: third.id, outcome: "dropped" }, ctx));
+	const stopped = await becomes(second.id, "stopped");
+	assert.deepEqual([stopped.why, stopped.stoppedBy], ["run-stopped", null]);
+	assert.equal((await rowOf(first.id))!.stoppedBy, owner.person);
+	assert.match(await hears(boss.session, "A person stopped it."), /unless a person asks for it/);
+	await sleep(5_000);
+	for (const { id, session } of [first, second, third]) {
+		const row = (await rowOf(id))!;
+		assert.deepEqual([row.retries, row.retrying], [0, false]);
+		assert.notEqual(row.state, "running");
+		assert.equal(count(await transcript(session!), AGAIN), 0);
+	}
+	for (const { id } of [first, second]) await closeOwn(boss, id, "dropped");
+});
+
+it("ends the run of a retry when a person stopped the job just before its message went out", async () => {
+	const boss = await newCoordinator();
+	const project = await newProject(["I think it works."], ON);
+	const { job } = await openJob(boss, project);
+	const { session } = await becomes(job, "stopped");
+	await asServer(async (ctx) => {
+		const store = await ctx.get(JobStore, {});
+		await store.step({ id: job, from: ["stopped"], to: { retries: 1, retrying: true } }, ctx);
+	});
+	const row = await becomes(job, ({ retrying }) => !retrying, "settled");
+	assert.equal(row.state, "stopped");
+	assert.equal(count(await transcript(session!), AGAIN), 1, "only the first one");
+	await closeOwn(boss, job, "dropped");
+});
+
+it("tries nothing again where the settings say so", async () => {
+	const settings = await asServer(async (ctx) =>
+		until((await ctx.get(OneThing, { kind: SettingsKind.name })).thing, (id) => id !== "", ctx),
+	);
+	const set = (retries: number) =>
+		asOwner(async (ctx) => {
+			const held = await ctx.get(SettingsKind.contract, { workspace: pi, thing: settings as never });
+			await withTicks(held, "edit")!.set({ retries }, ctx);
+		});
+	await set(0);
+	const boss = await newCoordinator();
+	const { job } = await openJob(boss, await newProject(["I think it works."], ON));
+	const row = await becomes(job, "stopped");
+	await set(1);
+	assert.equal(row.retries, 0);
+	assert.equal(count(await transcript(row.session!), AGAIN), 0);
+	await closeOwn(boss, job, "dropped");
+});
+
 it("takes a report only from the job's own session, which opens no jobs", async () => {
 	const project = await newProject([code("await new Promise(() => {})"), "Never."], { mode: "on", max: 2 });
 	const boss = await newCoordinator();

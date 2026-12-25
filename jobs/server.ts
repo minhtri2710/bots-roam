@@ -90,7 +90,8 @@ export const attachJobs = (
 			const within = row.session === null ? undefined : (row.session as unknown as WorkspaceId);
 			const hidden =
 				within !== undefined && !Object.hasOwn((await givenAt(held, server, within, caller, live)) ?? {}, within);
-			const { asker, session, tries: _t, retries: _e, todo: _d, mark: _m, rev: _r, tell: _n, ...rest } = row;
+			const { asker, session, tries: _t, retries: _e, todo: _d, mark: _m, rev: _r, tell: _n, ...more } = row;
+			const { retrying: _g, stoppedBy: _s, ...rest } = more;
 			seen.push({
 				...rest,
 				...{ asker, session, canAct, hidden },
@@ -211,9 +212,10 @@ export function botMembers(
 			return settings.update(() => next, ctx);
 		},
 		stopJob: async ({ job: id }: { job: string }, ctx: Call) => {
-			personOnly(caller);
+			const by = personOnly(caller);
 			const { session } = await ofThis(id, ctx);
-			const to = { state: "stopped", why: "run-stopped" } as const;
+			const stoppedBy = by.kind === "person" ? by.person : null;
+			const to = { state: "stopped", why: "run-stopped", stoppedBy } as const;
 			if (session === null || (await store.step({ id, from: ["running", "waiting"], to, tell: true }, ctx)) === null)
 				throw refused("the job isn't running");
 			await runtime.value.host.root(

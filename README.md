@@ -84,6 +84,11 @@ To check evidence without `bash` its agent has `look_at`: a project's status, lo
 runs and checks, each a fixed command that only reads, run on the project's machine in its folder. `gh` has to be signed in
 there for the last three.
 
+**A job that fails, or ends without a report**, is tried once more by itself, in the same session and with a message that
+says so. If it ends that way again its coordinator is told, once, and asks you one question. One that somebody stopped, on the
+Bots page or in its session, is never tried again, nor one that was dropped or declined. "Try a failed job once more" in the
+settings turns this off; it is on at first.
+
 ### Looks
 
 ### The door
@@ -142,6 +147,8 @@ Only a session's main agent can send. The receiver may answer each message once;
 - A message to a job's session goes on with its work, also after its report. After "blocked" it can report once more, as done.
 - A job's state follows its session within a few seconds, slower with many open jobs: about 12 seconds for 12. One that only
   waits for an answer to its request is looked at when the answer comes, else once a minute.
+- A job is tried again only while it could be opened: not when its bot or coordinator is paused, or jobs are off in the project.
+  A retry that fails at once shows up to 10 seconds later. Jobs that had ended before the update to 0.3.0 are left alone.
 - A page shows at most 200 open and 20 closed jobs.
 - Coordinators can't give jobs to coordinators, a job's session opens none, and no job goes to a session that is there already.
 - The reason given for a proposal is shown to the project's people, also when its agent wrote it in a Private session.

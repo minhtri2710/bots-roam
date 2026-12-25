@@ -6,6 +6,8 @@
   call, `bash` and messages to other sessions among them, waits for a person's yes to that one call.
 - A coordinator checks a project's repository, pull requests, runs and checks with `look_at`, without `bash`.
 - A job a coordinator wants in a run no person started asks first, also where jobs are always allowed.
+- A job that failed or ended without a report is tried once more before its coordinator hears of it. Never one a person
+  stopped or dropped, and none that had ended before this version.
 - The settings have looks, the retry of failed jobs and voice. What runs by itself, and the microphone, is off until you
   turn it on, but for the one retry of a job that failed, which is on; the settings, bots, memories and jobs of 0.2.0 are kept.
 
