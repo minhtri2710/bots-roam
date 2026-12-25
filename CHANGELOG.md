@@ -19,6 +19,7 @@
 - Voice: talk to a coordinator, in Vietnamese or English, and hear its answers. macOS on the machine Pi runs on turns the
   recording into text, which waits in the message box until you send it.
 - A person who may read a bot but not follow its jobs sees its page without them, no longer "not available".
+- Somebody who sees neither a coordinator's place nor its session no longer reads its name on a job or in the Bots app's list.
 - On a phone, a guest of one project gets from its bot to the list and to what needs them.
 - What needs you still shows the open requests when the jobs can't be read, and a form you cancel forgets its error.
 

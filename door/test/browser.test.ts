@@ -289,6 +289,11 @@ it(
 				assert.equal(await b.evaluate(draft), "");
 				await b.wait("player.currentTime > 0.3");
 				await shot(`voice-${size}-speaking`);
+				if (phone) {
+					const { y } = await b.box(`${SHEET} [data-voice]`);
+					const { y: top } = await b.box(`${SHEET} section[aria-label^="Conversation"]`);
+					assert.ok(y - top >= viewport.height / 2, `the conversation has ${y - top} of ${viewport.height} px`);
+				}
 				await fits();
 				await b.evaluate("globalThis.spoken = player, 0");
 				await b.click(`${SHEET} [data-speaking] button`);
@@ -426,7 +431,7 @@ for (const [size, viewport] of VIEWPORTS)
 				const opens = async (section: string, words: string) => {
 					await press(section, words);
 					await b.wait(
-						`(() => { const e = document.querySelector('${section}'); const top = e.children[1]?.getBoundingClientRect().top; return top + 60 < e.parentElement.getBoundingClientRect().bottom; })()`,
+						`(() => { const e = document.querySelector('${section}'); const top = e.children[1]?.getBoundingClientRect().top; const next = e.nextElementSibling?.getBoundingClientRect(); const own = e.getBoundingClientRect(); return top + 60 < e.parentElement.getBoundingClientRect().bottom && (next === undefined || next.left >= own.right || next.top >= own.bottom); })()`,
 					);
 				};
 				const LOOKS = part("Looks at projects");

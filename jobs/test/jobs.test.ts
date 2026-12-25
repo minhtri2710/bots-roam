@@ -343,13 +343,14 @@ it("opens a job once a person approved it; its agent reports, the coordinator is
 	assert.equal(row.closed, null, "reported is not accepted");
 	const said = await transcript(row.session!);
 	for (const part of [
-		"Goat, a coordinator",
+		"The job comes from a coordinator",
 		"not a person",
 		"git worktree",
 		"> Make the total right.",
 		"The cart tests pass.",
 	])
 		assert.ok(said.includes(part), part);
+	assert.ok(!said.includes("Goat"), "the whole project reads this session: it doesn't name the coordinator");
 	const heard = await hears(boss.session, "was reported");
 	assert.match(heard, /not a person's/);
 	assert.match(heard, /> npm test: 12 passed/);

@@ -390,7 +390,10 @@ export const JobReport = obj({
 });
 export type JobReport = Static<typeof JobReport>;
 export const JobClosed = obj({ outcome: oneOf(...JOB_OUTCOMES), by: By, note: str() });
-/** A job as a reader may see it. The names are those of the time it was asked for. */
+/**
+ * A job as a reader may see it. The names are those of the time it was asked for; `coordinatorName` is empty for who sees
+ * neither the coordinator's place nor the session that asked.
+ */
 export const Job = obj({
 	id: JobId,
 	coordinator: CoordinatorId,

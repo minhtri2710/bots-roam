@@ -530,11 +530,14 @@ it("puts what needs the reader on top: requests with their place, and jobs to ac
 });
 
 it("lists a bot's jobs with what can be done, the closed ones folded, and the project's rule", async () => {
-	const at = await opened(IN_SHOP, { jobs: [ASKED, job("busy", {}), CLOSED] });
+	const at = await opened(IN_SHOP, {
+		jobs: [ASKED, job("busy", {}), job("theirs", { coordinatorName: "", canAct: false }), CLOSED],
+	});
 	const jobs = within(await at.screen.findByRole("region", { name: "Jobs" }));
 	const answer = (await jobs.findByRole("link", { name: "Answer" })).getAttribute("href")!;
 	assert.match(answer, new RegExp(`${shop}.*~inbox/q2`));
 	jobs.getByText(/^Working · Otto/);
+	jobs.getByText(/^Working · A coordinator/);
 	await at.user.click(await jobs.findByRole("button", { name: "Stop" }));
 	await waitFor(() => assert.deepEqual(calls(at, "stopJob"), [{ job: "busy" }]));
 	assert.equal(jobs.queryByText("Job old"), null);
@@ -576,6 +579,8 @@ it("lets a guest of one project go from its bot to the list, which a phone shows
 	const list = await opened({ ...guest, route: "list" });
 	await list.screen.findByRole("region", { name: "Needs you" });
 	assert.ok(!picked());
+	await rowOf(list, "Mara");
+	assert.ok(list.screen.queryByText("Otto") === null, "a coordinator above the project is not named");
 });
 
 it("leaves out only the question a job waits for, not what else its session asks", async () => {

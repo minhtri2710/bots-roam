@@ -140,10 +140,16 @@ it("shows a person only the projects, sessions and coordinators they may see", a
 	await add(shop, "Hidden", { state: "running", session: inside, detail: "A secret.", report });
 	const viewer = await person(t, { name: "Vic", in: [shop.project], role: "viewer" }, context);
 	const outsider = await person(t, { name: "Olaf" }, context);
+	await as(owner, async (ctx) => {
+		const { running } = await ctx.get(Today, {});
+		const [job] = await until(running, (jobs) => jobs.some(({ title }) => title === "Hidden"), within("it", ctx));
+		assert.equal(job!.coordinatorName, "Goat");
+	});
 	await as(viewer, async (ctx) => {
 		const today = await ctx.get(Today, {});
 		const [job] = await until(today.running, (jobs) => jobs.length > 0, within("the shop's", ctx));
 		assert.deepEqual([job!.title, job!.hidden, job!.detail, job!.report], ["Hidden", true, "", null]);
+		assert.equal(job!.coordinatorName, "", "a coordinator above the project is not named");
 		await until(today.done, (jobs) => titles(jobs).join() === "Cart", within("the shop's closed one", ctx));
 		assert.deepEqual(titles(today.running.value), ["Hidden"]);
 		assert.deepEqual((await ctx.get(Talks, {})).talks.value, []);

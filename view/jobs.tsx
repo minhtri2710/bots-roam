@@ -66,7 +66,11 @@ export function JobsPart({
 	const list = (rows: readonly Job[]) => (
 		<ul className={styles.list}>
 			{rows.map((job) => (
-				<JobRow job={job} key={job.id} name={names === "project" ? job.projectName : job.coordinatorName} />
+				<JobRow
+					job={job}
+					key={job.id}
+					name={names === "project" ? job.projectName : job.coordinatorName || t("aCoordinator")}
+				/>
 			))}
 		</ul>
 	);

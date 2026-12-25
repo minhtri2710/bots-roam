@@ -105,7 +105,8 @@ is sent and no model is called.
   requests and runs that failed elsewhere, waits for a summary, at most once a day.
 - **Held back** in the quiet hours (22 to 7 at first, by the clock of the machine Pi runs on), above the wakes a day (6 at
   first, the summary among them), and while the coordinator or the project's bot is paused or looks are off there. It comes
-  with the next wake, unless it is over by then. Private projects are neither looked at nor told of.
+  with the next wake, unless it is over by then. A wake put together but not sent yet waits whole: when one of its projects
+  is paused by then, the news of the others waits too. Private projects are neither looked at nor told of.
 - **Mute** a project and its changes aren't told; those found while it is muted aren't told later either.
 - **A look that fails** shows as broken with the reason, and the project is looked at less often until it works again.
 - The coordinator decides whether you need to know. If so it puts the question or news into the Inbox of whoever has Editor
@@ -198,6 +199,9 @@ Only a session's main agent can send. The receiver may answer each message once;
 
 **Jobs**
 
+- On the Bots pages somebody who sees neither a coordinator's place nor the session that asked reads "A coordinator" in
+  place of its name. The request to approve a job alone names it, so that the project's Editors know who asks. Pi itself
+  still lets everyone in a project open what stands above it, a coordinator with its character and memory too.
 - A coordinator has at most 6 jobs open and opens at most 20 in 24 hours. A reported job counts as open until it is closed.
 - The rules a job's session gets (its own worktree, no push, no deploy) are instructions to its agent, not a lock. What the
   session can really do is what the project's settings allow.

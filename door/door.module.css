@@ -17,6 +17,7 @@
 .now {
 	display: grid;
 	flex: 0 1 auto;
+	grid-auto-rows: max-content;
 	grid-template-columns: minmax(0, 1fr);
 	align-content: start;
 	align-items: start;
@@ -94,6 +95,11 @@
 @media (width < 48rem) {
 	.door {
 		block-size: 100%;
+	}
+
+	/* While an answer is read aloud, the conversation gets the lists' room too. */
+	.door:has([data-speaking]) .now {
+		display: none;
 	}
 
 	/* The title bar has no room for it; the button keeps its name. */

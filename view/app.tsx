@@ -105,7 +105,11 @@ function Shown({ path, focus, route }: AppProps<BotsRoute>) {
 		<div className={styles.app} data-picked={shown === null || route.value === "list" ? undefined : ""}>
 			<nav aria-label={t("bots")} className={styles.side}>
 				<NeedsYou />
-				<Coordinators at={at} current={focus?.kind === "thing" ? focus.thing : undefined} />
+				<Coordinators
+					at={at}
+					current={focus?.kind === "thing" ? focus.thing : undefined}
+					only={scope?.kind === Project.name}
+				/>
 				<h2 className={styles.sideTitle}>{t("projects")}</h2>
 				{scope?.kind === Project.name ? (
 					<ul className={styles.list}>
@@ -200,10 +204,20 @@ function NoBot({ project }: { readonly project: WorkspaceId }) {
 	);
 }
 
-function Coordinators({ at, current }: { readonly at: WorkspaceId; readonly current: ThingId | undefined }) {
+/** `only`: the reader sees nothing above `at`, so the coordinators there aren't named. */
+function Coordinators({
+	at,
+	current,
+	only,
+}: {
+	readonly at: WorkspaceId;
+	readonly current: ThingId | undefined;
+	readonly only: boolean;
+}) {
 	const { t } = useMessages(messages);
 	const sheet = useSheet();
 	const things = useThings(at, { kind: CoordinatorKind });
+	const rows = things.kind === "ready" ? things.rows.filter(({ from }) => !only || from === at) : [];
 	const here = useWorkspace(at, MAKES);
 	const [first, setFirst] = useState(randomLook);
 	const may = here.kind === "ready" && here.held.data.makes.includes(CoordinatorKind.name);
@@ -225,11 +239,11 @@ function Coordinators({ at, current }: { readonly at: WorkspaceId; readonly curr
 			</div>
 			{things.kind !== "ready" ? (
 				<Waiting hold={things} />
-			) : things.rows.length === 0 ? (
+			) : rows.length === 0 ? (
 				<p className={styles.quiet}>{t("coordinatorsLine")}</p>
 			) : (
 				<ul className={styles.list}>
-					{things.rows.map((row) => (
+					{rows.map((row) => (
 						<CoordinatorRow at={at} current={row.thing === current} key={row.thing} row={row} />
 					))}
 				</ul>
