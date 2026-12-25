@@ -10,7 +10,7 @@ const en = {
 	recording: (seconds: number) => `Recording, ${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`,
 	discard: "Discard",
 	writing: "Writing it down…",
-	written: "It is in the message box. Nothing is sent until you press Send.",
+	written: "Written into the message box. Nothing is sent until you press Send.",
 	nothingHeard: "No words were heard.",
 	noMicrophone: "The browser didn't let this page use a microphone. Allow it in the browser's settings for this page.",
 	speaking: "Speaking the answer",

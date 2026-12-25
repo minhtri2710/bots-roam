@@ -1,6 +1,7 @@
 // Voice in a real browser whose fake microphone says a sentence made with `say`: it lands in the composer, unsent, and
 // the answer to it plays. Runs when asked, on a Mac:
-// PI_ROAM_BROWSER_TESTS=1 CHROMIUM=<chromium> CHROMIUM_BIN=voice/test/chromium.sh
+// PI_ROAM_BROWSER_TESTS=1 CHROMIUM=<chromium> CHROMIUM_BIN=voice/test/chromium.sh node --test voice/test/browser.test.ts
+// (without test/register.mjs, whose jsdom takes the place of the Event that Node's own socket needs).
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { cp, mkdir, mkdtemp, realpath, rm, symlink, writeFile } from "node:fs/promises";
