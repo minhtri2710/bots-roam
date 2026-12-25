@@ -190,23 +190,24 @@ async function runsIn(machine: MachineHost, folder: string, root: Call): Promise
 	return folders.some((path) => holdsPath(folder.normalize(), path.normalize()));
 }
 
-/** Moves the folder to the Trash, or says what became of it. */
-async function toTrash({ at: { folder }, machine, unsaved }: Going, root: Call): Promise<void> {
+/** Moves the folder to the Trash, or says what became of it. Answers whether a new one stands where it was. */
+async function toTrash({ at: { folder }, machine, unsaved }: Going, root: Call): Promise<boolean> {
 	if ((await unsavedIn(machine, folder, root)) !== unsaved || (await runsIn(machine, folder, root)))
 		throw refused("nothing was taken away: something changed in the folder, or started there, just now");
-	try {
-		await trash(machine, folder, root);
-	} catch (error) {
-		const why = (error as Error).message;
-		const left = await machine.env.exists(folder, root);
-		if (left.ok && !left.value) return;
-		const isWhole = left.ok && (await unsavedIn(machine, folder, root)) === unsaved;
-		throw refused(
-			isWhole
-				? `nothing was taken away: ${why}`
-				: `the project stays, but part of its folder may be in the Trash: ${why}`,
-		);
-	}
+	const failed = await trash(machine, folder, root).then(
+		() => undefined,
+		(error: Error) => error.message,
+	);
+	const left = await machine.env.exists(folder, root);
+	if (left.ok && !left.value) return false;
+	const isWhole = left.ok && (await unsavedIn(machine, folder, root)) === unsaved;
+	if (failed === undefined && left.ok && !isWhole) return true;
+	const why = failed ?? "trash: the folder is still there";
+	throw refused(
+		isWhole
+			? `nothing was taken away: ${why}`
+			: `the project stays, but part of its folder may be in the Trash: ${why}`,
+	);
 }
 
 /** Whether one of the session's agents works in `folder`. */
@@ -344,8 +345,12 @@ export function removeMembers(
 					);
 				// Away from this call: a Stop leaves nothing half done.
 				await runtime.value.host.root(async (rest) => {
-					if (going !== undefined) await toTrash(going, rest);
+					const isNew = going !== undefined && (await toTrash(going, rest));
 					try {
+						// The move may take minutes, in which a session can start.
+						if (going !== undefined && (await isAtWork(project, going, rest)))
+							throw new Error("it stays, because something runs in it");
+						if (isNew) throw new Error("it stays, because a new folder stands where the old one was");
 						const parent = withTicks(await rest.get(Workspace, { workspace: now.parent }), "move");
 						if (parent === undefined) throw new Error("its place is gone");
 						await parent.archiveWorkspace({ workspace: project, archived: true }, rest);

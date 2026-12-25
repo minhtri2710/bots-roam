@@ -375,7 +375,9 @@ mode=$(cat "${bag}.mode" 2>/dev/null)
 [ "$mode" = stuck ] && exit 1
 [ "$mode" = part ] && rm "$1/notes.txt" && exit 1
 [ "$mode" = slow ] && touch "${bag}.slow" && sleep 2
+[ "$mode" = held ] && touch "${bag}.held" && while [ ! -e "${bag}.go" ]; do sleep 0.1; done
 /bin/mv "$1" "${bag}/"
+[ "$mode" = again ] && mkdir "$1" && echo new > "$1/new.txt"
 [ "$mode" != late ]
 `,
 	);
@@ -758,6 +760,42 @@ it("says what became of the folder when the Trash fails", () =>
 		await assert.rejects(two.remove(await two.check()), /the project stays, but part of its folder may be/);
 		assert.equal(await stuck.isArchived(), false);
 		await rm(join(other, "bag.mode"));
+	}));
+
+it("leaves the project when a session starts in it while the folder goes", () =>
+	withTrash(async () => {
+		const { project, at, bag, isArchived } = await removable("begun");
+		const { check, remove } = removal(await boss("Done."), project);
+		const seen = await check();
+		await writeFile(`${bag}.mode`, "held");
+		const end = join(other, "end-begun");
+		const removed = remove(seen).then(
+			() => "it was archived",
+			(error: Error) => error.message,
+		);
+		for (let tries = 0; tries < 400 && !existsSync(`${bag}.held`); tries++) await sleep(50);
+		await busyIn(project, other, end);
+		await writeFile(`${bag}.go`, "");
+		assert.match(await removed, /its folder is in the Trash, but .* it stays, because something runs in it/);
+		assert.deepEqual([existsSync(at), await isArchived()], [false, false]);
+		await writeFile(end, "");
+		for (const one of ["mode", "held", "go"]) await rm(`${bag}.${one}`);
+	}));
+
+it("says that the folder is in the Trash when a new one stands where it was", () =>
+	withTrash(async () => {
+		const { project, at, bag, isArchived } = await removable("again");
+		const { check, remove } = removal(await boss("Done."), project);
+		const seen = await check();
+		await writeFile(`${bag}.mode`, "again");
+		await assert.rejects(remove(seen), (error: Error) => {
+			assert.match(error.message, /its folder is in the Trash, but .* it stays, because a new folder stands/);
+			assert.doesNotMatch(error.message, /part of/);
+			return true;
+		});
+		assert.equal(await readFile(join(bag, "again", "notes.txt"), "utf8"), "only here");
+		assert.deepEqual([existsSync(join(at, "new.txt")), await isArchived()], [true, false]);
+		await rm(`${bag}.mode`);
 	}));
 
 it("keeps holding a call after the coordinator was let go, and refuses edits", async () => {

@@ -1,5 +1,10 @@
 # Changelog
 
+## [Unreleased]
+
+- A project stays when something starts in it while its folder goes to the Trash, and the coordinator is told so. It is also
+  told that the folder is in the Trash when a new one stands where it was, no longer that a part of it may be.
+
 ## [0.4.0]
 
 - A coordinator takes a project away when you ask: archived in Pi and, if you want, its folder in the Trash. You allow each one,

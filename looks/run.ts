@@ -150,14 +150,12 @@ export async function workingFolders(on: Pick<MachineHost, "env" | "home">, cont
 	return undefined;
 }
 
-/** Moves `folder` to the Trash of the machine's user, as macOS's own `trash` does it; fails when it is still there. */
+/** Moves `folder` to the Trash of the machine's user, as macOS's own `trash` does it. */
 export async function trash(on: Pick<MachineHost, "env" | "home">, folder: string, context: Context): Promise<void> {
 	await whole(
 		run(on, ["trash", folder], { cwd: on.home, vars: {}, limit: NAMES_MAX, seconds: TRASH_S }, context),
 		"trash",
 	);
-	const left = await on.env.exists(folder, context);
-	if (!left.ok || left.value) throw new Error("trash: the folder is still there");
 }
 
 /** The stdout of a program that has to end well and whole; else its first words of complaint. */
