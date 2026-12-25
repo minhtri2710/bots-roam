@@ -73,10 +73,11 @@ const by = () => ({ kind: "person", person: owner.person }) as const;
 
 /** Answers as gh does: only the fields asked for, and an error for one it doesn't have. */
 const GH = `#!${process.execPath}
-const { readFileSync, appendFileSync } = require("node:fs");
+const { readFileSync, appendFileSync, existsSync } = require("node:fs");
 const { join } = require("node:path");
 const args = process.argv.slice(2);
 appendFileSync(join(__dirname, "calls"), JSON.stringify({ args, cwd: process.cwd() }) + "\\n");
+while (existsSync(join(__dirname, "wait"))) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20);
 const flag = (name) => args.find((one) => one.startsWith("--" + name + "="))?.slice(name.length + 3);
 const said = JSON.parse(readFileSync(join(__dirname, "says.json"), "utf8"));
 const repo = said[(flag("repo") ?? args[2]).replace("github.com/", "")];
@@ -142,7 +143,14 @@ after(async () => {
 
 type App = { app: WorkspaceId; folder: string; name: string };
 /** A place with a coordinator, the session that took it on, and settings of its own. */
-type Boss = { place: WorkspaceId; coordinator: CoordinatorId; session: SessionId; settings: string };
+type Boss = {
+	place: WorkspaceId;
+	coordinator: CoordinatorId;
+	session: SessionId;
+	settings: string;
+	provider: Provider;
+};
+type Provider = Awaited<ReturnType<typeof testModelProvider>>;
 type LookSettings = Partial<typeof FIRST_SETTINGS.looks>;
 
 async function newProject({ place }: Pick<Boss, "place">, remote: string | null = `git@github.com:${REPO}.git`) {
@@ -159,6 +167,11 @@ async function newProject({ place }: Pick<Boss, "place">, remote: string | null 
 		return (await makeWorkspace(await ctx.get(Things, {}), Project, args, ctx)).workspace;
 	});
 	return { app, folder, name } satisfies App;
+}
+async function sessionIn(place: WorkspaceId, provider: Provider, ctx: Call): Promise<SessionId> {
+	const model = { provider, model: ids.model("faux-1"), thinking: "off" } as const;
+	const own = { workspace: place, name: "Goat's", input: { model }, by: by() };
+	return sessionOf((await makeWorkspace(await ctx.get(Things, {}), SessionWorkspace, own, ctx)).workspace);
 }
 async function newBoss(looks: LookSettings = {}, script = ["Noted."]): Promise<Boss> {
 	const provider = await testModelProvider(t, { workspace: pi, by: owner, name: `Model ${++made}`, script }, context);
@@ -183,11 +196,9 @@ async function newBoss(looks: LookSettings = {}, script = ["Noted."]): Promise<B
 		);
 		const goat = { workspace: place, name: "Goat", input: {}, by: by() };
 		const coordinator = (await makeThing(things, CoordinatorKind, goat, ctx)).thing;
-		const model = { provider, model: ids.model("faux-1"), thinking: "off" } as const;
-		const own = { workspace: place, name: "Goat's", input: { model }, by: by() };
-		const session = sessionOf((await makeWorkspace(things, SessionWorkspace, own, ctx)).workspace);
+		const session = await sessionIn(place, provider, ctx);
 		await (await editing(place, coordinator, ctx)).takeOn({ session }, ctx);
-		return { place, coordinator, session, settings: settings.thing };
+		return { place, coordinator, session, settings: settings.thing, provider };
 	});
 	bosses.push(boss);
 	return boss;
@@ -207,6 +218,13 @@ const setting = ({ place, settings }: Boss, edit: { paused?: boolean; looks?: Lo
 			ctx,
 		),
 	);
+const pauseBot = ({ app }: App, paused: boolean) =>
+	asOwner(async (ctx) => {
+		const { list } = await ctx.get(ThingsList, { workspace: app, kind: BotKind.name, from: "" });
+		const { rows } = await until(list, (all) => all.rows.some(({ from }) => from === null), ctx);
+		const thing = idOf(BotKind, rows.find(({ from }) => from === null)!)!;
+		await withTicks(await ctx.get(BotKind.contract, { workspace: app, thing }), "edit")!.pause({ paused }, ctx);
+	});
 const setPrivate = (workspace: WorkspaceId, on: boolean) =>
 	asOwner(async (ctx) =>
 		withTicks(await ctx.get(Workspace, { workspace }), "share")!.setPrivate({ private: on }, ctx),
@@ -411,13 +429,8 @@ it("keeps still in the quiet hours, while muted, paused or off, and tells after"
 	await told(boss.session, ++times);
 
 	// The project's own bot, paused.
-	await asOwner(async (ctx) => {
-		const { list } = await ctx.get(ThingsList, { workspace: project.app, kind: BotKind.name, from: "" });
-		const { rows } = await until(list, (all) => all.rows.some(({ from }) => from === null), ctx);
-		const thing = idOf(BotKind, rows.find(({ from }) => from === null)!)!;
-		const bot = withTicks(await ctx.get(BotKind.contract, { workspace: project.app, thing }), "edit")!;
-		await bot.pause({ paused: true }, ctx);
-	});
+	await pauseBot(project, true);
+
 	await fail();
 	await told(boss.session, times);
 	const viewer = await person(t, { name: "Vic", in: [boss.place], role: "viewer" }, context);
@@ -508,7 +521,7 @@ it("tells once when the server stopped between sending and storing, or before se
 	const stopped = async (id: number, sent: boolean) => {
 		// Quiet at the look alone, so that only this test takes what it holds.
 		const hour = new Date(now + ROUND_MS).getHours();
-		await setting(boss, { looks: { quietFrom: hour, quietTo: (hour + 1) % 24 } });
+		await setting(boss, { looks: { quietFrom: hour, quietTo: (hour + 2) % 24 } });
 		await says(REPO, { runs: [run(id, "failure"), ...said[REPO]!.runs] });
 		await looks();
 		const wake = await asServer(async (ctx) => {
@@ -704,4 +717,107 @@ it("lets the agent it woke ask with its tool, in a real worker", async () => {
 	const view = await asOwner(async (ctx) => (await ctx.get(Request, { request: row!.request })).read!({}, ctx));
 	assert.equal(view.canAnswer, true);
 	assert.deepEqual(view.input, { coordinator: "Goat", ...JSON.parse(args) });
+});
+
+/** One look, with `change` made while gh hasn't answered yet. */
+async function looksDuring(change: () => Promise<unknown>): Promise<void> {
+	await writeFile(join(bin, "calls"), "");
+	await writeFile(join(bin, "wait"), "");
+	const going = looks();
+	try {
+		for (let tries = 0; tries < 200 && (await readFile(join(bin, "calls"), "utf8")) === ""; tries++) await sleep(50);
+		assert.notEqual(await readFile(join(bin, "calls"), "utf8"), "", "it is looking");
+		await change();
+	} finally {
+		await rm(join(bin, "wait"));
+		await going;
+	}
+}
+
+it("goes by the pause, the hours, the switch and the mute that hold when it has looked, not when it began", async () => {
+	const pause = (paused: boolean) => (boss: Boss) => editBoss(boss, (one, ctx) => one.pause({ paused }, ctx));
+	const quiet = (boss: Boss) => {
+		const hour = new Date(now).getHours();
+		return setting(boss, { looks: { quietFrom: hour, quietTo: (hour + 2) % 24 } });
+	};
+	const cases: [
+		string,
+		(boss: Boss, app: App) => Promise<unknown>,
+		(boss: Boss, app: App) => Promise<unknown>,
+		number,
+	][] = [
+		["paused", pause(true), pause(false), 1],
+		["quiet", quiet, (boss) => setting(boss, { looks: { quietFrom: 0, quietTo: 0 } }), 1],
+		["off", (boss) => setting(boss, { looks: { on: false } }), (boss) => setting(boss, { looks: { on: true } }), 1],
+		["muted", (boss, app) => mute(boss, app, true), (boss, app) => mute(boss, app, false), 0],
+	];
+	for (const [what, change, back, after] of cases) {
+		await says(REPO, { runs: [], reviews: [], own: [], pulls: [] });
+		const boss = await newBoss();
+		const project = await newProject(boss);
+		await looks();
+		await says(REPO, { runs: [run(91, "failure")] });
+		await looksDuring(() => change(boss, project));
+		await sleep(300);
+		assert.deepEqual(await heard(boss.session), { news: [], calls: 0 }, what);
+		await back(boss, project);
+		await looks();
+		await told(boss.session, after);
+		await setting(boss, { looks: { on: false } });
+	}
+});
+
+it("tells the session that has the coordinator when it has looked, never one that let it go", async () => {
+	await says(REPO, { runs: [], reviews: [], own: [], pulls: [] });
+	const boss = await newBoss();
+	await newProject(boss);
+	await looks();
+	await says(REPO, { runs: [run(95, "failure")] });
+	await looksDuring(() => editBoss(boss, (one, ctx) => one.letGo({ session: boss.session }, ctx)));
+	await looks();
+	await told(boss.session, 0);
+	const next = await asServer((ctx) => sessionIn(boss.place, boss.provider, ctx));
+	await editBoss(boss, (one, ctx) => one.takeOn({ session: next }, ctx));
+	await looks();
+	assert.match((await told(next, 1))[0]!, /runs\/95/);
+	await told(boss.session, 0);
+});
+
+it("asks again whether a wake a stopped server left may be told", async () => {
+	const other = "acme/left";
+	await says(REPO, { runs: [], reviews: [], own: [], pulls: [] });
+	await says(other, {});
+	const boss = await newBoss();
+	const [project, loud] = [await newProject(boss), await newProject(boss, `git@github.com:${other}.git`)];
+	await looks();
+	const left = async (repo: string, id: number) => {
+		const hour = new Date(now + ROUND_MS).getHours();
+		await setting(boss, { looks: { quietFrom: hour, quietTo: (hour + 2) % 24 } });
+		await says(repo, { runs: [run(id, "failure"), ...said[repo]!.runs] });
+		await looks();
+		const args = { coordinator: boss.coordinator, at: now as EpochMs, session: boss.session };
+		const projects = [project.app, loud.app];
+		const wake = await asServer(async (ctx) =>
+			(await ctx.get(LookStore, {})).wake({ ...args, projects, all: false }, ctx),
+		);
+		assert.equal(wake!.news.length, 1);
+		await setting(boss, { looks: { quietFrom: 0, quietTo: 0 } });
+	};
+	await left(other, 101);
+	await mute(boss, loud, true);
+	await looks(1_000);
+	await looks();
+	await told(boss.session, 0);
+
+	await left(REPO, 102);
+	await pauseBot(project, true);
+	await looks(1_000);
+	await told(boss.session, 0);
+	await mute(boss, loud, false);
+	await says(other, { runs: [run(103, "failure"), ...said[other]!.runs] });
+	await looks();
+	assert.match((await told(boss.session, 1))[0]!, /runs\/103/, "it doesn't keep the others waiting");
+	await pauseBot(project, false);
+	await looks();
+	assert.match((await told(boss.session, 2))[1]!, /runs\/102/);
 });

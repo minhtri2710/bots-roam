@@ -24,22 +24,33 @@ export const LIST_MAX = 100;
 
 /** Of runs and pull requests only the newest are listed: when one goes, an old one comes in that isn't news. */
 const numbered = (item: string) => /^(run|pull):(\d+)$/.exec(item);
-
-/** `before` brought to what is `seen` now. A change that is gone or overtaken before it was told isn't told any more. */
-export function partAfter(before: Part | undefined, { part, seen }: PartSeen, now: EpochMs, muted: boolean): Part {
-	const known = new Map(before?.items.map((one) => [one.item, one]));
+/** Whether an item is older than every one of its kind in the list. */
+function olderThan(list: readonly { item: string }[]): (item: string) => boolean {
 	const oldest = new Map<string, number>();
-	for (const item of known.keys()) {
+	for (const { item } of list) {
 		const [, kind, number] = numbered(item) ?? [];
 		if (kind !== undefined) oldest.set(kind, Math.min(oldest.get(kind) ?? Number.POSITIVE_INFINITY, Number(number)));
 	}
+	return (item) => {
+		const [, kind = "", number] = numbered(item) ?? [];
+		return Number(number) < (oldest.get(kind) ?? 0);
+	};
+}
+
+/**
+ * `before` brought to what is `seen` now. A change that is gone or overtaken before it was told isn't told any more; one
+ * that newer runs or pull requests pushed out of the list still is.
+ */
+export function partAfter(before: Part | undefined, { part, seen }: PartSeen, now: EpochMs, muted: boolean): Part {
+	const known = new Map(before?.items.map((one) => [one.item, one]));
+	const isBelow = olderThan(before?.items ?? []);
+	const isPushedOut = olderThan(seen);
 	const held = new Map(before?.held.map((one) => [one.item, one]));
-	for (const item of held.keys()) if (!seen.some((one) => one.item === item)) held.delete(item);
+	for (const item of held.keys()) if (!isPushedOut(item) && !seen.some((one) => one.item === item)) held.delete(item);
 	const items = seen.map(({ item, print, url, says }) => {
 		const was = known.get(item);
 		if (was?.print === print) return was;
-		const [, kind = "", number] = numbered(item) ?? [];
-		const isOld = was === undefined && Number(number) < (oldest.get(kind) ?? 0);
+		const isOld = was === undefined && isBelow(item) && !held.has(item);
 		held.delete(item);
 		if (before !== undefined && !muted && !isOld && says !== null) held.set(item, { item, url, ...says });
 		return { item, print, url, at: now };
