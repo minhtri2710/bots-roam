@@ -15,8 +15,11 @@ import {
 	union,
 	WorkspaceId,
 } from "@earendil-works/pi-roam/v1";
-import { BotId, CoordinatorId, SpecialRole } from "../contract.ts";
+import { BotId, By, CoordinatorId, SpecialRole } from "../contract.ts";
 import { botsPlugin } from "../plugin.ts";
+
+/** For a live read of every row there is. */
+export const EVERY = 1_000_000;
 
 export const BotsStore = botsPlugin.local("store", {
 	version: 2,
@@ -33,8 +36,8 @@ export const BotsStore = botsPlugin.local("store", {
 		 * count now; one of the same name goes, for its name is taken.
 		 */
 		setRole: method(obj({ bot: BotId, role: SpecialRole, away: arr(SessionId) }), SpecialRole),
-		/** Refused when the session has none of this bot. */
-		removeRole: method(obj({ bot: BotId, session: SessionId })),
+		/** Refused when the session has none of this bot, and to an agent one that a person set. */
+		removeRole: method(obj({ bot: BotId, session: SessionId, by: By })),
 		takeOn: method(obj({ coordinator: CoordinatorId, session: SessionId })),
 		letGo: method(obj({ coordinator: CoordinatorId, session: SessionId })),
 		/** Of these projects, those that never got a bot. */
@@ -107,10 +110,15 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 					tx.put(roles, { session, bot, role: next });
 					return next;
 				}, ctx),
-			removeRole: ({ bot, session }, ctx) =>
+			removeRole: ({ bot, session, by }, ctx) =>
 				self.tx(async (tx) => {
-					if ((await tx.get(roles, { session }))?.bot !== bot)
-						throw invalid("args", "bots: the session has no role in this project");
+					const row = await tx.get(roles, { session });
+					if (row?.bot !== bot) throw invalid("args", "bots: the session has no role in this project");
+					if (by.kind === "agent" && row.role.by.kind !== "agent")
+						throw invalid(
+							"args",
+							"bots: a person set this session's role, and only a person removes it: ask them",
+						);
 					tx.delete(roles, { session });
 					return null;
 				}, ctx),

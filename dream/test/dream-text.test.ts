@@ -67,6 +67,16 @@ it("drops what changed since the memory was read, and additions past its limit",
 	);
 });
 
+it("leaves out an update that would grow the memory past its limit, so that the rest still changes it", () => {
+	const full = entry("c", { text: "y".repeat(MEMORY_MAX - 100) });
+	const grows = { id: "a", rev: 1, text: "x".repeat(500) };
+	const small = { id: "b", rev: 1, text: "shorter" };
+	const fits = stillFits({ update: [grows, small], remove: [], add: [] }, [entry("a"), entry("b"), full]);
+	assert.deepEqual(fits.update, [small]);
+	const freed = { update: [grows], remove: [{ id: "c", rev: 1 }], add: [] };
+	assert.deepEqual(stillFits(freed, [entry("a"), full]).update, [grows]);
+});
+
 const said = (text: string) =>
 	lineOf({ kind: "answer", model: [{ role: "assistant", content: [{ type: "text", text }] }] } as never)!;
 

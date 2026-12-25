@@ -96,8 +96,12 @@ export function serveDreams(host: FacetHost<PiRoamPrincipal>): void {
 			for (;;) {
 				const rung = bell.promise;
 				await attempt("starting the dreams that are due", (ctx) => startDue(Date.now(), ctx), live);
-				const wait = (await work(openRuns, live)) ? AGAIN_MS : LOOK_MS;
-				await Promise.race([rung, sleep(wait, live)]);
+				let cut = false;
+				const run = async (ctx: Ctx<PiRoamPrincipal>) => {
+					cut = await openRuns(ctx);
+				};
+				await attempt("dreaming", run, live);
+				await Promise.race([rung, sleep(cut ? AGAIN_MS : LOOK_MS, live)]);
 			}
 		}
 		/** One after the other; answers whether one was cut off and stays open. */

@@ -250,7 +250,7 @@ function roleTools({ thing, ref }: HeldThing<typeof BotKind>, session: SessionId
 			name: agentTool(BotKind.name, "leave_role"),
 			scope: "main",
 			description:
-				"Takes this session's standing role away, only when a person asks for it; refused when it has none.",
+				"Takes this session's standing role away, only when a person asks for it; refused when it has none, and for one a person set, which they remove on the Bots page.",
 			parameters: obj({}),
 			structuredOutputSchema: obj({}),
 			execute: async (_args, _api, context) => {

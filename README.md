@@ -42,8 +42,8 @@ gives it as notes, below what a person says and what the code shows.
 **Standing roles**: Reviewer, Lander, Deployer, Design Reviewer, Critic, or your own. A role has an instruction for the
 project's other sessions ("message Reviewer before you land") and a prompt for the session itself. People
 set, write and edit roles. An agent can only take one of the five for its own session, unchanged
-(`beowulf__bots__bot__take_role`), and give its role up; it can't change a role a person set, or write an instruction that
-other sessions would follow. Names are unique in a project, and agents find the
+(`beowulf__bots__bot__take_role`), and give up one an agent took; it can't change or give up a role a person set, or write an
+instruction that other sessions would follow. Names are unique in a project, and agents find the
 session by it (`beowulf__bots__bot__roles`). A role counts while its session is in the project and not archived. When the
 session is restored or moved back the role counts again, unless another session took the name meanwhile.
 
@@ -187,7 +187,7 @@ Only a session's main agent can send. The receiver may answer each message once;
   waits for an answer to its request is looked at when the answer comes, else once a minute.
 - A job is tried again only while it could be opened: not when its bot or coordinator is paused, or jobs are off in the project.
   A retry that fails at once shows up to 10 seconds later. Jobs that had ended before the update to 0.3.0 are left alone.
-- A page shows at most 200 open and 20 closed jobs.
+- A page shows all open and at most 20 closed jobs.
 - Coordinators can't give jobs to coordinators, a job's session opens none, and no job goes to a session that is there already.
 - The reason given for a proposal is shown to the project's people, also when its agent wrote it in a Private session.
 

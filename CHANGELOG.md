@@ -15,6 +15,14 @@
 - Looks: a coordinator notices failed runs, reviews asked of you, changes requested on your pull requests, and once a day
   what else changed, without a model call while nothing is new. Quiet hours, a daily cap and a mute per project hold it back.
 - A coordinator can put a question or news into your Inbox, one open request for each matter.
+- An agent gives up only a role an agent took. One a person set stays until a person removes it.
+- An accepted job's report stays readable after its session is archived, for whoever could open the session.
+- Roles, coordinators and lists of open jobs no longer lose what comes after the first 200.
+- A session whose agent proposed a role or character that nobody answered can be archived.
+- Of two proposals made shortly after each other, the replaced one is never applied.
+- A job that waits for somebody is looked at once a minute, not every 2 seconds.
+- A dream's update that would grow a memory past its limit is left out, and the rest still counts.
+- A project that was given a bot before the plugin made one no longer keeps later projects from getting theirs.
 
 ## [0.2.0]
 

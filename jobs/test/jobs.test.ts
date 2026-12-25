@@ -61,7 +61,7 @@ import {
 import { archiveIdle } from "../../dream/archive.ts";
 import { rowNow, rowsOf } from "../../dream/places.ts";
 import { BotsStore } from "../../src/store.ts";
-import { holds, mayEdit } from "../follow.ts";
+import { followProposal, holds, mayEdit } from "../follow.ts";
 import { type JobRow, JobStore } from "../store.ts";
 import { goalText } from "../text.ts";
 
@@ -379,6 +379,114 @@ it("opens a job once a person approved it; its agent reports, the coordinator is
 	);
 	await sleep(2_500);
 	assert.equal(await isArchived(row.session!), false, "a restored one stays");
+});
+
+it("shows an accepted job's report once its session is archived, to those who could open it", async () => {
+	const project = await newProject(REPORTS, { mode: "on", max: 2 });
+	const boss = await newCoordinator();
+	const viewer = await person(t, { name: "Vic", in: [project.app], role: "viewer" }, context);
+	const seenBy = (who: PagePerson, id: string, fits: (job: Job) => boolean) =>
+		asPerson(who, async (ctx) => {
+			const { jobs } = withTicks(await heldBot(project, ctx), "follow")!;
+			const now = await until(jobs, (all) => all.some((job) => job.id === id && fits(job)), within("the job", ctx));
+			return now.find((job) => job.id === id)!;
+		});
+	const { job } = await openJob(boss, project);
+	await becomes(job, "reported");
+	await closeOwn(boss, job, "accepted");
+	const { session } = await becomes(job, ({ state, todo }) => state === "closed" && todo === "none", "archived");
+	assert.equal(await isArchived(session!), true);
+	await sleep(500);
+	for (const who of [owner, viewer]) {
+		const seen = await seenBy(who, job, ({ state }) => state === "closed");
+		assert.deepEqual([seen.hidden, seen.report?.summary], [false, "Fixed."], who.name);
+	}
+	// Private when it was archived: hidden from the one who couldn't open it.
+	const archive = (archived: boolean) =>
+		asOwner(async (ctx) =>
+			withTicks(await ctx.get(Workspace, { workspace: project.app }), "move")!.archiveWorkspace(
+				{ workspace: place(session!), archived },
+				ctx,
+			),
+		);
+	await archive(false);
+	await setPrivate(place(session!), true);
+	await archive(true);
+	await sleep(500);
+	const hidden = await seenBy(viewer, job, () => true);
+	assert.deepEqual([hidden.hidden, hidden.report, hidden.detail], [true, null, ""]);
+	assert.equal((await seenBy(owner, job, () => true)).report?.summary, "Fixed.");
+});
+
+it("archives an accepted job's session whose agent proposed a character that nobody answered", async () => {
+	const propose = code(`return await ${B}propose_profile({ soul: "Terse.", why: "It fits." })`);
+	const project = await newProject([propose, ...REPORTS], ON);
+	const boss = await newCoordinator();
+	const { job } = await openJob(boss, project);
+	const { session } = await becomes(job, "reported");
+	const request = await asOwner(async (ctx) => {
+		const { proposal } = withTicks(await heldBot(project, ctx), "follow")!;
+		return until(proposal, (one) => one?.request != null, within("the proposal", ctx));
+	});
+	assert.equal(request!.session, session);
+	await closeOwn(boss, job, "accepted");
+	await becomes(job, ({ todo }) => todo === "none", "archived");
+	assert.equal(await isArchived(session!), true);
+});
+
+it("leaves a job alone that waits for a person or for what keeps its session, but for a look a minute", async () => {
+	const ask = code('return await tools.pi__things__workspace__ask({ question: "Which one?" })');
+	const boss = await newCoordinator();
+	const isLeft = async (script: string[], state: State) => {
+		const project = await newProject(script, ON);
+		await editBoss(boss, (one, ctx) => one.pause({ paused: false }, ctx));
+		const { job } = await openJob(boss, project);
+		await becomes(job, state);
+		await becomes(job, ({ tell }) => tell === 0, "told");
+		await sleep(3_000);
+		await setPrivate(project.app, true);
+		await sleep(5_000);
+		// A look would have closed it.
+		return (await rowOf(job))!.state === state;
+	};
+	// The minute's own look may come first, but not twice.
+	const quiet = async (script: string[], state: State) =>
+		assert.ok((await isLeft(script, state)) || (await isLeft(script, state)), `a ${state} one was looked at`);
+	await quiet(["Did it."], "stopped");
+	await quiet(REPORTS, "reported");
+	await quiet([ask, "Asked."], "waiting");
+});
+
+it("shows a person each job that needs them, and a bot's page each open one, however many there are", async () => {
+	const project = await newProject(["Did it."], ON);
+	const names = { coordinatorName: "Many", projectName: "Many" };
+	const last = await asServer(async (ctx) => {
+		const things = await ctx.get(Things, {});
+		const store = await ctx.get(JobStore, {});
+		const boss = await newCoordinator();
+		let id = "";
+		for (let one = 0; one < 11; one++) {
+			const args = { workspace: pi, name: `Many ${one}`, input: {}, by: by() };
+			const coordinator = (await makeThing(things, CoordinatorKind, args, ctx)).thing;
+			for (let at = 0; at < 20; at++) {
+				const job = { bot: project.bot, project: project.app, coordinator, ...names, asker: boss.session, ...SAID };
+				({ id } = await store.ask({ job, state: "opening", max: 9 }, ctx));
+				await store.step({ id, from: ["opening"], to: { state: "failed", why: "not-made" } }, ctx);
+			}
+		}
+		return id;
+	});
+	const all = await asOwner(async (ctx) => {
+		const { jobs } = await ctx.get(JobsForMe, {});
+		const now = await until(jobs, (list) => list.length >= 200, within("the jobs", ctx));
+		return [now, withTicks(await heldBot(project, ctx), "follow")!.jobs.value] as const;
+	});
+	assert.ok(
+		all[0].some(({ id }) => id === last),
+		"the newest is there",
+	);
+	assert.equal(all[1].length, 220);
+	await asServer(async (ctx) => (await ctx.get(JobStore, {})).gone({ what: { bot: project.bot } }, ctx));
 });
 
 it("opens at once after Always allow, tells of a decline once, and refuses where jobs are off", async () => {
@@ -866,6 +974,7 @@ it("reads lists of more than 100 to their end: jobs, a coordinator's sessions, a
 		assert.equal(await holds({ coordinator, asker: many.session }, ctx), true);
 		assert.equal(await holds({ coordinator, asker: "none" as SessionId }, ctx), false);
 	});
+	assert.deepEqual(await seeJobs(many), [], "its own session is still one of the coordinator's");
 	const project = await newProject(["Did it."], ON);
 	await asServer(async (ctx) => {
 		const things = await ctx.get(Things, {});
@@ -1079,6 +1188,41 @@ it("changes a role or soul only when a person applies it, and only the text it w
 	await proposal("A person's.", isOpen);
 	await setPrivate(app, true);
 	await assert.rejects(bossProposes({ project: app, role: "Peeks." }), /no such project here/);
+});
+
+it("applies no text that was replaced while a person applied it, and loses no answer to the new one", async () => {
+	const project = await newProject();
+	const boss = await newCoordinator();
+	const { bot } = project;
+	const propose = (soul: string) =>
+		asAgent(boss.session, async (ctx) =>
+			(await working(boss, ctx)).propose({ project: project.app, soul, why: "Better." }, ctx),
+		);
+	const rowNowOf = () =>
+		asServer(async (ctx) => {
+			const { items } = await (await ctx.get(JobStore, {})).proposals.of.page({ thing: bot as never }, 1, ctx);
+			return items[0]!;
+		});
+	const asked = async (soul: string) => {
+		for (let tries = 0; tries < 200; tries++) {
+			const row = await rowNowOf();
+			if (row?.proposal.next.soul === soul && row.proposal.request !== null) return row;
+			await sleep(50);
+		}
+		assert.fail(`"${soul}" was never asked`);
+	};
+	await propose("Old.");
+	const old = await asked("Old.");
+	await propose("New.");
+	await asked("New.");
+	await asOwner(async (ctx) =>
+		withTicks(await ctx.get(Request, { request: old.proposal.request! }), "respond")!.answer({ answer: {} }, ctx),
+	);
+	// The loop read the row before it was replaced.
+	await asServer((ctx) => followProposal(old, ctx));
+	assert.notEqual((await editBot(project, async (held) => held.profile.value)).soul, "Old.");
+	const now = await rowNowOf();
+	assert.deepEqual([now.proposal.next.soul, now.proposal.state], ["New.", "open"]);
 });
 
 it("asks a person again when the mode left on before the job was opened, unless one approved this job", async () => {

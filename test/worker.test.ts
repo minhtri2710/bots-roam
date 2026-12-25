@@ -297,7 +297,12 @@ it("lets an agent set only a preset as it is, and not in place of a person's rol
 	await assert.rejects(agent.setRole({ session, rev, ...critic }, context), /a person changes it/);
 	await assert.rejects(agent.setRole({ session, rev, ...written }, context), /takes a preset role as it is/);
 	await follows<{ name: string }[]>("roles", (roles) => roles.some(({ name }) => name === "Tester"));
-	await agent.removeRole({ session }, context);
+	await assert.rejects(agent.removeRole({ session }, context), /a person set this session's role/);
+	const left = await script(`return await ${B}leave_role({})`);
+	assert.match(left.text, /a person set this session's role.*ask them/);
+	assert.match((await script(`return await ${B}take_role({ preset: "Critic" })`)).text, /a person changes it/);
+	await follows<{ name: string }[]>("roles", (roles) => roles.some(({ name }) => name === "Tester"));
+	await edit((one, ctx) => one.removeRole({ session }, ctx));
 	await follows<unknown[]>("roles", (roles) => roles.length === 1);
 });
 
