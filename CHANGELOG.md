@@ -8,6 +8,8 @@
 - A job a coordinator wants in a run no person started asks first, also where jobs are always allowed.
 - A job that failed or ended without a report is tried once more before its coordinator hears of it. Never one a person
   stopped or dropped, and none that had ended before this version.
+- Coordinators keep a memory about you, over all projects. Only you see it, with every change and Undo, and agents are told it
+  only in a session nobody else can open.
 - The settings have looks, the retry of failed jobs and voice. What runs by itself, and the microphone, is off until you
   turn it on, but for the one retry of a job that failed, which is on; the settings, bots, memories and jobs of 0.2.0 are kept.
 

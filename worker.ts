@@ -13,7 +13,6 @@ import {
 	type PiRoamPrincipal,
 	type Self,
 	type SessionId,
-	type Static,
 	sessionOf,
 	str,
 	WorkspaceId,
@@ -30,18 +29,16 @@ import {
 	SessionSettings,
 	thingHarness,
 } from "@earendil-works/pi-roam/v1/worker/harness";
+import { aboutHook, rememberPersonTool } from "./about/worker.ts";
 import {
 	BotKind,
 	CoordinatorKind,
-	ENTRY,
-	EntryDraft,
 	FIRST_SETTINGS,
 	Inspected,
 	JOB,
 	JOB_OUTCOMES,
 	JobId,
 	JobSeen,
-	type MemoryEdit,
 	Overview,
 	PROFILE,
 	PROPOSAL_WHY_MAX,
@@ -53,7 +50,8 @@ import { byPerson, gateWorker, lookAtTool } from "./gate/worker.ts";
 import { looksPrompt, looksTools } from "./looks/worker.ts";
 import { botsPlugin } from "./plugin.ts";
 import { ROLE_PRESETS } from "./presets.ts";
-import { type Bot, botMemoryText, botText, coordinatorText, memoryText, readRef, rolesText } from "./src/prompt.ts";
+import { type Bot, botMemoryText, botText, coordinatorText, memoryText, rolesText } from "./src/prompt.ts";
+import { editOf, Remember } from "./src/remember.ts";
 import { quotedAll } from "./src/words.ts";
 
 type Held = HeldThing<typeof BotKind> | HeldThing<typeof CoordinatorKind>;
@@ -120,8 +118,10 @@ export default defineFacet((host) => {
 					...jobTools(held),
 					proposeCoordinated(held),
 					lookAtTool(held),
+					rememberPersonTool(held, session),
 					...looksTools(held),
 				],
+				hooks: [aboutHook(held, (id) => live.isMain(id))],
 				prompt: [
 					section("coordinator", () => {
 						const now = bot();
@@ -162,30 +162,6 @@ class Live {
 		};
 	}
 }
-
-const Ref = str({ min: 3, max: 60 });
-const Remember = obj({
-	add: opt(arr(EntryDraft, { max: 50 })),
-	update: opt(
-		arr(
-			obj({
-				ref: Ref,
-				section: opt(ENTRY.section),
-				text: opt(ENTRY.text),
-				confidence: opt(ENTRY.confidence),
-			}),
-			{ max: 200 },
-		),
-	),
-	remove: opt(arr(Ref, { max: 200 })),
-	note: opt(str({ max: 1_000 })),
-});
-
-const editOf = ({ update, remove, ...rest }: Static<typeof Remember>): MemoryEdit => ({
-	...rest,
-	...(update && { update: update.map(({ ref, ...fields }) => ({ ...readRef(ref), ...fields })) }),
-	...(remove && { remove: remove.map(readRef) }),
-});
 
 function remember(Kind: typeof BotKind | typeof CoordinatorKind, { thing }: Held, session: SessionId) {
 	return defineTool({

@@ -97,6 +97,15 @@ settings turns this off; it is on at first.
 
 ### What it knows about you
 
+Coordinators share one memory about you, over all projects: your preferences, lessons and facts about you. You alone see it
+here, in the door's sheet; owners of this Pi don't. You edit, clear and undo it like a bot's memory. An agent adds to it with
+`beowulf__bots__coordinator__remember_person`, only in a run your own messages started, and each change shows with an Undo.
+
+An agent is told it only in a session that took a coordinator on, that you alone can open, and with nothing Private from it up
+to Pi. The server checks that before every request to the model, so it stops as soon as somebody else gets access, and with a
+second owner it is told nowhere, since owners open everything. It isn't added in a run another session's agent started, nor
+for subagents. It goes to the coordinator's model provider with the request and isn't stored in the conversation.
+
 ## What to open so that sessions can message each other
 
 Messages are Pi Roam's own Agent to agent. By default nothing needs opening: one Agent to agent thing in Pi covers every
@@ -120,6 +129,10 @@ Only a session's main agent can send. The receiver may answer each message once;
 - What a person allows runs as it is: a `bash` command can change files.
 - The gate is this plugin's: while the plugin is off, or failed to load, nothing is held. A session let go by its coordinator
   is a session like any other again; a call that waited then still waits.
+- What a coordinator's agent says of you in its answers, and what it writes when it remembers something, is part of that
+  conversation: somebody you let into the session later can read it, and Dream Mode may sum it up into the coordinator's own
+  memory.
+- Clearing what it knows about you keeps the last changes, so that you can undo it; their text goes as newer ones push it out.
 - `read` opens any file the session's machine lets it read, without asking.
 - When a memory or a role changes, the prompt of all the project's sessions changes: each one's next turn is not read from
   the provider's cache, so it costs more.

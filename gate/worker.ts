@@ -74,23 +74,27 @@ const TOLD: ReadonlySet<string> = new Set(of(CoordinatorKind.name, ["open_job", 
 const STARTED = "bots.by-person";
 const PAGE = 100;
 
-/** Whether only people's own messages are in the run: not a look's, a job's change or another agent's. In doubt, no. */
-async function startedByPerson(api: HookApi, context: Context): Promise<boolean> {
+/** Whose messages are in the run; what isn't plainly somebody's counts as "other". */
+export async function authorsOf(api: HookApi, context: Context): Promise<ReadonlySet<string>> {
+	const found = new Set<string>();
 	const first = (await api.snapshot(LiveDoc, api.conversationId, context))?.run?.first;
-	if (first === undefined) return false;
-	let people = false;
+	if (first === undefined) return found;
 	let cursor: Cursor | undefined;
 	do {
 		const page = await api.entries({ minEntryId: first, order: "ascending" }, PAGE, cursor, context);
 		for (const entry of page.items) {
 			const author = inputAuthor(entry);
-			if (author === undefined) continue;
-			if (author.kind !== "person" || entry.kind !== INPUT_ENTRY) return false;
-			people = true;
+			if (author !== undefined) found.add(entry.kind === INPUT_ENTRY ? author.kind : "other");
 		}
 		cursor = page.next;
 	} while (cursor !== undefined);
-	return people;
+	return found;
+}
+
+/** Whether only people's own messages are in the run: not a look's, a job's change or another agent's. In doubt, no. */
+async function startedByPerson(api: HookApi, context: Context): Promise<boolean> {
+	const authors = await authorsOf(api, context);
+	return authors.size === 1 && authors.has("person");
 }
 
 /** What the gate found out about the run of the call that asks; without the gate, no. */

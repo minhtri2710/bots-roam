@@ -7,6 +7,7 @@ import {
 	DeleteIcon,
 	EditIcon,
 	ErrorLine,
+	type Owned,
 	PickRow,
 	RowList,
 	SheetFrame,
@@ -35,7 +36,24 @@ import styles from "./view.module.css";
 
 const CONFIDENCE = { high: "confidenceHigh", medium: "confidenceMedium", low: "confidenceLow" } as const;
 
-export function MemoryPart({ held }: { readonly held: AnyHeld }) {
+/** A bot's, a coordinator's, or what is known of the reader. */
+type MemoryHeld = Pick<AnyHeld, keyof Owned> & {
+	readonly data: Pick<AnyHeld["data"], "memory">;
+	readonly can: {
+		readonly read?: Pick<NonNullable<AnyHeld["can"]["read"]>, "memoryChanges">;
+		readonly edit?: Pick<NonNullable<AnyHeld["can"]["edit"]>, "changeMemory" | "undoMemory">;
+	};
+};
+
+export function MemoryPart({
+	held,
+	title,
+	line,
+}: {
+	readonly held: MemoryHeld;
+	readonly title?: string;
+	readonly line?: string;
+}) {
 	const { t } = useMessages(messages);
 	const sheet = useSheet();
 	const action = useAction(held);
@@ -58,8 +76,8 @@ export function MemoryPart({ held }: { readonly held: AnyHeld }) {
 					</Button>
 				)
 			}
-			line={t("memoryLine")}
-			title={t("memory")}
+			line={line ?? t("memoryLine")}
+			title={title ?? t("memory")}
 		>
 			{entries.length === 0 ? <p>{t("noMemory")}</p> : null}
 			{SECTIONS.map((section) => {
@@ -225,7 +243,7 @@ function EntryForm({
 
 /** The changes kept, read again when the memory changed; undefined until then, and while `on` is false. */
 export function useChanges(
-	held: AnyHeld,
+	held: MemoryHeld,
 	{ overlap }: ReturnType<typeof useAction>,
 	on = true,
 ): readonly MemoryChange[] | undefined {
@@ -246,7 +264,7 @@ export function useChanges(
 	return changes;
 }
 
-function Changes({ held }: { readonly held: AnyHeld }) {
+function Changes({ held }: { readonly held: MemoryHeld }) {
 	const { t } = useMessages(messages);
 	const me = useMe();
 	const action = useAction(held);

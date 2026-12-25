@@ -145,6 +145,9 @@ const en = {
 
 	memory: "Memory",
 	memoryLine: "What its sessions share. Their agents read it as notes and may add to it.",
+	about: "What it knows about you",
+	aboutLine:
+		"Shared by your coordinators. Only you see it here, and they read it only in a session nobody else can open.",
 	noMemory: "Nothing remembered yet.",
 	memorySize: (used: number, most: number) =>
 		`${used.toLocaleString("en")} of ${most.toLocaleString("en")} characters`,
