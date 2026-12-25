@@ -126,8 +126,8 @@ here, in the door's sheet; owners of this Pi don't. You edit, clear and undo it 
 
 An agent is told it only in a session that took a coordinator on, that you alone can open, and with nothing Private from it up
 to Pi. The server checks that before every request to the model, so it stops as soon as somebody else gets access, and with a
-second owner it is told nowhere, since owners open everything. It isn't added in a run another session's agent started, nor
-for subagents. It goes to the coordinator's model provider with the request and isn't stored in the conversation.
+second owner it is told nowhere, since owners open everything. It isn't added in a run with a message of somebody else, also
+when they lost access since, or of another session's agent, nor for subagents. It goes to the coordinator's model provider with the request and isn't stored in the conversation.
 
 ## What to open so that sessions can message each other
 

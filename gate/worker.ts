@@ -9,6 +9,7 @@ import {
 	obj,
 	oneOf,
 	opt,
+	type PersonId,
 	type PiRoamPrincipal,
 	type RequestId,
 	str,
@@ -97,35 +98,41 @@ type Asked = { request: RequestId; shown: string };
 
 /** The tools that do less in a run no person started. */
 const TOLD: ReadonlySet<string> = new Set(of(CoordinatorKind.name, ["open_job", "remember_person"]));
-const STARTED = "bots.by-person";
+const STARTED = "bots.started-by";
 const PAGE = 100;
 
-/** Whose messages are in the run; what isn't plainly somebody's counts as "other". */
-export async function authorsOf(api: HookApi, context: Context): Promise<ReadonlySet<string>> {
-	const found = new Set<string>();
+/** Whose messages are in the run, by kind, and the people among them; what isn't plainly somebody's counts as "other". */
+export async function authorsOf(
+	api: HookApi,
+	context: Context,
+): Promise<{ kinds: ReadonlySet<string>; persons: PersonId[] }> {
+	const kinds = new Set<string>();
+	const persons = new Set<PersonId>();
 	const first = (await api.snapshot(LiveDoc, api.conversationId, context))?.run?.first;
-	if (first === undefined) return found;
+	if (first === undefined) return { kinds, persons: [] };
 	let cursor: Cursor | undefined;
 	do {
 		const page = await api.entries({ minEntryId: first, order: "ascending" }, PAGE, cursor, context);
 		for (const entry of page.items) {
 			const author = inputAuthor(entry);
-			if (author !== undefined) found.add(entry.kind === INPUT_ENTRY ? author.kind : "other");
+			if (author === undefined) continue;
+			kinds.add(entry.kind === INPUT_ENTRY ? author.kind : "other");
+			if (author.kind === "person") persons.add(author.person);
 		}
 		cursor = page.next;
 	} while (cursor !== undefined);
-	return found;
+	return { kinds, persons: [...persons] };
 }
 
-/** Whether only people's own messages are in the run: not a look's, a job's change or another agent's. In doubt, no. */
-async function startedByPerson(api: HookApi, context: Context): Promise<boolean> {
-	const authors = await authorsOf(api, context);
-	return authors.size === 1 && authors.has("person");
+/** The people whose messages alone are in the run: none where a look's, a job's change or another agent's is. In doubt, none. */
+async function peopleAlone(api: HookApi, context: Context): Promise<PersonId[]> {
+	const { kinds, persons } = await authorsOf(api, context);
+	return kinds.size === 1 && kinds.has("person") ? persons : [];
 }
 
-/** What the gate found out about the run of the call that asks; without the gate, no. */
-export const byPerson = async (api: Pick<ToolExecutionApi, "memo">, context: Context): Promise<boolean> =>
-	(await api.memo<boolean>(STARTED, context)) === true;
+/** The people who alone started the run of the call that asks, as the gate found out; without the gate, none. */
+export const startedBy = async (api: Pick<ToolExecutionApi, "memo">, context: Context): Promise<PersonId[]> =>
+	(await api.memo<PersonId[]>(STARTED, context)) ?? [];
 
 /** The arguments as a person reads them, whole: what would hide or turn round text is written out. */
 const shownOf = (args: unknown) =>
@@ -137,7 +144,7 @@ const shownOf = (args: unknown) =>
 const gate = (isPlugins: (extension: string) => boolean) =>
 	hook(ToolTask, {
 		beforeTool: async (call, api, context) => {
-			if (TOLD.has(call.name)) await api.memo<boolean>(STARTED, await startedByPerson(api, context), context);
+			if (TOLD.has(call.name)) await api.memo<PersonId[]>(STARTED, await peopleAlone(api, context), context);
 			if (await isFree(call.name, isPlugins, api, context)) return undefined;
 			const asked = await api.memo<Asked>(ASKED, context);
 			// One that was asked about waits for its answer, also when the coordinator was let go since.

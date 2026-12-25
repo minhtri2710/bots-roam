@@ -14,7 +14,9 @@ import {
 	BACKGROUND_CONTEXT as context,
 	idOf,
 	type PiRoamPrincipal,
+	Request,
 	type SessionId,
+	SessionRequests,
 	sessionOf,
 	ThingsList,
 	until,
@@ -185,12 +187,15 @@ const asAgent = <A>(session: SessionId, act: (ctx: Call) => Promise<A>): Promise
 const working = async ({ coordinator, session }: Boss, ctx: Call) =>
 	withTicks(await ctx.get(CoordinatorKind.contract, { workspace: place(session), thing: coordinator }), "work")!;
 const known = (one: Boss) =>
-	asAgent(one.session, async (ctx) => (await working(one, ctx)).aboutPerson({}, ctx)).then(
+	asAgent(one.session, async (ctx) => (await working(one, ctx)).aboutPerson({ persons: [owner.person] }, ctx)).then(
 		(memory) => memory?.entries.map(({ text }) => text) ?? null,
 	);
 const remember = (one: Boss, text: string) =>
 	asAgent(one.session, async (ctx) =>
-		(await working(one, ctx)).rememberPerson({ add: [{ section: "facts", text, confidence: "low" }] }, ctx),
+		(await working(one, ctx)).rememberPerson(
+			{ person: owner.person, edit: { add: [{ section: "facts", text, confidence: "low" }] } },
+			ctx,
+		),
 	);
 
 it("tells the model what is known in a session only that person opens, and stores none of it there", async () => {
@@ -256,6 +261,35 @@ it("stops as soon as somebody else can open the session, wherever their role is,
 		await share.unsetRole({ party: { kind: "person", person: lee.person } } as never, ctx);
 	});
 	assert.deepEqual(await known(other), [SECRET]);
+});
+
+it("neither tells nor changes it in a run that somebody else started, who lost their role meanwhile", async () => {
+	const one = await boss([callAnswer("bash", { command: "true" }), code(ADD)]);
+	const kim = await person(t, { name: "Kim", in: [place(one.session)], role: "editor" }, context);
+	await asPerson(kim, async (ctx) => {
+		const feed = withTicks(await mainOf(one.session, ctx), "send")!;
+		await feed.submit({ parts: ["They work from Hue."], whenBusy: "steer", requestId: uuidv7() } as never, ctx);
+	});
+	const request = await asAgent(one.session, async (ctx) => {
+		const requests = await ctx.get(SessionRequests, { session: one.session });
+		for (let tries = 0; tries < 400; tries++) {
+			const [row] = (await requests.page({ closed: false, limit: 1 }, ctx)).rows;
+			if (row !== undefined) return row.request;
+			await sleep(50);
+		}
+		return assert.fail("bash wasn't held");
+	});
+	await asServer(async (ctx) => {
+		const share = withTicks(await ctx.get(Workspace, { workspace: place(one.session) }), "share")!;
+		await share.unsetRole({ party: { kind: "person", person: kim.person } } as never, ctx);
+	});
+	assert.deepEqual(await known(one), [SECRET], "the owner alone can open it now");
+	await asOwner(async (ctx) => withTicks(await ctx.get(Request, { request }), "respond")!.decline({}, ctx));
+	const sent = await answered(one, 0, 1);
+	assert.deepEqual(await textsOf(owner), [SECRET]);
+	assert.ok(sent.length > 2 && sent.every((text) => !text.includes(SECRET)));
+	// The owner's own next run is theirs again.
+	assert.ok((await go(one)).at(-1)!.includes(SECRET));
 });
 
 it("tells nothing in a Private session, nor to a session that took no coordinator on", async () => {

@@ -588,9 +588,13 @@ export const CoordinatorKind = CoordinatorKindV2.evolve((e) =>
 					obj({ project: WorkspaceId, what: oneOf(...LOOK_AT), ref: opt(str({ min: 1, max: REF_MAX })) }),
 					LookedAt,
 				),
-				/** The memory about the one person who can open the calling session; null where that isn't so. */
-				aboutPerson: method(obj({}), union([Memory, nul()])),
-				rememberPerson: method(MemoryEdit, MemoryAnswer),
+				/**
+				 * The memory about the one person who can open the calling session; null where that isn't so, or `persons`,
+				 * whose messages are in the run, has anybody else.
+				 */
+				aboutPerson: method(obj({ persons: arr(PersonId) }), union([Memory, nul()])),
+				/** Refused unless `person`, whose messages alone are in the run, is that one. */
+				rememberPerson: method(obj({ person: PersonId, edit: MemoryEdit }), MemoryAnswer),
 			},
 		})
 		/** `byPerson`: a person started the run that asks. Left out, a person is asked first, whatever the project's mode. */

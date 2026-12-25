@@ -46,7 +46,7 @@ import {
 	SettingsKind,
 } from "./contract.ts";
 import { dreamWorker } from "./dream/worker.ts";
-import { byPerson, gateWorker, lookAtTool } from "./gate/worker.ts";
+import { gateWorker, lookAtTool, startedBy } from "./gate/worker.ts";
 import { jobsWorker } from "./jobs/worker.ts";
 import { looksPrompt, looksTools } from "./looks/worker.ts";
 import { botsPlugin } from "./plugin.ts";
@@ -338,7 +338,7 @@ function jobTools({ thing }: HeldThing<typeof CoordinatorKind>) {
 			parameters: obj({ project: WorkspaceId, ...JOB }),
 			structuredOutputSchema: obj({ job: JobId, state: oneOf("asked", "opening") }),
 			execute: async (args, api, context) => {
-				const said = { ...args, byPerson: await byPerson(api, context) };
+				const said = { ...args, byPerson: (await startedBy(api, context)).length > 0 };
 				return answered(await working((one, ctx) => one.openJob(said, ctx), context));
 			},
 		}),

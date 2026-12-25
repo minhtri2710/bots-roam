@@ -92,21 +92,23 @@ export function aboutMembers(self: Self<PiRoamPrincipal>, { reader }: { reader: 
 		return runtime.value.host.root((root) => act(session, root), ctx);
 	};
 	return {
-		aboutPerson: (_args: object, ctx: Call) =>
+		aboutPerson: ({ persons }: { persons: PersonId[] }, ctx: Call) =>
 			asServer(async (session, root) => {
 				const person = await onlyPerson(session, root);
-				if (person === null) return null;
+				if (person === null || persons.some((one) => one !== person)) return null;
 				const store = await root.get(AboutStore, {});
 				await store.tell({ session }, root);
 				return ((await store.kept.of.page({ person }, 1, root)).items[0] ?? NO_MEMORY).memory;
 			}, ctx),
-		rememberPerson: (edit: MemoryEdit, ctx: Call) =>
+		rememberPerson: ({ person: by, edit }: { person: PersonId; edit: MemoryEdit }, ctx: Call) =>
 			asServer(async (session, root) => {
 				const person = await onlyPerson(session, root);
 				if (person === null)
 					throw refused(
 						new Error("nothing is kept about a person in a session that others can open or that is Private"),
 					);
+				if (by !== person)
+					throw refused(new Error("somebody else started this run: nothing is kept about a person in it"));
 				const store = await root.get(AboutStore, {});
 				await store.tell({ session }, root);
 				return store.change({ person, edit, by: { kind: "agent", session } }, root);

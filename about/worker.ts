@@ -4,7 +4,7 @@ import { agentTool, type Context, epochNow, obj, type Static } from "@earendil-w
 import { type ConversationId, chord, GenerationTask, hook } from "@earendil-works/pi-roam/v1/worker";
 import { answered, defineTool, getThingWith, type HeldThing } from "@earendil-works/pi-roam/v1/worker/harness";
 import { CoordinatorKind, type Memory } from "../contract.ts";
-import { authorsOf, byPerson } from "../gate/worker.ts";
+import { authorsOf, startedBy } from "../gate/worker.ts";
 import { aboutText } from "../src/prompt.ts";
 import { editOf, Remember } from "../src/remember.ts";
 
@@ -16,11 +16,12 @@ export const aboutHook = ({ thing }: Held, isMain: (id: ConversationId) => boole
 		beforeRequest: async ({ messages }, api, context) => {
 			if (!isMain(api.conversationId)) return undefined;
 			// Another session's agent may ask for somebody else.
-			if ((await authorsOf(api, context)).has("agent")) return undefined;
+			const { kinds, persons } = await authorsOf(api, context);
+			if (kinds.has("agent")) return undefined;
 			let memory: Memory | null;
 			try {
 				memory = await chord(
-					async (ctx) => (await getThingWith(CoordinatorKind, thing, "work", ctx)).aboutPerson({}, ctx),
+					async (ctx) => (await getThingWith(CoordinatorKind, thing, "work", ctx)).aboutPerson({ persons }, ctx),
 					context,
 				);
 			} catch {
@@ -46,11 +47,13 @@ export const rememberPersonTool = ({ thing }: Held, session: string) =>
 		parameters: Remember,
 		structuredOutputSchema: obj({}),
 		execute: async (args: Static<typeof Remember>, api, context: Context) => {
-			if (!(await byPerson(api, context)))
+			const [person, ...others] = await startedBy(api, context);
+			if (person === undefined || others.length > 0)
 				throw new Error("This run wasn't started by a person alone: nothing about them is kept in it");
 			const edit = { ...editOf(args), id: `${session}:${api.taskId}` };
 			await chord(
-				async (ctx) => (await getThingWith(CoordinatorKind, thing, "work", ctx)).rememberPerson(edit, ctx),
+				async (ctx) =>
+					(await getThingWith(CoordinatorKind, thing, "work", ctx)).rememberPerson({ person, edit }, ctx),
 				context,
 			);
 			return answered({});
