@@ -1,7 +1,8 @@
 // Speech to text and back by macOS's own programs. Everything is started by path with a list of arguments, never a shell.
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
-import { access, mkdir, mkdtemp, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { existsSync } from "node:fs";
+import { mkdir, mkdtemp, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import type { MessageData } from "@earendil-works/pi-roam/v1";
@@ -192,9 +193,16 @@ export class Speech {
 
 	async #listen(args: readonly string[], options: RunOptions): Promise<string> {
 		this.#helper ??= this.#compiled();
+		const had = this.#helper;
 		let helper: string;
 		try {
-			helper = await this.#helper;
+			helper = await had;
+			// A program that cleans up may empty the cache folder while the server runs.
+			if (!existsSync(helper)) {
+				if (this.#helper === had) this.#helper = undefined;
+				this.#helper ??= this.#compiled();
+				helper = await this.#helper;
+			}
 		} catch (error) {
 			this.#helper = undefined;
 			throw error;
@@ -206,11 +214,7 @@ export class Speech {
 	async #compiled(): Promise<string> {
 		const digest = createHash("sha256").update(LISTEN_SWIFT).digest("hex").slice(0, 16);
 		const helper = join(this.#folder, `listen-${digest}`);
-		const there = await access(helper).then(
-			() => true,
-			() => false,
-		);
-		if (there) return helper;
+		if (existsSync(helper)) return helper;
 		return this.#temporary(async (folder) => {
 			const [source, made] = [join(folder, "listen.swift"), join(folder, "listen")];
 			await writeFile(source, LISTEN_SWIFT);

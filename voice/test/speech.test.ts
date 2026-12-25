@@ -42,6 +42,7 @@ const machine = (over: Partial<Machine> = {}): Machine => ({
 			return "";
 		}
 		assert.equal(dirname(file), folder);
+		if (!existsSync(file)) throw new Error(`spawn ${file} ENOENT`);
 		return helper[args[0]!]!(args.slice(1), options);
 	},
 	...over,
@@ -244,6 +245,17 @@ it("tries again to compile the helper after a failure", async () => {
 	assert.deepEqual(await mac.canListen("vi"), { state: "failed", detail: "no space left" });
 	fails = false;
 	assert.equal((await mac.canListen("vi")).state, "ready");
+});
+
+it("compiles the helper again, once, when its folder was emptied while the server runs", async () => {
+	const mac = speech();
+	assert.equal((await mac.canListen("vi")).state, "ready");
+	await rm(folder, { recursive: true });
+	assert.deepEqual(await Promise.all([mac.transcribe("vi", SOUND), mac.transcribe("vi", SOUND)]), [
+		"Xin chào Goat.",
+		"Xin chào Goat.",
+	]);
+	assert.equal(ran.filter(({ file }) => file === "/usr/bin/xcrun").length, 2);
 });
 
 it("speaks with the language's voice, the text as one argument after the options", async () => {

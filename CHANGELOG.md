@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.4.2]
+
+- Speech to text works again by itself after a program that cleans up emptied Pi's cache folder while Pi runs.
+
 ## [0.4.1]
 
 - On a wide window the coordinator's sheet is larger, with its lists beside the talk.
