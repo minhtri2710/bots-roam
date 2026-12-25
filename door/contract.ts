@@ -14,13 +14,22 @@ export const Talk = obj({
 });
 export type Talk = Static<typeof Talk>;
 
+/** Read apart from the jobs: the conversation stays when those can't be read. */
+export const Talks = botsPlugin.remote("talks", {
+	version: 1,
+	params: {},
+	hostAddress: () => Server(),
+	admission: obj({}),
+	state: { talks: arr(Talk) },
+});
+
 /** The jobs the reader may see: those at work, and those closed in the last 24 hours, the last changed first. */
 export const Today = botsPlugin.remote("today", {
 	version: 1,
 	params: {},
 	hostAddress: () => Server(),
 	admission: obj({}),
-	state: { talks: arr(Talk), running: arr(Job), done: arr(Job) },
+	state: { running: arr(Job), done: arr(Job) },
 });
 
 /** The `talkKey` the person picked last, on all their devices; empty before the first pick. */

@@ -37,10 +37,12 @@ import {
 	type Look,
 	type MemoryChange,
 	type Profile,
+	ProfileRequest,
 	type Proposal,
 	SettingsKind,
 	type SpecialRole,
 } from "../contract.ts";
+import { CallRequest } from "../gate/contract.ts";
 import { NO_LOOKS } from "../looks/contract.ts";
 import { BotsAppView, type BotsRoute, botsRoute } from "../view/app.tsx";
 import { dreamsIdle, lookOf } from "../view/data.ts";
@@ -96,25 +98,24 @@ const CHANGE: MemoryChange = {
 	undone: false,
 };
 
-/** One open question, asked by the session "Fix the cart". */
-const INBOX: StandIn = {
+/** An open question of the session "Fix the cart", and a request of the project. */
+const ASKS = [
+	{
+		request: "q1",
+		type: "pi.things.question",
+		description: "Which cart?",
+		place: "Root › Shop › Fix the cart",
+		workspace: fix,
+		conversation: { session: fix, key: "1" },
+	},
+	{ request: "q2", description: "May Otto open a job?", place: "Shop", workspace: shop },
+];
+const inboxOf = (rows: object[]): StandIn => ({
 	serve: (host) =>
 		host.serve(
 			RequestInbox,
 			() => {
-				const actionablePage = async () => ({
-					rows: [
-						{
-							request: "q1",
-							type: "pi.things.question",
-							description: "Which cart?",
-							place: "Root › Shop › Fix the cart",
-							workspace: fix,
-							conversation: { session: fix, key: "1" },
-						},
-						{ request: "q2", description: "May Otto open a job?", place: "Shop", workspace: shop },
-					],
-				});
+				const actionablePage = async () => ({ rows });
 				return {
 					revision: constant("1"),
 					count: async () => 1,
@@ -124,7 +125,7 @@ const INBOX: StandIn = {
 			},
 			{ admit: () => constant(allow({})) },
 		),
-};
+});
 
 /** Members that only log their calls. */
 const answers = (names: string[], answer: (name: string, args: never, ctx: never) => unknown) =>
@@ -200,10 +201,11 @@ async function opened(
 		jobs = [],
 		proposal = null,
 		mine = [],
-		inbox = true,
+		asks = ASKS,
 		jobsFail = false,
 	}: {
-		inbox?: boolean;
+		/** The open requests, the newest first. */
+		asks?: object[];
 		jobsFail?: boolean;
 		ticks?: string[];
 		withBot?: boolean;
@@ -257,7 +259,7 @@ async function opened(
 				{ selection: BotSessions, workspace: docs, rows: [] },
 			],
 			serve: [
-				...(inbox ? [INBOX] : []),
+				inboxOf(asks),
 				jobsForMe(mine),
 				standIn(
 					BotKind,
@@ -568,8 +570,40 @@ it("lets a guest of one project go from its bot to the list, which a phone shows
 	assert.ok(!picked());
 });
 
+it("leaves out only the question a job waits for, not what else its session asks", async () => {
+	const [question, other] = ASKS;
+	const more = (request: string, type: string) => ({ ...question, request, type, description: request });
+	const call = more("a call", CallRequest.name);
+	const text = more("a text", ProfileRequest.name);
+	const asking = { asks: [call, question!, text, other!] };
+	const waiting = job("wait", { state: "waiting", session: sessionOf(fix) });
+	let at = await opened({}, { ...asking, mine: [waiting] });
+	const shown = async () => {
+		const needs = within(await at.screen.findByRole("region", { name: "Needs you" }));
+		await needs.findByText(other!.description);
+		return asking.asks.map(({ description }) => description).filter((one) => needs.queryByText(one) !== null);
+	};
+	await at.screen.findByText(waiting.title);
+	assert.deepEqual(await shown(), ["a call", "a text", other!.description]);
+	await at.close(context);
+	at = await opened({}, { ...asking, mine: [{ ...waiting, state: "stopped" }] });
+	await at.screen.findByText(waiting.title);
+	assert.deepEqual(await shown(), ["a call", question!.description, "a text", other!.description]);
+});
+
+it("leads from the requests it has no room for to the whole Inbox", async () => {
+	const asks = [1, 2, 3, 4, 5, 6, 7].map((at) => ({
+		...ASKS[1]!,
+		request: `r${at}`,
+		workspace: at < 2 ? docs : shop,
+	}));
+	const at = await opened({}, { asks });
+	const more = await at.screen.findByRole("link", { name: "2 more in the Inbox" });
+	assert.match(more.getAttribute("href")!, /\/~inbox\?/);
+});
+
 it("shows no section when nothing needs the reader", async () => {
-	const at = await opened({}, { inbox: false });
+	const at = await opened({}, { asks: [] });
 	await rowOf(at, "Mara");
 	assert.equal(at.screen.queryByText("Needs you"), null);
 });

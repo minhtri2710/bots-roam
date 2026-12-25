@@ -32,12 +32,13 @@ import { NeedsList, useNeeds } from "../view/needs.tsx";
 import { Waiting } from "../view/parts.tsx";
 import view from "../view/view.module.css";
 import { VoicePart } from "../voice/voice.tsx";
-import { type Talk, Today, talkKey } from "./contract.ts";
+import { type Talk, Talks, Today, talkKey } from "./contract.ts";
 import styles from "./door.module.css";
 import { LooksPart } from "./looks.tsx";
 import { messages } from "./messages.ts";
 
-const TODAY = ["talks", "running", "done"] as const;
+const TALKS = ["talks"] as const;
+const TODAY = ["running", "done"] as const;
 const TO_BOTS = { kind: "app", app: BotsApp } as const;
 const INFO = ["info"] as const;
 const NO_READ = [] as const;
@@ -53,11 +54,11 @@ export function DoorSheet({
 }) {
 	const { t } = useMessages(messages);
 	const { t: v } = useMessages(viewMessages);
+	const told = useHeld(Talks, {}, TALKS);
 	const today = useHeld(Today, {}, TODAY);
 	const needs = useNeeds();
 	const action = useAction();
-	if (today.kind !== "ready") return <Waiting hold={today} />;
-	const { talks, running, done } = today.held.data;
+	const talks = told.kind === "ready" ? told.held.data.talks : [];
 	const talk = talks.find((one) => talkKey(one) === picked) ?? talks[0];
 	// A job that waits for the reader is under Needs you.
 	const own = new Set(needs.jobs.map(({ id }) => id));
@@ -69,10 +70,21 @@ export function DoorSheet({
 					<NeedsList {...needs} none={t("nothingNeeds")} />
 				</Block>
 				<Block title={t("running")}>
-					<Jobs jobs={running.filter(({ id }) => !own.has(id))} none={t("nothingRuns")} />
+					{today.kind !== "ready" ? (
+						<Waiting hold={today} />
+					) : (
+						<Jobs jobs={today.held.data.running.filter(({ id }) => !own.has(id))} none={t("nothingRuns")} />
+					)}
 				</Block>
 				<Block title={t("done")}>
-					<Jobs jobs={done.filter(({ changedAt }) => changedAt > since)} none={t("nothingDone")} />
+					{today.kind !== "ready" ? (
+						<Waiting hold={today} />
+					) : (
+						<Jobs
+							jobs={today.held.data.done.filter(({ changedAt }) => changedAt > since)}
+							none={t("nothingDone")}
+						/>
+					)}
 				</Block>
 				{talk === undefined ? null : <LooksPart key={talk.coordinator} talk={talk} />}
 				<Fold title={t("about")}>
@@ -95,7 +107,9 @@ export function DoorSheet({
 				aria-label={talk === undefined ? t("conversation") : t("conversationWith", talk.name)}
 				className={styles.talk}
 			>
-				{talk === undefined ? (
+				{told.kind !== "ready" ? (
+					<Waiting hold={told} />
+				) : talk === undefined ? (
 					<None />
 				) : talk.session === null ? (
 					<NoSession talk={talk} />

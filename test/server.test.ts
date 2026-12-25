@@ -32,7 +32,7 @@ import {
 } from "@earendil-works/pi-roam/v1/testing";
 import { AboutMe } from "../about/contract.ts";
 import { type BotId, BotKind, CoordinatorKind, FIRST_SETTINGS, JobsForMe, SettingsKind } from "../contract.ts";
-import { Today } from "../door/contract.ts";
+import { Talks, Today } from "../door/contract.ts";
 import { Voice } from "../voice/contract.ts";
 
 type Call = Ctx<PiRoamPrincipal>;
@@ -252,7 +252,7 @@ it("starts with everything off, and keeps it all through a restart", async () =>
 });
 
 it("opens what is about one person to people alone, not to an agent", async () => {
-	for (const Mine of [AboutMe, Today, Voice]) {
+	for (const Mine of [AboutMe, Talks, Today, Voice]) {
 		await asOwner((ctx) => ctx.get(Mine as typeof AboutMe, {}));
 		const asAgent = t.host.root((ctx) => ctx.get(Mine as typeof AboutMe, {}), context, {
 			principal: { kind: "worker", session },

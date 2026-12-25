@@ -32,7 +32,7 @@ import {
 } from "@earendil-works/pi-roam/v1/testing";
 import { type BotId, BotKind, type CoordinatorId, CoordinatorKind } from "../../contract.ts";
 import { JobStore, type Step } from "../../jobs/store.ts";
-import { Today } from "../contract.ts";
+import { Talks, Today } from "../contract.ts";
 
 type Call = Ctx<PiRoamPrincipal>;
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
@@ -121,7 +121,7 @@ it("lists the jobs of all projects at work and closed, the last changed first, a
 it("names the coordinators with their sessions, also one that has none", async () => {
 	const idle = await newCoordinator("Ann");
 	await as(owner, async (ctx) => {
-		const { talks } = await ctx.get(Today, {});
+		const { talks } = await ctx.get(Talks, {});
 		const seen = await until(talks, (now) => now.length === 2, within("both", ctx));
 		assert.deepEqual(seen, [
 			{ coordinator: idle, name: "Ann", place: pi, session: null, sessionName: "" },
@@ -146,10 +146,11 @@ it("shows a person only the projects, sessions and coordinators they may see", a
 		assert.deepEqual([job!.title, job!.hidden, job!.detail, job!.report], ["Hidden", true, "", null]);
 		await until(today.done, (jobs) => titles(jobs).join() === "Cart", within("the shop's closed one", ctx));
 		assert.deepEqual(titles(today.running.value), ["Hidden"]);
-		assert.deepEqual(today.talks.value, []);
+		assert.deepEqual((await ctx.get(Talks, {})).talks.value, []);
 	});
 	await as(outsider, async (ctx) => {
-		const { talks, running, done } = await ctx.get(Today, {});
+		const { talks } = await ctx.get(Talks, {});
+		const { running, done } = await ctx.get(Today, {});
 		assert.deepEqual([talks.value, running.value, done.value], [[], [], []]);
 	});
 });
@@ -158,7 +159,7 @@ it("lets a guest of the coordinator's session talk there", async () => {
 	const place = goat.session as unknown as WorkspaceId;
 	const guest = await person(t, { name: "Gil", in: [place], role: "editor" }, context);
 	await as(guest, async (ctx) => {
-		const { talks } = await ctx.get(Today, {});
+		const { talks } = await ctx.get(Talks, {});
 		const [talk, ...rest] = await until(talks, (now) => now.length > 0, within("the coordinator", ctx));
 		assert.deepEqual([talk!.session, talk!.place, rest], [goat.session, place, []]);
 	});

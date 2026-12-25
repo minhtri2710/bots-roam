@@ -23,8 +23,9 @@ import { JobStore } from "../jobs/store.ts";
 import { botsPlugin } from "../plugin.ts";
 import { peopleOnly } from "../src/people.ts";
 import { attachHeld, givenAt, type Server } from "../src/roles.ts";
-import { Picked, type Talk, Today } from "./contract.ts";
+import { Picked, type Talk, Talks, Today } from "./contract.ts";
 
+type Runtime = Watchable<{ readonly host: Server }>;
 const DAY_MS = 86_400_000;
 const RUNNING_SHOWN = 200;
 const DONE_SHOWN = 50;
@@ -78,10 +79,18 @@ export function serveDoor(host: FacetHost<PiRoamPrincipal>): void {
 	serveSelections(host, [Coordinators]);
 	contribute(host, botsPlugin.id("door-preference"), (self) => self.contribute(Preferences, [Picked]));
 	host.serve(
+		Talks,
+		(_params, principal, _admitted, own) => {
+			const runtime = own.registry(ServerRuntime) as unknown as Runtime;
+			return { talks: own.follow(attachTalks(() => runtime.value.host, callerOfPrincipal(principal))) };
+		},
+		peopleOnly,
+	);
+	host.serve(
 		Today,
 		(_params, principal, _admitted, own) => {
 			const caller = callerOfPrincipal(principal);
-			const runtime = own.registry(ServerRuntime) as unknown as Watchable<{ readonly host: Server }>;
+			const runtime = own.registry(ServerRuntime) as unknown as Runtime;
 			const server = () => runtime.value.host;
 			const { jobs } = own.get(JobStore, {});
 			const open = own.liveQuery(jobs.open, {}, { first: RUNNING_SHOWN });
@@ -92,7 +101,6 @@ export function serveDoor(host: FacetHost<PiRoamPrincipal>): void {
 			);
 			const done = own.derive([closed], ([{ rows }]) => rows);
 			return {
-				talks: own.follow(attachTalks(server, caller)),
 				running: own.follow(attachJobs(server as never, caller, working)),
 				done: own.follow(attachJobs(server as never, caller, done)),
 			};

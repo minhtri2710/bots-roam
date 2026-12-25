@@ -45,6 +45,7 @@ const STAGE = `import type { SessionId } from "@earendil-works/pi-roam/v1";
 import { SessionComposer, type SessionComposerHandle } from "@earendil-works/pi-roam/v1/web/transcript";
 import { useRef } from "react";
 import { VoicePart } from "../voice/voice.tsx";
+export const OpenDoor = { id: "beowulf.bots.open-door", title: "Open" } as never;
 export function Door() {
 	const composer = useRef<SessionComposerHandle>(null);
 	const session = localStorage.getItem("stage") as SessionId | null;

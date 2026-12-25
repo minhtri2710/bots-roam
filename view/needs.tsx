@@ -1,6 +1,6 @@
 // What waits for the reader across all projects: open requests, which are answered in their session or the Inbox, and jobs.
 import { ErrorLine, useHeld, useMessages } from "@earendil-works/pi-roam/v1/web";
-import { JobsForMe } from "../contract.ts";
+import { JobsForMe, ProfileRequest } from "../contract.ts";
 import { JobRow } from "./jobs.tsx";
 import { messages } from "./messages.ts";
 import { InboxLink } from "./parts.tsx";
@@ -14,9 +14,14 @@ const FEW = 5;
 export function useNeeds() {
 	const hold = useHeld(JobsForMe, {}, JOBS);
 	const jobs = hold.kind === "ready" ? hold.held.data.jobs : [];
-	const own = new Set<string>(jobs.flatMap(({ session }) => session ?? []));
-	// A waiting job's own question is the job's row.
-	const requests = useRequests().filter(({ conversation }) => !own.has(conversation?.session ?? ""));
+	const all = useRequests();
+	// The question a job waits for is the job's row: the first its session asked. No job waits for its proposals.
+	const own = jobs
+		.filter(({ state }) => state === "waiting")
+		.map(({ session }) =>
+			all.findLast(({ type, conversation }) => conversation?.session === session && type !== ProfileRequest.name),
+		);
+	const requests = all.filter((one) => !own.includes(one));
 	return { error: hold.kind === "failed" ? hold.error : undefined, jobs, requests };
 }
 

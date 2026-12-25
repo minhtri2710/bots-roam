@@ -24,7 +24,7 @@ import { waitFor, within } from "@testing-library/dom";
 import type { ReactNode } from "react";
 import { BotKind, CoordinatorKind, FIRST_SETTINGS, type Job, JobsForMe, SettingsKind } from "../../contract.ts";
 import web from "../../web.tsx";
-import { type Talk, Today } from "../contract.ts";
+import { type Talk, Talks, Today } from "../contract.ts";
 
 const pi = ids.workspace("pi");
 const shop = ids.workspace("shop");
@@ -102,9 +102,11 @@ async function opened({
 	mine = [],
 	inbox = false,
 	jobsFail = false,
+	todayFails = false,
 	ticks = ["read", "edit", "follow"],
 }: {
 	jobsFail?: boolean;
+	todayFails?: boolean;
 	ticks?: string[];
 	talks?: Talk[];
 	running?: Job[];
@@ -135,11 +137,8 @@ async function opened({
 				{
 					serve: (host) => {
 						host.serve(JobsForMe, () => ({ jobs: constant(mine) }) as never, open);
-						host.serve(
-							Today,
-							() => ({ talks: constant(talks), running: constant(running), done: constant(done) }) as never,
-							open,
-						);
+						host.serve(Talks, () => ({ talks: constant(talks) }) as never, open);
+						host.serve(Today, () => ({ running: constant(running), done: constant(done) }) as never, open);
 					},
 				},
 				standIn(
@@ -169,6 +168,7 @@ async function opened({
 		context,
 	);
 	if (jobsFail) page.behavior.failHolds(JobsForMe, "The jobs can't be read.");
+	if (todayFails) page.behavior.failHolds(Today, "Today can't be read.");
 	// The door is there by itself, as on every page.
 	page.render(null);
 	return page;
@@ -261,4 +261,14 @@ it("keeps the rest for a person who may not follow the coordinator, and when the
 	needs.getByText("The jobs can't be read.");
 	await at.screen.findByText("Run A");
 	await at.screen.findByRole("region", { name: "Conversation with Otto" });
+});
+
+it("keeps what needs the reader and the conversation when today's jobs can't be read", async () => {
+	const at = await opened({ talks: [talk(otto, "Otto")], inbox: true, todayFails: true });
+	await at.user.click(await button(at, "Coordinator: 1 waiting for you"));
+	await at.screen.findByRole("region", { name: "Conversation with Otto" });
+	const part = (name: string) => within(at.screen.getByRole("region", { name }));
+	part("Needs you").getByText("Which cart?");
+	for (const name of ["Running", "Done today"]) part(name).getByText("Today can't be read.");
+	await button(at, "Looks at projects");
 });
