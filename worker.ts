@@ -3,6 +3,7 @@
 import {
 	agentTool,
 	arr,
+	bool,
 	type Context,
 	contribute,
 	defineFacet,
@@ -340,6 +341,18 @@ function jobTools({ thing }: HeldThing<typeof CoordinatorKind>) {
 			execute: async (args, api, context) => {
 				const said = { ...args, byPerson: (await startedBy(api, context)).length > 0 };
 				return answered(await working((one, ctx) => one.openJob(said, ctx), context));
+			},
+		}),
+		defineTool({
+			name: agentTool(CoordinatorKind.name, "pause_bot"),
+			scope: "main",
+			description:
+				"Pauses the bot of a project (project from list), or resumes it with paused: false. Only when the person you talk to asks for it, in a run their message started. While it is paused nothing looks at the project, no job opens there, and Dream Mode and archiving leave it alone; jobs at work and a person's own requests go on. Answers whether it is paused now: still true after a resume when the settings pause every bot there, which only a person changes.",
+			parameters: obj({ project: WorkspaceId, paused: bool() }),
+			structuredOutputSchema: obj({ paused: bool() }),
+			execute: async (args, api, context) => {
+				const persons = await startedBy(api, context);
+				return answered(await working((one, ctx) => one.pauseBot({ ...args, persons }, ctx), context));
 			},
 		}),
 		defineTool({

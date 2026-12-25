@@ -70,7 +70,7 @@ const FREE: ReadonlyMap<string, readonly string[]> = new Map([
 		CoordinatorKind.name,
 		of(CoordinatorKind.name, [
 			...["remember", "memory", "propose_profile", "list", "inspect", "open_job", "jobs", "close_job"],
-			...["look_at", "ask_person", "remember_person"],
+			...["look_at", "ask_person", "remember_person", "pause_bot"],
 		]),
 	],
 ]);
@@ -97,7 +97,7 @@ const ASKED = "bots.asked";
 type Asked = { request: RequestId; shown: string };
 
 /** The tools that do less in a run no person started. */
-const TOLD: ReadonlySet<string> = new Set(of(CoordinatorKind.name, ["open_job", "remember_person"]));
+const TOLD: ReadonlySet<string> = new Set(of(CoordinatorKind.name, ["open_job", "remember_person", "pause_bot"]));
 const STARTED = "bots.started-by";
 const PAGE = 100;
 

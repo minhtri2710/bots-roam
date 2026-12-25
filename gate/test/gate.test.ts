@@ -313,6 +313,53 @@ it("holds a subagent's calls too", async () => {
 	assert.equal(existsSync(at("helper")), false);
 });
 
+it("pauses and resumes a project's bot when a person asks, without a request, and not in a run nobody started", async () => {
+	const call = (paused: boolean) => code(`return await ${C}pause_bot({ project: "${app}", paused: ${paused} })`);
+	const isPaused = () =>
+		asServer(async (ctx) => {
+			const { list } = await ctx.get(ThingsList, { workspace: app, kind: BotKind.name, from: "" });
+			const { rows } = await until(list, (now) => now.rows.length > 0, within("the bot", ctx));
+			const bot = idOf(BotKind, rows[0]!)!;
+			return withTicks(await ctx.get(BotKind.contract, { workspace: app, thing: bot }), "read")!.paused.value;
+		});
+	assert.equal(await isPaused(), false);
+	const one = await boss(call(true), "Paused.", call(false), "Resumed.");
+	await go(one);
+	await hears(one, "Paused.");
+	assert.equal(await isPaused(), true);
+	await go(one);
+	await hears(one, "Resumed.");
+	assert.equal(await isPaused(), false);
+	assert.equal((await waiting(one)).length, 0);
+
+	const other = await boss(call(true), "Done.");
+	await asServer(async (ctx) => {
+		const author = { kind: "plugin", plugin: "beowulf.bots", name: "Bots" };
+		const message = { text: "Pause it.", author, requestId: uuidv7(), whenBusy: "followUp" };
+		await (await ctx.get(SessionControl, { session: other.session })).send(message as never, ctx);
+	});
+	assert.match(await hears(other, "Done."), /only a person who is Editor in the project/);
+	assert.equal(await isPaused(), false);
+
+	await assert.rejects(
+		t.host.root(
+			async (ctx) => {
+				const held = await ctx.get(CoordinatorKind.contract, {
+					workspace: place(one.session),
+					thing: one.coordinator,
+				});
+				const stranger = uuidv7() as unknown as typeof owner.person;
+				const persons = [owner.person, stranger];
+				await withTicks(held, "work")!.pauseBot({ project: app, paused: true, persons }, ctx);
+			},
+			context,
+			{ principal: { kind: "worker", session: one.session } },
+		),
+		/only a person who is Editor/,
+	);
+	assert.equal(await isPaused(), false);
+});
+
 it("keeps holding a call after the coordinator was let go, and refuses edits", async () => {
 	const one = await boss(
 		callAnswer("write", { path: at("written"), content: "x" }),

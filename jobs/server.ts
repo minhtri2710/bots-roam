@@ -12,6 +12,7 @@ import {
 	type FacetHost,
 	type Host,
 	invalid,
+	type PersonId,
 	type PiRoamPrincipal,
 	type RequestId,
 	reportError,
@@ -40,7 +41,7 @@ import {
 	type Proposal,
 	REPORT_MAX,
 } from "../contract.ts";
-import { heldBot, rowNow } from "../dream/places.ts";
+import { heldBot, rowNow, settingsAt } from "../dream/places.ts";
 import { botsPlugin } from "../plugin.ts";
 import { peopleOnly } from "../src/people.ts";
 import { standingNow } from "../src/place.ts";
@@ -60,6 +61,7 @@ import {
 	isUnanswered,
 	jobSettingsOf,
 	lastAnswer,
+	mayEdit,
 	openRequest,
 } from "./follow.ts";
 import { allOf, type JobRow, JobStore, serveJobStore } from "./store.ts";
@@ -379,6 +381,21 @@ export function coordinatorMembers(
 					);
 				}
 				return jobs;
+			}, ctx),
+		pauseBot: async (
+			{ project, paused, persons }: { project: WorkspaceId; paused: boolean; persons: PersonId[] },
+			ctx: Call,
+		) =>
+			asServer(async (root) => {
+				await holding(root);
+				const bot = await botIn(project, root);
+				const may = await Promise.all(persons.map((person) => mayEdit(person, bot, project, root)));
+				if (may.length === 0 || may.includes(false))
+					throw refused(
+						"only a person who is Editor in the project has its bot paused or resumed, in a run they started",
+					);
+				await (await jobSettingsOf(project, bot, root)).pause({ paused }, root);
+				return { paused: paused || (await settingsAt(project, root)).paused };
 			}, ctx),
 		closeOwnJob: async (args: Static<typeof JobClose>, ctx: Call) =>
 			asServer(async (root) => {

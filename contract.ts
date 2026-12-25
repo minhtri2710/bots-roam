@@ -578,7 +578,7 @@ const CoordinatorKindV2 = CoordinatorKindV1.evolve(
 	FOLLOW.data,
 );
 
-export const CoordinatorKind = CoordinatorKindV2.evolve((e) =>
+const CoordinatorKindV3 = CoordinatorKindV2.evolve((e) =>
 	e
 		.addMembers({
 			state: { looks: Looks },
@@ -610,6 +610,28 @@ export const CoordinatorKind = CoordinatorKindV2.evolve((e) =>
 			] as const,
 		})
 		.changeTick("edit", { gives: [...EDIT, "takeOn", "letGo", "mute"] }),
+);
+
+export const CoordinatorKind = CoordinatorKindV3.evolve((e) =>
+	e
+		.addMembers({
+			methods: {
+				/**
+				 * For the agents of a session that took it on. Refused unless `persons`, whose messages alone are in the run, may
+				 * all edit the project's bot. Answers whether the bot is paused now, by itself or by the settings.
+				 */
+				pauseBot: method(
+					obj({ project: WorkspaceId, paused: bool(), persons: arr(PersonId) }),
+					obj({ paused: bool() }),
+				),
+			},
+		})
+		.changeTick("work", {
+			gives: [
+				...["read", "changeMemory", "overview", "inspect", "openJob", "seeJobs", "closeOwnJob", "propose"],
+				...["askPerson", "lookAt", "aboutPerson", "rememberPerson", "pauseBot"],
+			] as const,
+		}),
 );
 
 /** The jobs of all projects that wait for the reader: waiting, failed, stopped or reported, where they are Editor. */

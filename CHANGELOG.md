@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.3.1]
+
+- A coordinator pauses and resumes a project's bot when a person who is Editor there asks it to.
+
 ## [0.3.0]
 
 - A button and a key on every page open the coordinator: what needs you, what runs, what was done today, and the talk with it.

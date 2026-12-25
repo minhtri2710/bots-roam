@@ -55,11 +55,12 @@ session is restored or moved back the role counts again, unless another session 
 
 **Coordinators** live outside projects, for example in Pi. A person with Editor there lets a session take one on. That
 session then gets the coordinator's character and memory, and has `list` (projects, bots, roles, coordinators), `inspect`
-(one project: its bot, memory, and last sessions with their state), `look_at` and the tools for jobs. What else it may do is
+(one project: its bot, memory, and last sessions with their state), `look_at`, `pause_bot` and the tools for jobs. What else it may do is
 under Safe.
 
 **Pause** a bot, or every bot at a place in the settings: its agents are told to start nothing for other sessions, Dream
-Mode, the archiving and the looks leave it alone, and no new job is opened. Jobs already running go on.
+Mode, the archiving and the looks leave it alone, and no new job is opened. Jobs already running go on. A coordinator pauses or
+resumes a project's bot when you tell it to (`pause_bot`): only in a run your own message started, and if you are Editor there.
 
 **The settings** are the thing "Bots" in Pi; what runs by itself, and the microphone, is off at first, but for the one retry of
 a job that failed, which is on. Changing them needs Admin. A project may have its own, which then apply there instead.
