@@ -65,7 +65,7 @@ import { inspect, overview } from "./src/overview.ts";
 import { standingNow } from "./src/place.ts";
 import { serveProjectBots } from "./src/projects.ts";
 import { attachRoles } from "./src/roles.ts";
-import { BotsStore, serveStore } from "./src/store.ts";
+import { BotsStore, EVERY, serveStore } from "./src/store.ts";
 import { plain, refused, shortId } from "./src/stored.ts";
 import { serveVoice } from "./voice/server.ts";
 
@@ -203,7 +203,7 @@ export default defineFacet((host, self) => {
 			const things = self.get(Things, {});
 			const stored = { who: BotWho.at(self, thing), kept: BotMemory.at(self, thing) };
 			const runtime = self.registry(ServerRuntime);
-			const roles = self.liveQuery(store.roles.ofBot, { bot: thing }, { first: 200 });
+			const roles = self.liveQuery(store.roles.ofBot, { bot: thing }, { first: EVERY });
 			const counts = async (session: SessionId, ctx: Call) => {
 				const { below, nested } = await standing(runtime.value.host, thing, session, ctx);
 				return below && !nested;
@@ -231,7 +231,7 @@ export default defineFacet((host, self) => {
 				removeRole: ({ session }, ctx) => {
 					if (caller.kind === "agent" && caller.session !== session)
 						throw refused(new Error("an agent changes the role of its own session only"));
-					return store.removeRole({ bot: thing, session }, ctx);
+					return store.removeRole({ bot: thing, session, by: byOf(caller) }, ctx);
 				},
 			};
 		},
@@ -262,7 +262,7 @@ export default defineFacet((host, self) => {
 					throw refused(new Error("only a session that took this coordinator on may do this"));
 				return caller.session;
 			};
-			const taken = self.liveQuery(store.sessions.ofCoordinator, { coordinator: thing }, { first: 200 });
+			const taken = self.liveQuery(store.sessions.ofCoordinator, { coordinator: thing }, { first: EVERY });
 			return {
 				...members,
 				...coordinatorMembers(self, { thing, caller, reader: () => reader() }),

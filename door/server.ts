@@ -23,11 +23,11 @@ import { JobStore } from "../jobs/store.ts";
 import { botsPlugin } from "../plugin.ts";
 import { peopleOnly } from "../src/people.ts";
 import { attachHeld, givenAt, type Server } from "../src/roles.ts";
+import { EVERY } from "../src/store.ts";
 import { Picked, type Talk, Talks, Today } from "./contract.ts";
 
 type Runtime = Watchable<{ readonly host: Server }>;
 const DAY_MS = 86_400_000;
-const RUNNING_SHOWN = 200;
 const DONE_SHOWN = 50;
 const AT_WORK: readonly Job["state"][] = ["opening", "running", "waiting"];
 
@@ -93,7 +93,7 @@ export function serveDoor(host: FacetHost<PiRoamPrincipal>): void {
 			const runtime = own.registry(ServerRuntime) as unknown as Runtime;
 			const server = () => runtime.value.host;
 			const { jobs } = own.get(JobStore, {});
-			const open = own.liveQuery(jobs.open, {}, { first: RUNNING_SHOWN });
+			const open = own.liveQuery(jobs.open, {}, { first: EVERY });
 			const since = (epochNow() - DAY_MS) as EpochMs;
 			const closed = own.liveQuery(jobs.closedSince, { since }, { first: DONE_SHOWN });
 			const working = own.derive([open], ([{ rows }]) =>

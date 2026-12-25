@@ -84,11 +84,11 @@ async function isFree(
 	api: HookApi,
 	context: Context,
 ): Promise<boolean> {
-	// The last one that brings or wraps a tool is the one whose code runs.
-	const from = (await api.agent(context)).extensions.findLast(
-		({ tools, wraps }) =>
-			tools?.some(({ name }) => name === tool) || wraps?.some((wrap) => wrap.kind === "tool" && wrap.tool === tool),
-	)?.name;
+	const { extensions } = await api.agent(context);
+	// A wrap runs in the tool's place, wherever its extension comes in the order.
+	if (extensions.some(({ wraps }) => wraps?.some((wrap) => wrap.kind === "tool" && wrap.tool === tool))) return false;
+	// The last one that brings a tool is the one whose code runs.
+	const from = extensions.findLast(({ tools }) => tools?.some(({ name }) => name === tool))?.name;
 	if (from === undefined || isPlugins(from)) return false;
 	return from === replyOf(api.conversationId) ? tool === "reply" : FREE.get(from)?.includes(tool) === true;
 }

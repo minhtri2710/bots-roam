@@ -280,28 +280,38 @@ export async function lastAnswer(session: SessionId, ctx: Call) {
 	return { outcome: "none", summary, evidence: "" } as const;
 }
 
+/** A request of the session that a person has to answer for it to go on, which its proposals are not; null for none. */
+export async function openRequest(session: SessionId, host: Server, ctx: Call): Promise<RequestId | null> {
+	const open = await host.root(
+		async (own) => {
+			const requests = await own.get(SessionRequests, { session });
+			return allOf(async ({ after }) => {
+				const { rows, next } = await requests.page({ closed: false, limit: PAGE, ...(after && { after }) }, own);
+				return next === undefined ? { items: rows } : { items: rows, next };
+			});
+		},
+		ctx,
+		// As the session's worker, whose requests alone these are.
+		{ principal: { kind: "worker", session } },
+	);
+	return open.find(({ type }) => type !== ProfileRequest.name)?.request ?? null;
+}
+
 /**
  * Whether the session waits for a person: it asked something that nobody answered. A run ends when it asks, and the
  * answer starts the next one, for which `answered` leaves a moment.
  */
 async function askedBy(session: SessionId, answeredAt: number, host: Server, ctx: Call) {
-	// As the session's worker, whose requests alone these are.
-	const principal = { kind: "worker", session } as const;
+	if ((await openRequest(session, host, ctx)) !== null) return "open";
 	return host.root(
 		async (own) => {
 			const requests = await own.get(SessionRequests, { session });
-			const open = await allOf(async ({ after }) => {
-				const { rows, next } = await requests.page({ closed: false, limit: PAGE, ...(after && { after }) }, own);
-				return next === undefined ? { items: rows } : { items: rows, next };
-			});
-			// Nobody has to answer its proposals for it to go on.
-			if (open.some(({ type }) => type !== ProfileRequest.name)) return "open";
 			const [last] = (await requests.page({ closed: true, limit: 1 }, own)).rows;
 			const { closedAt = 0 } = last ?? {};
 			return closedAt > answeredAt && Date.now() - closedAt < ANSWER_MS ? "answered" : "none";
 		},
 		ctx,
-		{ principal },
+		{ principal: { kind: "worker", session } },
 	);
 }
 
@@ -435,6 +445,9 @@ export async function followProposal({ thing, coordinator, name, rev, proposal }
 	const isIn = (profile: { rev: number; role: string; soul: string }) =>
 		profile.rev === rev + 1 && profile.role === role && profile.soul === soul;
 	const held = await heldBot(bot, ctx);
+	// Another text may have taken its place since the row was read.
+	const last = (await store.proposals.of.page({ thing }, 1, ctx)).items[0]?.proposal;
+	if (last?.id !== proposal.id || last.state !== "open") return;
 	if (held.profile.value.rev === rev)
 		await held.editProfile({ rev, role, soul }, ctx).catch((error: unknown) => {
 			if (!isChordError(error, "invalid")) throw error;

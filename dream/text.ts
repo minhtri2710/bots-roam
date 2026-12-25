@@ -133,19 +133,21 @@ export function editOf(answer: string, entries: readonly Entry[]): MemoryEdit {
 	return { add, update, remove, note: textOf(read.note).slice(0, 1_000) };
 }
 
-/** What of `edit` still fits `entries`, the memory now: not what changed since it was read, nor additions past the limit. */
+/** What of `edit` still fits `entries`, the memory now: not what changed since it was read, nor what grows it past the limit. */
 export function stillFits(edit: MemoryEdit, entries: readonly Entry[]): MemoryEdit {
 	const now = new Map(entries.map((entry) => [entry.id, entry]));
 	const same = ({ id, rev }: { id: string; rev: number }) => now.get(id)?.rev === rev;
-	const update = (edit.update ?? []).filter(same);
 	const remove = (edit.remove ?? []).filter(same);
-	for (const { id, text } of update) now.set(id, { ...now.get(id)!, text: text ?? now.get(id)!.text });
-	for (const { id } of remove) now.delete(id);
-	let size = [...now.values()].reduce((sum, { text }) => sum + text.length, 0);
-	const add = (edit.add ?? []).filter(({ text }) => {
-		if (size + text.length > MEMORY_MAX) return false;
-		size += text.length;
+	const removed = new Set(remove.map(({ id }) => id));
+	let size = entries.reduce((sum, { id, text }) => sum + (removed.has(id) ? 0 : text.length), 0);
+	const fits = (more: number) => {
+		if (more > 0 && size + more > MEMORY_MAX) return false;
+		size += more;
 		return true;
-	});
+	};
+	const update = (edit.update ?? [])
+		.filter(same)
+		.filter(({ id, text }) => text === undefined || fits(text.length - now.get(id)!.text.length));
+	const add = (edit.add ?? []).filter(({ text }) => fits(text.length));
 	return { ...edit, add, update, remove };
 }

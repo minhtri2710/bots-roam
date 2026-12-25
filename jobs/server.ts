@@ -1,5 +1,6 @@
 // The jobs and proposals of a bot on the server: its members for them, and the loop that takes each one on.
 import {
+	ArchivedPlace,
 	allow,
 	type Caller,
 	type Context,
@@ -44,6 +45,7 @@ import { botsPlugin } from "../plugin.ts";
 import { peopleOnly } from "../src/people.ts";
 import { standingNow } from "../src/place.ts";
 import { attachHeld, givenAt } from "../src/roles.ts";
+import { EVERY } from "../src/store.ts";
 import { titled } from "../src/words.ts";
 import { JobRun } from "./contract.ts";
 import {
@@ -58,6 +60,7 @@ import {
 	isUnanswered,
 	jobSettingsOf,
 	lastAnswer,
+	openRequest,
 } from "./follow.ts";
 import { allOf, type JobRow, JobStore, serveJobStore } from "./store.ts";
 
@@ -69,7 +72,6 @@ const LOOK_MS = 60_000;
 const PAGE = 100;
 /** Closed jobs a page gets. */
 const CLOSED_SHOWN = 20;
-const OPEN_SHOWN = 200;
 
 let bell = Promise.withResolvers<void>();
 const ring = () => {
@@ -78,6 +80,24 @@ const ring = () => {
 };
 
 const refused = (text: string) => invalid("args", `bots: ${text}`);
+
+/** Whether a person could open `workspace`, which is archived: an accepted job's session is, and gives nobody anything. */
+async function opensArchived(
+	host: Runtime["value"]["host"],
+	workspace: WorkspaceId,
+	caller: Caller,
+	live: Context,
+): Promise<boolean> {
+	if (caller.kind !== "person") return false;
+	const principal = { kind: "person", person: caller.person, name: "" } as const;
+	try {
+		await host.root((ctx) => ctx.get(ArchivedPlace, { workspace }), live, { principal });
+		return true;
+	} catch {
+		live.abortSignal?.throwIfAborted();
+		return false;
+	}
+}
 
 /** `rows` as `caller` may see them: none of a project they don't see, nothing said in a session they can't open. */
 export const attachJobs = (
@@ -95,7 +115,9 @@ export const attachJobs = (
 			if (mine && !canAct) continue;
 			const within = row.session === null ? undefined : (row.session as unknown as WorkspaceId);
 			const hidden =
-				within !== undefined && !Object.hasOwn((await givenAt(held, server, within, caller, live)) ?? {}, within);
+				within !== undefined &&
+				!Object.hasOwn((await givenAt(held, server, within, caller, live)) ?? {}, within) &&
+				!(row.state === "closed" && (await opensArchived(host(), within, caller, live)));
 			const { asker, session, tries: _t, retries: _e, todo: _d, mark: _m, rev: _r, tell: _n, ...more } = row;
 			const { retrying: _g, stoppedBy: _s, ...rest } = more;
 			const seesIt = async (place: WorkspaceId) =>
@@ -129,7 +151,7 @@ function followed(
 				of === "ofBot"
 					? self.liveQuery(store.jobs.ofBot, { bot: thing as BotId, closed }, { first })
 					: self.liveQuery(store.jobs.ofCoordinator, { coordinator: thing as CoordinatorId, closed }, { first });
-			const all = self.derive([page(false, OPEN_SHOWN), page(true, CLOSED_SHOWN)], ([open, closed]) => [
+			const all = self.derive([page(false, EVERY), page(true, CLOSED_SHOWN)], ([open, closed]) => [
 				...open.rows,
 				...closed.rows,
 			]);
@@ -390,6 +412,13 @@ export async function jobsGone(
 	await (await storeOf(ctx)).gone({ what }, ctx);
 }
 
+/** Whether a look finds nothing to do until somebody acts: also when telling or archiving has been kept up for a minute. */
+const isAtRest = ({ state, retrying, tell, todo, changedAt }: JobRow): boolean =>
+	!retrying &&
+	state !== "opening" &&
+	state !== "running" &&
+	((tell === 0 && todo === "none") || Date.now() - changedAt > LOOK_MS);
+
 const NEEDS: readonly JobRow["state"][] = ["waiting", "failed", "stopped", "reported"];
 
 export function serveJobs(host: FacetHost<PiRoamPrincipal>): void {
@@ -399,7 +428,7 @@ export function serveJobs(host: FacetHost<PiRoamPrincipal>): void {
 		(_params, principal, _admitted, own) => {
 			const caller = callerOfPrincipal(principal);
 			const runtime = own.registry(ServerRuntime) as unknown as Runtime;
-			const open = own.liveQuery(own.get(JobStore, {}).jobs.open, {}, { first: OPEN_SHOWN });
+			const open = own.liveQuery(own.get(JobStore, {}).jobs.open, {}, { first: EVERY });
 			const rows = own.derive([open], ([now]) => now.rows.filter(({ state }) => NEEDS.includes(state)));
 			return { jobs: own.follow(attachJobs(() => runtime.value.host, caller, rows, true)) };
 		},
@@ -469,9 +498,19 @@ export function serveJobs(host: FacetHost<PiRoamPrincipal>): void {
 						else busy = true;
 						return all || !waits;
 					};
-					for (const { id, state, request } of jobs)
-						if (await isDue(state === "asked" ? request : null))
-							await attempt(`following job ${id}`, (one) => followJob(id, runtime.value.host, one));
+					const isJobDue = async (job: JobRow) => {
+						if (job.state === "asked") return isDue(job.request);
+						if (job.state === "waiting") {
+							// A session that can't be read is looked at, which says why.
+							const request = await openRequest(job.session!, runtime.value.host, ctx).catch(() => null);
+							return isDue(request);
+						}
+						if (isAtRest(job)) return all;
+						return isDue(null);
+					};
+					for (const job of jobs)
+						if (await isJobDue(job))
+							await attempt(`following job ${job.id}`, (one) => followJob(job.id, runtime.value.host, one));
 					for (const row of proposals)
 						if (await isDue(row.proposal.request))
 							await attempt("following a proposal", async (one) => void (await followProposal(row, one)));

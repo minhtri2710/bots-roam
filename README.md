@@ -48,8 +48,8 @@ gives it as notes, below what a person says and what the code shows.
 **Standing roles**: Reviewer, Lander, Deployer, Design Reviewer, Critic, or your own. A role has an instruction for the
 project's other sessions ("message Reviewer before you land") and a prompt for the session itself. People
 set, write and edit roles. An agent can only take one of the five for its own session, unchanged
-(`beowulf__bots__bot__take_role`), and give its role up; it can't change a role a person set, or write an instruction that
-other sessions would follow. Names are unique in a project, and agents find the
+(`beowulf__bots__bot__take_role`), and give up one an agent took; it can't change or give up a role a person set, or write an
+instruction that other sessions would follow. Names are unique in a project, and agents find the
 session by it (`beowulf__bots__bot__roles`). A role counts while its session is in the project and not archived. When the
 session is restored or moved back the role counts again, unless another session took the name meanwhile.
 
@@ -82,10 +82,10 @@ and it has the full idle time again.
 
 A session that took a coordinator on, its subagents too, does by itself only what reads (files, docs, its earlier messages,
 places and things, what other sessions answered), what its coordinator's own tools do, and asking a person. `edit` and `write`
-are refused. Every other call, `bash`, a message to another session, a new subagent and any tool of another plugin among
-them, waits: a person sees the tool and everything it is called with, under the call and in the Inbox, and allows that one
-call or declines it. There is no "always". A call nobody answers doesn't run, and one too long to show whole
-(20,000 characters) is refused.
+are refused. Every other call, `bash`, a message to another session, a new subagent, any tool of another plugin and any that
+a plugin wraps among them, waits: a person sees the tool and everything it is called with, under the call and in the Inbox,
+and allows that one call or declines it. There is no "always". A call nobody answers doesn't run, and one too long to show
+whole (20,000 characters) is refused.
 
 To check evidence without `bash` its agent has `look_at`: a project's status, log, diff, a commit or file, pull requests,
 runs and checks, each a fixed command that only reads, run on the project's machine in its folder. `gh` has to be signed in
@@ -219,7 +219,7 @@ Only a session's main agent can send. The receiver may answer each message once;
   waits for an answer to its request is looked at when the answer comes, else once a minute.
 - A job is tried again only while it could be opened: not when its bot or coordinator is paused, or jobs are off in the project.
   A retry that fails at once shows up to 10 seconds later. Jobs that had ended before the update to 0.3.0 are left alone.
-- A page shows at most 200 open and 20 closed jobs.
+- A page shows all open and at most 20 closed jobs.
 - Coordinators can't give jobs to coordinators, a job's session opens none, and no job goes to a session that is there already.
 - The reason given for a proposal is shown to the project's people, also when its agent wrote it in a Private session.
 

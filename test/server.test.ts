@@ -7,6 +7,7 @@ import { fileURLToPath } from "node:url";
 import {
 	type Ctx,
 	BACKGROUND_CONTEXT as context,
+	type EpochMs,
 	type FolderPath,
 	idOf,
 	type PiRoamPrincipal,
@@ -33,6 +34,7 @@ import {
 import { AboutMe } from "../about/contract.ts";
 import { type BotId, BotKind, CoordinatorKind, FIRST_SETTINGS, JobsForMe, SettingsKind } from "../contract.ts";
 import { Talks, Today } from "../door/contract.ts";
+import { BotsStore } from "../src/store.ts";
 import { Voice } from "../voice/contract.ts";
 
 type Call = Ctx<PiRoamPrincipal>;
@@ -224,6 +226,28 @@ it("tells a person of a role only when they see its session", async () => {
 	await share(false);
 });
 
+it("counts a role however many archived sessions kept theirs", async () => {
+	const bot = await asOwner(async (ctx) => idOf(BotKind, (await rowsOf(ctx))[0]!)!);
+	const by = { kind: "person", person: owner.person } as const;
+	const role = (name: string) => ({ ...ROLE, name, rev: 0, by, at: 1 as EpochMs });
+	await t.host.root(async (ctx) => {
+		const store = await ctx.get(BotsStore, {});
+		for (let at = 0; at < 210; at++) {
+			const one = { ...role(`Old ${at}`), session: `0000-${String(at).padStart(3, "0")}` as SessionId };
+			await store.setRole({ bot, role: one, away: [] }, ctx);
+		}
+	}, context);
+	await asOwner(async (ctx) => {
+		const edit = withTicks(await botOf(ctx), "edit")!;
+		await edit.setRole({ session: other, ...ROLE, name: "Late" }, ctx);
+		await until(edit.roles, (now) => now.some(({ name }) => name === "Late"), within("the role", ctx));
+		// The name of one that is away is free, the last one's too.
+		const { rev } = edit.roles.value.find(({ name }) => name === "Late")!;
+		await edit.setRole({ session: other, rev, ...ROLE, name: "Old 209" }, ctx);
+		await edit.removeRole({ session: other }, ctx);
+	});
+});
+
 it("forgets the role of a session that is removed", () =>
 	asOwner(async (ctx) => {
 		const edit = withTicks(await botOf(ctx), "edit")!;
@@ -295,6 +319,23 @@ it("changes only the settings' fields it is given", async () => {
 		assert.deepEqual(edit.settings.value, { ...changed, dream: { ...changed.dream, model: null } });
 		await edit.set(FIRST_SETTINGS, ctx);
 	});
+});
+
+it("makes the bots of new projects also after one that somebody gave a bot first", async () => {
+	const by = { kind: "person", person: owner.person } as const;
+	await t.host.root(async (ctx) => {
+		const things = await ctx.get(Things, {});
+		const machine = await until((await ctx.get(OneThing, { kind: ThisDevice.name })).thing, (id) => id !== "", ctx);
+		const input = { machine, folder: join(t.home, "app") as FolderPath } as never;
+		const made = async (name: string) =>
+			(await makeWorkspace(things, Project, { workspace: pi, name, input, by }, ctx)).workspace;
+		const first = await made("Given");
+		await makeThing(things, BotKind, { workspace: first, name: "Own", input: {}, by }, ctx);
+		for (const workspace of [first, await made("After")]) {
+			const { list } = await ctx.get(ThingsList, { workspace, kind: BotKind.name, from: "" });
+			await until(list, ({ rows }) => rows.length === 1, within("the bot", ctx));
+		}
+	}, context);
 });
 
 it("doesn't make a bot again that a person deleted", async () => {
