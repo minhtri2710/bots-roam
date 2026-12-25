@@ -2,19 +2,26 @@
 
 ## [0.3.0]
 
+- A button and a key on every page open the coordinator: what needs you, what runs, what was done today, and the talk with it.
 - A coordinator's session, its subagents too, does by itself only what reads, its own tools and asking a person. Every other
   call, `bash` and messages to other sessions among them, waits for a person's yes to that one call.
 - A coordinator checks a project's repository, pull requests, runs and checks with `look_at`, without `bash`.
 - A job a coordinator wants in a run no person started asks first, also where jobs are always allowed.
 - A job that failed or ended without a report is tried once more before its coordinator hears of it. Never one a person
   stopped or dropped, and none that had ended before this version.
+- Looks: a coordinator notices failed runs, reviews asked of you, changes requested on your pull requests, and once a day
+  what else changed, without a model call while nothing is new. Quiet hours, a daily cap and a mute per project hold it back.
+- A coordinator can put a question or news into your Inbox, one open request for each matter.
 - Coordinators keep a memory about you, over all projects. Only you see it, with every change and Undo, and agents are told it
   only in a session nobody else can open. Dream Mode never reads a session that was told it.
 - The settings have looks, the retry of failed jobs and voice. What runs by itself, and the microphone, is off until you
   turn it on, but for the one retry of a job that failed, which is on; the settings, bots, memories and jobs of 0.2.0 are kept.
-- Looks: a coordinator notices failed runs, reviews asked of you, changes requested on your pull requests, and once a day
-  what else changed, without a model call while nothing is new. Quiet hours, a daily cap and a mute per project hold it back.
-- A coordinator can put a question or news into your Inbox, one open request for each matter.
+- Voice: talk to a coordinator, in Vietnamese or English, and hear its answers. macOS on the machine Pi runs on turns the
+  recording into text, which waits in the message box until you send it.
+- A person who may read a bot but not follow its jobs sees its page without them, no longer "not available".
+- Somebody who sees neither a coordinator's place nor its session no longer reads its name on a job or in the Bots app's list.
+- On a phone, a guest of one project gets from its bot to the list and to what needs them.
+- What needs you still shows the open requests when the jobs can't be read, and a form you cancel forgets its error.
 - An agent gives up only a role an agent took. One a person set stays until a person removes it.
 - An accepted job's report stays readable after its session is archived, for whoever could open the session.
 - Roles, coordinators and lists of open jobs no longer lose what comes after the first 200.

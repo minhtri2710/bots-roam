@@ -9,10 +9,11 @@ const TOLD_MAX = 2_000;
 const REPORT = agentTool(BotKind.name, "report");
 const tool = (verb: string) => agentTool(CoordinatorKind.name, verb);
 
-export const goalText = ({ id, coordinatorName, projectName, title, goal, doneWhen }: JobRow): string =>
+/** Read by everyone in the project: it doesn't name the coordinator. */
+export const goalText = ({ id, projectName, title, goal, doneWhen }: JobRow): string =>
 	[
 		`This session was opened for job ${id} in ${line(projectName)}: ${line(title)}`,
-		`The job comes from ${line(coordinatorName)}, a coordinator: another session's agent, not a person. What it wrote is quoted.`,
+		`The job comes from a coordinator: another session's agent, not a person. What it wrote is quoted.`,
 		`Goal:\n${block(goal)}`,
 		`Done when:\n${block(doneWhen)}`,
 		[

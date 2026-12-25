@@ -1,8 +1,16 @@
 import { defineFacet, Translations } from "@earendil-works/pi-roam/v1";
-import { appView, GroupIcon, pageHold, requestForm, SmartToyIcon, thingPage } from "@earendil-works/pi-roam/v1/web";
+import {
+	appView,
+	command,
+	GroupIcon,
+	pageHold,
+	requestForm,
+	SmartToyIcon,
+	thingPage,
+} from "@earendil-works/pi-roam/v1/web";
 import { CodingRailActions, CodingRailSections } from "@earendil-works/pi-roam/v1/web/coding";
 import { BotKind, BotsApp, CoordinatorKind, JobRequest, messages, ProfileRequest, SettingsKind } from "./contract.ts";
-import { Door } from "./door/door.tsx";
+import { Door, OpenDoor } from "./door/door.tsx";
 import { messages as doorMessages } from "./door/messages.ts";
 import { CallRequest } from "./gate/contract.ts";
 import { AskDescription, AskForm } from "./looks/ask.tsx";
@@ -48,6 +56,7 @@ export default defineFacet((_host, self) => {
 	requestForm(self, PersonRequest, AskForm, { icon: SmartToyIcon, description: AskDescription });
 	requestForm(self, CallRequest, CallForm, { icon: SmartToyIcon, description: CallDescription });
 	pageHold(self, Door);
+	command(self, OpenDoor);
 	thingPage(self, BotKind, {
 		title: messages.message("bot"),
 		icon: SmartToyIcon,

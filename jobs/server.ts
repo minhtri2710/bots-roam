@@ -20,6 +20,7 @@ import {
 	type Static,
 	sleep,
 	type ThingId,
+	ThingPlace,
 	uuidv7,
 	type Watchable,
 	Workspace,
@@ -119,9 +120,18 @@ export const attachJobs = (
 				!(row.state === "closed" && (await opensArchived(host(), within, caller, live)));
 			const { asker, session, tries: _t, retries: _e, todo: _d, mark: _m, rev: _r, tell: _n, ...more } = row;
 			const { retrying: _g, stoppedBy: _s, ...rest } = more;
+			const seesIt = async (place: WorkspaceId) =>
+				Object.hasOwn((await givenAt(held, server, place, caller, live)) ?? {}, place);
+			const home = await held.read(`home:${row.coordinator}`, () => {
+				const ref = server.hold(ThingPlace, { thing: row.coordinator }, live);
+				return { ref, member: () => ref.workspace };
+			});
+			// Pi gives what stands above a project to who is in the project alone; a coordinator's name isn't for them.
+			const named = (home !== undefined && (await seesIt(home))) || (await seesIt(asker as unknown as WorkspaceId));
 			seen.push({
 				...rest,
 				...{ asker, session, canAct, hidden },
+				...(named ? {} : { coordinatorName: "" }),
 				...(hidden ? { report: null, detail: "" } : {}),
 			});
 		}

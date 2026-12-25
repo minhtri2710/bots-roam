@@ -1,0 +1,540 @@
+// The door in a real browser on a real server. Runs with PI_ROAM_BROWSER_TESTS=1 and CHROMIUM_BIN; screenshots go to
+// PI_ROAM_SHOTS. With the server register, as the page test kit takes the place of the WebSocket events it needs:
+// node --import @earendil-works/pi-roam/v1/testing/register --test door/test/browser.test.ts
+// The case with a microphone needs macOS, CHROMIUM=<chromium> and CHROMIUM_BIN=voice/test/chromium.sh.
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { existsSync } from "node:fs";
+import { chmod, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { after, before, it } from "node:test";
+import { setTimeout as sleep } from "node:timers/promises";
+import { fileURLToPath } from "node:url";
+import {
+	type Ctx,
+	BACKGROUND_CONTEXT as context,
+	type EpochMs,
+	type FolderPath,
+	idOf,
+	type PiRoamPrincipal,
+	sessionOf,
+	ThingsList,
+	until,
+	withTicks,
+} from "@earendil-works/pi-roam/v1";
+import { Project } from "@earendil-works/pi-roam/v1/coding";
+import { ThisDevice } from "@earendil-works/pi-roam/v1/environments";
+import { makeThing, makeWorkspace, OneThing, Things } from "@earendil-works/pi-roam/v1/server";
+import { AgentConversation, SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
+import {
+	callAnswer,
+	DESKTOP,
+	ids,
+	openPage,
+	owner,
+	PHONE,
+	TEST_MODEL_PROVIDER,
+	testModelProvider,
+} from "@earendil-works/pi-roam/v1/testing";
+import { BotKind, CoordinatorKind, SettingsKind } from "../../contract.ts";
+import { rowNow } from "../../dream/places.ts";
+import { JobStore, type Step } from "../../jobs/store.ts";
+import { look } from "../../looks/look.ts";
+
+const ROOT = fileURLToPath(new URL("../../", import.meta.url));
+const SHOTS = process.env.PI_ROAM_SHOTS ?? "/tmp/pi-roam-shots/";
+const skip =
+	process.env.PI_ROAM_BROWSER_TESTS === "1" && process.env.CHROMIUM_BIN !== undefined
+		? false
+		: "needs PI_ROAM_BROWSER_TESTS=1 and CHROMIUM_BIN";
+const SHEET = "[data-door-sheet]";
+const FIELD = `${SHEET} [data-composer-field] [contenteditable=true], ${SHEET} [data-composer-field] textarea`;
+
+const VIEWPORTS = [
+	["1280", { ...DESKTOP, width: 1280 }],
+	["390", { ...PHONE, width: 390 }],
+] as const;
+
+/** A page with a coordinator, its session on a model that answers `script` in turn, and a job of each state. */
+async function world(script: string[]) {
+	const p = await openPage({ plugins: [ROOT, TEST_MODEL_PROVIDER], as: owner, viewport: VIEWPORTS[0][1] }, context);
+	const asServer = <A>(act: (ctx: Ctx<PiRoamPrincipal>) => Promise<A>) => p.server.host.root(act, context);
+	try {
+		const by = { kind: "person", person: p.as.person } as const;
+		const folder = join(p.server.home, "shop");
+		await mkdir(folder);
+		const pi = await asServer(async (ctx) => (await ctx.get(Things, {})).pi({}, ctx));
+		const provider = await testModelProvider(p.server, { workspace: pi, by: p.as, script }, context);
+		const { session, project } = await asServer(async (ctx) => {
+			const things = await ctx.get(Things, {});
+			const machine = await until(
+				(await ctx.get(OneThing, { kind: ThisDevice.name })).thing,
+				(id) => id !== "",
+				ctx,
+			);
+			const of = { machine, folder: folder as FolderPath } as never;
+			const project = (await makeWorkspace(things, Project, { workspace: pi, name: "Shop", input: of, by }, ctx))
+				.workspace;
+			const bots = await ctx.get(ThingsList, { workspace: project, kind: BotKind.name, from: "" });
+			const [row] = (await until(bots.list, (now) => now.rows.length > 0, ctx)).rows;
+			const goat = { workspace: pi, name: "Goat", input: {}, by };
+			const coordinator = (await makeThing(things, CoordinatorKind, goat, ctx)).thing;
+			const input = { model: { provider, model: ids.model("faux-1"), thinking: "off" } } as const;
+			const at = { workspace: pi, name: "Goat's", input, by };
+			const session = sessionOf((await makeWorkspace(things, SessionWorkspace, at, ctx)).workspace);
+			const held = await ctx.get(CoordinatorKind.contract, { workspace: pi, thing: coordinator });
+			await withTicks(held, "edit")!.takeOn({ session }, ctx);
+			const store = await ctx.get(JobStore, {});
+			const add = async (title: string, to: Step) => {
+				const job = {
+					...{ bot: idOf(BotKind, row!)!, coordinator, coordinatorName: "Goat", project, projectName: "Shop" },
+					...{ asker: session, title, goal: "Make the cart right.", doneWhen: "The cart tests pass." },
+				};
+				const { id } = await store.ask({ job, state: "opening", max: 9 }, ctx);
+				await store.step({ id, from: ["opening"], to }, ctx);
+			};
+			await add("Speed up the cart", { state: "failed", why: "run-failed", detail: "The model did not answer." });
+			await add("Fix the total", { state: "running", openedAt: Date.now() as EpochMs });
+			await add("Update the prices", { state: "closed", closed: { outcome: "accepted", by, note: "" } });
+			return { session, project };
+		});
+		const { browser: b } = p;
+		const key = () =>
+			b.call("Input.dispatchKeyEvent", {
+				...{ type: "keyDown", key: "J", code: "KeyJ", windowsVirtualKeyCode: 74 },
+				modifiers: process.platform === "darwin" ? 12 : 10,
+			});
+		const shown = async () => {
+			await b.wait(`document.querySelector(${JSON.stringify(FIELD)}) !== null`);
+			await b.wait(`document.querySelector("${SHEET}").textContent.includes("Update the prices")`);
+			await b.settled("[data-sheet-frame]");
+		};
+		const closed = () => b.wait(`document.querySelector("${SHEET}") === null`);
+		const shot = (name: string) => b.screenshot(join(SHOTS, `door-${name}.png`));
+
+		/** The stored message holding `text`; none before it was sent. */
+		const sent = (text: string) =>
+			asServer(async (ctx) => {
+				const conversation = (await rowNow(session, ctx))!.summary!.main;
+				const held = withTicks(await ctx.get(AgentConversation, { session, conversation }), "read")!;
+				const { items } = await held.entries({ order: "ascending", limit: 100 } as never, ctx);
+				return items.map((item) => JSON.stringify(item)).filter((item) => item.toLowerCase().includes(text));
+			});
+		const fits = async () => {
+			assert.ok(await b.evaluate("document.documentElement.scrollWidth <= innerWidth"));
+			assert.ok(
+				await b.evaluate(
+					`(() => { const e = document.querySelector("${SHEET}"); return e.scrollWidth <= e.clientWidth; })()`,
+				),
+			);
+		};
+		return { p, b, asServer, pi, project, key, shown, closed, shot, sent, fits };
+	} catch (error) {
+		await p.close(context);
+		throw error;
+	}
+}
+
+it("opens from two pages by button and key, and sends what the person writes", { skip, timeout: 110_000 }, async () => {
+	const { p, b, pi, project, key, shown, closed, shot, sent, fits } = await world([
+		"Good morning. The cart is being fixed.",
+	]);
+	try {
+		await p.open("/");
+		await b.click("[data-door]");
+		await shown();
+		const names = await b.evaluate<string[]>(
+			`[...document.querySelectorAll("${SHEET} section[aria-label]")].map((e) => e.getAttribute("aria-label"))`,
+		);
+		for (const name of ["Needs you", "Running", "Done today", "Conversation with Goat"])
+			assert.ok(names.includes(name));
+		const sectionText = (name: string) => b.text(`${SHEET} section[aria-label="${name}"]`);
+		assert.match(await sectionText("Needs you"), /Speed up the cart/);
+		assert.match(await sectionText("Running"), /Fix the total/);
+		assert.match(await sectionText("Done today"), /Update the prices/);
+		await b.type(FIELD, "How is the cart?");
+		await b.enter();
+		await b.wait(`document.querySelector("${SHEET}").textContent.includes("The cart is being fixed.")`);
+		const [said] = await sent("how is the cart?");
+		assert.ok(said?.includes(p.as.person), said);
+		await b.escape();
+		await closed();
+		assert.equal(await b.evaluate("document.activeElement?.hasAttribute('data-door')"), true);
+
+		const pages = { home: "/", project: `/w/${pi}/${project}` };
+		for (const [size, viewport] of VIEWPORTS)
+			for (const scheme of ["light", "dark"] as const) {
+				await b.size(viewport);
+				await b.colorScheme(scheme);
+				for (const [name, path] of Object.entries(pages)) {
+					await p.open(path);
+					await b.wait("document.querySelector('[data-door-badge]') !== null");
+					await shot(`${name}-${size}-${scheme}-closed`);
+					await b.click("[data-door]");
+					await shown();
+					await shot(`${name}-${size}-${scheme}`);
+					await fits();
+					await b.escape();
+					await closed();
+					await key();
+					await shown();
+					await key();
+					await closed();
+				}
+			}
+		await b.click("[data-door]");
+		await shown();
+		await b.click(`${SHEET} section[aria-label="Running"] a`);
+		await closed();
+		assert.deepEqual(b.errors, []);
+	} finally {
+		await p.close(context);
+	}
+});
+
+const speechSkip =
+	skip ||
+	(process.platform === "darwin" &&
+	process.env.CHROMIUM &&
+	process.env.CHROMIUM_BIN?.endsWith("voice/test/chromium.sh")
+		? false
+		: "needs macOS and voice/test/chromium.sh as CHROMIUM_BIN");
+const ANSWER =
+	"The build of the shop is green. Two jobs are done and one is still running. Nothing else needs you today.";
+
+// Chromium starts once for the file, and reads what its microphone says then.
+let folder: string | undefined;
+before(async () => {
+	if (speechSkip) return;
+	folder = await mkdtemp(join(tmpdir(), "bots-door-"));
+	process.env.SAID = join(folder, "said.wav");
+	const say = ["-v", "Samantha", "-o", process.env.SAID, "--data-format=LEI16@48000", "--"];
+	execFileSync("/usr/bin/say", [...say, "Please check the build of the shop."]);
+});
+after(async () => {
+	if (folder !== undefined) await rm(folder, { recursive: true });
+});
+
+it(
+	"writes what is said into the draft, unsent, and reads the answer aloud until Stop",
+	{
+		skip: speechSkip,
+		timeout: 110_000,
+	},
+	async () => {
+		const { p, b, asServer, pi, shown, closed, shot, sent, fits } = await world(VIEWPORTS.map(() => ANSWER));
+		try {
+			const thing = await asServer(async (ctx) =>
+				until((await ctx.get(OneThing, { kind: SettingsKind.name })).thing, (id) => id !== "", ctx),
+			);
+			await (await p.server.client(p.as, context)).root(async (ctx) => {
+				const held = await ctx.get(SettingsKind.contract, { workspace: pi, thing: thing as never });
+				await withTicks(held, "edit")!.set({ voice: { listen: true, speak: true, language: "en" } }, ctx);
+			}, context);
+			// What plays, as the page's own player tells it.
+			await b.call("Page.addScriptToEvaluateOnNewDocument", {
+				source: `const play = HTMLMediaElement.prototype.play;
+				HTMLMediaElement.prototype.play = function () { globalThis.player = this; return play.call(this); };`,
+			});
+			const field = `document.querySelector(${JSON.stringify(FIELD)})`;
+			const draft = `(${field}.value ?? ${field}.innerText).trim()`;
+			const phase = (name: string) =>
+				b.wait(`document.querySelector("${SHEET} [data-talk]")?.dataset.talk === "${name}"`);
+			const recorded = () => b.wait(`/0:03/.test(document.querySelector("${SHEET} [role=timer]")?.textContent)`);
+			const TALK = `${SHEET} [data-talk]`;
+			const SAID = "check the build of the shop";
+			for (const [at, [size, viewport]] of VIEWPORTS.entries()) {
+				const phone = size === "390";
+				await b.size(viewport);
+				await p.open("/");
+				await b.click("[data-door]");
+				await shown();
+				await b.wait(`document.querySelector("${SHEET} [data-voice]") !== null`);
+				assert.equal(await b.evaluate(`document.querySelector("${SHEET} [data-voice]").dataset.voice`), "ready");
+				await fits();
+				await shot(`voice-${size}-ready`);
+				if (phone) {
+					await b.click(TALK);
+					await recorded();
+					await shot(`voice-${size}-recording`);
+					await fits();
+					await b.click(TALK);
+				} else {
+					const { x, y, width, height } = await b.box(TALK);
+					const mouse = (type: string) =>
+						b.call("Input.dispatchMouseEvent", {
+							...{ type, x: x + width / 2, y: y + height / 2 },
+							...{ button: "left", buttons: 1, clickCount: 1 },
+						});
+					await mouse("mousePressed");
+					await recorded();
+					await shot(`voice-${size}-recording`);
+					await mouse("mouseReleased");
+				}
+				await b.wait(`${draft} !== ""`);
+				await phase("idle");
+				assert.ok((await b.evaluate<string>(draft)).toLowerCase().includes(SAID));
+				await shot(`voice-${size}-draft`);
+				assert.equal((await sent(SAID)).length, at, "the draft was not sent");
+				if (phone) await b.click(`${SHEET} [data-composer-send]`);
+				else {
+					await b.evaluate(`${field}.focus()`);
+					await b.enter();
+				}
+				await b.wait(`document.querySelector("${SHEET} [data-speaking=playing]") !== null`);
+				const mine = await sent(SAID);
+				assert.equal(mine.length, at + 1);
+				assert.ok(mine.at(-1)!.includes(p.as.person), mine.at(-1));
+				assert.equal(await b.evaluate(draft), "");
+				await b.wait("player.currentTime > 0.3");
+				await shot(`voice-${size}-speaking`);
+				if (phone) {
+					const { y } = await b.box(`${SHEET} [data-voice]`);
+					const { y: top } = await b.box(`${SHEET} section[aria-label^="Conversation"]`);
+					assert.ok(y - top >= viewport.height / 2, `the conversation has ${y - top} of ${viewport.height} px`);
+				}
+				await fits();
+				await b.evaluate("globalThis.spoken = player, 0");
+				await b.click(`${SHEET} [data-speaking] button`);
+				await b.wait(`document.querySelector("${SHEET} [data-speaking]") === null`);
+				const { paused, now, whole } = await b.evaluate<{ paused: boolean; now: number; whole: number }>(
+					"({ paused: spoken.paused, now: spoken.currentTime, whole: spoken.duration })",
+				);
+				assert.ok(paused && now < whole - 0.5, `stopped at ${now} of ${whole} s`);
+				await shot(`voice-${size}-stopped`);
+				await b.escape();
+				await closed();
+			}
+			assert.deepEqual(b.errors, []);
+		} finally {
+			await p.close(context);
+		}
+	},
+);
+
+/** Answers the looks as gh does, from says.json: a repository's runs, or why it fails. */
+const GH = `#!${process.execPath}
+const { readFileSync } = require("node:fs");
+const args = process.argv.slice(2);
+const said = JSON.parse(readFileSync(require("node:path").join(__dirname, "says.json"), "utf8"));
+const repo = args.map((one) => said[one.replace(/^--repo=/, "").replace("github.com/", "")]).find(Boolean);
+if (typeof repo === "string") { process.stderr.write(repo + "\\n"); process.exit(1); }
+process.stdout.write(JSON.stringify(args[0] === "repo" ? { defaultBranchRef: { name: "main" } } : args[0] === "run" ? repo : []));
+`;
+const RUN = "https://github.com/acme/shop/actions/runs/2";
+const run = (id: number, conclusion: string) => ({
+	...{ databaseId: id, attempt: 1, workflowName: "CI", displayTitle: `Commit ${id}`, headBranch: "main" },
+	...{ headSha: `sha${id}`, status: "completed", conclusion, event: "push" },
+});
+const LOOK_MS = 31 * 60_000;
+async function eventually<A>(read: () => Promise<A>, done: (now: A) => boolean): Promise<void> {
+	for (let tries = 0; tries < 200; tries++) {
+		if (done(await read())) return;
+		await sleep(50);
+	}
+	assert.fail(`still ${JSON.stringify(await read())}`);
+}
+
+for (const [size, viewport] of VIEWPORTS)
+	it(
+		`shows real looks, what is known, a question and held calls at ${size} px`,
+		{ skip, timeout: 110_000 },
+		async () => {
+			const bin = await mkdtemp(join(tmpdir(), "bots-gh-"));
+			const path = process.env.PATH;
+			const says = (runs: object[]) =>
+				writeFile(
+					join(bin, "says.json"),
+					JSON.stringify({ "acme/shop": runs, "acme/docs": "HTTP 401: Bad credentials" }),
+				);
+			await writeFile(join(bin, "gh"), GH);
+			await chmod(join(bin, "gh"), 0o755);
+			await says([run(1, "success")]);
+			process.env.PATH = `${bin}:${path}`;
+			const question = "CI failed on main. Shall I have it fixed?";
+			const ask = { matter: RUN, what: question, why: "The release waits.", choices: ["Yes, fix it", "Leave it"] };
+			const touch = (name: string) => callAnswer("bash", { command: `touch ${join(bin, name)}` });
+			const { p, b, asServer, pi, shown, closed, shot, sent, fits } = await world([
+				callAnswer("codemode", {
+					code: `return await tools.beowulf__bots__coordinator__ask_person(${JSON.stringify(ask)})`,
+				}),
+				"I asked you in the Inbox.",
+				"Understood, I leave it.",
+				touch("first"),
+				"The first call ran.",
+				touch("second"),
+				"The second call ran.",
+			]);
+			try {
+				const shop = join(p.server.home, "shop");
+				const docs = join(p.server.home, "docs");
+				await mkdir(docs);
+				for (const folder of [shop, docs]) {
+					const git = (...args: string[]) => execFileSync("git", args, { cwd: folder, stdio: "pipe" });
+					git("init", "-q", "-b", "main");
+					git("remote", "add", "origin", `git@github.com:acme/${folder === shop ? "shop" : "docs"}.git`);
+				}
+				await asServer(async (ctx) => {
+					const machine = (await ctx.get(OneThing, { kind: ThisDevice.name })).thing.value;
+					const by = { kind: "person", person: p.as.person } as const;
+					const args = { workspace: pi, name: "Docs", input: { machine, folder: docs } as never, by };
+					await makeWorkspace(await ctx.get(Things, {}), Project, args, ctx);
+				});
+				const thing = await asServer(async (ctx) =>
+					until((await ctx.get(OneThing, { kind: SettingsKind.name })).thing, (id) => id !== "", ctx),
+				);
+				await (await p.server.client(p.as, context)).root(async (ctx) => {
+					const held = await ctx.get(SettingsKind.contract, { workspace: pi, thing: thing as never });
+					await withTicks(held, "edit")!.set({ looks: { on: true, quietFrom: 0, quietTo: 0 } }, ctx);
+				}, context);
+				let now = Date.now();
+				const looks = () => {
+					now += LOOK_MS;
+					return asServer((ctx) => look(now, ctx));
+				};
+				await looks();
+
+				await b.size(viewport);
+				const part = (name: string) => `${SHEET} section[aria-label="${name}"]`;
+				const has = (selector: string, text: string) =>
+					b.wait(
+						`document.querySelector(${JSON.stringify(selector)})?.textContent.includes(${JSON.stringify(text)})`,
+					);
+				/** Clicks what a person would: the last shown button or link in `within` with these words. */
+				const press = async (within: string, words: string) => {
+					const all = `[...document.querySelectorAll(${JSON.stringify(`${within} button, ${within} a`)})]`;
+					const one = `${all}.filter((e) => e.checkVisibility() && !e.disabled && [e.textContent.trim(), e.getAttribute("aria-label")].includes(${JSON.stringify(words)})).at(-1)`;
+					await b.wait(`${one} !== undefined`);
+					await b.evaluate(
+						`(() => { document.querySelector("[data-press]")?.removeAttribute("data-press"); const e = ${one}; e.dataset.press = ""; e.scrollIntoView({ block: "center" }); })()`,
+					);
+					await b.click("[data-press]");
+				};
+				/** No sheet moves, also one on top of another. */
+				const still = () =>
+					b.wait(
+						`[...document.querySelectorAll("[data-sheet-frame]")].every((e) => e.getAnimations().length === 0 && getComputedStyle(e).opacity === "1")`,
+					);
+				const open = async () => {
+					await p.open("/");
+					await b.click("[data-door]");
+					await shown();
+				};
+				const picture = async (name: string) => {
+					await still();
+					await shot(`all-${size}-${name}`);
+				};
+
+				await open();
+				/** What an opened part holds shows without scrolling. */
+				const opens = async (section: string, words: string) => {
+					await press(section, words);
+					await b.wait(
+						`(() => { const e = document.querySelector('${section}'); const top = e.children[1]?.getBoundingClientRect().top; const next = e.nextElementSibling?.getBoundingClientRect(); const own = e.getBoundingClientRect(); return top + 60 < e.parentElement.getBoundingClientRect().bottom && (next === undefined || next.left >= own.right || next.top >= own.bottom); })()`,
+					);
+				};
+				const LOOKS = part("Looks at projects");
+				await has(LOOKS, "1 look failed");
+				await opens(LOOKS, "Looks at projects");
+				for (const text of ["Next look: ", "Last look: ", "The last look failed: ", "HTTP 401: Bad credentials"])
+					await has(LOOKS, text);
+				await picture("looks");
+				await press(LOOKS, "Mute Shop");
+				await has(LOOKS, "Muted: changes here don't wake it");
+				await picture("muted");
+				await fits();
+				await press(LOOKS, "Unmute Shop");
+				await b.wait(`document.querySelector('${LOOKS} [aria-label="Mute Shop"]') !== null`);
+				await press(LOOKS, "Looks at projects");
+
+				const ABOUT = part("What it knows about you");
+				const FORM = "[data-sheet-frame] form";
+				const write = async (from: string, text: string) => {
+					await press(ABOUT, from);
+					await b.wait(`document.querySelector("${FORM} textarea") !== null`);
+					await still();
+					await b.evaluate(`document.querySelector("${FORM} textarea").select()`);
+					await b.call("Input.insertText", { text });
+					await press(FORM, "Save");
+					await has(`${ABOUT} [data-bot-entry]`, text);
+				};
+				await opens(ABOUT, "What it knows about you");
+				await write("Add an entry", "Likes short answers.");
+				await write("Edit entry", "Likes long answers.");
+				await press(ABOUT, "Changes");
+				await has(ABOUT, "Removed: Likes short answers.");
+				await picture("about-changed");
+				await fits();
+				await b.evaluate(
+					`[...document.querySelectorAll('${ABOUT} [data-bot-changes] button')].find((e) => e.textContent === "Undo").setAttribute("data-undo", ""), 0`,
+				);
+				await b.click("[data-undo]");
+				await has(`${ABOUT} [data-bot-entry]`, "Likes short answers.");
+				await has(ABOUT, "Undone");
+				await picture("about-undone");
+				await press(ABOUT, "What it knows about you");
+
+				await says([run(2, "failure"), run(1, "success")]);
+				await looks();
+				const NEEDS = part("Needs you");
+				await has(NEEDS, question);
+				await has(SHEET, "I asked you in the Inbox.");
+				assert.equal((await sent("no person sent this message")).length, 1);
+				await b.evaluate(`document.querySelector('${NEEDS}').scrollIntoView(), 0`);
+				await picture("question");
+				await fits();
+				await press(NEEDS, `Goat: ${question}`);
+				await closed();
+				await has("body", "Leave it");
+				await press("body", "Leave it");
+				await eventually(
+					() => sent("understood, i leave it."),
+					(all) => all.length === 1,
+				);
+				await picture("question-answered");
+
+				await open();
+				/** On a phone Enter is a new line. */
+				const send = async (text: string) => {
+					await b.type(FIELD, text);
+					await press(SHEET, "Send");
+				};
+				await send("Check the build.");
+				await has(NEEDS, "bash");
+				assert.ok(!existsSync(join(bin, "first")));
+				await picture("held");
+				await fits();
+				await press(`${SHEET}`, "Look at it");
+				await still();
+				await picture("held-whole");
+				await press("[data-sheet-frame]", "Allow this call");
+				await has(SHEET, "The first call ran.");
+				assert.ok(existsSync(join(bin, "first")));
+
+				await send("Once more.");
+				await has(NEEDS, "bash");
+				assert.ok(!existsSync(join(bin, "second")));
+				await b.click(`${NEEDS} a`);
+				await closed();
+				await has("body", "Look at it");
+				await picture("held-link");
+				await press("body", "Look at it");
+				await press("[data-sheet-frame]", "Allow this call");
+				await eventually(
+					() => sent("the second call ran."),
+					(all) => all.length === 1,
+				);
+				assert.ok(existsSync(join(bin, "second")));
+				await picture("held-answered");
+				assert.deepEqual(b.errors, []);
+			} catch (error) {
+				await shot(`all-${size}-FAILED`).catch(() => {});
+				throw error;
+			} finally {
+				process.env.PATH = path;
+				await p.close(context);
+				await rm(bin, { recursive: true, force: true });
+			}
+		},
+	);

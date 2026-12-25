@@ -91,24 +91,30 @@ export function JobForm(form: JobProps) {
 	);
 }
 
-const PROFILE = ["profile", "proposal"] as const;
+// Read apart: who may answer may still not follow the bot.
+const PROFILE = ["profile"] as const;
+const PROPOSAL = ["proposal"] as const;
 
 export function ProfileForm(form: ProfileProps) {
 	const { t } = useMessages(messages);
 	const { input, pending, answer, canAnswer } = form;
 	const { thing, workspace, now, next } = input;
-	const bot = useThing(BotKind, workspace, canAnswer && thing.kind === "bot" ? thing.id : undefined, PROFILE);
-	const coordinator = useThing(
-		CoordinatorKind,
-		workspace,
-		canAnswer && thing.kind === "coordinator" ? thing.id : undefined,
-		PROFILE,
-	);
-	const hold = thing.kind === "bot" ? bot : coordinator;
-	const data = hold.kind === "ready" ? hold.held.data : undefined;
+	const bot = canAnswer && thing.kind === "bot" ? thing.id : undefined;
+	const coordinator = canAnswer && thing.kind === "coordinator" ? thing.id : undefined;
+	const profiles = [
+		useThing(BotKind, workspace, bot, PROFILE),
+		useThing(CoordinatorKind, workspace, coordinator, PROFILE),
+	];
+	const proposals = [
+		useThing(BotKind, workspace, bot, PROPOSAL),
+		useThing(CoordinatorKind, workspace, coordinator, PROPOSAL),
+	];
 	const stale =
-		data !== undefined &&
-		(data.profile.role !== now.role || data.profile.soul !== now.soul || data.proposal?.id !== input.proposal);
+		profiles.some(
+			(hold) =>
+				hold.kind === "ready" &&
+				(hold.held.data.profile.role !== now.role || hold.held.data.profile.soul !== now.soul),
+		) || proposals.some((hold) => hold.kind === "ready" && hold.held.data.proposal?.id !== input.proposal);
 	return (
 		<Form
 			acts={

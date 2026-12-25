@@ -13,10 +13,11 @@ import {
 	useMessages,
 	useRolePlaces,
 	useSheet,
+	useThing,
 	useWorkspace,
 } from "@earendil-works/pi-roam/v1/web";
 import { type ReactNode, useState } from "react";
-import { type BotKind, type CoordinatorKind, type Look, PERSONAL } from "../contract.ts";
+import { BotKind, CoordinatorKind, type Look, PERSONAL, type Proposal } from "../contract.ts";
 import { Avatar } from "./avatar.tsx";
 import {
 	type AnyHeld,
@@ -25,6 +26,7 @@ import {
 	type COORDINATOR_READ,
 	type CoordinatorHeld,
 	dreamsIdle,
+	FOLLOW_READ,
 	IDLE_DREAMS,
 	lookOf,
 	useAllPaused,
@@ -47,9 +49,11 @@ export function BotPage({
 }: Pick<ThingViewProps<typeof BotKind, typeof BOT_READ>, "held" | "thing" | "workspace"> & {
 	readonly asked?: SessionId | undefined;
 }) {
+	const follow = useThing(BotKind, workspace, thing, FOLLOW_READ);
+	const proposal = follow.kind === "ready" ? follow.held.data.proposal : null;
 	return (
-		<Page held={held} id={thing} workspace={workspace}>
-			<JobsPart held={held as BotHeld} jobs={held.data.jobs} names="coordinator" />
+		<Page held={held} id={thing} proposal={proposal} workspace={workspace}>
+			<JobsPart held={held as BotHeld} hold={follow} names="coordinator" />
 			<RolesPart asked={asked} held={held as BotHeld} project={workspace} />
 		</Page>
 	);
@@ -60,9 +64,11 @@ export function CoordinatorPage({
 	thing,
 	workspace,
 }: Pick<ThingViewProps<typeof CoordinatorKind, typeof COORDINATOR_READ>, "held" | "thing" | "workspace">) {
+	const follow = useThing(CoordinatorKind, workspace, thing, FOLLOW_READ);
+	const proposal = follow.kind === "ready" ? follow.held.data.proposal : null;
 	return (
-		<Page held={held} id={thing} workspace={workspace}>
-			<JobsPart jobs={held.data.jobs} names="project" />
+		<Page held={held} id={thing} proposal={proposal} workspace={workspace}>
+			<JobsPart hold={follow} names="project" />
 			<TakenPart held={held} workspace={workspace} />
 		</Page>
 	);
@@ -71,11 +77,13 @@ export function CoordinatorPage({
 function Page({
 	held,
 	id,
+	proposal,
 	workspace,
 	children,
 }: {
 	readonly held: AnyHeld;
 	readonly id: string;
+	readonly proposal: Proposal | null;
 	readonly workspace: WorkspaceId;
 	readonly children: ReactNode;
 }) {
@@ -83,7 +91,7 @@ function Page({
 	const sheet = useSheet();
 	const action = useAction(held);
 	const allPaused = useAllPaused(workspace);
-	const { name, profile, paused, proposal } = held.data;
+	const { name, profile, paused } = held.data;
 	const look = lookOf(id, profile);
 	const edit = held.can.edit;
 	return (
@@ -115,7 +123,7 @@ function Page({
 						</div>
 					)}
 				</header>
-				{action.error === undefined || sheet.isOpen("edit") ? null : <ErrorLine text={action.error} />}
+				{action.error === undefined ? null : <ErrorLine text={action.error} />}
 				<Part title={t("soul")}>
 					<p className={profile.soul === "" ? styles.quiet : styles.text}>{profile.soul || t("noSoul")}</p>
 					{edit !== undefined && proposal?.state === "open" && proposal.request !== null ? (
@@ -136,7 +144,7 @@ function Page({
 				<MemoryPart held={held} />
 				<DreamPart held={held} paused={paused || allPaused} workspace={workspace} />
 				{edit !== undefined && sheet.isOpen("edit") ? (
-					<EditBot action={action} edit={edit.editProfile} held={held} look={look} onClose={sheet.close} />
+					<EditBot edit={edit.editProfile} held={held} look={look} onClose={sheet.close} />
 				) : null}
 			</article>
 		</WaitingSessions>
@@ -147,17 +155,16 @@ function Page({
 function EditBot({
 	held,
 	look,
-	action,
 	edit,
 	onClose,
 }: {
 	readonly held: AnyHeld;
 	readonly look: Look;
-	readonly action: ReturnType<typeof useAction>;
 	readonly edit: NonNullable<AnyHeld["can"]["edit"]>["editProfile"];
 	readonly onClose: () => void;
 }) {
 	const { t } = useMessages(messages);
+	const action = useAction(held);
 	const { name, profile } = held.data;
 	const [first] = useState({ rev: profile.rev, draft: { name, role: profile.role, soul: profile.soul, look } });
 	return (

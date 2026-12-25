@@ -16,6 +16,7 @@ import {
 	type RequestId,
 	RequestInbox,
 	type SessionId,
+	SessionRequests,
 	sessionOf,
 	ThingsList,
 	until,
@@ -58,6 +59,7 @@ import {
 	JobsForMe,
 	SettingsKind,
 } from "../../contract.ts";
+import { Today } from "../../door/contract.ts";
 import { archiveIdle } from "../../dream/archive.ts";
 import { rowNow, rowsOf } from "../../dream/places.ts";
 import { BotsStore } from "../../src/store.ts";
@@ -343,13 +345,14 @@ it("opens a job once a person approved it; its agent reports, the coordinator is
 	assert.equal(row.closed, null, "reported is not accepted");
 	const said = await transcript(row.session!);
 	for (const part of [
-		"Goat, a coordinator",
+		"The job comes from a coordinator",
 		"not a person",
 		"git worktree",
 		"> Make the total right.",
 		"The cart tests pass.",
 	])
 		assert.ok(said.includes(part), part);
+	assert.ok(!said.includes("Goat"), "the whole project reads this session: it doesn't name the coordinator");
 	const heard = await hears(boss.session, "was reported");
 	assert.match(heard, /not a person's/);
 	assert.match(heard, /> npm test: 12 passed/);
@@ -455,6 +458,31 @@ it("leaves a job alone that waits for a person or for what keeps its session, bu
 	await quiet(["Did it."], "stopped");
 	await quiet(REPORTS, "reported");
 	await quiet([ask, "Asked."], "waiting");
+});
+
+it("shows who looks at the lists within seconds that a job waits, goes on after the answer and is reported", async () => {
+	const ask = code('return await tools.pi__things__workspace__ask({ question: "Which one?" })');
+	const works = callAnswer("bash", { command: "sleep 8" });
+	const project = await newProject([ask, "Asked.", works, ...REPORTS], ON);
+	const { job } = await openJob(await newCoordinator(), project);
+	await asOwner(async (ctx) => {
+		const [{ running }, { jobs }] = [await ctx.get(Today, {}), await ctx.get(JobsForMe, {})];
+		const state = (list: readonly Job[]) => list.find(({ id }) => id === job)?.state;
+		await until(jobs, (list) => state(list) === "waiting", within("waiting, in Needs you", ctx));
+		await until(running, (list) => state(list) === "waiting", within("waiting, in the sheet", ctx));
+		// Well into the minute in which nothing looks at it.
+		await sleep(5_000);
+		const request = await asAgent((await rowOf(job))!.session!, async (own) => {
+			const requests = await own.get(SessionRequests, { session: (await rowOf(job))!.session! });
+			return (await requests.page({ closed: false, limit: 1 }, own)).rows[0]!.request;
+		});
+		const from = Date.now();
+		await respond(request, null);
+		await until(running, (list) => state(list) === "running", within("going on, in the sheet", ctx));
+		assert.equal(state(jobs.value), undefined, "it needs nobody now");
+		assert.ok(Date.now() - from < 6_000, `it took ${Date.now() - from} ms`);
+		await until(jobs, (list) => state(list) === "reported", within("reported, in Needs you", ctx));
+	});
 });
 
 it("shows a person each job that needs them, and a bot's page each open one, however many there are", async () => {

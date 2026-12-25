@@ -1,21 +1,132 @@
-// Speech on the server. Not here yet: it says it is off, and the other methods refuse.
-import { type FacetHost, invalid, type PiRoamPrincipal } from "@earendil-works/pi-roam/v1";
+// Speech on the server: who may use it, for which session, and by which settings.
+import { platform, release } from "node:os";
+import { join } from "node:path";
+import {
+	type Caller,
+	type Ctx,
+	callerKeyOf,
+	contribute,
+	type FacetHost,
+	invalid,
+	type PiRoamPrincipal,
+	type SessionId,
+	type WorkspaceId,
+} from "@earendil-works/pi-roam/v1";
+import {
+	callerOfPrincipal,
+	Http,
+	OneThing,
+	ServerRuntime,
+	SessionAccess,
+	Things,
+} from "@earendil-works/pi-roam/v1/server";
+import { SessionControl } from "@earendil-works/pi-roam/v1/sessions";
+import { type Settings, SettingsKind } from "../contract.ts";
+import { settingsAt } from "../dream/places.ts";
+import { botsPlugin } from "../plugin.ts";
 import { peopleOnly } from "../src/people.ts";
 import { Voice } from "./contract.ts";
+import { messages } from "./messages.ts";
+import { runHere, Speech, VoiceError } from "./speech.ts";
+import { spoken } from "./text.ts";
 
-const refuse = () => {
-	throw invalid("args", "bots: voice isn't here yet");
-};
+type Call = Ctx<PiRoamPrincipal>;
+/** How far back the newest answer is looked for. */
+const ENTRIES = 20;
+
+/** What a person is told of a failure is in words of their own. */
+async function told<A>(act: Promise<A>): Promise<A> {
+	try {
+		return await act;
+	} catch (error) {
+		if (error instanceof VoiceError) throw invalid("args", `bots: ${error.message}`, { message: error.words });
+		throw error;
+	}
+}
+const refused = (text: string, key: "voiceOff" | "askAdmin") =>
+	invalid("args", `bots: ${text}`, { message: messages.message(key) });
 
 export function serveVoice(host: FacetHost<PiRoamPrincipal>): void {
+	let made: Speech | undefined;
+	const speechIn = (cache: string) => {
+		made ??= new Speech(
+			{ platform: platform(), release: release(), run: runHere },
+			join(cache, `${botsPlugin.name}-voice`),
+		);
+		return made;
+	};
+	contribute(host, botsPlugin.id("voice-files"), (self) => {
+		const runtime = self.registry(ServerRuntime);
+		self.onLive((live) => speechIn(runtime.value.cacheDir).open(live.abortSignal));
+	});
+	// Answers are played from memory.
+	contribute(host, botsPlugin.id("voice-page"), (self) => self.contribute(Http, { csp: { "media-src": ["blob:"] } }));
 	host.serve(
 		Voice,
-		() => ({
-			check: async () => ({ listen: "off", speak: "off", detail: "" }) as const,
-			transcribe: refuse,
-			say: refuse,
-			download: refuse,
-		}),
+		(_params, principal, _admitted, self) => {
+			const caller = callerOfPrincipal(principal);
+			const runtime = self.registry(ServerRuntime);
+			const speech = () => speechIn(runtime.value.cacheDir);
+			/** Runs as the server, once the caller may read the session's conversation. */
+			const at = <A>(session: SessionId, ctx: Call, act: (voice: Settings["voice"], root: Call) => Promise<A>) =>
+				runtime.value.host.root(async (root) => {
+					const { answer } = await root.get(SessionAccess, { session, callerKey: callerKeyOf(caller) });
+					if (!answer.value?.ticks.includes("read")) throw invalid("args", "bots: there is no such session here");
+					return act((await settingsAt(session as unknown as WorkspaceId, root)).voice, root);
+				}, ctx);
+			return {
+				check: ({ session }, ctx) =>
+					at(session, ctx, async ({ listen, speak, language }, root) => {
+						const off = { state: "off", detail: "" } as const;
+						const [heard, said] = await Promise.all([
+							listen ? speech().found("canListen", language) : off,
+							speak ? speech().found("canSpeak", language) : off,
+						]);
+						return {
+							language,
+							listen: heard.state,
+							speak: said.state,
+							detail: heard.detail || said.detail,
+							canDownload: heard.state === "no-model" && (await isAdmin(caller, root)),
+						};
+					}),
+				transcribe: ({ session, audio }, ctx) =>
+					at(session, ctx, async ({ listen, language }) => {
+						if (!listen) throw refused("voice is off", "voiceOff");
+						return { text: await told(speech().transcribe(language, audio, ctx.abortSignal)) };
+					}),
+				speak: ({ session, after }, ctx) =>
+					at(session, ctx, async ({ speak, language }, root) => {
+						if (!speak) throw refused("voice is off", "voiceOff");
+						const { answers } = await (await root.get(SessionControl, { session })).answer(
+							{ entries: ENTRIES },
+							root,
+						);
+						const last = answers.at(-1);
+						const text = last !== undefined && last.at > after ? spoken(last.text, language) : "";
+						return text === "" ? null : told(speech().say(language, text, ctx.abortSignal));
+					}),
+				download: ({ session }, ctx) =>
+					at(session, ctx, async ({ listen, language }, root) => {
+						if (!listen) throw refused("voice is off", "voiceOff");
+						if (!(await isAdmin(caller, root))) throw refused("only an Admin of this Pi may do this", "askAdmin");
+						await speech().download(language);
+						return null;
+					}),
+			};
+		},
 		peopleOnly,
 	);
+}
+
+/** Whether the caller may change the settings of the whole Pi: a model is there for the whole Mac. */
+async function isAdmin(caller: Caller, root: Call): Promise<boolean> {
+	const things = await root.get(Things, {});
+	const thing = (await root.get(OneThing, { kind: SettingsKind.name })).thing.value;
+	if (thing === "") return false;
+	const answer = await things.answerOf(
+		{ workspace: await things.pi({}, root), thing, callerKey: callerKeyOf(caller) },
+		root,
+	);
+	return answer?.ticks.includes("edit") === true;
 }

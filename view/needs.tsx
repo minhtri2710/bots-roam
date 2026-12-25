@@ -1,6 +1,6 @@
 // What waits for the reader across all projects: open requests, which are answered in their session or the Inbox, and jobs.
 import { ErrorLine, useHeld, useMessages } from "@earendil-works/pi-roam/v1/web";
-import { JobsForMe } from "../contract.ts";
+import { JobsForMe, ProfileRequest } from "../contract.ts";
 import { JobRow } from "./jobs.tsx";
 import { messages } from "./messages.ts";
 import { InboxLink } from "./parts.tsx";
@@ -10,18 +10,40 @@ import { useRequests } from "./waiting.tsx";
 const JOBS = ["jobs"] as const;
 const FEW = 5;
 
-export function NeedsYou() {
-	const { t } = useMessages(messages);
+/** Inside `WaitingSessions`. */
+export function useNeeds() {
 	const hold = useHeld(JobsForMe, {}, JOBS);
 	const jobs = hold.kind === "ready" ? hold.held.data.jobs : [];
-	const own = new Set<string>(jobs.flatMap(({ session }) => session ?? []));
-	// A waiting job's own question is the job's row.
-	const requests = useRequests().filter(({ conversation }) => !own.has(conversation?.session ?? ""));
-	if (hold.kind === "failed") return <ErrorLine text={hold.error} />;
-	if (jobs.length === 0 && requests.length === 0) return null;
+	const all = useRequests();
+	// The question a job waits for is the job's row: the first its session asked. No job waits for its proposals.
+	const own = jobs
+		.filter(({ state }) => state === "waiting")
+		.map(({ session }) =>
+			all.findLast(({ type, conversation }) => conversation?.session === session && type !== ProfileRequest.name),
+		);
+	const requests = all.filter((one) => !own.includes(one));
+	return { error: hold.kind === "failed" ? hold.error : undefined, jobs, requests };
+}
+
+export function NeedsYou() {
+	const { t } = useMessages(messages);
+	const needs = useNeeds();
+	if (needs.error === undefined && needs.jobs.length === 0 && needs.requests.length === 0) return null;
 	return (
 		<section aria-label={t("needsYou")} className={styles.needs}>
 			<h2 className={styles.sideTitle}>{t("needsYou")}</h2>
+			<NeedsList {...needs} />
+		</section>
+	);
+}
+
+/** `none`: what it says when nothing waits. */
+export function NeedsList({ error, jobs, requests, none }: ReturnType<typeof useNeeds> & { readonly none?: string }) {
+	const { t } = useMessages(messages);
+	if (error === undefined && jobs.length === 0 && requests.length === 0) return <p className={styles.quiet}>{none}</p>;
+	return (
+		<>
+			{error === undefined ? null : <ErrorLine text={error} />}
 			<ul className={styles.list}>
 				{requests.slice(0, FEW).map(({ request, conversation, description, place, workspace }) => (
 					<li className={styles.job} key={request}>
@@ -40,6 +62,6 @@ export function NeedsYou() {
 					<JobRow job={job} key={job.id} linked name={job.projectName} />
 				))}
 			</ul>
-		</section>
+		</>
 	);
 }

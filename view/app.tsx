@@ -32,7 +32,15 @@ import {
 	useWorkspace,
 } from "@earendil-works/pi-roam/v1/web";
 import { type ReactNode, useState } from "react";
-import { BotKind, BotProjects, BotSessions, BotsApp, CoordinatorKind, type SpecialRole } from "../contract.ts";
+import {
+	BotKind,
+	BotProjects,
+	BotSessions,
+	BotsApp,
+	CoordinatorKind,
+	type Look,
+	type SpecialRole,
+} from "../contract.ts";
 import { Avatar } from "./avatar.tsx";
 import { BotPage, CoordinatorPage, Taken } from "./bot.tsx";
 import { BOT_READ, COORDINATOR_READ, lookOf, summaryOf, useAllPaused } from "./data.ts";
@@ -45,22 +53,28 @@ import styles from "./view.module.css";
 import { useWaiting, WaitingSessions } from "./waiting.tsx";
 
 const TO_BOTS = { kind: "app", app: BotsApp } as const;
+const TO_LIST = { ...TO_BOTS, piece: ["~list"] } as const;
 const MAKES = ["makes"] as const;
 const INFO = ["info"] as const;
 const MAKES_NAME = ["makes", "info"] as const;
 const BOT_ROW = ["name", "profile", "paused", "roles"] as const;
 const COORDINATOR_ROW = ["profile", "paused", "sessions"] as const;
 
-/** What the app does with the focus: shows its bot, or gives the focused session a role. */
-export type BotsRoute = "bot" | "role";
+/**
+ * What the app does with the focus: shows its bot, or gives the focused session a role. `list`: a phone, which shows one
+ * of the two, shows the list, also where the focus is all the reader has.
+ */
+export type BotsRoute = "bot" | "role" | "list";
 export const botsRoute: RouteShape<BotsRoute> = {
 	parse: (segments) =>
 		segments.length === 0
 			? { value: "bot", inner: [] }
 			: segments.length === 1 && segments[0] === "~role"
 				? { value: "role", inner: [] }
-				: undefined,
-	format: (value) => (value === "role" ? ["~role"] : []),
+				: segments.length === 1 && segments[0] === "~list"
+					? { value: "list", inner: [] }
+					: undefined,
+	format: (value) => (value === "bot" ? [] : [`~${value}`]),
 };
 
 export function BotsAppView(props: AppProps<BotsRoute>) {
@@ -88,10 +102,14 @@ function Shown({ path, focus, route }: AppProps<BotsRoute>) {
 	else if (session !== undefined) shown = <p>{t("noProject")}</p>;
 	if (at === undefined) return <Waiting hold={home as Exclude<typeof home, { kind: "ready" }>} />;
 	return (
-		<div className={styles.app} data-picked={shown === null ? undefined : ""}>
+		<div className={styles.app} data-picked={shown === null || route.value === "list" ? undefined : ""}>
 			<nav aria-label={t("bots")} className={styles.side}>
 				<NeedsYou />
-				<Coordinators at={at} current={focus?.kind === "thing" ? focus.thing : undefined} />
+				<Coordinators
+					at={at}
+					current={focus?.kind === "thing" ? focus.thing : undefined}
+					only={scope?.kind === Project.name}
+				/>
 				<h2 className={styles.sideTitle}>{t("projects")}</h2>
 				{scope?.kind === Project.name ? (
 					<ul className={styles.list}>
@@ -106,7 +124,7 @@ function Shown({ path, focus, route }: AppProps<BotsRoute>) {
 					<p className={styles.quiet}>{t("pick")}</p>
 				) : (
 					<>
-						<a className={styles.back} href={links.href({ kind: "workspace", workspace: at }, TO_BOTS)}>
+						<a className={styles.back} href={links.href({ kind: "workspace", workspace: at }, TO_LIST)}>
 							<ArrowBackIcon />
 							{t("allBots")}
 						</a>
@@ -186,13 +204,20 @@ function NoBot({ project }: { readonly project: WorkspaceId }) {
 	);
 }
 
-function Coordinators({ at, current }: { readonly at: WorkspaceId; readonly current: ThingId | undefined }) {
+/** `only`: the reader sees nothing above `at`, so the coordinators there aren't named. */
+function Coordinators({
+	at,
+	current,
+	only,
+}: {
+	readonly at: WorkspaceId;
+	readonly current: ThingId | undefined;
+	readonly only: boolean;
+}) {
 	const { t } = useMessages(messages);
-	const links = useLinks();
 	const sheet = useSheet();
-	const makeIn = useMakeIn();
-	const action = useAction();
 	const things = useThings(at, { kind: CoordinatorKind });
+	const rows = things.kind === "ready" ? things.rows.filter(({ from }) => !only || from === at) : [];
 	const here = useWorkspace(at, MAKES);
 	const [first, setFirst] = useState(randomLook);
 	const may = here.kind === "ready" && here.held.data.makes.includes(CoordinatorKind.name);
@@ -214,30 +239,46 @@ function Coordinators({ at, current }: { readonly at: WorkspaceId; readonly curr
 			</div>
 			{things.kind !== "ready" ? (
 				<Waiting hold={things} />
-			) : things.rows.length === 0 ? (
+			) : rows.length === 0 ? (
 				<p className={styles.quiet}>{t("coordinatorsLine")}</p>
 			) : (
 				<ul className={styles.list}>
-					{things.rows.map((row) => (
+					{rows.map((row) => (
 						<CoordinatorRow at={at} current={row.thing === current} key={row.thing} row={row} />
 					))}
 				</ul>
 			)}
-			{sheet.isOpen("new") ? (
-				<BotForm
-					action={action}
-					first={{ name: "", role: "", soul: "", look: first }}
-					onClose={sheet.close}
-					onSave={async ({ name, ...input }) => {
-						const done = await action.run((ctx) => makeIn(at, CoordinatorKind, { name, input }, ctx));
-						if (done.kind !== "done") return;
-						sheet.close();
-						links.open({ kind: "thing", workspace: at, thing: done.value.thing }, TO_BOTS);
-					}}
-					title={t("newCoordinator")}
-				/>
-			) : null}
+			{sheet.isOpen("new") ? <NewCoordinator at={at} look={first} onClose={sheet.close} /> : null}
 		</>
+	);
+}
+
+function NewCoordinator({
+	at,
+	look,
+	onClose,
+}: {
+	readonly at: WorkspaceId;
+	readonly look: Look;
+	readonly onClose: () => void;
+}) {
+	const { t } = useMessages(messages);
+	const links = useLinks();
+	const makeIn = useMakeIn();
+	const action = useAction();
+	return (
+		<BotForm
+			action={action}
+			first={{ name: "", role: "", soul: "", look }}
+			onClose={onClose}
+			onSave={async ({ name, ...input }) => {
+				const done = await action.run((ctx) => makeIn(at, CoordinatorKind, { name, input }, ctx));
+				if (done.kind !== "done") return;
+				onClose();
+				links.open({ kind: "thing", workspace: at, thing: done.value.thing }, TO_BOTS);
+			}}
+			title={t("newCoordinator")}
+		/>
 	);
 }
 

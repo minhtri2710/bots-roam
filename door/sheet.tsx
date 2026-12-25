@@ -1,0 +1,255 @@
+// What the door's sheet holds.
+import { Button } from "@earendil-works/elanor-react";
+import { type Context, PI_WORKSPACE, type SessionId } from "@earendil-works/pi-roam/v1";
+import { AgentConversation } from "@earendil-works/pi-roam/v1/sessions";
+import {
+	ErrorLine,
+	ExpandLessIcon,
+	ExpandMoreIcon,
+	NotAvailable,
+	PickRow,
+	RowList,
+	useAction,
+	useHeld,
+	useLinks,
+	useMessages,
+	useWorkspace,
+} from "@earendil-works/pi-roam/v1/web";
+import { MainConversationOf, type MainConversationTold, NOT_TOLD } from "@earendil-works/pi-roam/v1/web/sessions";
+import {
+	SessionComposer,
+	type SessionComposerHandle,
+	Transcript,
+	TranscriptDock,
+	useMarkRead,
+} from "@earendil-works/pi-roam/v1/web/transcript";
+import { type ReactNode, useEffect, useRef, useState } from "react";
+import { AboutPart } from "../about/about.tsx";
+import { BotsApp, type Job } from "../contract.ts";
+import { JobRow } from "../view/jobs.tsx";
+import { messages as viewMessages } from "../view/messages.ts";
+import { NeedsList, useNeeds } from "../view/needs.tsx";
+import { Waiting } from "../view/parts.tsx";
+import view from "../view/view.module.css";
+import { VoicePart } from "../voice/voice.tsx";
+import { type Talk, Talks, Today, talkKey } from "./contract.ts";
+import styles from "./door.module.css";
+import { LooksPart } from "./looks.tsx";
+import { messages } from "./messages.ts";
+
+const TALKS = ["talks"] as const;
+const TODAY = ["running", "done"] as const;
+const TO_BOTS = { kind: "app", app: BotsApp } as const;
+const INFO = ["info"] as const;
+const NO_READ = [] as const;
+const FEW = 5;
+const DAY_MS = 86_400_000;
+
+export function DoorSheet({
+	picked,
+	pick,
+}: {
+	readonly picked: string;
+	readonly pick: (key: string, ctx: Context) => Promise<void>;
+}) {
+	const { t } = useMessages(messages);
+	const { t: v } = useMessages(viewMessages);
+	const told = useHeld(Talks, {}, TALKS);
+	const today = useHeld(Today, {}, TODAY);
+	const needs = useNeeds();
+	const action = useAction();
+	const talks = told.kind === "ready" ? told.held.data.talks : [];
+	const talk = talks.find((one) => talkKey(one) === picked) ?? talks[0];
+	// A job that waits for the reader is under Needs you.
+	const own = new Set(needs.jobs.map(({ id }) => id));
+	const since = Date.now() - DAY_MS;
+	return (
+		<div className={styles.door} data-door-sheet="">
+			<div className={styles.now}>
+				<Block title={v("needsYou")}>
+					<NeedsList {...needs} none={t("nothingNeeds")} />
+				</Block>
+				<Block title={t("running")}>
+					{today.kind !== "ready" ? (
+						<Waiting hold={today} />
+					) : (
+						<Jobs jobs={today.held.data.running.filter(({ id }) => !own.has(id))} none={t("nothingRuns")} />
+					)}
+				</Block>
+				<Block title={t("done")}>
+					{today.kind !== "ready" ? (
+						<Waiting hold={today} />
+					) : (
+						<Jobs
+							jobs={today.held.data.done.filter(({ changedAt }) => changedAt > since)}
+							none={t("nothingDone")}
+						/>
+					)}
+				</Block>
+				{talk === undefined ? null : <LooksPart key={talk.coordinator} talk={talk} />}
+				<Fold title={t("about")}>
+					<AboutPart />
+				</Fold>
+			</div>
+			{talks.length < 2 || talk === undefined ? null : (
+				<RowList>
+					<PickRow
+						label={t("talkTo")}
+						onPick={(key: string) => void action.run((ctx) => pick(key, ctx))}
+						options={talks.map((one) => ({ value: talkKey(one), label: nameOf(one, talks) }))}
+						presentation="dropdown"
+						value={talkKey(talk)}
+					/>
+				</RowList>
+			)}
+			{action.error === undefined ? null : <ErrorLine text={action.error} />}
+			<section
+				aria-label={talk === undefined ? t("conversation") : t("conversationWith", talk.name)}
+				className={styles.talk}
+			>
+				{told.kind !== "ready" ? (
+					<Waiting hold={told} />
+				) : talk === undefined ? (
+					<None />
+				) : talk.session === null ? (
+					<NoSession talk={talk} />
+				) : (
+					<Conversation key={talk.session} session={talk.session} />
+				)}
+			</section>
+		</div>
+	);
+}
+
+/** The session's name goes along when the coordinator's own would stand there twice. */
+const nameOf = ({ name, sessionName, coordinator }: Talk, all: readonly Talk[]): string =>
+	sessionName === "" || all.filter((one) => one.name === name || one.coordinator === coordinator).length === 1
+		? name
+		: `${name} · ${sessionName}`;
+
+function Block({ title, children }: { readonly title: string; readonly children: ReactNode }) {
+	return (
+		<section aria-label={title} className={styles.block}>
+			<h3 className={view.sideTitle}>{title}</h3>
+			{children}
+		</section>
+	);
+}
+
+/** `note`: what to see without opening it. */
+export function Fold({
+	title,
+	note,
+	children,
+}: {
+	readonly title: string;
+	readonly note?: string | undefined;
+	readonly children: ReactNode;
+}) {
+	const [open, setOpen] = useState(false);
+	const section = useRef<HTMLElement>(null);
+	// It opens at the end of the lists, where what it holds would be out of sight.
+	useEffect(() => {
+		if (open) section.current?.scrollIntoView({ block: "nearest" });
+	}, [open]);
+	return (
+		<section aria-label={title} className={styles.block} data-open={open || undefined} ref={section}>
+			<div className={styles.fold}>
+				<Button
+					aria-expanded={open}
+					density="compact"
+					hierarchy="tertiary"
+					iconEnd={open ? <ExpandLessIcon /> : <ExpandMoreIcon />}
+					onClick={() => setOpen(!open)}
+				>
+					{title}
+				</Button>
+				{note === undefined ? null : <span className={view.stale}>{note}</span>}
+			</div>
+			{open ? children : null}
+		</section>
+	);
+}
+
+function Jobs({ jobs, none }: { readonly jobs: readonly Job[]; readonly none: string }) {
+	const { t } = useMessages(messages);
+	const [all, setAll] = useState(false);
+	if (jobs.length === 0) return <p className={view.quiet}>{none}</p>;
+	return (
+		<>
+			<ul className={view.list}>
+				{(all ? jobs : jobs.slice(0, FEW)).map((job) => (
+					<JobRow job={job} key={job.id} linked name={job.projectName} />
+				))}
+			</ul>
+			{jobs.length > FEW ? (
+				<Button hierarchy="tertiary" onClick={() => setAll(!all)}>
+					{all ? t("less") : t("more", jobs.length - FEW)}
+				</Button>
+			) : null}
+		</>
+	);
+}
+
+function None() {
+	const { t } = useMessages(messages);
+	const links = useLinks();
+	const home = useWorkspace(PI_WORKSPACE, INFO);
+	const at = home.kind === "ready" ? home.held.data.info.workspace : undefined;
+	return (
+		<div className={styles.none}>
+			<p>{t("none")}</p>
+			{at === undefined ? null : (
+				<a className={view.link} href={links.href({ kind: "workspace", workspace: at }, TO_BOTS)}>
+					{t("openBots")}
+				</a>
+			)}
+		</div>
+	);
+}
+
+function NoSession({ talk }: { readonly talk: Talk }) {
+	const { t } = useMessages(messages);
+	const links = useLinks();
+	const to = { kind: "thing", workspace: talk.place, thing: talk.coordinator } as const;
+	return (
+		<div className={styles.none}>
+			<p>{t("noSession", talk.name)}</p>
+			<a className={view.link} href={links.href(to, TO_BOTS)}>
+				{t("openPage", talk.name)}
+			</a>
+		</div>
+	);
+}
+
+/** The session's own transcript and composer: what is sent here is the person's message, as in the session itself. */
+function Conversation({ session }: { readonly session: SessionId }) {
+	const composer = useRef<SessionComposerHandle>(null);
+	const [{ main, agent }, setTold] = useState<MainConversationTold>(NOT_TOLD);
+	const feed = useHeld(AgentConversation, main === undefined ? undefined : { session, conversation: main }, NO_READ);
+	const writes = feed.kind === "ready" && feed.held.can.send !== undefined;
+	const { onShown, error } = useMarkRead(session);
+	return (
+		<>
+			{error === undefined ? null : <ErrorLine text={error} />}
+			<MainConversationOf onTold={setTold} session={session} />
+			{agent?.kind === "failed" ? <ErrorLine text={agent.error} /> : null}
+			{agent?.kind === "unavailable" ? <NotAvailable /> : null}
+			<Transcript
+				conversation={main}
+				onPickModel={writes ? () => composer.current?.pickModel() : undefined}
+				onQuote={writes ? (quote) => composer.current?.quote(quote) : undefined}
+				onShown={onShown}
+				session={session}
+			/>
+			<TranscriptDock>
+				{writes && main !== undefined ? (
+					<>
+						<VoicePart onText={(text) => composer.current?.insert(text)} session={session} />
+						<SessionComposer conversation={main} key={main} ref={composer} session={session} />
+					</>
+				) : null}
+			</TranscriptDock>
+		</>
+	);
+}

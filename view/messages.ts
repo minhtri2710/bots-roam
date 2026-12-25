@@ -246,6 +246,7 @@ const en = {
 	dropText: "The job is closed and its session is stopped. The session stays.",
 	dropUnopened: "The job is closed and no session is opened.",
 
+	aCoordinator: "A coordinator",
 	jobRequest: (coordinator: string, project: string, title: string) =>
 		`${coordinator} wants to open a job in ${project}: ${title}`,
 	jobRequestLine: (project: string) =>
