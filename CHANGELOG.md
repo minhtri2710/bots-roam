@@ -5,6 +5,7 @@
 - A project stays when something starts in it while its folder goes to the Trash, and the coordinator is told so. It is also
   told that the folder is in the Trash when a new one stands where it was, no longer that a part of it may be.
 - When taking a project away fails after a Stop, the server's log says how it ended.
+- `look_at` and the looks say that a project's folder isn't there, no longer that git may not be installed.
 
 ## [0.4.0]
 

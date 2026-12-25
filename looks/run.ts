@@ -79,6 +79,10 @@ async function run(
 	if (done.ok) return { ...out, exitCode: done.value.exitCode };
 	context.abortSignal?.throwIfAborted();
 	const { code, message } = done.error;
+	if (code === "spawn_error") {
+		const there = await env.exists(cwd, context);
+		if (there.ok && !there.value) throw new Error(`${argv[0]} can't run: the folder isn't there`);
+	}
 	const why = { timeout: "took too long", spawn_error: "can't be started on this machine: is it installed?" }[
 		code as string
 	];

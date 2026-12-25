@@ -572,8 +572,11 @@ it("shows a look that fails as broken, looks less often then, and compares with 
 	const project = await newProject(boss);
 	const plain = await newProject(boss, null);
 	await rm(join(plain.folder, ".git"), { recursive: true });
+	const gone = await newProject(boss, null);
+	await rm(gone.folder, { recursive: true });
 	await looks();
 	assert.match((await lookOf(boss, plain))!.broken, /not a git repository/);
+	assert.equal((await lookOf(boss, gone))!.broken, "git can't run: the folder isn't there");
 	assert.equal((await lookOf(boss, project))!.broken, "");
 	await says(REPO, { fail: "To get started with GitHub CLI, please run: gh auth login" });
 	const first = await looks();

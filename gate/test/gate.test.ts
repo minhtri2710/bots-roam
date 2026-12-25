@@ -937,6 +937,20 @@ it("looks at a repository without running what its configuration names, and tell
 	assert.match(text, /diff takes no such ref/);
 });
 
+it("says that the folder isn't there when it looks at a project without one", async () => {
+	const { project, at } = await removable("vanished");
+	await rm(at, { recursive: true });
+	const one = await boss("Done.");
+	for (const what of ["status", "runs"] as const) {
+		const seen = await t.host.root(
+			async (ctx) => (await workingAs(one, ctx)).lookAt({ project, what }, ctx),
+			context,
+			{ principal: { kind: "worker", session: one.session } },
+		);
+		assert.deepEqual(seen, { ok: "no", text: "git can't run: the folder isn't there" });
+	}
+});
+
 it("looks at nothing in a project that was made Private", async () => {
 	const setPrivate = (on: boolean) =>
 		asOwner(async (ctx) =>
