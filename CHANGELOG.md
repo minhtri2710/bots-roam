@@ -4,6 +4,9 @@
 
 - The settings have looks, the retry of failed jobs and voice. What runs by itself, and the microphone, is off until you
   turn it on; the settings, bots, memories and jobs of 0.2.0 are kept.
+- Looks: a coordinator notices failed runs, reviews asked of you, changes requested on your pull requests, and once a day
+  what else changed, without a model call while nothing is new. Quiet hours, a daily cap and a mute per project hold it back.
+- A coordinator can put a question or news into your Inbox, one open request for each matter.
 
 ## [0.2.0]
 

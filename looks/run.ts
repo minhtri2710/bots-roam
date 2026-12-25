@@ -119,9 +119,12 @@ export function githubRepo(remotes: string): string | null {
 	const order = ["upstream", "github", "origin"].flatMap((name) => urls.get(name) ?? []);
 	for (const url of [...order, ...urls.values()]) {
 		const [, web, host = "", path = ""] =
-			/^(?:(https?|ssh|git):\/\/)?(?:[^@/]*@)?([^/:]+)(?::\d+(?=\/))?[/:](.+)$/.exec(url) ?? [];
+			/^(https?|ssh|git):\/\/(?:[^@/]*@)?([^/:]+)(?::\d+)?\/(.+)$/.exec(url) ??
+			/^()(?:[^@/:]*@)?([^/:]+):(.+)$/.exec(url) ??
+			[];
 		// A host without a dot is a name from the ssh configuration, such as github-work.
-		const known = /^(www\.|ssh\.)?github\.com$/i.test(host) || (web !== "https" && /^[^.]*github[^.]*$/i.test(host));
+		const named = (web === "" || web === "ssh") && /^[^.]*github[^.]*$/i.test(host);
+		const known = named || /^(www\.|ssh\.)?github\.com$/i.test(host);
 		const repo = path.replace(/\/+$/, "").replace(/\.git$/, "");
 		if (known && /^[A-Za-z0-9][\w-]*\/(?!\.\.?$)[\w.-]+$/.test(repo)) return repo;
 	}

@@ -274,7 +274,7 @@ export default defineFacet((host, self) => {
 				...members,
 				...coordinatorMembers(self, { thing, caller, reader: () => reader() }),
 				...gateMembers(),
-				...looksMembers(),
+				...looksMembers(self, { thing, caller, reader: () => reader() }),
 				...aboutMembers(),
 				sessions: () => self.derive([taken], ([{ rows }]) => rows.map(({ session }) => session)),
 				changeMemory: (edit, ctx) => {
@@ -304,7 +304,7 @@ export default defineFacet((host, self) => {
 			await (await ctx.get(BotsStore, {})).gone({ what: { coordinator } }, ctx);
 			await dreamGone(coordinator, ctx);
 			await jobsGone({ coordinator }, ctx);
-			await looksGone(coordinator);
+			await looksGone(coordinator, ctx);
 		},
 	});
 	thingServer(host, SettingsKind, {

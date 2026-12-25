@@ -72,6 +72,26 @@ and it has the full idle time again.
 
 ### Looks
 
+Off until an Admin turns them on in the settings. Then each coordinator that a session took on looks at the projects below
+its place, every 30 minutes at first (5 minutes to a day): the branches and tags in the project's folder and, when a remote
+is on github.com, its pull requests and runs, asked of `gh` as whoever is signed in there on the project's machine. Fixed
+commands that only read do this, without a model. The first look only learns what is there. While nothing is new, no message
+is sent and no model is called.
+
+- **Worth a wake**: a run that failed on the default branch or on the newest commit of your own open pull request; a pull
+  request that asks for your review by name; changes requested on your own. What is found in one round, in all projects, is
+  one message to the session with the coordinator that was last active. The rest, such as moved branches, others' pull
+  requests and runs that failed elsewhere, waits for a summary, at most once a day.
+- **Held back** in the quiet hours (22 to 7 at first, by the clock of the machine Pi runs on), above the wakes a day (6 at
+  first, the summary among them), and while the coordinator or the project's bot is paused or looks are off there. It comes
+  with the next wake, unless it is over by then. Private projects are neither looked at nor told of.
+- **Mute** a project and its changes aren't told; those found while it is muted aren't told later either.
+- **A look that fails** shows as broken with the reason, and the project is looked at less often until it works again.
+- The coordinator decides whether you need to know. If so it puts the question or news into the Inbox of whoever has Editor
+  in its session (`beowulf__bots__coordinator__ask_person`): pick an answer, write one, or dismiss it. Your answer goes back
+  to the session. There is one open request for each matter, and one you dismissed comes back only when the pull request, run
+  or job it is about changed. A coordinator asks about 20 matters in 24 hours at most.
+
 ### The door
 
 ### Voice
@@ -128,6 +148,19 @@ Only a session's main agent can send. The receiver may answer each message once;
 - A page shows at most 200 open and 20 closed jobs.
 - Coordinators can't give jobs to coordinators, a job's session opens none, and no job goes to a session that is there already.
 - The reason given for a proposal is shown to the project's people, also when its agent wrote it in a Private session.
+
+**Looks**
+
+- A look doesn't fetch: a branch others pushed shows once somebody fetches it. Pull requests and runs come from GitHub itself.
+- Only github.com. A project whose remote is elsewhere, GitHub Enterprise too, has its branches looked at and nothing else.
+- Of runs and pull requests a look reads the last 100, and 50 of your own and of those asking for your review. More runs than
+  that between two looks are missed. More than 3,000 branches and tags show as broken.
+- A review asked of a team you are in isn't one asked of you by name: it doesn't wake.
+- "You" is whoever is signed in to `gh` on the project's machine. Without `gh`, or signed out, a project on GitHub shows as
+  broken; its branches are still looked at.
+- While the machine sleeps nothing is looked at; one look follows when it wakes.
+- Two coordinators above the same project both look at it and both tell.
+- Messages about jobs aren't looks: they come at once, outside the quiet hours and the wakes a day.
 
 **The app**
 
