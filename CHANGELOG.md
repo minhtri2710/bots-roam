@@ -2,6 +2,7 @@
 
 ## [0.3.0]
 
+- A button and a key on every page open the coordinator: what needs you, what runs, what was done today, and the talk with it.
 - The settings have looks, the retry of failed jobs and voice. What runs by itself, and the microphone, is off until you
   turn it on; the settings, bots, memories and jobs of 0.2.0 are kept.
 

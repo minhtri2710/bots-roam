@@ -74,6 +74,13 @@ and it has the full idle time again.
 
 ### The door
 
+**Coordinator**, a button in the title bar of every page, opens a sheet; so does Cmd+Shift+J (Ctrl+Shift+J elsewhere), which
+you can change in Pi's keys. On a phone the sheet fills the screen. The number on the button counts what needs you. The sheet
+shows over all projects you may see what needs you, the jobs at work, and those closed in the last 24 hours. Below is the
+coordinator's own session: what you write there is your message, as in the session itself. With several coordinators you
+pick one, and Pi remembers it on all your devices. "Looks at projects" has the last and the next look, what failed, how
+often the coordinator was woken, and Mute for a project; "What it knows about you" is below.
+
 ### Voice
 
 ### What it knows about you
@@ -167,4 +174,5 @@ Only a session's main agent can send. The receiver may answer each message once;
 
 ## Develop
 
-`npm ci`, `npm run link`, then `npm run check` and `npm test`.
+`npm ci`, `npm run link`, then `npm run check` and `npm test`. The door's test in a real browser is run by itself; the head of
+`door/test/browser.test.ts` says how.

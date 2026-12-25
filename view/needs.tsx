@@ -10,36 +10,52 @@ import { useRequests } from "./waiting.tsx";
 const JOBS = ["jobs"] as const;
 const FEW = 5;
 
-export function NeedsYou() {
-	const { t } = useMessages(messages);
+/** Inside `WaitingSessions`. */
+export function useNeeds() {
 	const hold = useHeld(JobsForMe, {}, JOBS);
 	const jobs = hold.kind === "ready" ? hold.held.data.jobs : [];
 	const own = new Set<string>(jobs.flatMap(({ session }) => session ?? []));
 	// A waiting job's own question is the job's row.
 	const requests = useRequests().filter(({ conversation }) => !own.has(conversation?.session ?? ""));
-	if (hold.kind === "failed") return <ErrorLine text={hold.error} />;
-	if (jobs.length === 0 && requests.length === 0) return null;
+	return { error: hold.kind === "failed" ? hold.error : undefined, jobs, requests };
+}
+
+export function NeedsYou() {
+	const { t } = useMessages(messages);
+	const needs = useNeeds();
+	if (needs.error !== undefined) return <ErrorLine text={needs.error} />;
+	if (needs.jobs.length === 0 && needs.requests.length === 0) return null;
 	return (
 		<section aria-label={t("needsYou")} className={styles.needs}>
 			<h2 className={styles.sideTitle}>{t("needsYou")}</h2>
-			<ul className={styles.list}>
-				{requests.slice(0, FEW).map(({ request, conversation, description, place, workspace }) => (
-					<li className={styles.job} key={request}>
-						<InboxLink place={workspace} request={request} session={conversation?.session}>
-							{description}
-						</InboxLink>
-						<p className={styles.quiet}>{t("requestIn", place.replace(/^Root › /, ""))}</p>
-					</li>
-				))}
-				{requests.length > FEW ? (
-					<li className={styles.job}>
-						<InboxLink place={requests[0]!.workspace}>{t("moreRequests", requests.length - FEW)}</InboxLink>
-					</li>
-				) : null}
-				{jobs.map((job) => (
-					<JobRow job={job} key={job.id} linked name={job.projectName} />
-				))}
-			</ul>
+			<NeedsList {...needs} />
 		</section>
+	);
+}
+
+/** `none`: what it says when nothing waits. */
+export function NeedsList({ error, jobs, requests, none }: ReturnType<typeof useNeeds> & { readonly none?: string }) {
+	const { t } = useMessages(messages);
+	if (error !== undefined) return <ErrorLine text={error} />;
+	if (jobs.length === 0 && requests.length === 0) return <p className={styles.quiet}>{none}</p>;
+	return (
+		<ul className={styles.list}>
+			{requests.slice(0, FEW).map(({ request, conversation, description, place, workspace }) => (
+				<li className={styles.job} key={request}>
+					<InboxLink place={workspace} request={request} session={conversation?.session}>
+						{description}
+					</InboxLink>
+					<p className={styles.quiet}>{t("requestIn", place.replace(/^Root › /, ""))}</p>
+				</li>
+			))}
+			{requests.length > FEW ? (
+				<li className={styles.job}>
+					<InboxLink place={requests[0]!.workspace}>{t("moreRequests", requests.length - FEW)}</InboxLink>
+				</li>
+			) : null}
+			{jobs.map((job) => (
+				<JobRow job={job} key={job.id} linked name={job.projectName} />
+			))}
+		</ul>
 	);
 }
