@@ -1,6 +1,6 @@
 {
 	"name": "bots-roam",
-	"version": "0.2.0",
+	"version": "0.3.0",
 	"private": true,
 	"type": "module",
 	"license": "MIT",
@@ -27,7 +27,7 @@
 		"link": "node link.mjs",
 		"format": "biome check --write .",
 		"check": "tsc -p . && biome check --error-on-warnings . && pi-roam plugin check .",
-		"test": "node --disable-warning=ExperimentalWarning --import ./test/register.mjs --test --test-timeout=120000 \"{.,dream,jobs,view}/test/*.test.ts\" \"{.,dream,view}/test/*.test.tsx\""
+		"test": "node --disable-warning=ExperimentalWarning --import ./test/register.mjs --test --test-timeout=120000 \"{.,about,door,dream,gate,jobs,looks,view,voice}/test/*.test.ts\" \"{.,about,door,dream,looks,view,voice}/test/*.test.tsx\""
 	},
 	"exports": {
 		"./contract.ts": "./contract.ts"

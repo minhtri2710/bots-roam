@@ -1,15 +1,11 @@
 // The jobs and proposals of a bot on the server: its members for them, and the loop that takes each one on.
 import {
-	allow,
 	type Caller,
 	type Context,
 	type Ctx,
-	constant,
 	contribute,
-	deny,
 	epochNow,
 	type FacetHost,
-	type FacetSelf,
 	type Host,
 	invalid,
 	type PiRoamPrincipal,
@@ -26,23 +22,22 @@ import {
 	type WorkspaceId,
 	withCancel,
 } from "@earendil-works/pi-roam/v1";
-import { callerOfPrincipal, ServerRuntime, serveRequestTypes } from "@earendil-works/pi-roam/v1/server";
+import { callerOfPrincipal, ServerRuntime } from "@earendil-works/pi-roam/v1/server";
 import { SessionControl } from "@earendil-works/pi-roam/v1/sessions";
 import {
 	type BotId,
 	type CoordinatorId,
 	type Job,
 	type JobClose,
-	JobRequest,
 	type JobSeen,
 	type JobSettings,
 	JobsForMe,
-	ProfileRequest,
 	type Proposal,
 	REPORT_MAX,
 } from "../contract.ts";
 import { heldBot, rowNow } from "../dream/places.ts";
 import { botsPlugin } from "../plugin.ts";
+import { peopleOnly } from "../src/people.ts";
 import { standingNow } from "../src/place.ts";
 import { attachHeld, givenAt } from "../src/roles.ts";
 import { titled } from "../src/words.ts";
@@ -79,7 +74,12 @@ const ring = () => {
 const refused = (text: string) => invalid("args", `bots: ${text}`);
 
 /** `rows` as `caller` may see them: none of a project they don't see, nothing said in a session they can't open. */
-const attachJobs = (host: () => Runtime["value"]["host"], caller: Caller, stored: Watchable<JobRow[]>, mine = false) =>
+export const attachJobs = (
+	host: () => Runtime["value"]["host"],
+	caller: Caller,
+	stored: Watchable<JobRow[]>,
+	mine = false,
+) =>
 	attachHeld<JobRow[], Job[]>(host, stored, async (rows, held, server, live) => {
 		const seen: Job[] = [];
 		for (const row of rows) {
@@ -90,7 +90,7 @@ const attachJobs = (host: () => Runtime["value"]["host"], caller: Caller, stored
 			const within = row.session === null ? undefined : (row.session as unknown as WorkspaceId);
 			const hidden =
 				within !== undefined && !Object.hasOwn((await givenAt(held, server, within, caller, live)) ?? {}, within);
-			const { asker, session, tries: _t, todo: _d, mark: _m, rev: _r, tell: _n, ...rest } = row;
+			const { asker, session, tries: _t, retries: _e, todo: _d, mark: _m, rev: _r, tell: _n, ...rest } = row;
 			seen.push({
 				...rest,
 				...{ asker, session, canAct, hidden },
@@ -371,8 +371,7 @@ export async function jobsGone(
 
 const NEEDS: readonly JobRow["state"][] = ["waiting", "failed", "stopped", "reported"];
 
-export function serveJobs(host: FacetHost<PiRoamPrincipal>, self: FacetSelf): void {
-	serveRequestTypes(self, [JobRequest, ProfileRequest]);
+export function serveJobs(host: FacetHost<PiRoamPrincipal>): void {
 	serveJobStore(host);
 	host.serve(
 		JobsForMe,
@@ -383,10 +382,7 @@ export function serveJobs(host: FacetHost<PiRoamPrincipal>, self: FacetSelf): vo
 			const rows = own.derive([open], ([now]) => now.rows.filter(({ state }) => NEEDS.includes(state)));
 			return { jobs: own.follow(attachJobs(() => runtime.value.host, caller, rows, true)) };
 		},
-		{
-			admit: (_params, principal) =>
-				constant(callerOfPrincipal(principal).kind === "person" ? allow({}) : deny("bots: people only")),
-		},
+		peopleOnly,
 	);
 	contribute(host, botsPlugin.id("job-loop"), (part) => {
 		const runtime = part.registry(ServerRuntime);

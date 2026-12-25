@@ -1,4 +1,5 @@
-// The settings of a place: the pause of every bot, Dream Mode and the archiving of idle sessions; all off at first.
+// The settings of a place: the pause of every bot, a coordinator's looks and voice, the retry of jobs, Dream Mode and the
+// archiving of idle sessions. What runs by itself, and the microphone, is off at first.
 import type { Context, Static } from "@earendil-works/pi-roam/v1";
 import {
 	ErrorLine,
@@ -15,7 +16,13 @@ import {
 	useOverriddenStart,
 } from "@earendil-works/pi-roam/v1/web";
 import { ModelPicker, useSessionModels } from "@earendil-works/pi-roam/v1/web/providers";
-import { FIRST_SETTINGS, type Settings as SettingsData, type SettingsEdit, SettingsKind } from "../contract.ts";
+import {
+	FIRST_SETTINGS,
+	LANGUAGES,
+	type Settings as SettingsData,
+	type SettingsEdit,
+	SettingsKind,
+} from "../contract.ts";
 import { messages } from "./messages.ts";
 
 export const SETTINGS_READ = ["settings"] as const;
@@ -24,6 +31,12 @@ type Props = ThingSettingsProps<typeof SettingsKind, typeof SETTINGS_READ>;
 const EVERY = [6, 12, 24, 72, 168];
 const IDLE = [24, 72, 168, 336, 720];
 const TOKENS = [20_000, 50_000, 100_000, 200_000];
+const LOOK_EVERY = [5, 15, 30, 60, 180, 1_440];
+const WAKES = [1, 3, 6, 12, 24];
+const HOURS = Array.from({ length: 24 }, (_none, hour) => ({
+	value: String(hour),
+	label: `${String(hour).padStart(2, "0")}:00`,
+}));
 const withNow = (offered: readonly number[], now: number) =>
 	[...new Set([...offered, now])].sort((a, b) => a - b).map(String);
 
@@ -31,7 +44,7 @@ export function Settings({ held, readOnly, workspace }: Props) {
 	const { t } = useMessages(messages);
 	const action = useAction(held);
 	const models = useSessionModels(workspace, "new");
-	const { paused, dream, archive } = held.data.settings;
+	const { paused, looks, retries, voice, dream, archive } = held.data.settings;
 	const set = readOnly ? undefined : held.can.edit?.set;
 	const save = set && ((next: Static<typeof SettingsEdit>) => void action.run((ctx: Context) => set(next, ctx)));
 	return (
@@ -43,6 +56,79 @@ export function Settings({ held, readOnly, workspace }: Props) {
 					disabled={action.pending}
 					label={t("settingsPaused")}
 					{...(save && { onChange: (on: boolean) => save({ paused: on }) })}
+				/>
+			</RowList>
+			<RowHeading>{t("looks")}</RowHeading>
+			<RowList>
+				<SwitchRow
+					checked={looks.on}
+					description={t("looksLine")}
+					disabled={action.pending}
+					label={t("looks")}
+					{...(save && { onChange: (on: boolean) => save({ looks: { on } }) })}
+				/>
+				<PickRow
+					label={t("looksEvery")}
+					options={withNow(LOOK_EVERY, looks.everyMinutes).map((value) => ({
+						value,
+						label: t("minutes", Number(value)),
+					}))}
+					value={String(looks.everyMinutes)}
+					{...(save && { onPick: (value: string) => save({ looks: { everyMinutes: Number(value) } }) })}
+				/>
+				<PickRow
+					label={t("wakesPerDay")}
+					options={withNow(WAKES, looks.wakesPerDay).map((value) => ({ value, label: value }))}
+					value={String(looks.wakesPerDay)}
+					{...(save && { onPick: (value: string) => save({ looks: { wakesPerDay: Number(value) } }) })}
+				/>
+				<PickRow
+					description={t("quietLine")}
+					label={t("quietFrom")}
+					options={HOURS}
+					value={String(looks.quietFrom)}
+					{...(save && { onPick: (value: string) => save({ looks: { quietFrom: Number(value) } }) })}
+				/>
+				<PickRow
+					label={t("quietTo")}
+					options={HOURS}
+					value={String(looks.quietTo)}
+					{...(save && { onPick: (value: string) => save({ looks: { quietTo: Number(value) } }) })}
+				/>
+			</RowList>
+			<RowHeading>{t("jobs")}</RowHeading>
+			<RowList>
+				<SwitchRow
+					checked={retries > 0}
+					description={t("retryLine")}
+					disabled={action.pending}
+					label={t("retry")}
+					{...(save && { onChange: (on: boolean) => save({ retries: on ? 1 : 0 }) })}
+				/>
+			</RowList>
+			<RowHeading>{t("voice")}</RowHeading>
+			<RowList>
+				<SwitchRow
+					checked={voice.listen}
+					description={t("listenLine")}
+					disabled={action.pending}
+					label={t("listen")}
+					{...(save && { onChange: (listen: boolean) => save({ voice: { listen } }) })}
+				/>
+				<SwitchRow
+					checked={voice.speak}
+					description={t("speakLine")}
+					disabled={action.pending}
+					label={t("speak")}
+					{...(save && { onChange: (speak: boolean) => save({ voice: { speak } }) })}
+				/>
+				<PickRow
+					label={t("language")}
+					options={LANGUAGES.map((value) => ({ value, label: t(value) }))}
+					value={voice.language}
+					{...(save && {
+						onPick: (language: SettingsData["voice"]["language"]) => save({ voice: { language } }),
+					})}
 				/>
 			</RowList>
 			<RowHeading>{t("dreamMode")}</RowHeading>

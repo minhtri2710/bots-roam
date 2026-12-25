@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.3.0]
+
+- The settings have looks, the retry of failed jobs and voice. What runs by itself, and the microphone, is off until you
+  turn it on; the settings, bots, memories and jobs of 0.2.0 are kept.
+
 ## [0.2.0]
 
 - Coordinators hand out work as jobs: each in a session of its own in a project, approved by a person or always allowed

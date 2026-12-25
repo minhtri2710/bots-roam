@@ -8,6 +8,7 @@ import {
 	EpochMs,
 	epochNow,
 	eq,
+	evolveTable,
 	type FacetHost,
 	gt,
 	int,
@@ -67,7 +68,7 @@ const ClosedOrNull = union([JobClosed, nul()]);
 const TimeOrNull = union([EpochMs, nul()]);
 const Why = oneOf(...JOB_WHYS);
 const Todo = oneOf("none", "archive", "stop");
-export const JobRow = obj({
+const ROW_V1 = {
 	id: JobId,
 	...ASKED,
 	state: State,
@@ -90,7 +91,10 @@ export const JobRow = obj({
 	tell: int({ min: 0 }),
 	askedAt: EpochMs,
 	changedAt: EpochMs,
-});
+};
+const JobRowV1 = obj(ROW_V1);
+/** `retries`: how often it was tried again after it failed or stopped by itself. */
+export const JobRow = obj({ ...ROW_V1, retries: int({ min: 0 }) });
 export type JobRow = Static<typeof JobRow>;
 /** What a step may change. */
 const Step = obj({
@@ -103,6 +107,7 @@ const Step = obj({
 	openedAt: opt(TimeOrNull),
 	closed: opt(ClosedOrNull),
 	tries: opt(int({ min: 0 })),
+	retries: opt(int({ min: 0 })),
 	todo: opt(Todo),
 });
 export type Step = Static<typeof Step>;
@@ -122,7 +127,7 @@ export type ProposalRow = Static<typeof ProposalRow>;
 const Gone = union([obj({ workspace: WorkspaceId }), obj({ bot: BotId }), obj({ coordinator: CoordinatorId })]);
 
 export const JobStore = botsPlugin.local("job-store", {
-	version: 1,
+	version: 2,
 	params: {},
 	members: {
 		jobs: queries(JobRow, {
@@ -133,6 +138,8 @@ export const JobStore = botsPlugin.local("job-store", {
 			/** The one its session was made for, also once it is closed. */
 			ofSession: obj({ session: SessionId }),
 			open: obj({}),
+			/** The last changed first. */
+			closedSince: obj({ since: EpochMs }),
 			/** Those with something left to do. */
 			active: obj({}),
 		}),
@@ -155,7 +162,7 @@ export const JobStore = botsPlugin.local("job-store", {
 	},
 });
 
-const Jobs = botsPlugin.table("jobs", {
+const JobsV1 = botsPlugin.table("jobs", {
 	version: 1,
 	columns: {
 		id: str(),
@@ -167,7 +174,7 @@ const Jobs = botsPlugin.table("jobs", {
 		active: bool(),
 		askedAt: EpochMs,
 		changedAt: EpochMs,
-		row: json(JobRow, { version: 1 }),
+		row: json(JobRowV1, { version: 1 }),
 	},
 	key: ["id"],
 	indexes: {
@@ -180,6 +187,15 @@ const Jobs = botsPlugin.table("jobs", {
 		active: ["active"],
 	},
 });
+const Jobs = evolveTable(JobsV1, (t) =>
+	t
+		.json(
+			"row",
+			json(JobRow, { version: 2, migrate: (old) => ({ ...(old as Static<typeof JobRowV1>), retries: 0 }) }),
+		)
+		.dropIndex("closed")
+		.index("ended", ["closed", "changedAt"]),
+);
 const Proposals = botsPlugin.table("proposals", {
 	version: 1,
 	columns: { thing: ThingId, open: bool(), row: json(ProposalRow, { version: 1 }) },
@@ -239,6 +255,10 @@ export function serveJobStore(host: FacetHost<PiRoamPrincipal>): void {
 					ofCoordinator,
 					ofSession,
 					open: (_args: Record<never, never>) => query(Jobs).where((row) => eq(row.closed, false)),
+					closedSince: ({ since }: { since: EpochMs }) =>
+						query(Jobs)
+							.where((row) => and(eq(row.closed, true), gt(row.changedAt, since)))
+							.orderBy((row) => row.changedAt, "desc"),
 					active: (_args: Record<never, never>) => query(Jobs).where((row) => eq(row.active, true)),
 				},
 			),
@@ -282,7 +302,7 @@ export function serveJobStore(host: FacetHost<PiRoamPrincipal>): void {
 					return put(tx, {
 						...job,
 						...{ id: uuidv7(), mark: uuidv7(), state, session: null, request: null, report: null },
-						...{ why: "none", detail: "", openedAt: null, closed: null, tries: 0, todo: "none" },
+						...{ why: "none", detail: "", openedAt: null, closed: null, tries: 0, retries: 0, todo: "none" },
 						...{ rev: 0, tell: 0, askedAt: at, changedAt: at },
 					});
 				}, ctx),

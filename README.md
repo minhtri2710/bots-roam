@@ -53,7 +53,8 @@ roles, coordinators), `inspect` (one project: its bot, memory, and last sessions
 **Pause** a bot, or every bot at a place in the settings: its agents are told to start nothing for other sessions, and
 Dream Mode and the archiving leave it alone, and no new job is opened. Jobs already running go on.
 
-**The settings** are the thing "Bots" in Pi, everything off at first; changing them needs Admin. A project may have its own,
+**The settings** are the thing "Bots" in Pi; what runs by itself, and the microphone, is off at first. Changing them needs
+Admin. A project may have its own,
 which then apply there instead.
 
 **Dream Mode** reads, at an interval or on "Dream now", what was said in a bot's sessions since the last time, asks a model
@@ -66,6 +67,16 @@ dreams changed nothing, its page says so.
 waiting for a person, one whose last run was stopped, one with a job that isn't closed, one with a terminal still open (a
 program or just a shell), or one of a paused bot. Nothing is deleted: restore a session from the coding rail's Archive,
 and it has the full idle time again.
+
+### Safe
+
+### Looks
+
+### The door
+
+### Voice
+
+### What it knows about you
 
 ## What to open so that sessions can message each other
 

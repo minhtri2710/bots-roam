@@ -49,6 +49,7 @@ import {
 	SettingsKind,
 } from "./contract.ts";
 import { dreamWorker } from "./dream/worker.ts";
+import { looksPrompt, looksTools } from "./looks/worker.ts";
 import { botsPlugin } from "./plugin.ts";
 import { ROLE_PRESETS } from "./presets.ts";
 import { type Bot, botMemoryText, botText, coordinatorText, memoryText, readRef, rolesText } from "./src/prompt.ts";
@@ -116,6 +117,7 @@ export default defineFacet((host) => {
 					...coordinatorTools(held),
 					...jobTools(held),
 					proposeCoordinated(held),
+					...looksTools(held),
 				],
 				hooks: [gate],
 				prompt: [
@@ -123,6 +125,7 @@ export default defineFacet((host) => {
 						const now = bot();
 						return now && coordinatorText(now, epochNow());
 					}),
+					...looksPrompt(held),
 				],
 			};
 		});

@@ -30,7 +30,10 @@ import {
 	testServer,
 	within,
 } from "@earendil-works/pi-roam/v1/testing";
+import { AboutMe } from "../about/contract.ts";
 import { type BotId, BotKind, CoordinatorKind, FIRST_SETTINGS, JobsForMe, SettingsKind } from "../contract.ts";
+import { Today } from "../door/contract.ts";
+import { Voice } from "../voice/contract.ts";
 
 type Call = Ctx<PiRoamPrincipal>;
 const ROOT = fileURLToPath(new URL("../", import.meta.url));
@@ -248,6 +251,16 @@ it("starts with everything off, and keeps it all through a restart", async () =>
 	assert.deepEqual(t.errors, []);
 });
 
+it("opens what is about one person to people alone, not to an agent", async () => {
+	for (const Mine of [AboutMe, Today, Voice]) {
+		await asOwner((ctx) => ctx.get(Mine as typeof AboutMe, {}));
+		const asAgent = t.host.root((ctx) => ctx.get(Mine as typeof AboutMe, {}), context, {
+			principal: { kind: "worker", session },
+		});
+		await assert.rejects(asAgent, /people only/, Mine.name);
+	}
+});
+
 it("changes only the settings' fields it is given", async () => {
 	const id = await t.host.root(async (ctx) => {
 		const { thing } = await ctx.get(OneThing, { kind: SettingsKind.name });
@@ -261,14 +274,21 @@ it("changes only the settings' fields it is given", async () => {
 			edit.set({ dream: { model } }, ctx),
 			edit.set({ archive: { idleHours: 24 } }, ctx),
 			edit.set({ paused: true }, ctx),
+			edit.set({ looks: { quietTo: 8 } }, ctx),
+			edit.set({ looks: { wakesPerDay: 2 } }, ctx),
+			edit.set({ retries: 0 }, ctx),
+			edit.set({ voice: { language: "vi" } }, ctx),
 		]);
-		const { dream, archive } = FIRST_SETTINGS;
+		const { dream, archive, looks, voice } = FIRST_SETTINGS;
 		const changed = {
 			paused: true,
+			looks: { ...looks, quietTo: 8, wakesPerDay: 2 },
+			retries: 0,
+			voice: { ...voice, language: "vi" },
 			dream: { ...dream, everyHours: 6, model },
 			archive: { ...archive, idleHours: 24 },
 		};
-		await until(edit.settings, ({ paused }) => paused, within("the settings", ctx));
+		await until(edit.settings, (now) => now.voice.language === "vi" && now.paused, within("the settings", ctx));
 		assert.deepEqual(edit.settings.value, changed);
 		await edit.set({ dream: { model: null } }, ctx);
 		await until(edit.settings, ({ dream: now }) => now.model === null, within("no model", ctx));

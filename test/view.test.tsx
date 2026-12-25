@@ -41,6 +41,7 @@ import {
 	SettingsKind,
 	type SpecialRole,
 } from "../contract.ts";
+import { NO_LOOKS } from "../looks/contract.ts";
 import { BotsAppView, type BotsRoute, botsRoute } from "../view/app.tsx";
 import { dreamsIdle, lookOf } from "../view/data.ts";
 import { lookFrom } from "../view/look.ts";
@@ -300,7 +301,9 @@ async function opened(
 							sessions: () => standInValue([sessionOf(fix)]).watch(self),
 							jobs: () => standInValue(jobs).watch(self),
 							proposal: () => standInValue(proposal).watch(self),
-							...answers(["openJob", "seeJobs", "closeOwnJob", "propose"], answer),
+							looks: () => standInValue(NO_LOOKS).watch(self),
+							...answers(["openJob", "seeJobs", "closeOwnJob", "propose", "mute", "askPerson"], answer),
+							...answers(["lookAt", "aboutPerson", "rememberPerson"], answer),
 							memoryChanges: async () => [],
 							...Object.fromEntries(
 								["editProfile", "pause", "changeMemory", "undoMemory", "dreamNow", "takeOn", "letGo"].map(
@@ -668,13 +671,20 @@ it("sends only the setting that was changed, not the ones beside it", async () =
 		can: { edit: { set: async (next: unknown) => void sent.push(next) } },
 	};
 	at.render(<Settings {...({ held, readOnly: false, workspace: pi } as unknown as Parameters<typeof Settings>[0])} />);
-	for (const name of [/^Pause every bot/, /^Dream Mode/, /^Use the model of/, /^Archive idle sessions/]) {
+	for (const name of [
+		...[/^Pause every bot/, /^Look at projects/, /^Try a failed job/, /^Microphone/, /^Read answers/],
+		...[/^Dream Mode/, /^Use the model of/, /^Archive idle sessions/],
+	]) {
 		const before = sent.length;
 		await at.user.click(await at.screen.findByRole("switch", { name }));
 		await waitFor(() => assert.equal(sent.length, before + 1));
 	}
 	assert.deepEqual(sent, [
 		{ paused: true },
+		{ looks: { on: true } },
+		{ retries: 0 },
+		{ voice: { listen: true } },
+		{ voice: { speak: true } },
 		{ dream: { on: true } },
 		{ dream: { model: null } },
 		{ archive: { on: true } },

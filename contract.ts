@@ -1,7 +1,8 @@
 // Three kinds. A bot lives in a project: who it is, the memory its sessions share, and the sessions with a standing role.
 // A coordinator lives outside projects, and sessions take it on. The settings, seeded in Pi, hold the pause, Dream Mode
 // and the archiving of idle sessions; a place that wants them different makes its own. Jobs, the work a coordinator hands
-// out, and the texts agents propose for a bot are in the kinds' second version.
+// out, and the texts agents propose for a bot are in the kinds' second version; a coordinator's looks, its reading of a
+// project's repository and what it knows of its person in the third. What only one part uses is in that part's contract.ts.
 import {
 	admin,
 	arr,
@@ -30,6 +31,8 @@ import {
 import { Project } from "@earendil-works/pi-roam/v1/coding";
 import { ModelChoice } from "@earendil-works/pi-roam/v1/harness";
 import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
+import { LOOK_AT, LookedAt, REF_MAX } from "./gate/contract.ts";
+import { Asked, Looks, Mute, PersonAsk } from "./looks/contract.ts";
 import { messages } from "./messages.ts";
 import { botsPlugin } from "./plugin.ts";
 
@@ -546,7 +549,7 @@ export const BotKind = BotKindV1.evolve(
 	FOLLOW.data,
 );
 
-export const CoordinatorKind = CoordinatorKindV1.evolve(
+const CoordinatorKindV2 = CoordinatorKindV1.evolve(
 	(e) =>
 		e
 			.addMembers({
@@ -570,6 +573,34 @@ export const CoordinatorKind = CoordinatorKindV1.evolve(
 	FOLLOW.data,
 );
 
+export const CoordinatorKind = CoordinatorKindV2.evolve((e) =>
+	e
+		.addMembers({
+			state: { looks: Looks },
+			methods: {
+				/** Whether changes in a project may wake it. */
+				mute: method(Mute),
+				/** These are for the agents of a session that took it on. */
+				askPerson: method(obj(PersonAsk), Asked),
+				lookAt: method(
+					obj({ project: WorkspaceId, what: oneOf(...LOOK_AT), ref: opt(str({ min: 1, max: REF_MAX })) }),
+					LookedAt,
+				),
+				/** The memory about the one person who can open the calling session; null where that isn't so. */
+				aboutPerson: method(obj({}), union([Memory, nul()])),
+				rememberPerson: method(MemoryEdit, MemoryAnswer),
+			},
+		})
+		.changeTick("follow", { gives: [...FOLLOW.tick.gives, "looks"] })
+		.changeTick("work", {
+			gives: [
+				...["read", "changeMemory", "overview", "inspect", "openJob", "seeJobs", "closeOwnJob", "propose"],
+				...["askPerson", "lookAt", "aboutPerson", "rememberPerson"],
+			] as const,
+		})
+		.changeTick("edit", { gives: [...EDIT, "takeOn", "letGo", "mute"] }),
+);
+
 /** The jobs of all projects that wait for the reader: waiting, failed, stopped or reported, where they are Editor. */
 export const JobsForMe = botsPlugin.remote("jobs-for-me", {
 	version: 1,
@@ -588,11 +619,32 @@ const DREAM = {
 	maxTokens: int({ min: 1_000, max: 1_000_000 }),
 };
 const ARCHIVE = { on: bool(), idleHours: int({ min: 1, max: 8_760 }) };
-/** `paused` pauses every bot there and below, as each bot's own `paused` does it alone. */
-export const Settings = obj({ paused: bool(), dream: obj(DREAM), archive: obj(ARCHIVE) });
+const SETTINGS_V1 = { paused: bool(), dream: obj(DREAM), archive: obj(ARCHIVE) };
+const SettingsV1 = obj(SETTINGS_V1);
+export type SettingsV1 = Static<typeof SettingsV1>;
+const Hour = int({ min: 0, max: 23 });
+const LOOKS = {
+	on: bool(),
+	everyMinutes: int({ min: 5, max: 1_440 }),
+	/** Full hours of the clock of the machine Pi runs on. No coordinator is woken from the one to the other; equal: never quiet. */
+	quietFrom: Hour,
+	quietTo: Hour,
+	wakesPerDay: int({ min: 1, max: 24 }),
+};
+export const LANGUAGES = ["vi", "en"] as const;
+const VOICE = { listen: bool(), speak: bool(), language: oneOf(...LANGUAGES) };
+/**
+ * `paused` pauses every bot there and below, as each bot's own `paused` does it alone. `retries`: how often a job that
+ * failed or stopped by itself is tried again.
+ */
+export const Settings = obj({
+	...SETTINGS_V1,
+	looks: obj(LOOKS),
+	retries: int({ min: 0, max: 1 }),
+	voice: obj(VOICE),
+});
 export type Settings = Static<typeof Settings>;
-/** The fields to change; every other one stays as it is. */
-export const SettingsEdit = obj({
+const EDIT_V1 = {
 	paused: opt(bool()),
 	dream: opt(
 		obj({
@@ -603,23 +655,44 @@ export const SettingsEdit = obj({
 		}),
 	),
 	archive: opt(obj({ on: opt(ARCHIVE.on), idleHours: opt(ARCHIVE.idleHours) })),
+};
+/** The fields to change; every other one stays as it is. */
+export const SettingsEdit = obj({
+	...EDIT_V1,
+	looks: opt(
+		obj({
+			on: opt(LOOKS.on),
+			everyMinutes: opt(LOOKS.everyMinutes),
+			quietFrom: opt(LOOKS.quietFrom),
+			quietTo: opt(LOOKS.quietTo),
+			wakesPerDay: opt(LOOKS.wakesPerDay),
+		}),
+	),
+	retries: opt(int({ min: 0, max: 1 })),
+	voice: opt(obj({ listen: opt(VOICE.listen), speak: opt(VOICE.speak), language: opt(VOICE.language) })),
 });
 export const FIRST_SETTINGS: Settings = {
 	paused: false,
 	dream: { on: false, everyHours: 24, model: null, maxTokens: 50_000 },
 	archive: { on: false, idleHours: 72 },
+	looks: { on: false, everyMinutes: 30, quietFrom: 22, quietTo: 7, wakesPerDay: 6 },
+	retries: 1,
+	voice: { listen: false, speak: false, language: "en" },
 };
 
-export const SettingsKind = botsPlugin.thing("settings", {
+const SettingsKindV1 = botsPlugin.thing("settings", {
 	version: 1,
 	override: true,
 	make: { atLeast: admin, for: "people" },
 	seed: { name: "Bots", input: {} },
-	state: { settings: Settings },
-	methods: { set: method(SettingsEdit) },
+	state: { settings: SettingsV1 },
+	methods: { set: method(obj(EDIT_V1)) },
 	ticks: {
 		read: { label: messages.message("tickRead"), gives: ["settings"], atLeast: viewer },
 		edit: { label: messages.message("tickEditSettings"), for: "people", gives: ["read", "set"], atLeast: admin },
 	},
+	input: obj({ settings: opt(SettingsV1) }),
+});
+export const SettingsKind = SettingsKindV1.evolve((e) => e.state("settings", Settings).args("set", SettingsEdit), {
 	input: obj({ settings: opt(Settings) }),
 });

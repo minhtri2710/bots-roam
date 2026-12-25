@@ -191,7 +191,9 @@ it("keeps everything 0.1.0 stored: bots, memories, roles, a coordinator and its 
 	await rm(plugin);
 	await symlink(ROOT, plugin);
 	t = await t.restart(context);
-	assert.deepEqual(await all({ contract: now, dreams: nowDreams }), before);
+	const { looks, retries, voice } = now.FIRST_SETTINGS;
+	const settingsNow = { ...before.settings, looks, retries, voice };
+	assert.deepEqual(await all({ contract: now, dreams: nowDreams }), { ...before, settings: settingsNow });
 	await asOwner(async (ctx) => {
 		const { project, bot } = projects[0]!;
 		const held = await ctx.get(now.BotKind.contract, { workspace: project, thing: bot });

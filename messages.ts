@@ -17,6 +17,8 @@ const en = {
 	changeUndone: "This change was already undone.",
 	requestJob: "Open a job",
 	requestProfile: "Change a bot's role or soul",
+	requestCall: "Allow one call",
+	requestAsk: "A coordinator asks you",
 };
 
 export const messages = botsPlugin.messages<typeof en>({ en });

@@ -1,7 +1,10 @@
 import { defineFacet, Translations } from "@earendil-works/pi-roam/v1";
-import { appView, GroupIcon, requestForm, SmartToyIcon, thingPage } from "@earendil-works/pi-roam/v1/web";
+import { appView, GroupIcon, pageHold, requestForm, SmartToyIcon, thingPage } from "@earendil-works/pi-roam/v1/web";
 import { CodingRailActions, CodingRailSections } from "@earendil-works/pi-roam/v1/web/coding";
 import { BotKind, BotsApp, CoordinatorKind, JobRequest, messages, ProfileRequest, SettingsKind } from "./contract.ts";
+import { Door } from "./door/door.tsx";
+import { messages as doorMessages } from "./door/messages.ts";
+import { messages as looksMessages } from "./looks/messages.ts";
 import { botsPlugin } from "./plugin.ts";
 import { BotsAppView, botsRoute } from "./view/app.tsx";
 import { BotPage, CoordinatorPage } from "./view/bot.tsx";
@@ -10,9 +13,15 @@ import { messages as viewMessages } from "./view/messages.ts";
 import { BotsButton, RAIL_ACTIONS } from "./view/rail.tsx";
 import { JobDescription, JobForm, ProfileDescription, ProfileForm } from "./view/requests.tsx";
 import { MakeSettings, SETTINGS_READ, Settings } from "./view/settings.tsx";
+import { messages as voiceMessages } from "./voice/messages.ts";
 
 export default defineFacet((_host, self) => {
-	self.contribute(Translations, [...messages.translations, ...viewMessages.translations]);
+	// A plugin adds its translations in one call.
+	const parts = [messages, viewMessages, doorMessages, looksMessages, voiceMessages];
+	self.contribute(
+		Translations,
+		parts.flatMap(({ translations }) => translations),
+	);
 	appView(self, {
 		id: BotsApp,
 		title: viewMessages.message("bots"),
@@ -26,6 +35,7 @@ export default defineFacet((_host, self) => {
 	self.contribute(CodingRailActions, RAIL_ACTIONS);
 	requestForm(self, JobRequest, JobForm, { icon: SmartToyIcon, description: JobDescription });
 	requestForm(self, ProfileRequest, ProfileForm, { icon: SmartToyIcon, description: ProfileDescription });
+	pageHold(self, Door);
 	thingPage(self, BotKind, {
 		title: messages.message("bot"),
 		icon: SmartToyIcon,

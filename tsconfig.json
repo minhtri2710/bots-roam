@@ -1,4 +1,16 @@
 {
 	"extends": "@earendil-works/pi-roam/tsconfig.plugin.json",
-	"include": ["*.ts", "*.tsx", "test/**/*", "dream/**/*", "view/**/*"]
+	"include": [
+		"*.ts",
+		"*.tsx",
+		"about/**/*",
+		"door/**/*",
+		"dream/**/*",
+		"gate/**/*",
+		"jobs/**/*",
+		"looks/**/*",
+		"test/**/*",
+		"view/**/*",
+		"voice/**/*"
+	]
 }

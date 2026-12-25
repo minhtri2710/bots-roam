@@ -22,12 +22,14 @@ import {
 } from "@earendil-works/pi-roam/v1";
 import {
 	ServerRuntime,
+	serveRequestTypes,
 	serveSelections,
 	Things,
 	thingServer,
 	WorkspaceKindOf,
 } from "@earendil-works/pi-roam/v1/server";
 import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
+import { aboutMembers, serveAbout } from "./about/server.ts";
 import {
 	BotKind,
 	BotProjects,
@@ -36,18 +38,26 @@ import {
 	CoordinatorKind,
 	FIRST_JOB_SETTINGS,
 	FIRST_SETTINGS,
+	JobRequest,
 	JobSettings,
 	type Look,
 	Memory,
 	MemoryChange,
 	type MemoryEdit,
 	Profile,
+	ProfileRequest,
 	type RoleSet,
 	Settings,
 	SettingsKind,
+	type SettingsV1,
 } from "./contract.ts";
+import { serveDoor } from "./door/server.ts";
 import { dreamGone, dreamMembers, serveDreams } from "./dream/server.ts";
+import { CallRequest } from "./gate/contract.ts";
+import { gateMembers } from "./gate/server.ts";
 import { botMembers, coordinatorMembers, jobsGone, serveJobs } from "./jobs/server.ts";
+import { PersonRequest } from "./looks/contract.ts";
+import { looksGone, looksMembers, serveLooks } from "./looks/server.ts";
 import { botsPlugin } from "./plugin.ts";
 import { isPreset } from "./presets.ts";
 import { changeMemory, type Kept, MemoryError, NO_MEMORY, undoMemory } from "./src/memory.ts";
@@ -56,6 +66,7 @@ import { standingNow } from "./src/place.ts";
 import { serveProjectBots } from "./src/projects.ts";
 import { attachRoles } from "./src/roles.ts";
 import { BotsStore, serveStore } from "./src/store.ts";
+import { serveVoice } from "./voice/server.ts";
 
 type Call = Ctx<PiRoamPrincipal>;
 
@@ -76,9 +87,13 @@ const BotJobs = botsPlugin.thingValue(BotKind, "bot-jobs", {
 const CoordinatorWho = botsPlugin.thingValue(CoordinatorKind, "coordinator-who", who);
 const CoordinatorMemory = botsPlugin.thingValue(CoordinatorKind, "coordinator-memory", memory);
 const SettingsValue = botsPlugin.thingValue(SettingsKind, "choices", {
-	version: 1,
+	version: 2,
 	schema: Settings,
 	empty: FIRST_SETTINGS,
+	migrate: (old): Settings => {
+		const { looks, retries, voice } = FIRST_SETTINGS;
+		return { ...(old as SettingsV1), looks, retries, voice };
+	},
 });
 
 const refused = (error: unknown) =>
@@ -182,7 +197,13 @@ export default defineFacet((host, self) => {
 	serveSelections(host, [BotProjects, BotSessions]);
 	serveProjectBots(host);
 	serveDreams(host);
-	serveJobs(host, self);
+	serveJobs(host);
+	// A plugin adds its request types in one call.
+	serveRequestTypes(self, [JobRequest, ProfileRequest, CallRequest, PersonRequest]);
+	serveLooks(host);
+	serveAbout(host);
+	serveDoor(host);
+	serveVoice(host);
 	thingServer(host, BotKind, {
 		values: [BotWho, BotMemory, BotJobs],
 		implement: ({ thing, caller, self }) => {
@@ -252,6 +273,9 @@ export default defineFacet((host, self) => {
 			return {
 				...members,
 				...coordinatorMembers(self, { thing, caller, reader: () => reader() }),
+				...gateMembers(),
+				...looksMembers(),
+				...aboutMembers(),
 				sessions: () => self.derive([taken], ([{ rows }]) => rows.map(({ session }) => session)),
 				changeMemory: (edit, ctx) => {
 					if (caller.kind === "agent") reader();
@@ -280,6 +304,7 @@ export default defineFacet((host, self) => {
 			await (await ctx.get(BotsStore, {})).gone({ what: { coordinator } }, ctx);
 			await dreamGone(coordinator, ctx);
 			await jobsGone({ coordinator }, ctx);
+			await looksGone(coordinator);
 		},
 	});
 	thingServer(host, SettingsKind, {
@@ -294,6 +319,9 @@ export default defineFacet((host, self) => {
 							paused: next.paused ?? now.paused,
 							dream: { ...now.dream, ...next.dream },
 							archive: { ...now.archive, ...next.archive },
+							looks: { ...now.looks, ...next.looks },
+							retries: next.retries ?? now.retries,
+							voice: { ...now.voice, ...next.voice },
 						}),
 						ctx,
 					),

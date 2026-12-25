@@ -1,9 +1,18 @@
 {
 	"$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
 	"name": "beowulf.bots",
-	"version": "0.2.0",
+	"version": "0.3.0",
 	"title": "Bots",
 	"description": "A bot per project with a name, a role and a memory its sessions share, coordinators across projects, and sessions with a standing role such as Reviewer.",
 	"icon": "group",
-	"requires": ["pi.agent-to-agent", "pi.coding", "pi.harness", "pi.sessions", "pi.things"]
+	"requires": [
+		"pi.agent-to-agent",
+		"pi.chrome",
+		"pi.coding",
+		"pi.environments",
+		"pi.harness",
+		"pi.sessions",
+		"pi.things",
+		"pi.transcript"
+	]
 }

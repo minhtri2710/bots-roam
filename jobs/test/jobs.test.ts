@@ -60,6 +60,7 @@ import {
 } from "../../contract.ts";
 import { archiveIdle } from "../../dream/archive.ts";
 import { rowNow, rowsOf } from "../../dream/places.ts";
+import { botsPlugin } from "../../plugin.ts";
 import { BotsStore } from "../../src/store.ts";
 import { holds, mayEdit } from "../follow.ts";
 import { type JobRow, JobStore } from "../store.ts";
@@ -131,9 +132,10 @@ async function newProject(script: string[] = ["Did it."], settings?: JobSettings
 const ON: JobSettings = { mode: "on", max: 1 };
 
 const heldBot = async ({ app, bot }: App, ctx: Call) => ctx.get(BotKind.contract, { workspace: app, thing: bot });
-type BotEdits = NonNullable<ReturnType<typeof withTicks<Awaited<ReturnType<typeof heldBot>>, "edit">>>;
+const editOfBot = async (project: App, ctx: Call) => withTicks(await heldBot(project, ctx), "edit")!;
+type BotEdits = Awaited<ReturnType<typeof editOfBot>>;
 const editBot = <A>(project: App, act: (bot: BotEdits, ctx: Call) => Promise<A>, who = owner) =>
-	asPerson(who, async (ctx) => act(withTicks(await heldBot(project, ctx), "edit") as BotEdits, ctx));
+	asPerson(who, async (ctx) => act(await editOfBot(project, ctx), ctx));
 
 type Boss = { coordinator: CoordinatorId; session: SessionId; provider: Provider };
 async function newCoordinator(name = "Goat", script = ["Noted."]): Promise<Boss> {
@@ -203,12 +205,10 @@ const setPrivate = (workspace: WorkspaceId, on: boolean) =>
 const isArchived = async (session: SessionId) => (await asServer((ctx) => rowNow(session, ctx))) === undefined;
 const editBoss = (
 	{ coordinator }: Boss,
-	act: (
-		one: NonNullable<ReturnType<typeof withTicks<Awaited<ReturnType<typeof heldBoss>>, "edit">>>,
-		ctx: Call,
-	) => Promise<unknown>,
-) => asOwner(async (ctx) => act(withTicks(await heldBoss(coordinator, ctx), "edit")!, ctx));
-const heldBoss = (thing: CoordinatorId, ctx: Call) => ctx.get(CoordinatorKind.contract, { workspace: pi, thing });
+	act: (one: Awaited<ReturnType<typeof editOfBoss>>, ctx: Call) => Promise<unknown>,
+) => asOwner(async (ctx) => act(await editOfBoss(coordinator, ctx), ctx));
+const editOfBoss = async (thing: CoordinatorId, ctx: Call) =>
+	withTicks(await ctx.get(CoordinatorKind.contract, { workspace: pi, thing }), "edit")!;
 
 /** A stored job in `opening`, which no loop was told of. */
 const stored = (boss: Boss, { app, bot }: App) =>
@@ -322,7 +322,7 @@ it("opens a job once a person approved it; its agent reports, the coordinator is
 	const { job, state } = await openJob(boss, project);
 	assert.equal(state, "asked");
 	const request = await requested(job);
-	const view = await asOwner(async (ctx) => (await ctx.get(Request, { request })).read({}, ctx));
+	const view = await asOwner(async (ctx) => (await ctx.get(Request, { request })).read!({}, ctx));
 	assert.equal(view.canAnswer, true);
 	assert.deepEqual(view.input, {
 		...{ job, workspace: project.app, bot: project.bot, coordinator: "Goat", ...SAID },
@@ -852,7 +852,7 @@ it("gives a coordinator's agent the job tools, and a job's agent report but none
 		"Closed.",
 	]);
 	await asServer(async (ctx) => {
-		const author = { kind: "plugin", plugin: "beowulf.bots", name: "Test" } as const;
+		const author = { kind: "plugin", plugin: botsPlugin.name, name: "Test" } as const;
 		const control = await ctx.get(SessionControl, { session: boss.session });
 		await control.send({ text: "Go.", author, requestId: "go", whenBusy: "followUp" }, ctx);
 	});
@@ -934,7 +934,7 @@ it("changes a role or soul only when a person applies it, and only the text it w
 		asAgent(boss.session, async (ctx) => (await working(boss, ctx)).propose({ ...args, why: "Clearer." }, ctx));
 	await bossProposes({ role: "Herds." });
 	const own = await editBoss(boss, async (one, ctx) => {
-		const now = await until(one.proposal, (now) => now?.request != null, within("its own proposal", ctx));
+		const now = await until(one.proposal!, (now) => now?.request != null, within("its own proposal", ctx));
 		await withTicks(await ctx.get(Request, { request: now!.request! }), "respond")!.answer({ answer: {} }, ctx);
 		return until(one.profile, ({ role }) => role === "Herds.", within("the role", ctx));
 	});
