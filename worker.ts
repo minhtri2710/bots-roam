@@ -360,7 +360,7 @@ function jobTools({ thing }: HeldThing<typeof CoordinatorKind>) {
 		defineTool({
 			name: agentTool(CoordinatorKind.name, "check_removal"),
 			description:
-				"What taking a project away would mean (project from list), for remove_project; changes nothing. inside: the projects in it, archived with it. folder: what could go to the Trash, null when it can't, and why. unsaved: what only that folder has. atWork: something runs there, so it is refused now.",
+				"What taking a project away would mean (project from list), for remove_project; changes nothing. inside: the projects in it, archived with it. atWork: something runs there, so it is refused now.",
 			parameters: obj({ project: WorkspaceId }),
 			structuredOutputSchema: Removal,
 			replay: "safe",
@@ -371,9 +371,9 @@ function jobTools({ thing }: HeldThing<typeof CoordinatorKind>) {
 			name: agentTool(CoordinatorKind.name, "remove_project"),
 			scope: "main",
 			description:
-				"Takes a project away, only when the person you talk to asks for that project: archives it in Pi with its sessions and bot; with trash, its folder goes to the Trash first. Leave trash out unless they asked for the folder too. Call check_removal first and give name, inside, folder and unsaved exactly as it answered; tell the person what is unsaved and what is inside. A person allows each call. They get it back with Restore in Pi's Archive and from the Trash.",
+				"Takes a project away, only when the person you talk to asks for that project: archives it in Pi with its sessions and bot. Its folder stays on the machine as it is: say so, and if they want that gone too, they delete it themselves. Call check_removal first and give name and inside exactly as it answered; tell the person what is inside. A person allows each call. They get it back with Restore in Pi's Archive.",
 			parameters: obj({ project: WorkspaceId, ...REMOVE }),
-			structuredOutputSchema: obj({ archived: bool(), trashed: bool() }),
+			structuredOutputSchema: obj({ archived: bool() }),
 			execute: async (args, api, context) => {
 				const persons = await startedBy(api, context);
 				return answered(await working((one, ctx) => one.removeProject({ ...args, persons }, ctx), context));

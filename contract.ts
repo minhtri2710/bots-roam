@@ -581,16 +581,12 @@ const CoordinatorKindV2 = CoordinatorKindV1.evolve(
 export const Removal = obj({
 	name: str(),
 	inside: arr(str()),
-	folder: union([str(), nul()]),
-	why: str(),
-	unsaved: str(),
 	atWork: bool(),
 });
 /** What a person reads before they allow it. */
 export const REMOVE = {
 	name: str({ max: 500 }),
 	inside: arr(str({ max: 500 })),
-	trash: opt(obj({ folder: str({ max: 4_096 }), unsaved: str({ max: 6_000 }) })),
 };
 
 const CoordinatorKindV3 = CoordinatorKindV2.evolve((e) =>
@@ -640,17 +636,16 @@ export const CoordinatorKind = CoordinatorKindV3.evolve((e) =>
 					obj({ paused: bool() }),
 				),
 				/**
-				 * `inside`: the projects in it, archived with it. `folder`: null when it may not go to the Trash, and `why`.
-				 * `unsaved`: what only it has, in words.
+				 * `inside`: the projects in it, archived with it.
 				 */
 				checkRemoval: method(obj({ project: WorkspaceId }), Removal),
 				/**
-				 * Archives the project, its folder moved to the Trash first when `trash` is given. Refused unless all that is said
-				 * of it is as `checkRemoval` would answer now, and `persons` may all archive it.
+				 * Archives the project; its folder is never touched. Refused unless all that is said of it is as `checkRemoval`
+				 * would answer now, and `persons` may all archive it.
 				 */
 				removeProject: method(
 					obj({ project: WorkspaceId, ...REMOVE, persons: arr(PersonId) }),
-					obj({ archived: bool(), trashed: bool() }),
+					obj({ archived: bool() }),
 				),
 			},
 		})

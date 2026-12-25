@@ -63,25 +63,10 @@ Mode, the archiving and the looks leave it alone, and no new job is opened. Jobs
 resumes a project's bot when you tell it to (`pause_bot`): only in a run your own message started, and if you are Editor there.
 
 **Take a project away** by telling a coordinator to. It archives the project in Pi, with its sessions, its bot and the projects in
-it. If you ask for the folder too, that goes to the Trash first, with macOS's own `trash`. Each time you get a request that names
-the project, the projects in it, the folder and what only that folder has: files not committed, commits not pushed, stashes,
-worktrees, and repositories in it that weren't looked into; where git doesn't keep the folder, how many files it has. Not counted:
-files git ignores, and folders of archived projects. The request ends with a mark of the state it was read in, and the call is
-refused when that changed since.
-
-It is refused too while a session or terminal is at work in the project or in one inside it, while a program of the machine's user
-has its working folder in the folder, and in a run your own message didn't start: there the request still comes, and your yes does
-nothing. A program that only has files open there doesn't count, nor does a session that rests: if it works in that folder, it
-loses it. The folder stays when it is a link, when it holds your home folder or Pi's data, when another project uses it or one in
-or around it, and when what only it has can't be told. It is read once more just before it goes; what is written in the moment
-after that goes along.
-
-When the move to the Trash fails, the project stays as it was, and the coordinator is told whether the folder is still whole. When
-something started in the project during the move, or a new folder stands where the old one was, the project stays too, with its
-folder in the Trash, and the coordinator is told so. A Stop doesn't end a move that has begun; if that then fails, Pi's server
-log says how it ended. If Pi's server ends in the middle, the folder may be in the Trash with the project still there. To take
-all back, put the folder back from the Trash and press Restore in Pi's Archive. Nothing is deleted for good: emptying the Trash
-and Pi's own Delete are yours.
+it, and never touches a folder: what is on the machine stays as it is. Each time you get a request that names the project and the
+projects in it. The call is refused when these changed since, while a session or terminal is at work in the project or in one
+inside it, and in a run your own message didn't start: there the request still comes, and your yes does nothing. To take it back,
+press Restore in Pi's Archive.
 
 **The settings** are the thing "Bots" in Pi; what runs by itself, and the microphone, is off at first, but for the one retry of
 a job that failed, which is on. Changing them needs Admin. A project may have its own, which then apply there instead.
