@@ -7,7 +7,7 @@ import { dirname, join } from "node:path";
 import { afterEach, beforeEach, it } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { LISTEN_SWIFT } from "../listen.ts";
-import { AT_ONCE, type Machine, type RunOptions, Speech } from "../speech.ts";
+import { AT_ONCE, FOUND_KEEP_MS, type Machine, type RunOptions, Speech } from "../speech.ts";
 import { SPOKEN_MAX, spoken } from "../text.ts";
 import { isWav, RATE, RECORDING_BYTES, RECORDING_SECONDS, wavOf } from "../wav.ts";
 
@@ -144,6 +144,37 @@ it("refuses more than two at once, and takes the next when one is done", async (
 	assert.equal(await key(slow.say("en", "Hi.")), "busy");
 	wait.resolve();
 	await Promise.all(speaking);
+});
+
+it("looks once for all who ask at once and shortly after, and again when a download starts or ends", async (t) => {
+	t.mock.timers.enable({ apis: ["Date"] });
+	let said = "missing";
+	helper.check = async () => said;
+	const got = Promise.withResolvers<string>();
+	helper.download = () => got.promise;
+	const mac = speech();
+	const ask = async () => {
+		const all = Array.from({ length: 20 }, () => [mac.found("canListen", "vi"), mac.found("canSpeak", "vi")]);
+		const states = (await Promise.all(all.flat())).map(({ state }) => state);
+		return [...new Set(states)];
+	};
+	const looks = () =>
+		["check", "-v", "-p"].map((word) => ran.filter(({ args }) => args[0] === word && args[1] !== "Linh").length);
+	assert.deepEqual(await ask(), ["no-model", "ready"]);
+	t.mock.timers.tick(FOUND_KEEP_MS - 1);
+	await ask();
+	assert.deepEqual(looks(), [1, 1, 1]);
+	assert.equal((await mac.found("canListen", "en")).state, "no-model");
+	assert.deepEqual(looks(), [2, 1, 2], "each language has its own");
+	t.mock.timers.tick(1);
+	await ask();
+	assert.deepEqual(looks(), [3, 2, 3]);
+	await mac.download("vi");
+	assert.equal((await mac.found("canListen", "vi")).state, "downloading");
+	said = "installed";
+	got.resolve("");
+	await sleep(0);
+	assert.equal((await mac.found("canListen", "vi")).state, "ready");
 });
 
 it("says why there is no microphone", async () => {

@@ -52,6 +52,16 @@ struct Listener {
 
 let args = CommandLine.arguments
 guard args.count == (args.dropFirst().first == "transcribe" ? 4 : 3) else { fail("usage: listen check|download|transcribe") }
+// Without its server nobody waits for the words, and nobody else would remove the recording.
+let server = getppid()
+let end = DispatchSource.makeProcessSource(identifier: server, eventMask: .exit, queue: .global())
+let abandon: @Sendable () -> Void = {
+	if CommandLine.arguments[1] == "transcribe" { try? FileManager.default.removeItem(atPath: CommandLine.arguments[3]) }
+	exit(1)
+}
+end.setEventHandler(handler: abandon)
+end.resume()
+if server == 1 || getppid() != server { abandon() }
 do {
 	let listener = await Listener(Locale(identifier: args[2]))
 	switch args[1] {

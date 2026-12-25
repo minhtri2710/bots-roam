@@ -105,8 +105,9 @@ written into the message box, for you to correct and send. Voice never sends a m
 **Answers** that finish while the coordinator is open are read aloud, their first sentences only and without code. Stop
 ends it. A browser that doesn't play sound by itself shows "Play the answer" instead.
 
-The recording goes to the Mac Pi runs on, is turned into text there by macOS and is then deleted. The text you send goes to
-the coordinator's model provider, like anything you type.
+The recording goes to the Mac Pi runs on, is turned into text there by macOS and is then deleted. One exception: if
+Pi's server is killed at that moment, the recording can stay on that Mac until this plugin next starts, which deletes it.
+The text you send goes to the coordinator's model provider, like anything you type.
 
 What it needs, and the page says which is missing:
 

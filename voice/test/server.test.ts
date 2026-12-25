@@ -1,7 +1,9 @@
 // Voice on a real server: who may use it, and, on a Mac, macOS's own speaker and transcriber. Downloads nothing.
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
-import { readdir, readFile } from "node:fs/promises";
+import { execFileSync, spawn } from "node:child_process";
+import { once } from "node:events";
+import { existsSync } from "node:fs";
+import { readdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { after, before, it } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -185,4 +187,35 @@ it("writes down English speech where macOS has the model", MAC, async (test) => 
 		assert.match((await one.transcribe({ session, audio: wavOf(longest) }, ctx)).text, /build/);
 	});
 	assert.deepEqual(await leftBehind(), []);
+});
+
+it("ends the helper and removes the recording when its server is killed", MAC, async (test) => {
+	await set({ language: "en" });
+	const { listen } = await voice((one, ctx) => one.check({ session }, ctx));
+	if (listen !== "ready") return test.skip(`no English here: ${listen}`);
+	const helper = (await readdir(t.dataDir, { recursive: true })).find((path) =>
+		/beowulf\.bots-voice\/listen-\w+$/.test(path),
+	);
+	const file = join(t.home, "left.wav");
+	const script = `const { pid } = require("node:child_process").spawn(process.argv[1], ["transcribe", "en-US", process.argv[2]], { stdio: "ignore" });
+		console.log(pid); setInterval(() => {}, 1000);`;
+	const runs = (pid: number) => {
+		try {
+			return process.kill(pid, 0);
+		} catch {
+			return false;
+		}
+	};
+	// Before the helper looks at its server, and while it transcribes.
+	for (const after of [0, 100]) {
+		await writeFile(file, wavOf(new Float32Array(RECORDING_SECONDS * RATE)));
+		const server = spawn(process.execPath, ["-e", script, join(t.dataDir, helper!), file], {
+			stdio: ["ignore", "pipe", "inherit"],
+		});
+		const pid = Number(String((await once(server.stdout, "data"))[0]));
+		await sleep(after);
+		server.kill("SIGKILL");
+		while (runs(pid)) await sleep(20);
+		assert.equal(existsSync(file), false, `killed after ${after} ms`);
+	}
 });

@@ -23,6 +23,8 @@ export type Machine = {
 
 /** How many recordings are transcribed, and answers spoken, at once. */
 export const AT_ONCE = 2;
+/** How long what was found here is told again without looking. */
+export const FOUND_KEEP_MS = 5_000;
 const TRANSCRIPT_MAX = 20_000;
 /** macOS 26. */
 const DARWIN_MIN = 25;
@@ -65,6 +67,7 @@ export class Speech {
 	/** This plugin's own: the helper, and a temporary folder for each call. */
 	readonly #folder: string;
 	readonly #downloads = new Map<Language, "under-way" | { readonly failed: string }>();
+	readonly #found = new Map<string, { readonly answer: Promise<Found>; until: number }>();
 	#helper: Promise<string> | undefined;
 	#transcribing = 0;
 	#speaking = 0;
@@ -81,6 +84,19 @@ export class Speech {
 		const left = await readdir(this.#folder).catch(() => []);
 		for (const name of left)
 			if (name.startsWith(TEMPORARY)) await rm(join(this.#folder, name), { recursive: true, force: true });
+	}
+
+	/** `canListen` or `canSpeak`, looked up once for all who ask at once and shortly after. */
+	found(what: "canListen" | "canSpeak", language: Language): Promise<Found> {
+		const key = `${what} ${language}`;
+		const had = this.#found.get(key);
+		if (had !== undefined && Date.now() < had.until) return had.answer;
+		const now = { answer: this[what](language), until: Number.POSITIVE_INFINITY };
+		this.#found.set(key, now);
+		void now.answer.then(() => {
+			now.until = Date.now() + FOUND_KEEP_MS;
+		});
+		return now.answer;
 	}
 
 	async canListen(language: Language): Promise<Found> {
@@ -154,10 +170,13 @@ export class Speech {
 		if ((await this.canListen(language)).state !== "no-model" || this.#downloads.get(language) === "under-way")
 			return;
 		this.#downloads.set(language, "under-way");
-		this.#listen(["download", LOCALES[language]], { timeoutMs: 60 * 60_000, signal: this.#live }).then(
-			() => this.#downloads.delete(language),
-			(error) => this.#downloads.set(language, { failed: whyOf(error) }),
-		);
+		this.#found.clear();
+		this.#listen(["download", LOCALES[language]], { timeoutMs: 60 * 60_000, signal: this.#live })
+			.then(
+				() => this.#downloads.delete(language),
+				(error) => this.#downloads.set(language, { failed: whyOf(error) }),
+			)
+			.then(() => this.#found.clear());
 	}
 
 	async #missing(): Promise<State | undefined> {

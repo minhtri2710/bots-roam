@@ -79,8 +79,8 @@ export function serveVoice(host: FacetHost<PiRoamPrincipal>): void {
 					at(session, ctx, async ({ listen, speak, language }, root) => {
 						const off = { state: "off", detail: "" } as const;
 						const [heard, said] = await Promise.all([
-							listen ? speech().canListen(language) : off,
-							speak ? speech().canSpeak(language) : off,
+							listen ? speech().found("canListen", language) : off,
+							speak ? speech().found("canSpeak", language) : off,
 						]);
 						return {
 							language,

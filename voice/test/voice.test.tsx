@@ -93,11 +93,11 @@ function browser({ secure, allowed, playable }: { secure: boolean; allowed: bool
 	put(globalThis, "Audio", Player);
 }
 
-const facts = (answeredAt: number) =>
+const facts = (answeredAt: number, run = "idle") =>
 	({
 		attention: "none",
 		touchedAt: 1,
-		summary: { run: "idle", busy: 0, answeredAt, main: "1" },
+		summary: { run, busy: 0, answeredAt, main: "1" },
 	}) as never;
 
 async function opened(
@@ -178,6 +178,16 @@ it("puts what was said into the message box and does nothing else with it", asyn
 	assert.deepEqual(tracks, { opened: 1, stopped: 1 });
 	// The contract itself has nothing that could send, approve or answer.
 	assert.deepEqual([...memberNames(Voice).methods].sort(), ["check", "download", "speak", "transcribe"]);
+});
+
+it("no longer says that nothing is sent once a run started", async () => {
+	const on = await opened({});
+	await on.user.click(await talk(on));
+	await on.user.click(await on.screen.findByRole("button", { name: "Stop and write it down" }));
+	await on.screen.findByText(/Nothing is sent until you press Send/);
+	on.behavior.setFacts(goat, facts(100, "busy"));
+	await on.screen.findByText(/^Hold to talk/);
+	assert.equal(on.screen.queryByText(/Nothing is sent/), null);
 });
 
 it("records while it is held, and by the keyboard", async () => {

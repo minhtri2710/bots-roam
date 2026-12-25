@@ -32,6 +32,13 @@ function useVoice() {
 }
 type VoiceHeld = NonNullable<ReturnType<typeof useVoice>>;
 
+function useSummary(session: SessionId): SessionSummary | null | undefined {
+	const hold = useWorkspace(session, ACTIVITY);
+	return hold.kind === "ready"
+		? ((hold.held.data.activity?.summary as SessionSummary | undefined) ?? null)
+		: undefined;
+}
+
 export function VoicePart(props: VoiceProps) {
 	return <SessionVoice key={props.session} {...props} />;
 }
@@ -165,6 +172,15 @@ function Talk({
 		}
 		go("idle");
 	};
+	// The composer doesn't tell when it sent: a run that starts or an answer that comes does.
+	const summary = useSummary(session);
+	const turn = `${summary?.run} ${summary?.answeredAt}`;
+	const seen = useRef(turn);
+	useEffect(() => {
+		if (seen.current === turn) return;
+		seen.current = turn;
+		setNote((now) => (now === "written" ? undefined : now));
+	}, [turn]);
 	const latest = useRef(end);
 	useEffect(() => {
 		latest.current = end;
@@ -253,8 +269,7 @@ function Talk({
 function Answers({ held, session, quiet }: Part & { readonly quiet: boolean }) {
 	const { t } = useMessages(messages);
 	const { overlap, error } = useAction(held);
-	const hold = useWorkspace(session, ACTIVITY);
-	const summary = hold.kind === "ready" ? (hold.held.data.activity?.summary as SessionSummary | null) : undefined;
+	const summary = useSummary(session);
 	const answeredAt = summary === undefined ? undefined : (summary?.answeredAt ?? 0);
 	const told = useRef<number>(undefined);
 	const audio = useRef<HTMLAudioElement>(undefined);
