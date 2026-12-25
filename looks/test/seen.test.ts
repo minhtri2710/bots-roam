@@ -55,6 +55,31 @@ it("takes an old run or pull request that comes back into the list for no news",
 	);
 });
 
+it("keeps a failed run it still has to tell when newer ones push it out of the list, and drops one run again since", () => {
+	const seen = (...runs: [number, string][]) => {
+		const rows = runs.map(([databaseId, conclusion]) => ({
+			...{ databaseId, conclusion, attempt: 1, event: "push", headBranch: "main" },
+		}));
+		return {
+			part: "github",
+			seen: githubSeen("a/b", { branch: "main", pulls: [], own: [], reviews: [], runs: rows }),
+		};
+	};
+	const after = (before: ReturnType<typeof partAfter> | undefined, ...runs: [number, string][]) =>
+		partAfter(before, seen(...runs), 1 as EpochMs, false);
+	const heldIn = ({ held }: ReturnType<typeof partAfter>) => held.map(({ item }) => item);
+	const failed = after(after(undefined, [8, "success"]), [9, "failure"], [8, "success"]);
+	const out = after(failed, [11, "success"], [10, "success"]);
+	assert.deepEqual(heldIn(out), ["run:9"]);
+	assert.deepEqual(
+		heldIn(after(out, [11, "success"], [10, "success"], [9, "failure"])),
+		["run:9"],
+		"back in the list",
+	);
+	assert.deepEqual(heldIn(after(out, [11, "success"], [10, "success"], [9, "success"])), [], "it works now");
+	assert.deepEqual(heldIn(after(failed, [10, "success"], [8, "success"])), [], "deleted");
+});
+
 it("reads branches and tags, and says so when there are too many", () => {
 	const seen = refsSeen(
 		"a1 refs/heads/main\nb2 refs/remotes/origin/HEAD\nb2 refs/remotes/origin/main\nc3 refs/tags/v1\n",

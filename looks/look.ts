@@ -54,10 +54,12 @@ const botAt = (bot: BotId, workspace: WorkspaceId) =>
 
 /** Every coordinator's looks and wakes that are due at `now`. */
 export async function look(now: number, ctx: Call): Promise<void> {
+	const began = Date.now();
+	const clock = () => now + Date.now() - began;
 	for (const bot of await botsNow(ctx)) {
 		if (!bot.coordinator) continue;
 		try {
-			await lookFor(bot, now as EpochMs, ctx);
+			await lookFor(bot, now as EpochMs, clock, ctx);
 		} catch (error) {
 			ctx.abortSignal?.throwIfAborted();
 			reportError("bots: looking at a coordinator's projects", error, ctx);
@@ -65,7 +67,8 @@ export async function look(now: number, ctx: Call): Promise<void> {
 	}
 }
 
-async function lookFor(bot: Bot, now: EpochMs, ctx: Call): Promise<void> {
+/** `clock`: the time while it goes on, for a look may take minutes. */
+async function lookFor(bot: Bot, now: EpochMs, clock: () => number, ctx: Call): Promise<void> {
 	const coordinator = bot.thing as unknown as CoordinatorId;
 	const store = await ctx.get(LookStore, {});
 	let round = (await store.rounds.of.page({ coordinator }, 1, ctx)).items[0] ?? NO_ROUND;
@@ -73,8 +76,11 @@ async function lookFor(bot: Bot, now: EpochMs, ctx: Call): Promise<void> {
 		if (JSON.stringify(next) !== JSON.stringify(round)) await store.round({ coordinator, round: next }, ctx);
 		round = next;
 	};
-	const { looks } = await settingsAt(bot.workspace, ctx);
-	const session = looks.on && !(await isPaused(bot, ctx)) ? await listenerOf(bot, ctx) : undefined;
+	const standing = async () => {
+		const { looks } = await settingsAt(bot.workspace, ctx);
+		return { looks, session: looks.on && !(await isPaused(bot, ctx)) ? await listenerOf(bot, ctx) : undefined };
+	};
+	let { looks, session } = await standing();
 	if (session === undefined) return put({ ...round, next: null });
 	// A clock that was set back: wait for it.
 	if (now < round.at) return;
@@ -94,14 +100,16 @@ async function lookFor(bot: Bot, now: EpochMs, ctx: Call): Promise<void> {
 		};
 		await Promise.all(Array.from({ length: AT_ONCE }, worker));
 		await put({ ...round, at: now, summary: round.summary || now });
+		// People may have changed them meanwhile.
+		({ looks, session } = await standing());
+		if (session === undefined) return put({ ...round, next: null });
 	}
-	await put({ ...round, next: (round.at + everyMs) as EpochMs });
-	if (isQuiet(now, looks)) return;
+	await put({ ...round, next: (round.at + looks.everyMinutes * 60_000) as EpochMs });
+	if (isQuiet(clock(), looks)) return;
 
 	const wakes = await allOf((options) => store.wakes.of.page({ coordinator }, PAGE, ctx, options));
 	// One that a server stopped before it was known to be sent.
-	const unsure = wakes.find(({ told }) => !told);
-	if (unsure !== undefined) return tell(unsure, session, ctx);
+	for (const wake of wakes) if (!wake.told && (await tell(wake, session, ctx))) return;
 	if (wakes.filter(({ at }) => at > now - DAY_MS).length >= looks.wakesPerDay) return;
 	const all = now >= round.summary + DAY_MS;
 	if (all) await put({ ...round, summary: now });
@@ -114,17 +122,27 @@ async function lookFor(bot: Bot, now: EpochMs, ctx: Call): Promise<void> {
 }
 
 /**
- * Sends a wake to its session, or to `other` if that one no longer has the coordinator, without what was made Private
- * since it was put together. By its id it arrives once.
+ * Sends a wake to its session, or to `other` if that one no longer has the coordinator, without what was muted or made
+ * Private since it was put together. By its id it arrives once: so it waits whole, answering false, while one of its
+ * projects is paused or off.
  */
-async function tell({ coordinator, rev, news, session: first }: Wake, other: SessionId, ctx: Call): Promise<void> {
+async function tell({ coordinator, rev, news, session: first }: Wake, other: SessionId, ctx: Call): Promise<boolean> {
+	const store = await ctx.get(LookStore, {});
+	const rows = await allOf((options) => store.looks.of.page({ coordinator }, PAGE, ctx, options));
 	const open: Wake["news"] = [];
-	for (const one of news) if (await isSeen({ coordinator, project: one.project, session: null }, ctx)) open.push(one);
+	for (const one of news) {
+		const { project } = one;
+		if (rows.some((row) => row.project === project && row.muted)) continue;
+		if (!(await isSeen({ coordinator, project, session: null }, ctx))) continue;
+		if (!(await isOn(project, ctx))) return false;
+		open.push(one);
+	}
 	if (open.length > 0) {
 		const session = (await holds({ coordinator, asker: first }, ctx)) ? first : other;
 		const requestId = `look:${coordinator}:${rev}`;
 		const message = { text: newsText(open), author: AUTHOR, requestId, whenBusy: "followUp" } as const;
 		await (await ctx.get(SessionControl, { session })).send(message, ctx);
 	}
-	await (await ctx.get(LookStore, {})).told({ coordinator, rev }, ctx);
+	await store.told({ coordinator, rev }, ctx);
+	return true;
 }
