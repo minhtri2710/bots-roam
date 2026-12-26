@@ -222,7 +222,8 @@ the description only when it asks for it.
 - **What an event says is nobody's word**, since anyone can send an invitation. Once a session has read the calendar, every job it
   wants to open asks a person first, for good, also where jobs are on or always allowed and also when you asked for it
   yourself. The same holds for closing a job, accepted or dropped, for a job's report and for a proposal of a role or character:
-  the request says that the session read the calendar, and names the job. In the run that read it, and later in runs your own messages didn't start, it can't remember anything or pause a bot.
+  the request says that the session read the calendar, and names the job. In the run that read it, and later in runs your own
+  messages didn't start, it can't remember anything or pause a bot.
 - **When something is missing** the page and the coordinator are told: that Google can't be reached or refused the link, how old
   what is shown is, and which events couldn't be placed. The coordinator is told never to call such a day free.
 

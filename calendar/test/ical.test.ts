@@ -491,16 +491,30 @@ describe("what it can't place", () => {
 });
 
 describe("a hostile file", () => {
-	/** The longest this process was held, while it reads and is asked for a day. */
+	/** The CPU time this thread has used, in ms. */
+	const used = () => {
+		const { user, system } = process.threadCpuUsage();
+		return (user + system) / 1_000;
+	};
+	/**
+	 * The longest this process was held, while it reads and is asked for a day: `longest` by this thread's own CPU time in
+	 * one turn, `clock` by the clock. By the clock a turn also counts the time in which other programs had the processor, so
+	 * on a busy machine it says how busy that is, not how long our code goes on without a pause.
+	 */
 	async function hold(text: string | Buffer) {
 		const bytes = Buffer.from(text as string);
-		let last = performance.now();
+		let last = { cpu: used(), clock: performance.now() };
 		let longest = 0;
+		let clock = 0;
 		let on = true;
-		const tick = () => {
-			const now = performance.now();
-			longest = Math.max(longest, now - last);
+		const turned = () => {
+			const now = { cpu: used(), clock: performance.now() };
+			longest = Math.max(longest, now.cpu - last.cpu);
+			clock = Math.max(clock, now.clock - last.clock);
 			last = now;
+		};
+		const tick = () => {
+			turned();
 			if (on) setImmediate(tick);
 		};
 		setImmediate(tick);
@@ -513,8 +527,8 @@ describe("a hostile file", () => {
 		);
 		await new Promise(setImmediate);
 		on = false;
-		longest = Math.max(longest, performance.now() - last);
-		return { longest, asked: performance.now() - from, found, missing, missed };
+		turned();
+		return { longest, clock, asked: performance.now() - from, found, missing, missed };
 	}
 	const SIZE = 10_000_000;
 	const many = (lines: (n: number) => string[]) => {
@@ -559,9 +573,9 @@ describe("a hostile file", () => {
 	];
 	for (const [name, text, incomplete] of CASES)
 		it(`doesn't hold the process: ${name}`, async (test) => {
-			const { longest, asked, found, missing, missed } = await hold(text());
+			const { longest, clock, asked, found, missing, missed } = await hold(text());
 			test.diagnostic(
-				`held ${longest.toFixed(0)} ms at most, asked ${asked.toFixed(0)} ms, ${found.length} found, ${missed} missed`,
+				`held ${longest.toFixed(0)} ms CPU at most, ${clock.toFixed(0)} ms by the clock, asked ${asked.toFixed(0)} ms, ${found.length} found, ${missed} missed`,
 			);
 			assert.ok(longest < 100, `${longest} ms`);
 			if (incomplete) assert.ok(missed > 0 && missing.length > 0 && missing.length <= 20);
