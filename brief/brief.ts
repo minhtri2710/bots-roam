@@ -17,15 +17,16 @@ import {
 } from "@earendil-works/pi-roam/v1";
 import { personsIn } from "../about/server.ts";
 import { type CoordinatorId, ProfileRequest } from "../contract.ts";
-import { isPaused } from "../dream/dream.ts";
 import { type Bot, type Call, rowNow, sessionsOf, settingsAt } from "../dream/places.ts";
 import { holds, homeOf, isSeen } from "../jobs/follow.ts";
 import { allOf, type JobRow, JobStore } from "../jobs/store.ts";
 import { isOn } from "../looks/look.ts";
 import { LookStore } from "../looks/store.ts";
+import { OwnPause } from "../src/pause.ts";
 import { standingNow } from "../src/place.ts";
+import { stopNow } from "../stopall/store.ts";
 import { type Brief, type BriefRow, BriefWork } from "./contract.ts";
-import { heldLines, listed, shown } from "./lines.ts";
+import { heldLines, LISTED, listed, shown } from "./lines.ts";
 import { BriefStore, isOwner, type Stored, storedOf, type Told } from "./store.ts";
 import { dueDay } from "./time.ts";
 
@@ -43,12 +44,18 @@ export async function coordinatorAt(coordinator: CoordinatorId, ctx: Call): Prom
 	return workspace && ({ thing: coordinator, coordinator: true, workspace, name: "" } as unknown as Bot);
 }
 
+/** Paused by a person, itself or with every bot there. "Stop all work" doesn't count: a brief is no work of an agent. */
+async function isPausedByPerson({ thing, workspace }: Bot, ctx: Call): Promise<boolean> {
+	const own = await ctx.get(OwnPause, { coordinator: thing as unknown as CoordinatorId });
+	return (await own.paused({}, ctx)) || (await settingsAt(workspace, ctx)).paused;
+}
+
 type Target = { session: SessionId; why: "" } | { session: null; why: Exclude<BriefRow["why"], ""> };
 /** The session the brief goes to: of those with the coordinator that `person` alone can open, the one last active. */
 export async function targetOf(bot: Bot, person: PersonId, ctx: Call): Promise<Target> {
 	const none = (why: Exclude<BriefRow["why"], "">) => ({ session: null, why });
 	if (!(await isOwner(person, ctx))) return none("not-owner");
-	if (await isPaused(bot, ctx)) return none("paused");
+	if (await isPausedByPerson(bot, ctx)) return none("paused");
 	const coordinator = bot.thing as unknown as CoordinatorId;
 	let some = false;
 	for (const { session } of await sessionsOf(bot, ctx)) {
@@ -79,11 +86,17 @@ async function inboxOf(person: PersonId, host: Server, ctx: Call): Promise<Reque
 	);
 }
 
-type About = Pick<Stored, "person" | "zone" | "language"> & { since: number; until: number; session: SessionId | null };
+type About = Pick<Stored, "person" | "zone" | "language"> & {
+	since: number;
+	until: number;
+	session: SessionId | null;
+	/** When the last one was given. */
+	last?: number | null;
+};
 /** What there is to say: only of what is at the coordinator's place or below, with nothing Private in between. */
 export async function briefOf(bot: Bot, about: About, host: Server, ctx: Call) {
 	const coordinator = bot.thing as unknown as CoordinatorId;
-	const { person, zone, language, since, until, session: own } = about;
+	const { person, zone, language, since, until, session: own, last } = about;
 	const seen = new Map<WorkspaceId, boolean>();
 	const isShown = async (project: WorkspaceId) => {
 		if (!seen.has(project)) seen.set(project, await isSeen({ coordinator, project, session: null }, ctx));
@@ -92,7 +105,18 @@ export async function briefOf(bot: Bot, about: About, host: Server, ctx: Call) {
 	const { jobs } = await ctx.get(JobStore, {});
 	const open: JobRow[] = [];
 	const all = await allOf((options) => jobs.ofCoordinator.page({ coordinator, closed: false }, PAGE, ctx, options));
-	for (const job of all) if (await isShown(job.project)) open.push(job);
+	const stop = await stopNow(ctx);
+	const hold = stop?.lifted === false ? stop : undefined;
+	/** Whether "Stop all work" stopped it; one that was dropped since is only still ending. */
+	const isHeldBack = ({ state, closed, stoppedBy, stopAt }: JobRow) =>
+		hold !== undefined &&
+		(state === "stopping" || state === "stopped") &&
+		closed === null &&
+		stoppedBy === hold.by &&
+		stopAt !== null &&
+		stopAt >= hold.at;
+	const cut: JobRow[] = [];
+	for (const job of all) if (await isShown(job.project)) (isHeldBack(job) ? cut : open).push(job);
 	const done: Brief["done"] = [];
 	const named = ({ title, projectName }: JobRow) => ({ title: shown(title), project: shown(projectName) });
 	closed: for (let after: string | undefined; ; ) {
@@ -144,7 +168,20 @@ export async function briefOf(bot: Bot, about: About, host: Server, ctx: Call) {
 		.filter(({ state }) => state === "opening" || state === "running" || state === "stopping")
 		.map((job) => ({ ...named(job), ...(job.state === "stopping" && { stopping: true }) }));
 	const lists = listed({ needs, done, working, held: heldLines(news) });
-	const brief: Brief | null = lists && { at: until as EpochMs, zone, language, ...lists };
+	const at = { at: until as EpochMs, zone, language };
+	if (hold === undefined) return { brief: lists && ({ ...at, ...lists } satisfies Brief), told };
+	// Each one given while it holds says so: by itself it is told once.
+	if (lists === null && (last ?? 0) >= hold.at) return { brief: null, told };
+	const stopped = {
+		at: hold.at,
+		jobs: cut.slice(0, LISTED).map((job) => ({
+			...{ ...named(job), place: job.project, session: job.session },
+			...(job.state === "stopping" && { stopping: true }),
+		})),
+		more: Math.max(0, cut.length - LISTED),
+	};
+	const none = { needs: [], done: [], working: [], held: [], more: { needs: 0, done: 0, working: 0, held: 0 } };
+	const brief: Brief = { ...at, ...(lists ?? none), stopped };
 	return { brief, told };
 }
 
@@ -206,7 +243,7 @@ async function giveOne(row: Stored, now: EpochMs, host: Server, ctx: Call): Prom
 	if (bot === undefined) return;
 	const { session } = await targetOf(bot, person, ctx);
 	if (session === null) return;
-	const about = { person, zone, language, since, until: now, session };
+	const about = { person, zone, language, since, until: now, session, last: row.last };
 	const { brief, told } = await briefOf(bot, about, host, ctx);
 	if (brief === null) return void (await store.step({ coordinator, to: { day, since: now } }, ctx));
 	const pending = { day, until: now, session, told };

@@ -6,7 +6,7 @@ const quote = (text: string) => `“${text}”`;
 
 const en = {
 	title: "Daily brief",
-	line: "One short message a day in the coordinator's own session: what needs you, what finished, what is at work and what the looks held back. Made without a model. It takes the place of the looks' daily summary.",
+	line: "One short message a day in the coordinator's own session: what needs you, what finished, what is at work and what the looks held back. Made without a model. It takes the place of the looks' daily summary. A paused coordinator sends none; “Stop all work” doesn't keep it back.",
 	ownerOnly: "Only an owner of this Pi sees and turns on the daily brief.",
 	nobody: "There is no coordinator here to give one.",
 	from: (name: string) => `Brief from ${name}`,
@@ -28,7 +28,9 @@ const en = {
 	needs: "Needs you",
 	done: "Finished since the last one",
 	working: "Still at work",
-	stopping: "being stopped",
+	stopping: "stopping",
+	allStopped: (at: string) => `All work was stopped ${at}. “Go on” under Coordinator lifts it.`,
+	stoppedJobs: "Stopped with it",
 	held: "Held back by the looks",
 	state: {
 		request: "waits for your answer",
@@ -53,7 +55,7 @@ const en = {
 const PULL: Record<string, string> = { opened: "vừa được mở", merged: "đã được gộp", closed: "đã đóng" };
 const vi: typeof en = {
 	title: "Bản tin hằng ngày",
-	line: "Mỗi ngày một tin ngắn trong phiên riêng của điều phối viên: việc cần bạn, việc đã xong, việc đang làm và những gì phần theo dõi dự án giữ lại. Không gọi mô hình. Tin này thay cho bản tóm tắt hằng ngày của phần theo dõi.",
+	line: "Mỗi ngày một tin ngắn trong phiên riêng của điều phối viên: việc cần bạn, việc đã xong, việc đang làm và những gì phần theo dõi dự án giữ lại. Không gọi mô hình. Tin này thay cho bản tóm tắt hằng ngày của phần theo dõi. Điều phối viên đang tạm dừng thì không gửi; “Dừng mọi việc” không ngăn bản tin.",
 	ownerOnly: "Chỉ chủ sở hữu của Pi này mới thấy và bật được bản tin hằng ngày.",
 	nobody: "Ở đây chưa có điều phối viên nào để gửi bản tin.",
 	from: (name) => `Bản tin từ ${name}`,
@@ -76,7 +78,9 @@ const vi: typeof en = {
 	needs: "Cần bạn",
 	done: "Đã xong từ lần trước",
 	working: "Đang làm",
-	stopping: "đang được dừng",
+	stopping: "đang dừng",
+	allStopped: (at) => `Mọi việc đã bị dừng lúc ${at}. Nút “Tiếp tục” trong phần Coordinator sẽ gỡ lệnh dừng.`,
+	stoppedJobs: "Đã dừng cùng lúc đó",
 	held: "Phần theo dõi giữ lại",
 	state: {
 		request: "chờ bạn trả lời",

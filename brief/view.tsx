@@ -11,7 +11,7 @@ export const BriefEntryView = ({ entry }: EntryRendererProps<Brief>) => <BriefVi
 
 export function BriefView({ brief }: { readonly brief: Brief }) {
 	const t = wordsIn(brief.language);
-	const { needs, done, working, held, more } = brief;
+	const { needs, done, working, held, more, stopped } = brief;
 	const line = (title: string, rest: string, project: string) => (
 		<>
 			“{title}”{rest === "" ? null : `: ${rest}`}
@@ -24,6 +24,25 @@ export function BriefView({ brief }: { readonly brief: Brief }) {
 				<h3>{t.title}</h3>
 				<p className={styles.quiet}>{timeIn(brief.at, brief)}</p>
 			</div>
+			{stopped === undefined ? null : (
+				<>
+					<p>{t.allStopped(timeIn(stopped.at, brief))}</p>
+					<Lines
+						more={stopped.more}
+						rows={stopped.jobs.map(({ title, project, place, session, stopping }) => {
+							const said = line(title, stopping === true ? t.stopping : "", project);
+							if (session === null) return said;
+							return (
+								<InboxLink key={session} place={place} session={session}>
+									{said}
+								</InboxLink>
+							);
+						})}
+						t={t}
+						title={t.stoppedJobs}
+					/>
+				</>
+			)}
 			<Lines
 				more={more.needs}
 				rows={needs.map(({ title, project, state, place, session, request }) => {

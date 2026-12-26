@@ -58,6 +58,14 @@ export const Brief = obj({
 	/** `stopping`: it was stopped or dropped, but not all of it has ended yet. */
 	working: arr(obj({ ...Job, stopping: opt(bool()) })),
 	held: arr(HeldLine),
+	/** While "Stop all work" holds: when it was pressed, and the jobs of this coordinator that it stopped. */
+	stopped: opt(
+		obj({
+			at: EpochMs,
+			jobs: arr(obj({ ...Job, place: WorkspaceId, session: union([SessionId, nul()]), stopping: opt(bool()) })),
+			more: Count,
+		}),
+	),
 	/** How many of each aren't listed. */
 	more: obj({ needs: Count, done: Count, working: Count, held: Count }),
 });

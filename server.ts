@@ -66,6 +66,7 @@ import { botsPlugin } from "./plugin.ts";
 import { isPreset } from "./presets.ts";
 import { changeMemory, type Kept, NO_MEMORY, undoMemory } from "./src/memory.ts";
 import { inspect, overview } from "./src/overview.ts";
+import { OwnPause } from "./src/pause.ts";
 import { standingNow } from "./src/place.ts";
 import { serveProjectBots } from "./src/projects.ts";
 import { attachRoles } from "./src/roles.ts";
@@ -210,6 +211,10 @@ export default defineFacet((host, self) => {
 	serveBriefs(host);
 	serveDoor(host);
 	serveStopAll(host);
+	host.serve(OwnPause, ({ coordinator }, self) => {
+		const { value } = CoordinatorWho.at(self, coordinator);
+		return { paused: async () => value.value.paused };
+	});
 	serveVoice(host);
 	serveNotices(host);
 	thingServer(host, BotKind, {

@@ -13,7 +13,8 @@
   archived. Its list says that the report is no longer open to it. For jobs accepted before this version it says so too.
 - "Stop all work" under Coordinator, for the owners of this Pi alone: one button with one confirmation pauses the coordinators
   and bots and stops the open jobs, subagents included. It shows what still ends and what it leaves alone. Go on lifts only the
-  pauses it set; it holds after a restart, and no agent can press or lift it.
+  pauses it set; it holds after a restart, and no agent can press or lift it. The daily brief still comes and says what was
+  stopped.
 - A job closed because its session was made Private or moved says that its agents were not stopped and may go on there.
 - The project list and the rail say "Stopping", no longer "Working", of a job that was stopped or dropped and has not ended yet.
 - "Stop all work", a job's row and the request to open a job are also in Vietnamese.

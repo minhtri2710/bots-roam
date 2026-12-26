@@ -132,7 +132,7 @@ export function serveBriefs(host: FacetHost<PiRoamPrincipal>): void {
 						const row = await storedOf(coordinator, root);
 						const since = row?.on === true ? row.since : until - DAY_MS;
 						const { session } = await targetOf(bot, person, root);
-						const about = { person, zone, language, since, until, session };
+						const about = { person, zone, language, since, until, session, last: row?.last ?? null };
 						return (await briefOf(bot, about, server(), root)).brief;
 					}, ctx),
 			};

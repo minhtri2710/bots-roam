@@ -44,6 +44,8 @@ import { JobStore, type Step } from "../../jobs/store.ts";
 import { look } from "../../looks/look.ts";
 import type { Change } from "../../looks/seen.ts";
 import { LookStore } from "../../looks/store.ts";
+import { StopAll } from "../../stopall/contract.ts";
+import { hasEnded, stopNow } from "../../stopall/store.ts";
 import { briefOf, coordinatorAt, giveBriefs } from "../brief.ts";
 import { type Brief, BriefEntry, Briefs, BriefWork } from "../contract.ts";
 import { BriefStore, type Stored, storedOf, summaryFrom } from "../store.ts";
@@ -343,6 +345,113 @@ it("stays silent while the coordinator or every bot is paused, and comes the sam
 	await setting(boss, { paused: false });
 	await give(FIRST + 60_000);
 	assert.equal((await briefs(boss.session)).length, 1);
+});
+
+const pressed = (what: "stop" | "goOn") => asOwner(async (ctx) => (await ctx.get(StopAll, {}))[what](ctx));
+/** Pressed, and all it stops has ended. */
+async function stopAll(): Promise<void> {
+	await pressed("stop");
+	for (let tries = 0; tries < 400; tries++) {
+		const stop = await asServer(stopNow);
+		if (stop !== undefined && hasEnded(stop)) return;
+		await sleep(50);
+	}
+	assert.fail("it never ended");
+}
+const pauseOwn = (boss: Boss, paused: boolean) =>
+	asOwner(async (ctx) => (await editing(boss, ctx)).pause({ paused }, ctx));
+const whyOf = async (boss: Boss) => (await rowsAt(boss.place))[0]!.why;
+async function noRun(session: SessionId): Promise<void> {
+	await sleep(500);
+	assert.ok(!(await entries(session)).some((one) => /"role":"(user|assistant)"/.test(JSON.stringify(one))));
+	const row = await asServer((ctx) => rowNow(session, ctx));
+	assert.notEqual(row!.summary?.run, "busy");
+	assert.ok(!row!.summary?.answeredAt);
+}
+
+it("comes while only Stop all work holds the coordinator, names what that stopped, and tells it alone once", async () => {
+	const boss = await newBoss();
+	const shop = await asServer((ctx) => projectIn(boss.place, "Shop", ctx));
+	const at = await asServer((ctx) => sessionIn(shop, "Cut short", boss.provider, ctx));
+	await newJob(boss, shop, "Failed before", { state: "failed", why: "run-failed" });
+	await newJob(boss, shop, "Cut short", { state: "running" }, at);
+	await turnOn(boss);
+	await stopAll();
+	t = await t.restart(context);
+	assert.equal(await whyOf(boss), "");
+	await give(FIRST);
+	const [first] = await briefs(boss.session);
+	assert.deepEqual(
+		first!.stopped?.jobs.map(({ title, project, session }) => [title, project, session]),
+		[["Cut short", "Shop", at]],
+	);
+	assert.deepEqual(
+		first!.needs.map(({ title }) => title),
+		["Failed before"],
+		"not named twice",
+	);
+	await give(FIRST + DAY);
+	assert.equal((await briefs(boss.session)).length, 2, "every day while something else is there");
+
+	const only = await newBoss();
+	const other = await asServer((ctx) => projectIn(only.place, "Shop", ctx));
+	await turnOn(only);
+	await give(FIRST);
+	assert.deepEqual(
+		(await briefs(only.session)).map(({ stopped }) => stopped?.jobs),
+		[[]],
+		"the stop by itself",
+	);
+	t = await t.restart(context);
+	await give(FIRST + DAY);
+	assert.equal((await briefs(only.session)).length, 1, "told once");
+	await newJob(only, other, "Another", { state: "failed", why: "run-failed" });
+	await give(FIRST + 2 * DAY);
+	const [, next] = await briefs(only.session);
+	assert.ok(next!.stopped);
+	for (const { session } of [boss, only]) await noRun(session);
+
+	await pressed("goOn");
+	await give(FIRST + 3 * DAY);
+	const after = (await briefs(boss.session)).at(-1)!;
+	assert.equal(after.stopped, undefined);
+	assert.deepEqual(after.needs.map(({ title, state }) => [title, state]).sort(), [
+		["Cut short", "stopped"],
+		["Failed before", "failed"],
+	]);
+});
+
+it("stays silent for a pause of a person's own beside Stop all work, and after Go on", async () => {
+	const [own, all] = [await newBoss(), await newBoss()];
+	for (const boss of [own, all]) {
+		const shop = await asServer((ctx) => projectIn(boss.place, "Shop", ctx));
+		await newJob(boss, shop, "Failed one", { state: "failed", why: "run-failed" });
+		await turnOn(boss);
+	}
+	await pauseOwn(own, true);
+	await setting(all, { paused: true });
+	const silent = async (when: string) => {
+		await give(FIRST);
+		for (const boss of [own, all]) {
+			assert.equal(await whyOf(boss), "paused", when);
+			assert.equal((await briefs(boss.session)).length, 0, when);
+			await noRun(boss.session);
+		}
+	};
+	await silent("paused by a person");
+	await stopAll();
+	await silent("both");
+	t = await t.restart(context);
+	await silent("both, after a restart");
+	await pressed("goOn");
+	await silent("after Go on");
+	await pauseOwn(own, false);
+	await setting(all, { paused: false });
+	await give(FIRST);
+	for (const boss of [own, all]) {
+		const [brief] = await briefs(boss.session);
+		assert.equal(brief!.stopped, undefined);
+	}
 });
 
 const rowsAt = (workspace: WorkspaceId, who = owner) =>

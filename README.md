@@ -132,7 +132,7 @@ is sent and no model is called.
 
 Off until an owner of this Pi turns it on, for each coordinator, beside the looks in the settings. Then the coordinator gives
 that owner one short message a day, at the time picked there (08:00 at first), in Vietnamese or English: what needs him, what
-finished since the last one, what is still at work or being stopped, and what the looks held back. It is put together from
+finished since the last one, what is still at work or stopping, and what the looks held back. It is put together from
 what is stored, without a model, and starts no run. With nothing to say, no message comes. Titles and names from agents and
 repositories are plain text in quotes.
 
@@ -146,6 +146,8 @@ repositories are plain text in quotes.
   coordinator: rather twice than not at all.
 - **Where**: the coordinator's session that this owner alone can open. Without one, while the coordinator or every bot is paused,
   or once he is no longer an owner, none comes, and the settings say why.
+- **Stop all work** doesn't keep it back: while that holds, the brief says so at the top and names the jobs of this coordinator
+  that it stopped. With nothing else to say it says that once, not every day. A pause that a person set keeps it back as always.
 - **Only what he may see**: what is Private, or inside a Private place, is left out.
 - **Show me one now** shows on the page how one would look. It sends nothing, and the next brief still has it all.
 
@@ -206,6 +208,7 @@ confirmation it pauses every coordinator and bot you may pause and stops every o
 sheet shows the jobs that still end, and what it leaves alone: jobs you may not stop, sessions where an agent still works, such
 as a coordinator's own, and sessions with a program in a terminal. **Go on** lifts these pauses and no other: a bot you had
 paused before stays paused, and a stopped job stays stopped. Until then nobody can resume a single bot. It holds after a restart.
+The daily brief still comes meanwhile, as no agent works for it.
 This part, a job's row and the request to open a job are also in Vietnamese, where the browser or Pi's settings ask for it.
 
 ### In the coding rail
