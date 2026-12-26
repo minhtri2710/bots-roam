@@ -3,7 +3,8 @@
 // Notices in a real browser on a real server: turned on, tested and removed in the settings; and one the server sent, shown
 // by the real service worker with no page of Pi's open, whose press opens the place. The browser's sign-up at its push
 // service is a stand-in, as that service would be a real one; DevTools delivers what the server sent. Runs with
-// PI_ROAM_BROWSER_TESTS=1 and CHROMIUM_BIN; screenshots go to PI_ROAM_SHOTS. With the server register.
+// PI_ROAM_BROWSER_TESTS=1 and CHROMIUM_BIN, a whole Chromium, as its headless shell shows no notices; screenshots go to
+// PI_ROAM_SHOTS. With the server register.
 import assert from "node:assert/strict";
 import { join } from "node:path";
 import { it } from "node:test";
@@ -11,6 +12,7 @@ import { fileURLToPath } from "node:url";
 import {
 	type Ctx,
 	BACKGROUND_CONTEXT as context,
+	type KindName,
 	type PiRoamPrincipal,
 	Question,
 	type SessionId,
@@ -58,6 +60,7 @@ for (const [size, viewport, scheme] of [
 			const asServer = <A>(act: (ctx: Call) => Promise<A>): Promise<A> => server.host.root(act, context);
 			const shot = async (name: string, on = "[data-notices]") => {
 				await b.evaluate(`document.querySelector(${JSON.stringify(on)}).scrollIntoView({ block: "start" })`);
+				await b.wait("document.getAnimations().every((one) => one.playState !== 'running')");
 				await b.screenshot(join(SHOTS, `notices-${name}-${size}.png`));
 			};
 			const press = async (what: string) => {
@@ -67,7 +70,7 @@ for (const [size, viewport, scheme] of [
 			try {
 				const by = { kind: "person", person: page.as.person } as const;
 				const { pi, settings } = await asServer(async (ctx) => {
-					const one = async (kind: string) =>
+					const one = async (kind: KindName) =>
 						until((await ctx.get(OneThing, { kind })).thing, (id) => id !== "", within(kind, ctx));
 					await one(FileVaultKind.name);
 					return { pi: await (await ctx.get(Things, {})).pi({}, ctx), settings: await one(SettingsKind.name) };
@@ -79,6 +82,8 @@ for (const [size, viewport, scheme] of [
 				});
 				const settingsPath = `/at/w/${pi}/t/${settings}`;
 				await b.call("Page.addScriptToEvaluateOnNewDocument", { source: signUp(device.device) });
+				const real = { origin, browserContextId: b.context, permissions: ["notifications"] };
+				await b.callBrowser("Browser.grantPermissions", real);
 
 				await page.open(settingsPath);
 				await b.wait('document.querySelector("[data-notices-on]") !== null');
@@ -101,9 +106,15 @@ for (const [size, viewport, scheme] of [
 					await b.evaluate('document.querySelector("[data-notices]").innerText.includes("push.apple.com")'),
 					false,
 				);
-				const wide = await b.evaluate<string[]>(
-					'[...document.querySelectorAll("[data-notices] *")].filter((e) => { const r = e.getBoundingClientRect(); return r.width > 1 && (r.right > innerWidth + 1 || r.left < -1); }).map((e) => e.outerHTML.slice(0, 140))',
-				);
+				const wide = await b.evaluate<string[]>(`[...document.querySelectorAll("[data-notices] *")].filter((e) => {
+				const r = e.getBoundingClientRect();
+				if (r.width <= 1) return false;
+				for (let up = e.parentElement; up !== null; up = up.parentElement) {
+					const box = up.getBoundingClientRect();
+					if (getComputedStyle(up).overflowX !== "visible" && (r.right > box.right + 1 || r.left < box.left - 1)) return true;
+				}
+				return r.right > innerWidth + 1 || r.left < -1;
+			}).map((e) => e.outerHTML.slice(0, 140))`);
 				assert.deepEqual(wide, [], "nothing is cut off");
 				await shot("on");
 
@@ -133,10 +144,12 @@ for (const [size, viewport, scheme] of [
 				const deliver = async () => {
 					const data = JSON.stringify(device.notices().at(-1));
 					await b.call("ServiceWorker.enable");
-					for (let id = 0; id < 6; id++)
+					const refused: string[] = [];
+					// Which number the browser gave the worker, no command tells: the others take no push.
+					for (let id = 0; id < 12; id++)
 						await b
 							.call("ServiceWorker.deliverPushMessage", { origin, registrationId: String(id), data })
-							.catch(() => {});
+							.catch((error) => refused.push(`${id}: ${error}`));
 					const shown = await b.evaluate(`(async () => {
 					const own = await navigator.serviceWorker.getRegistration(${JSON.stringify(WORKER_SCOPE)});
 					for (let i = 0; i < 100; i++) {
@@ -147,7 +160,7 @@ for (const [size, viewport, scheme] of [
 					return [];
 				})()`);
 					const { title, body, path } = device.notices().at(-1)!;
-					assert.deepEqual(shown, [{ title, body, path }]);
+					assert.deepEqual(shown, [{ title, body, path }], `shown in the end; ${refused.join("; ")}`);
 				};
 				/** A press on the notice, in the worker itself; what it opens is kept, as a script's press may open nothing. */
 				const pressNotice = async (): Promise<string | null> => {
@@ -209,6 +222,15 @@ for (const [size, viewport, scheme] of [
 					await b.evaluate('caches.open("test-opened").then((all) => all.keys()).then((all) => all.length)'),
 					0,
 				);
+
+				// More of the session on screen is no news to who is at it.
+				await b.click("body");
+				const input = { question: "And which one then?" };
+				await agentAsks(server.host, next, Question, { input, why: "It has to know." }, context);
+				await b.wait('document.body.innerText.includes("And which one then?")');
+				const count = device.notices().length;
+				await asServer(async (ctx) => (await ctx.get(NoticeWork, {})).step({ now: Date.now() + 60_000 }, ctx));
+				assert.equal(device.notices().length, count);
 
 				// Not to another site, whoever asks.
 				await b.evaluate(`navigator.serviceWorker.dispatchEvent(new MessageEvent("message", {

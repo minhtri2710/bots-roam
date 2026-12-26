@@ -1,5 +1,11 @@
 # Changelog
 
+## [Unreleased]
+
+- Notices on your own devices, an iPhone among them, also with Pi closed: when something new waits for you in Bots or in a
+  coordinator's session, and when a coordinator finished an answer nobody has seen. Off until you press **Notify this
+  device** in the settings of Bots. A real iPhone is untested.
+
 ## [0.6.0]
 
 - The coding rail shows the bots: coordinators first, then the projects' bots, each with its face, its name and what it does

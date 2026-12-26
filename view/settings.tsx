@@ -1,6 +1,5 @@
-// The settings of a place: the pause of every bot, a coordinator's looks and voice, the
-// reader's own notices, the retry of jobs, Dream Mode and the
-// archiving of idle sessions. What runs by itself, and the microphone, is off at first.
+// The settings of a place: the pause of every bot, a coordinator's looks and voice, the reader's own notices, the
+// retry of jobs, Dream Mode and the archiving of idle sessions. What runs by itself, and the microphone, is off at first.
 import type { Context, Static } from "@earendil-works/pi-roam/v1";
 import {
 	ErrorLine,

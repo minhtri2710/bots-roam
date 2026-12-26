@@ -21,6 +21,7 @@ import type { Settings } from "../contract.ts";
 import { markOf, type Support, subscribe, subscription, support } from "./browser.ts";
 import { type Device, MyNotices } from "./contract.ts";
 import { messages } from "./messages.ts";
+import styles from "./section.module.css";
 
 const READ = ["devices", "details"] as const;
 type Mine = Held<typeof MyNotices, typeof READ>;
@@ -160,7 +161,7 @@ function Devices({ own, mine, look }: OwnProps) {
 				<RowHeading>{t("devices")}</RowHeading>
 			</div>
 			<RowNote>{devices.length === 0 ? t("noDevices") : t("devicesLine")}</RowNote>
-			<RowList data={{ "data-notices-devices": "" }}>
+			<ul className={styles.devices}>
 				{devices.map((row) => (
 					<DeviceRow
 						isHere={row === own}
@@ -171,7 +172,7 @@ function Devices({ own, mine, look }: OwnProps) {
 						row={row}
 					/>
 				))}
-			</RowList>
+			</ul>
 			{gone ? <RowNote>{t("gone")}</RowNote> : null}
 		</>
 	);
@@ -205,35 +206,34 @@ function DeviceRow({
 	const facts = [...(isHere ? [t("here")] : []), t("added", row.addedAt)].join(" · ");
 	const problem = row.problem === "" ? undefined : t("lastFailed", row.problem);
 	return (
-		<ValueRow
-			control={
-				<Stack align="center" direction="row" gap="xxSmall">
-					<Button
-						aria-label={t("testTo", name)}
-						data-notices-test=""
-						hierarchy="secondary"
-						onClick={() => void test()}
-						pending={action.pending}
-					>
-						{t("test")}
-					</Button>
-					<ConfirmPopover
-						act={t("remove")}
-						data={{ "data-notices-ask": "" }}
-						onConfirm={remove}
-						text={t("removeWhat")}
-						title={t("removeAsk", name)}
-						trigger={
-							<Button aria-label={t("removeName", name)} data-notices-remove="" hierarchy="tertiary">
-								{t("remove")}
-							</Button>
-						}
-					/>
-				</Stack>
-			}
-			data={{ "data-notices-device": row.device }}
-			description={<output>{action.error ?? said ?? problem ?? facts}</output>}
-			label={name}
-		/>
+		<li className={styles.device} data-notices-device={row.device}>
+			<div className={styles.words}>
+				<div>{name}</div>
+				<output>{action.error ?? said ?? problem ?? facts}</output>
+			</div>
+			<Stack align="center" direction="row" gap="xxSmall">
+				<Button
+					aria-label={t("testTo", name)}
+					data-notices-test=""
+					hierarchy="secondary"
+					onClick={() => void test()}
+					pending={action.pending}
+				>
+					{t("test")}
+				</Button>
+				<ConfirmPopover
+					act={t("remove")}
+					data={{ "data-notices-ask": "" }}
+					onConfirm={remove}
+					text={t("removeWhat")}
+					title={t("removeAsk", name)}
+					trigger={
+						<Button aria-label={t("removeName", name)} data-notices-remove="" hierarchy="tertiary">
+							{t("remove")}
+						</Button>
+					}
+				/>
+			</Stack>
+		</li>
 	);
 }
