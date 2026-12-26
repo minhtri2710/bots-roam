@@ -519,10 +519,19 @@ it("neither looks at a Private project nor tells of one, also when it became Pri
 it("tells once when the server stopped between sending and storing, or before sending", async () => {
 	await says(REPO, { runs: [], reviews: [], own: [], pulls: [] });
 	const boss = await newBoss({
+		on: false,
 		quietFrom: new Date(now + ROUND_MS).getHours(),
 		quietTo: new Date(now + ROUND_MS).getHours(),
 	});
 	const project = await newProject(boss);
+	// The server's own loop goes by the real time and would take what this test holds. A look at `now`, stored while looks
+	// are off, keeps it waiting; the restart ends a look of it that began before.
+	await asServer(async (ctx) => {
+		const round = { at: now as EpochMs, next: null, summary: 0 as EpochMs };
+		await (await ctx.get(LookStore, {})).round({ coordinator: boss.coordinator, round }, ctx);
+	});
+	t = await t.restart(context);
+	await setting(boss, { looks: { on: true } });
 	await looks();
 	const stopped = async (id: number, sent: boolean) => {
 		// Quiet at the look alone, so that only this test takes what it holds.
