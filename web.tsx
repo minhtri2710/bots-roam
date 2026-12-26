@@ -18,6 +18,8 @@ import { AskDescription, AskForm } from "./looks/ask.tsx";
 import { PersonRequest } from "./looks/contract.ts";
 import { messages as looksMessages } from "./looks/messages.ts";
 import { botsPlugin } from "./plugin.ts";
+import { messages as railMessages } from "./rail/messages.ts";
+import { BotsRail } from "./rail/rail.tsx";
 import { messages as sideMessages } from "./side/messages.ts";
 import { BotSide, BotSideView, ComposerVoice, HeaderButton, SideName, sideRoute, TitleButton } from "./side/side.tsx";
 import { BotsAppView, botsRoute } from "./view/app.tsx";
@@ -38,7 +40,7 @@ import { messages as voiceMessages } from "./voice/messages.ts";
 
 export default defineFacet((_host, self) => {
 	// A plugin adds its translations in one call.
-	const parts = [messages, viewMessages, doorMessages, looksMessages, voiceMessages, sideMessages];
+	const parts = [messages, viewMessages, doorMessages, looksMessages, voiceMessages, sideMessages, railMessages];
 	self.contribute(
 		Translations,
 		parts.flatMap(({ translations }) => translations),
@@ -52,6 +54,8 @@ export default defineFacet((_host, self) => {
 	});
 	self.contribute(CodingRailSections, [
 		{ slot: "header", part: botsPlugin.id("open"), order: 3, component: BotsButton },
+		// Below the pins, above the places.
+		{ slot: "body", part: botsPlugin.id("rail"), order: 20, component: BotsRail },
 	]);
 	self.contribute(CodingRailActions, RAIL_ACTIONS);
 	requestForm(self, JobRequest, JobForm, { icon: SmartToyIcon, description: JobDescription });

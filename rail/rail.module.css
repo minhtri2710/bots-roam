@@ -1,0 +1,130 @@
+/* On the rail's own grid where it gives one: a face starts where the rows' icons do. */
+.list,
+.jobs {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	margin: 0;
+	padding: 0;
+	list-style: none;
+	color: var(--semantic-color-text-primary);
+	font: var(--semantic-typography-ui-secondary);
+}
+
+.row {
+	position: relative;
+	display: flex;
+	align-items: center;
+	border-radius: var(--semantic-dimension-radius-small);
+}
+
+.chat,
+.job {
+	display: flex;
+	flex: 1;
+	align-items: center;
+	gap: var(--semantic-dimension-space-gap-small);
+	min-inline-size: 0;
+	min-block-size: 2.75rem;
+	padding-block: var(--semantic-dimension-space-gap-xx-small);
+	padding-inline: var(--rail-row-start, var(--semantic-dimension-space-padding-small))
+		var(--rail-row-end, var(--semantic-dimension-space-padding-small));
+	border-radius: inherit;
+	color: inherit;
+	text-decoration: none;
+}
+
+.row[data-large] .chat {
+	min-block-size: 3.5rem;
+	font: var(--semantic-typography-ui-primary);
+}
+
+.words {
+	flex: 1;
+	min-inline-size: 0;
+}
+
+.name,
+.line {
+	display: block;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.line,
+.time {
+	color: var(--semantic-color-text-secondary);
+	font: var(--semantic-typography-ui-secondary);
+}
+
+.time {
+	flex: none;
+}
+
+.jobs {
+	padding-inline-start: 1.5rem;
+}
+
+.job {
+	min-block-size: var(--semantic-dimension-size-medium);
+	border-radius: var(--semantic-dimension-radius-small);
+}
+
+.job > .name {
+	flex: 1;
+	min-inline-size: 0;
+}
+
+.row[data-current] {
+	background: var(--semantic-color-background-fill-ghost-neutral-active);
+}
+
+.page {
+	display: inline-flex;
+	flex: none;
+	align-items: center;
+	justify-content: center;
+	inline-size: var(--semantic-dimension-size-medium);
+	block-size: var(--semantic-dimension-size-medium);
+	border-radius: var(--semantic-dimension-radius-small);
+	color: var(--semantic-color-icon-secondary);
+}
+
+.page > svg {
+	inline-size: var(--semantic-dimension-size-icon);
+	block-size: var(--semantic-dimension-size-icon);
+}
+
+.chat:focus-visible,
+.job:focus-visible,
+.page:focus-visible {
+	outline: var(--semantic-dimension-border-width-focus-ring) solid var(--semantic-color-focus-ring);
+	outline-offset: -2px;
+}
+
+/* A mouse finds the way to the page where the time stands, as the rail's own rows show their menu; a finger always sees it. */
+@media (hover: hover) {
+	.page {
+		position: absolute;
+		inset-inline-end: 0;
+		opacity: 0;
+	}
+
+	.row:hover .page,
+	.page:focus-visible {
+		opacity: 1;
+	}
+
+	.row:is(:hover, :has(> .page:focus-visible)) .chat {
+		padding-inline-end: var(--semantic-dimension-size-medium);
+	}
+
+	.row:is(:hover, :has(> .page:focus-visible)) .time {
+		display: none;
+	}
+
+	.row:hover,
+	a.job:hover {
+		background: var(--semantic-color-background-fill-ghost-neutral-hover);
+	}
+}

@@ -554,6 +554,13 @@ export const BotKind = BotKindV1.evolve(
 	FOLLOW.data,
 );
 
+/** Every project's bot below a place, for the rail. */
+export const RailBots = botsPlugin.selection("rail-bots", {
+	kinds: [BotKind],
+	depth: "below",
+	sort: [{ by: "name", dir: "asc" }],
+});
+
 const CoordinatorKindV2 = CoordinatorKindV1.evolve(
 	(e) =>
 		e

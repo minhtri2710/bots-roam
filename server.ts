@@ -46,6 +46,7 @@ import {
 	type MemoryEdit,
 	Profile,
 	ProfileRequest,
+	RailBots,
 	type RoleSet,
 	Settings,
 	SettingsKind,
@@ -186,7 +187,7 @@ async function checkSession(
 
 export default defineFacet((host, self) => {
 	serveStore(host);
-	serveSelections(host, [BotProjects, BotSessions]);
+	serveSelections(host, [BotProjects, BotSessions, RailBots]);
 	serveProjectBots(host);
 	serveDreams(host);
 	serveJobs(host);

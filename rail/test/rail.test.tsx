@@ -1,0 +1,216 @@
+// The bots in the coding app's rail, on a page of a real browser with a real server: which rows there are, what each says, where
+// a press leads, and that nothing is told of a place its reader can't open.
+import assert from "node:assert/strict";
+import { it } from "node:test";
+import type { SessionId, WorkspaceId } from "@earendil-works/pi-roam/v1";
+import {
+	type ComponentPage,
+	type ComponentPageOptions,
+	componentPage,
+} from "@earendil-works/pi-roam/v1/testing/component";
+import { waitFor, within } from "@testing-library/dom";
+import type { Step } from "../../jobs/store.ts";
+import {
+	ask,
+	askJob,
+	editBot,
+	editCoordinator,
+	newCoordinator,
+	newJob,
+	newProject,
+	newSession,
+	pauseCoordinator,
+	setSettings,
+	stepJob,
+} from "../../test/world.node.ts";
+import { BotsRail } from "../rail.tsx";
+
+const MINUTE = 60_000;
+const closed = (outcome: "accepted" | "dropped"): Step => ({
+	state: "closed",
+	closed: { outcome, by: { kind: "plugin" }, note: "" },
+});
+const LOADING = { kind: "loading" } as const;
+/** What the group takes of the rail's own model. */
+const MODEL = { rootPath: [], state: { useSelected: () => false }, source: { useLevel: () => LOADING } } as never;
+
+function draw(at: ComponentPage, root: WorkspaceId = at.team) {
+	at.render(
+		<section data-group="">
+			<BotsRail model={MODEL} root={root} />
+		</section>,
+	);
+}
+const rowOf = (name: string) => document.querySelector<HTMLElement>(`[data-rail-bot="${name}"]`);
+const lineOf = (name: string) => rowOf(name)?.querySelector("[data-rail-line]")?.textContent;
+const says = (name: string, line: string | undefined) => waitFor(() => assert.equal(lineOf(name), line));
+const linkOf = (name: string) =>
+	rowOf(name)?.querySelector<HTMLAnchorElement>("a[data-rail-chat]")?.getAttribute("href");
+const leadsTo = (name: string, id: string) =>
+	waitFor(() => assert.ok(linkOf(name)?.includes(id), `${name} leads to ${linkOf(name)}`));
+const names = () => [...document.querySelectorAll<HTMLElement>("[data-rail-bot]")].map((one) => one.dataset.railBot);
+
+/** Team with the coordinator Otto, who has a session, and a project Shop whose bot is Mara. */
+async function world(options: ComponentPageOptions = {}) {
+	const at = await componentPage(options);
+	const chat = await newSession(at.team, "Otto's");
+	const otto = await newCoordinator(at.team, "Otto", [chat]);
+	const shop = await newProject(at.team, "Shop");
+	await editBot({ workspace: shop.project, bot: shop.bot }, { rev: 0, name: "Mara", role: "Keeper of the shop" });
+	const by = { ...shop, asker: chat, coordinator: otto, coordinatorName: "Otto" };
+	return { at, chat, otto, shop, by };
+}
+
+it("takes no room where there is no bot", async () => {
+	const at = await componentPage();
+	await newSession(at.team, "Alone");
+	draw(at);
+	await at.loaded();
+	assert.equal(document.querySelector("[data-group]")!.childElementCount, 0);
+});
+
+it("has the coordinators first, with the larger face, then the projects' bots by name", async () => {
+	const { at } = await world();
+	await newProject(at.team, "Atlas");
+	draw(at);
+	await waitFor(() => assert.deepEqual(names(), ["Otto", "Atlas", "Mara"]));
+	const size = (name: string) => rowOf(name)!.querySelector("[data-bot-avatar]")!.getBoundingClientRect().width;
+	assert.ok(size("Otto") > size("Mara"));
+});
+
+it("says of a project's bot the first that is true: needs you, works, paused, last done, its role", async () => {
+	const { at, by, shop } = await world();
+	draw(at);
+	await says("Mara", "Keeper of the shop");
+	await newJob(by, "Old prices", closed("accepted"), 5 * MINUTE);
+	await newJob(by, "Not wanted", closed("dropped"));
+	await says("Mara", "Last done: Old prices");
+	await setSettings({ paused: true });
+	await says("Mara", "Paused");
+	await setSettings({ paused: false });
+	const job = await newJob(by, "Fix the total", { state: "running" }, 5 * MINUTE);
+	await says("Mara", "Working on Fix the total");
+	// The page's clock goes by the minute.
+	assert.match(rowOf("Mara")!.querySelector("[data-rail-time]")!.textContent!, /^[45]m$/);
+	const cart = await newSession(shop.project, "Fix the cart");
+	await ask(cart, "Which cart?");
+	await says("Mara", "Needs you: Fix the cart");
+	await leadsTo("Mara", cart);
+	await stepJob(job, { state: "failed", why: "run-failed" });
+	await says("Mara", "Needs you: Fix the total");
+});
+
+it("says that a session works, by its name, where no job does", async () => {
+	const { at, shop } = await world();
+	const row = (await newSession(shop.project, "Fix the cart")) as unknown as WorkspaceId;
+	draw(at);
+	await says("Mara", "Keeper of the shop");
+	await at.things.setFacts({ row, kind: "pi.sessions.session", attention: "working", summary: undefined } as never);
+	await says("Mara", "Working on Fix the cart");
+	assert.ok(rowOf("Mara")!.querySelector("[data-rail-time]") === null, "since when isn't known");
+});
+
+it("says of a coordinator what is true of it, and names nothing it isn't doing", async () => {
+	const { at, by, chat, otto } = await world();
+	draw(at);
+	await says("Otto", undefined);
+	await editCoordinator(at.team, otto, { rev: 0, role: "Looks after all" });
+	await says("Otto", "Looks after all");
+	await pauseCoordinator(at.team, otto);
+	await says("Otto", "Paused");
+	await newJob(by, "Fix the total", { state: "running" });
+	await says("Otto", "1 job at work");
+	await ask(chat, "Which one?");
+	await says("Otto", "Needs you: Otto's");
+});
+
+it("opens the coordinator's session: the one picked in the door, else its first; its page where it has none", async () => {
+	const { at, chat, otto } = await world();
+	const ann = await newCoordinator(at.team, "Ann");
+	draw(at);
+	await leadsTo("Otto", chat);
+	await leadsTo("Ann", ann);
+	const page = within(rowOf("Otto")!).getByRole("link", { name: "Open the page of Otto" });
+	assert.ok(page.getAttribute("href")!.includes(otto));
+});
+
+it("opens the project bot's last active session, and where there is none the project, to start one", async () => {
+	const { at, shop } = await world();
+	draw(at);
+	await leadsTo("Mara", shop.project);
+	const touch = (session: SessionId, touchedAt: number) =>
+		at.things.setFacts({ row: session, kind: "pi.sessions.session", touchedAt } as never);
+	const first = await newSession(shop.project, "First");
+	const second = await newSession(shop.project, "Second");
+	await touch(first, Date.now() + MINUTE);
+	await leadsTo("Mara", first);
+	await touch(second, Date.now() + 2 * MINUTE);
+	await leadsTo("Mara", second);
+});
+
+it("leads a request to open a job to where it is answered", async () => {
+	const { at, by } = await world();
+	const request = await askJob(by, "Fix the total");
+	draw(at);
+	await says("Mara", "Needs you");
+	await leadsTo("Mara", request);
+});
+
+it("shows under a coordinator who works for it, on what and since when", async () => {
+	const { at, by } = await world();
+	const session = await newSession(by.project, "Fix the total");
+	await newJob(by, "Fix the total", { state: "running", session, openedAt: Date.now() - 7 * MINUTE } as Step);
+	const ann = await newCoordinator(at.team, "Ann");
+	draw(at);
+	await waitFor(() => assert.equal(document.querySelectorAll("[data-rail-job]").length, 1));
+	const list = within(within(rowOf("Otto")!).getByRole("list", { name: "Working for Otto" }));
+	const link = await list.findByRole("link", { name: /^Mara: Fix the total/ });
+	assert.ok(link.getAttribute("href")!.includes(session));
+	assert.match(link.textContent!, /[67]m$/);
+	assert.ok(rowOf("Ann")!.querySelector("[data-rail-job]") === null, ann);
+});
+
+it("folds many bots, but none that has a job", async () => {
+	const { at, by } = await world();
+	const made = [];
+	for (const name of ["A", "B", "C", "D", "E", "F", "Z"]) made.push(await newProject(at.team, name));
+	await newJob({ ...by, ...made.at(-1)! }, "Fix Z", { state: "running" });
+	draw(at);
+	await waitFor(() => assert.deepEqual(names(), ["Otto", "A", "B", "C", "D", "E", "Z"]));
+	await at.user.click(await at.screen.findByRole("button", { name: "2 more bots" }));
+	await waitFor(() => assert.deepEqual(names(), ["Otto", "A", "B", "C", "D", "E", "F", "Mara", "Z"]));
+	await at.user.click(await at.screen.findByRole("button", { name: "Show fewer bots" }));
+	assert.equal(names().length, 7);
+});
+
+it("folds no bot whose session asks its reader something", async () => {
+	const { at } = await world();
+	const made = [];
+	for (const name of ["A", "B", "C", "D", "E", "F", "Z"]) made.push(await newProject(at.team, name));
+	await ask(await newSession(made.at(-1)!.project, "Fix Z"), "Which?");
+	draw(at);
+	await waitFor(() => assert.deepEqual(names(), ["Otto", "A", "B", "C", "D", "E", "Z"]));
+	await says("Z", "Needs you: Fix Z");
+});
+
+it("tells a reader nothing of a project they can't open, nor of a job there", async () => {
+	const { at, by } = await world({ as: "viewer" });
+	const secret = await newProject(at.pi, "Secret");
+	await newJob({ ...by, ...secret }, "Hidden job", { state: "running" });
+	await newJob(by, "Fix the total", { state: "running" });
+	draw(at);
+	await says("Mara", "Working on Fix the total");
+	await says("Otto", "1 job at work");
+	await at.loaded();
+	assert.deepEqual(names(), ["Otto", "Mara"]);
+	assert.doesNotMatch(document.body.textContent!, /Secret|Hidden/);
+});
+
+it("tells someone who is in nothing here nothing at all", async () => {
+	const { at, by } = await world({ as: "outsider" });
+	await newJob(by, "Fix the total", { state: "running" });
+	draw(at);
+	await at.loaded();
+	assert.deepEqual(names(), []);
+	assert.doesNotMatch(document.body.textContent!, /Otto|Mara|Fix the total/);
+});
