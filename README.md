@@ -141,7 +141,8 @@ nothing is there.
   time since, or of a coordinator how many of its jobs are at work; paused; the last job of the last 24 hours that was
   accepted; its role. If none is, there is no line.
 - **A press** opens the chat. A coordinator's is the session you picked for it in the door, else its first. A project's bot
-  opens the session its line is about, else the last active one. If one of them waits for your answer, it opens where you
+  opens the session its line is about, else the last active one. For a job without a session you can open it opens the
+  bot's page, which has the job. If one of them waits for your answer, it opens where you
   answer. A coordinator without a session opens its page; a project without one opens the project, where you start one.
 - **The page** of a bot opens from the button at the end of its row: on hover, with Tab, and always there on a phone.
 - **Working together**: under a coordinator is who works for it now, on which job and since when.

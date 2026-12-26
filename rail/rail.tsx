@@ -349,13 +349,14 @@ function BotRow({ row, asking, jobs, model }: BotRowProps) {
 	const sessions = list.kind === "ready" ? list.rows : [];
 	const page = links.href({ kind: "workspace", workspace: project }, TO_BOTS);
 	const its = (job: Job) => job.project === project;
-	const openable = (job: Job) => (job.hidden || job.session === null ? undefined : job.session);
+	/** Without a session of its own to open, what happened to a job is on the bot's page. */
+	const whereIs = (job: Job) => (job.hidden || job.session === null ? { href: page } : { session: job.session });
 	const working = sessions.find(({ attention }) => attention === "working");
 	const running = jobs?.running.find(its);
 
 	const line = (): Line | undefined => {
 		const failed = jobs?.needs.find(its);
-		if (failed !== undefined) return { text: t("needsFor", failed.title), session: openable(failed) };
+		if (failed !== undefined) return { text: t("needsFor", failed.title), ...whereIs(failed) };
 		const asks = asking.find((one) => one.project === project);
 		if (asks !== undefined) return { text: t("needsFor", asks.name), session: asks.session };
 		// Of the project itself: it is answered in the Inbox, for it has no session that shows it.
@@ -367,7 +368,7 @@ function BotRow({ row, asking, jobs, model }: BotRowProps) {
 		if (data === undefined || jobs === undefined || list.kind === "loading") return undefined;
 		if (running !== undefined) {
 			const say = running.state === "waiting" ? "waits" : running.state === "opening" ? "opening" : "workingOn";
-			return { text: t(say, running.title), at: sinceOf(running), session: openable(running) };
+			return { text: t(say, running.title), at: sinceOf(running), ...whereIs(running) };
 		}
 		if (working !== undefined) return { text: t("workingOn", working.name), session: sessionOf(working.row) };
 		return restOf({ paused, done: jobs.done.find(isDone(its)), role: data.profile.role }, t);
@@ -384,7 +385,7 @@ function BotRow({ row, asking, jobs, model }: BotRowProps) {
 			model={model}
 			name={row.name}
 			page={page}
-			shows={session ?? project}
+			shows={said?.href === undefined ? (session ?? project) : undefined}
 			working={working !== undefined || running?.state === "running"}
 		/>
 	);

@@ -148,6 +148,23 @@ it("opens the project bot's last active session, and where there is none the pro
 	await leadsTo("Mara", second);
 });
 
+it("leads a job without a session its reader can open to the bot's page, never to another session", async () => {
+	const { at, by, shop } = await world();
+	const other = await newSession(shop.project, "Something else");
+	draw(at);
+	await leadsTo("Mara", other);
+	const page = () => within(rowOf("Mara")!).getByRole("link", { name: "Open the page of Mara" }).getAttribute("href");
+	const job = await newJob(by, "Fix the total", { state: "opening" });
+	await says("Mara", "Opening Fix the total");
+	assert.equal(linkOf("Mara"), page());
+	await stepJob(job, { state: "failed", why: "run-failed" });
+	await says("Mara", "Needs you: Fix the total");
+	assert.equal(linkOf("Mara"), page());
+	const own = await newSession(shop.project, "Fix the total");
+	await stepJob(job, { state: "failed", why: "run-failed", session: own });
+	await leadsTo("Mara", own);
+});
+
 it("leads a request to open a job to where it is answered", async () => {
 	const { at, by } = await world();
 	const request = await askJob(by, "Fix the total");
