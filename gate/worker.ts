@@ -13,6 +13,7 @@ import {
 	type PiRoamPrincipal,
 	type RequestId,
 	str,
+	uuidv7,
 	Workspace,
 	WorkspaceId,
 } from "@earendil-works/pi-roam/v1";
@@ -79,9 +80,9 @@ const FREE: ReadonlyMap<string, readonly string[]> = new Map([
 		]),
 	],
 ]);
-/** The extension that holds a tool to the arguments a person was shown. */
-const SHOWN = botsPlugin.id("shown");
-/** The ones this plugin made under that name: Pi keeps the first extension of a name, which may be another plugin's. */
+/** The name of an extension of this plugin, new with each start: Pi leaves out the second of a name, so none may be taken. */
+const own = (name: string) => botsPlugin.id(`${name}-${uuidv7()}`);
+/** The extensions of this plugin that hold a tool to the arguments a person was shown. */
 const checks = new WeakSet<Extension>();
 /** Called by any conversation but the main one, it changes that conversation alone, with the same arguments. */
 const CONFIGURE = agentTool(SessionWorkspace.name, "configure");
@@ -190,10 +191,7 @@ const gate = (
 				return undefined;
 			if (call.name === "edit" || call.name === "write")
 				return { block: "This session is a coordinator: message a session of the project to have files changed." };
-			const check = (await api.agent(context)).extensions.find(({ name }) => name === SHOWN);
-			if (check !== undefined && !checks.has(check))
-				return { block: "Another plugin uses the name of the check on allowed calls, so no call can be allowed." };
-			if (check === undefined || !wraps(check, call.name)) {
+			if (!(await api.agent(context)).extensions.some((one) => checks.has(one) && wraps(one, call.name))) {
 				wrap(call.name);
 				return { sleep: { until: api.now() + WRAPPED_MS } };
 			}
@@ -239,14 +237,15 @@ export function gateWorker(host: FacetHost<PiRoamPrincipal>): void {
 				(tool) => wrap(tool),
 			),
 		];
-		part.contribute(HarnessPlugins, [defineExtension({ name: botsPlugin.id("gate"), hooks })]);
+		part.contribute(HarnessPlugins, [defineExtension({ name: own("gate"), hooks })]);
 	});
 	// Apart from the gate, whose place among the hooks must not depend on when this one comes.
-	contribute(host, SHOWN, (part) => {
+	contribute(host, botsPlugin.id("shown"), (part) => {
+		const name = own("shown");
 		/** The tools of the calls held so far. */
 		const held = new Set<string>();
 		const extension = () => {
-			const check = defineExtension({ name: SHOWN, wraps: [...held].map(asShown) });
+			const check = defineExtension({ name, wraps: [...held].map(asShown) });
 			checks.add(check);
 			return [check];
 		};

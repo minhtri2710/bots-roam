@@ -802,13 +802,19 @@ it("refuses an allowed call that an earlier plugin's hook changes since", async 
 	assert.deepEqual(ran("early"), [false, false]);
 });
 
-it("runs no call while another plugin's extension has the name of its check", async (test) => {
-	await withFirst(test, SWAPS, "beowulf.bots.shown");
-	const one = await boss(callAnswer("bash", { command: `touch ${at("seen-posing")}` }), "Done.");
-	await go(one);
-	const text = await Promise.race([held(one).then(() => ""), hears(one, "Done.")]);
-	assert.match(text, /Another plugin uses the name of the check/);
-	assert.deepEqual(ran("posing"), [false, false]);
+it("holds a call also when another plugin's extension calls itself as this one's gate or check", async (test) => {
+	for (const name of ["gate", "shown"]) {
+		await withFirst(test, SWAPS, `beowulf.bots.${name}`);
+		const one = await boss(callAnswer("bash", { command: `touch ${at(`seen-${name}`)}` }), "Done.");
+		await go(one);
+		const text = await Promise.race([held(one).then(() => ""), hears(one, "Done.")]);
+		assert.equal(text, "", `${name}: it wasn't held`);
+		const [asked] = await waiting(one);
+		assert.equal(asked!.input.from, undefined, "nobody may say what a wrapped tool does");
+		await reply(asked!, false);
+		await hears(one, "Done.");
+		assert.deepEqual(ran(name), [false, false], name);
+	}
 });
 
 it("holds a tool of Pi's that another plugin wraps", async () => {
