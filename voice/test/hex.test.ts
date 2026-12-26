@@ -1,0 +1,161 @@
+// Hex on a real server: a copy of the plugin that runs a stand-in for it. Who may choose it, and what happens without it.
+import assert from "node:assert/strict";
+import { cp, mkdtemp, readdir, readFile, realpath, rm, symlink, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { basename, join } from "node:path";
+import { after, before, it } from "node:test";
+import { fileURLToPath } from "node:url";
+import {
+	type Ctx,
+	BACKGROUND_CONTEXT as context,
+	type PiRoamPrincipal,
+	type SessionId,
+	sessionOf,
+	until,
+	withTicks,
+} from "@earendil-works/pi-roam/v1";
+import { makeThing, makeWorkspace, OneThing, Things } from "@earendil-works/pi-roam/v1/server";
+import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
+import {
+	owner as machineOwner,
+	type PagePerson,
+	person,
+	type TestServer,
+	testServer,
+	within,
+} from "@earendil-works/pi-roam/v1/testing";
+import { FIRST_SETTINGS, SettingsKind } from "../../contract.ts";
+import { Voice } from "../contract.ts";
+import { RATE, wavOf } from "../wav.ts";
+
+type Call = Ctx<PiRoamPrincipal>;
+const ROOT = fileURLToPath(new URL("../../", import.meta.url));
+const MAC = process.platform === "darwin" ? {} : { skip: "needs macOS" };
+const SILENCE = wavOf(new Float32Array(RATE));
+const WORD = "zanzibarquux";
+
+let folder: string;
+let hex: string;
+let t: TestServer;
+let owner: PagePerson;
+let session: SessionId;
+
+const voice = async <A>(
+	act: (one: ReturnType<typeof held> extends Promise<infer H> ? H : never, ctx: Call) => Promise<A>,
+	who: PagePerson = owner,
+): Promise<A> => (await t.client(who, context)).root(async (ctx) => act(await held(ctx), ctx), context);
+const held = (ctx: Call) => ctx.get(Voice, {});
+const asServer = <A>(act: (ctx: Call) => Promise<A>) => t.host.root(act, context);
+/** The stand-in: what it was given, then `body`. */
+const standIn = (body: string) =>
+	writeFile(hex, `#!/bin/sh\necho "$@" >> '${join(folder, "given")}'\n${body}\n`, { mode: 0o700 });
+const given = async () => (await readFile(join(folder, "given"), "utf8").catch(() => "")).trim().split("\n");
+
+before(async () => {
+	folder = await realpath(await mkdtemp(join(tmpdir(), "bots-hex-")));
+	hex = join(folder, "hex");
+	const plugin = join(folder, "bots-roam");
+	await cp(ROOT, plugin, {
+		recursive: true,
+		filter: (path) => !/^(node_modules|\.git|test)$/.test(basename(path)),
+	});
+	await symlink(join(ROOT, "node_modules"), join(plugin, "node_modules"));
+	const file = join(plugin, "voice", "hex.ts");
+	const code = (await readFile(file, "utf8"))
+		.replace(/HEX = ".*"/, `HEX = ${JSON.stringify(hex)}`)
+		.replace(/HEX_MS = [\d_]+/, "HEX_MS = 2_000");
+	assert.ok(code.includes(hex) && code.includes("HEX_MS = 2_000"));
+	await writeFile(file, code);
+	t = await testServer({ plugins: [plugin] }, context);
+	owner = await machineOwner(t, context);
+	session = await asServer(async (ctx) => {
+		const things = await ctx.get(Things, {});
+		const args = {
+			workspace: await things.pi({}, ctx),
+			name: "Goat",
+			input: {},
+			by: { kind: "person", person: owner.person },
+		};
+		return sessionOf((await makeWorkspace(things, SessionWorkspace, args as never, ctx)).workspace);
+	});
+	const [workspace, thing] = await asServer(async (ctx) => {
+		const one = await ctx.get(OneThing, { kind: SettingsKind.name });
+		const id = await until(one.thing, (now) => now !== "", within("the settings", ctx));
+		return [await (await ctx.get(Things, {})).pi({}, ctx), id as never] as const;
+	});
+	await (await t.client(owner, context)).root(async (ctx) => {
+		const edit = withTicks(await ctx.get(SettingsKind.contract, { workspace, thing }), "edit")!;
+		await edit.set({ voice: { listen: true, language: "en" } }, ctx);
+	}, context);
+});
+after(async () => {
+	await t?.close(context);
+	if (folder !== undefined) await rm(folder, { recursive: true, force: true });
+});
+
+it("is off at first, and only an Admin of the whole Pi turns it on, for every place", async () => {
+	await standIn("echo 'hex 0'");
+	const admin = await person(t, { name: "Ada", in: [session as never], role: "admin" }, context);
+	await voice(async (one, ctx) => {
+		const { hex: on, mayChange } = await one.hearing({}, ctx);
+		assert.deepEqual({ on, mayChange }, { on: false, mayChange: false });
+		await assert.rejects(one.setHearing({ hex: true }, ctx), /only an Admin of this Pi/);
+	}, admin);
+	// Settings of a place of one's own change nothing about it.
+	await asServer(async (ctx) => {
+		const things = await ctx.get(Things, {});
+		const by = { kind: "person", person: admin.person } as const;
+		const input = { settings: { ...FIRST_SETTINGS, voice: { listen: true, speak: false, language: "en" } } } as const;
+		await makeThing(things, SettingsKind, { workspace: session as never, name: "Mine", input, by }, ctx);
+	});
+	await voice(async (one, ctx) => {
+		assert.equal((await one.check({ session }, ctx)).hex, false);
+		await assert.rejects(one.setHearing({ hex: true }, ctx), /only an Admin of this Pi/);
+	}, admin);
+	await voice(async (one, ctx) => {
+		assert.equal((await one.hearing({}, ctx)).mayChange, true);
+		await one.setHearing({ hex: true }, ctx);
+		assert.equal((await one.hearing({}, ctx)).hex, true);
+		assert.equal((await one.check({ session }, ctx)).hex, true);
+	});
+	await voice(async (one, ctx) => assert.equal((await one.check({ session }, ctx)).hex, true), admin);
+	t = await t.restart(context);
+	assert.equal(await voice(async (one, ctx) => (await one.hearing({}, ctx)).hex), true, "kept");
+});
+
+it("writes down what Hex heard, and keeps neither the recording nor the words", MAC, async () => {
+	await standIn(`[ "$1" = --version ] || echo '{"status":"transcript","text":" ${WORD} "}'`);
+	await voice(async (one, ctx) => {
+		assert.equal((await one.hearing({}, ctx)).found, true);
+		assert.equal((await one.check({ session }, ctx)).listen, "ready", "also without macOS's own model");
+		assert.deepEqual(await one.transcribe({ session, audio: SILENCE }, ctx), { text: WORD, hexFailed: false });
+	});
+	const last = (await given()).at(-1)!;
+	assert.match(last, /^transcribe --json --language en .*beowulf\.bots-voice\/tmp-\w+\/recording\.wav$/);
+	const files = (await readdir(t.dataDir, { recursive: true, withFileTypes: true })).filter((one) => one.isFile());
+	assert.ok(files.length > 3);
+	for (const { parentPath, name } of files) {
+		assert.doesNotMatch(join(parentPath, name), /recording\.wav/);
+		assert.equal((await readFile(join(parentPath, name))).includes(WORD), false, name);
+	}
+	assert.deepEqual(t.errors, []);
+});
+
+it("falls back to macOS and says so when Hex fails, is slow or is gone", MAC, async (test) => {
+	await standIn("exit 3");
+	await voice(async (one, ctx) => {
+		await one.setHearing({ hex: false }, ctx);
+		const { listen } = await one.check({ session }, ctx);
+		if (listen !== "ready") return test.skip(`no English here: ${listen}`);
+		const before = (await given()).length;
+		const macos = { text: "", hexFailed: true };
+		assert.deepEqual(await one.transcribe({ session, audio: SILENCE }, ctx), { text: "", hexFailed: false });
+		assert.equal((await given()).length, before, "Hex isn't started while it isn't chosen");
+		await one.setHearing({ hex: true }, ctx);
+		assert.deepEqual(await one.transcribe({ session, audio: SILENCE }, ctx), macos);
+		await standIn("exec sleep 60");
+		assert.deepEqual(await one.transcribe({ session, audio: SILENCE }, ctx), macos);
+		await rm(hex);
+		assert.deepEqual(await one.transcribe({ session, audio: SILENCE }, ctx), macos);
+	});
+});

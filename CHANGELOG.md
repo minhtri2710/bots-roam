@@ -1,5 +1,10 @@
 # Changelog
 
+## [Unreleased]
+
+- Hex, a dictation program for the Mac, can turn what you say into text instead of macOS: one choice for the whole Pi, off
+  until an Admin of this Pi picks it. When Hex can't, macOS does it and the page says so.
+
 ## [0.6.0]
 
 - The coding rail shows the bots: coordinators first, then the projects' bots, each with its face, its name and what it does

@@ -18,6 +18,16 @@ const en = {
 	play: "Play the answer",
 	privacy:
 		"The recording goes to the Mac Pi runs on, is turned into text there and is then deleted. The text you send goes to the coordinator's model provider.",
+	privacyHex:
+		"The recording goes to the Mac Pi runs on, is turned into text there by Hex, or by macOS if Hex can't, and is then deleted. The text you send goes to the coordinator's model provider.",
+	hexFailed: "Hex couldn't do it this time, so macOS turned it into text.",
+	hearing: "Speech to text by",
+	hearingLine:
+		"For this whole Pi. Hex is a program on the Mac Pi runs on: the recording stays on that Mac with either. When Hex is missing, slow or fails, macOS does it and the page says so.",
+	macos: "macOS",
+	hex: "Hex",
+	hexMissing: "Hex isn't in the Applications folder of the Mac Pi runs on, so macOS does it.",
+	adminOnly: "Only an Admin of this Pi can change this.",
 	insecure:
 		"There is no microphone at this address: browsers allow it only over https, or on the machine Pi runs on itself.",
 	"not-macos": "There is no voice here: it needs macOS on the machine Pi runs on.",

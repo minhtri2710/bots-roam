@@ -7,10 +7,11 @@ import { join } from "node:path";
 import { promisify } from "node:util";
 import type { MessageData } from "@earendil-works/pi-roam/v1";
 import type { VoiceState } from "./contract.ts";
+import { HEX, HEX_MS, heardIn } from "./hex.ts";
 import { LISTEN_SWIFT } from "./listen.ts";
 import { messages } from "./messages.ts";
 import type { Language } from "./text.ts";
-import { isWav } from "./wav.ts";
+import { isWav, plainWav } from "./wav.ts";
 
 type State = VoiceState["listen"];
 type Found = { readonly state: State; readonly detail: string };
@@ -87,8 +88,8 @@ export class Speech {
 			if (name.startsWith(TEMPORARY)) await rm(join(this.#folder, name), { recursive: true, force: true });
 	}
 
-	/** `canListen` or `canSpeak`, looked up once for all who ask at once and shortly after. */
-	found(what: "canListen" | "canSpeak", language: Language): Promise<Found> {
+	/** Looked up once for all who ask at once and shortly after. */
+	found(what: "canListen" | "canSpeak" | "hasHex", language: Language): Promise<Found> {
 		const key = `${what} ${language}`;
 		const had = this.#found.get(key);
 		if (had !== undefined && Date.now() < had.until) return had.answer;
@@ -126,11 +127,34 @@ export class Speech {
 		}
 	}
 
-	async transcribe(language: Language, audio: Uint8Array, signal?: AbortSignal): Promise<string> {
-		if (!isWav(audio)) throw new VoiceError("not a recording of the page", messages.message("badRecording"));
-		if (this.#transcribing >= AT_ONCE) throw new VoiceError("busy", messages.message("busy"));
-		this.#transcribing++;
-		try {
+	/** Hex is one program for every language. */
+	async hasHex(_language: Language): Promise<Found> {
+		if (this.#machine.platform !== "darwin") return { state: "not-macos", detail: "" };
+		return this.#machine.run(HEX, ["--version"], { timeoutMs: 5_000 }).then(
+			() => ({ state: "ready", detail: "" }),
+			(error) => ({ state: "failed", detail: whyOf(error) }),
+		);
+	}
+
+	/** What Hex heard; undefined when it is missing, slow or fails, for the caller to ask macOS. */
+	transcribeByHex(language: Language, audio: Uint8Array, signal?: AbortSignal): Promise<string | undefined> {
+		return this.#hearing(audio, async () => {
+			if (this.#machine.platform !== "darwin") return undefined;
+			return this.#temporary(async (folder) => {
+				const file = join(folder, "recording.wav");
+				await writeFile(file, plainWav(audio), { mode: 0o600 });
+				const args = ["transcribe", "--json", "--language", language, file];
+				const printed = await this.#machine.run(HEX, args, { timeoutMs: HEX_MS, signal }).catch((error) => {
+					if (signal?.aborted) throw error;
+					return String((error as { stdout?: unknown }).stdout);
+				});
+				return heardIn(printed)?.trim().slice(0, TRANSCRIPT_MAX);
+			});
+		});
+	}
+
+	transcribe(language: Language, audio: Uint8Array, signal?: AbortSignal): Promise<string> {
+		return this.#hearing(audio, async () => {
 			const { state } = await this.canListen(language);
 			if (state !== "ready")
 				throw new VoiceError(`can't transcribe: ${state}`, messages.message(state === "off" ? "voiceOff" : state));
@@ -140,6 +164,16 @@ export class Speech {
 				const said = await this.#listen(["transcribe", LOCALES[language], file], { timeoutMs: 120_000, signal });
 				return said.trim().slice(0, TRANSCRIPT_MAX);
 			});
+		});
+	}
+
+	/** One of the few recordings worked on at once. */
+	async #hearing<A>(audio: Uint8Array, act: () => Promise<A>): Promise<A> {
+		if (!isWav(audio)) throw new VoiceError("not a recording of the page", messages.message("badRecording"));
+		if (this.#transcribing >= AT_ONCE) throw new VoiceError("busy", messages.message("busy"));
+		this.#transcribing++;
+		try {
+			return await act();
 		} catch (error) {
 			if (error instanceof VoiceError) throw error;
 			throw new VoiceError(`not transcribed: ${whyOf(error)}`, messages.message("notWritten"));

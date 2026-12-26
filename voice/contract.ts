@@ -41,24 +41,35 @@ export const VoiceState = obj({
 	detail: str(),
 	/** The reader may get the model. */
 	canDownload: bool(),
+	/** Hex is asked first. */
+	hex: bool(),
 });
 export type VoiceState = Static<typeof VoiceState>;
 
 /**
- * For people only, each call about a session whose conversation they may read: the settings nearest to it hold. No method
- * sends, approves or answers anything: a transcript is an answer to its caller.
+ * For people only, each call about a session whose conversation they may read: the settings nearest to it hold, but for
+ * Hex, a program on the machine, which is chosen for the whole Pi. No method sends, approves or answers anything: a
+ * transcript is an answer to its caller.
  */
 export const Voice = botsPlugin.remote("voice", {
-	version: 1,
+	version: 2,
 	params: {},
 	hostAddress: () => Server(),
 	admission: obj({}),
 	methods: {
 		check: method(obj({ session: SessionId }), VoiceState),
-		transcribe: method(obj({ session: SessionId, audio: bytes({ max: RECORDING_BYTES }) }), obj({ text: str() })),
+		/** `hexFailed`: Hex was asked and couldn't, so the text is macOS's. */
+		transcribe: method(
+			obj({ session: SessionId, audio: bytes({ max: RECORDING_BYTES }) }),
+			obj({ text: str(), hexFailed: bool() }),
+		),
 		/** The newest finished answer after a time, spoken; null when there is none, or nothing in it to speak. */
 		speak: method(obj({ session: SessionId, after: EpochMs }), union([bytes(), nul()])),
 		/** Starts getting macOS's speech model for the language: for Admins of this Pi. `check` says how it goes. */
 		download: method(obj({ session: SessionId })),
+		/** Who turns speech into text, for the whole Pi. `found`: Hex is on this Mac. */
+		hearing: method(obj({}), obj({ hex: bool(), found: bool(), mayChange: bool() })),
+		/** For Admins of this Pi. */
+		setHearing: method(obj({ hex: bool() })),
 	},
 });
