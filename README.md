@@ -134,8 +134,8 @@ is "What it knows about you".
 
 ### In the coding rail
 
-Below the pins the rail has the bots: the coordinators with a larger face, then the projects' bots by name. Without a bot
-nothing is there.
+Below the pins the rail has the bots: the coordinators with a larger face, then the projects' bots by name, until you arrange
+them. Without a bot nothing is there.
 
 - **The line** below a name says the first of these that is true: needs you, and for what; what it works on, a job with the
   time since, or of a coordinator how many of its jobs are at work; paused; the last job of the last 24 hours that was
@@ -146,6 +146,17 @@ nothing is there.
 - **The page** of a bot opens from the button at the end of its row: on hover, with Tab, and always there on a phone.
 - **Working together**: under a coordinator is who works for it now, on which job and since when.
 - More than 3 coordinators, 5 bots or 3 jobs of a coordinator are folded. A bot or coordinator that needs you or has a job at work isn't.
+- **Arrange them** with "..." at the end of a row, by hover or Tab, and always there on a phone, where it opens a sheet: Pin,
+  Move up and Move down, New section, Move to a section and Take out of it. With a mouse, drag a bot beside another or onto the
+  name of a section. With the focus on a bot, Alt+Up and Alt+Down move it inside its list; both keys can be changed in Pi.
+- **A section** has a name of yours, and "..." beside it to rename or remove it. Removing one deletes no bot: they go back to the
+  others. A press on its name folds it; a bot in it that needs you stays there to see, one that only works doesn't.
+- Outside pins and sections the coordinators and the projects' bots stay two lists. Those you moved there come first, in your
+  order, the others follow by name.
+
+The arrangement is yours alone, on all your devices; nobody else's rail changes. It keeps only which bot is where, by id, and the
+names of your sections: a bot you may no longer open, or that is archived, is not shown, and is back at its place once you can
+open it again.
 
 You see there what you may open, no more: a job in a project you aren't in isn't there, nor in the count. The collapsed rail
 shows no bots, as it shows no pins and projects.
@@ -293,6 +304,10 @@ Only a session's main agent can send. The receiver may answer each message once;
 - The coding rail's rows of sessions show no role and no bot's face: the public API lets a plugin add no mark to a row there.
   The bots have rows of their own above them.
 - A guest of one project sees that project only.
+- Arranging bots on two devices in the same moment keeps the later change alone.
+- After a return to Bots 0.6.0 or older the star, flower, heart and leaf shapes show as the round one there, and the rail is in its
+  old order, as those versions know neither. Both are kept and are back with the newer Bots, except the shape of a bot whose look
+  was given another shape in between.
 
 **Dream Mode and archiving**
 

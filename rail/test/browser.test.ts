@@ -211,7 +211,7 @@ it("shows the bots in the rail and in the phone's drawer, light and dark", { ski
 				);
 				await shot(`${size}-${scheme}`);
 				const few = await b.evaluate<string[]>(names);
-				await b.click(`${GROUP} [aria-expanded=false]`);
+				await b.click(`${GROUP} [data-rail-fold] button`);
 				await b.wait(`${names}.length === 10`);
 				assert.ok(few.length < 10);
 				await b.wait(`${lineOf("Tess")} === "Paused"`);
@@ -235,6 +235,88 @@ it("shows the bots in the rail and in the phone's drawer, light and dark", { ski
 					await b.wait(`!(document.querySelector("${GROUP}")?.getBoundingClientRect().right > 0)`);
 				await shot(`${size}-${scheme}-chat`);
 			}
+		assert.deepEqual(b.errors, []);
+	} finally {
+		await p.close(context);
+	}
+});
+
+it("arranges the bots with the mouse, and shows the same on the phone", { skip, timeout: 170_000 }, async () => {
+	const { p, b, notes, path } = await world();
+	const shot = (name: string) => b.screenshot(join(SHOTS, `rail-arranged-${name}.png`));
+	const row = (name: string) => `${GROUP} [data-rail-bot="${name}"]`;
+	const still = () =>
+		b.wait("document.getAnimations().every((one) => !(one instanceof CSSTransition) || one.playState !== 'running')");
+	const openMenu = async (name: string) => {
+		await b.evaluate(`document.querySelector('${row(name)} [data-rail-more]').click()`);
+		await b.wait("document.querySelector('[data-rail-menu]') !== null");
+		await still();
+	};
+	const pick = async (item: string) => {
+		await b.click(`[data-rail-action="${item}"]`);
+		await b.wait("document.querySelector('[data-rail-menu]') === null");
+	};
+	const mouse = (type: string, at: { x: number; y: number }, buttons: number) =>
+		b.call("Input.dispatchMouseEvent", { type, ...at, button: "left", buttons, clickCount: 1 });
+	const upper = (selector: string) =>
+		b.evaluate<{ x: number; y: number }>(
+			`(() => { const r = document.querySelector('${selector}').getBoundingClientRect(); return { x: r.left + 60, y: r.top + r.height * 0.3 }; })()`,
+		);
+	const listed = (label: string) =>
+		`[...document.querySelectorAll('${GROUP} ul[aria-label="${label}"] [data-rail-bot]')].map((e) => e.dataset.railBot).join()`;
+	try {
+		await b.size(VIEWPORTS[0][1]);
+		await p.open(path(notes));
+		await b.wait(`${lineOf("Ivo")} === "Needs you: Fix the cart"`);
+		await openMenu("Goat");
+		await pick("pin");
+		await b.wait(`${listed("Pinned")} === "Goat"`);
+		await openMenu("Ivo");
+		await pick("new");
+		await b.wait("document.activeElement?.matches('[data-things-row-rename]')");
+		await b.call("Input.insertText", { text: "Launch" });
+		await b.evaluate("document.activeElement.blur()");
+		await b.wait(`${listed("Launch")} === "Ivo"`);
+		await b.wait("document.querySelector('[data-things-row-sheet]') === null");
+
+		const from = await upper(`${row("Bea")} [data-rail-chat]`);
+		const to = await upper(`${row("Ivo")} [data-rail-chat]`);
+		await mouse("mouseMoved", from, 0);
+		await mouse("mousePressed", from, 1);
+		await mouse("mouseMoved", { x: from.x, y: from.y - 8 }, 1);
+		await mouse("mouseMoved", { x: to.x, y: to.y + 1 }, 1);
+		await mouse("mouseMoved", to, 1);
+		await b.wait(`document.querySelector('${row("Ivo")} [data-drop=before]') !== null`);
+		await shot("1280-drag");
+		await mouse("mouseReleased", to, 0);
+		await b.wait(`${listed("Launch")} === "Bea,Ivo"`);
+		assert.equal(await b.evaluate("location.pathname"), path(notes), "a drag opens nothing");
+		await openMenu("Bea");
+		await shot("1280-menu");
+		await pick("pin");
+		await b.wait(`${listed("Pinned")} === "Goat,Bea"`);
+
+		for (const [size, viewport] of VIEWPORTS)
+			for (const scheme of ["light", "dark"] as const) {
+				await b.size(viewport);
+				await b.colorScheme(scheme);
+				await p.open(path(notes));
+				await b.wait("document.body.textContent.includes('Start of conversation')");
+				if (size === "390") {
+					await b.click("[data-coding-rail-open]");
+					await b.wait(`document.querySelector("${GROUP}")?.getBoundingClientRect().left >= 0`);
+				}
+				await b.wait(`${listed("Pinned")} === "Goat,Bea" && ${listed("Launch")} === "Ivo"`);
+				await b.wait(`${lineOf("Ivo")} === "Needs you: Fix the cart"`);
+				await still();
+				await shot(`${size}-${scheme}`);
+			}
+		await b.click(`${row("Ivo")} [data-rail-more]`);
+		await b.wait("document.querySelector('[data-things-row-sheet] [data-rail-action=out]') !== null");
+		await still();
+		await shot("390-sheet");
+		await b.click("[data-rail-action=out]");
+		await b.wait(`${listed("Launch")} === "" && ${listed("Bots of projects")}.includes("Ivo")`);
 		assert.deepEqual(b.errors, []);
 	} finally {
 		await p.close(context);

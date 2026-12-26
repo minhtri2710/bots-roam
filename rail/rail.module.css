@@ -96,34 +96,128 @@
 }
 
 .chat:focus-visible,
+.headFold:focus-visible,
 .job:focus-visible,
 .page:focus-visible {
 	outline: var(--semantic-dimension-border-width-focus-ring) solid var(--semantic-color-focus-ring);
 	outline-offset: -2px;
 }
 
+.ends {
+	display: inline-flex;
+	flex: none;
+	align-items: center;
+}
+
+/* A group's name, in the column of the rail's own labels. */
+.head {
+	position: relative;
+	display: flex;
+	align-items: center;
+	min-block-size: var(--semantic-dimension-size-medium);
+	margin-block-start: var(--rail-group-gap, var(--semantic-dimension-space-gap-small));
+	border-radius: var(--semantic-dimension-radius-small);
+	color: var(--semantic-color-text-secondary);
+	font: var(--semantic-typography-ui-secondary);
+}
+
+.headName {
+	flex: 1;
+	min-inline-size: 0;
+	overflow: hidden;
+	padding-inline: var(--rail-row-start, var(--semantic-dimension-space-padding-small)) 0;
+	text-align: start;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.headFold {
+	display: flex;
+	flex: 1;
+	align-items: center;
+	gap: var(--semantic-dimension-space-gap-x-small);
+	min-inline-size: 0;
+	min-block-size: inherit;
+	padding-block: 0;
+	padding-inline: var(--rail-row-start, var(--semantic-dimension-space-padding-small)) 0;
+	border: 0;
+	border-radius: inherit;
+	background: none;
+	color: inherit;
+	font: inherit;
+	cursor: pointer;
+}
+
+.headFold > .headName {
+	padding: 0;
+}
+
+.headFold > svg {
+	flex: none;
+	inline-size: var(--semantic-dimension-size-icon);
+	block-size: var(--semantic-dimension-size-icon);
+}
+
+/* No name above nothing: its bots may be out of the reader's sight, or all arranged. */
+.pinned:not(:has(li)),
+.head[data-rail-head="rest"]:not(:has(~ ul)) {
+	display: none;
+}
+
+/* Where a dragged bot would go. */
+.row[data-drop]::after {
+	position: absolute;
+	inset-inline: 0;
+	block-size: 2px;
+	background: var(--semantic-color-focus-ring);
+	content: "";
+	pointer-events: none;
+}
+
+.row[data-drop="before"]::after {
+	inset-block-start: -1px;
+}
+
+.row[data-drop="after"]::after {
+	inset-block-end: -1px;
+}
+
+.head[data-drop] {
+	outline: 2px solid var(--semantic-color-focus-ring);
+	outline-offset: -2px;
+}
+
+.row[data-dragged] {
+	opacity: 0.5;
+}
+
+.danger {
+	color: var(--semantic-color-text-negative);
+}
+
 /* A mouse finds the way to the page where the time stands, as the rail's own rows show their menu; a finger always sees it. */
 @media (hover: hover) {
-	.page {
+	.ends {
 		position: absolute;
 		inset-inline-end: 0;
 		opacity: 0;
 	}
 
-	.row:hover .page,
-	.page:focus-visible {
+	:is(.row, .head):hover .ends,
+	.ends:has(:focus-visible, [data-popup-open]) {
 		opacity: 1;
 	}
 
-	.row:is(:hover, :has(> .page:focus-visible)) .chat {
-		padding-inline-end: var(--semantic-dimension-size-medium);
+	:is(.row, .head):is(:hover, :has(.ends :focus-visible, .ends [data-popup-open])) :is(.chat, .headFold) {
+		padding-inline-end: calc(2 * var(--semantic-dimension-size-medium));
 	}
 
-	.row:is(:hover, :has(> .page:focus-visible)) .time {
+	.row:is(:hover, :has(.ends :focus-visible, .ends [data-popup-open])) .time {
 		display: none;
 	}
 
 	.row:hover,
+	.head:has(> .headFold):hover,
 	a.job:hover {
 		background: var(--semantic-color-background-fill-ghost-neutral-hover);
 	}

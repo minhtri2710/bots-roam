@@ -4,7 +4,8 @@
 
 Avatar shapes, chromatic colors, and rest-expression concepts in this plugin are
 compact 2D SVG adaptations of [bloub](https://github.com/jeremy-prt/bloub) by
-Jérémy Perret. The original particle/simulation engine is not included.
+Jérémy Perret. The original particle/simulation engine is not included. The star,
+flower, heart and leaf shapes are not from bloub: they were drawn for this plugin.
 
 MIT License
 

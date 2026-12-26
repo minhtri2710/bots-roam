@@ -20,6 +20,27 @@ const en = {
 	moreJobs: (n: number) => (n === 1 ? "1 more job" : `${n} more jobs`),
 	load: "Show more bots",
 	less: "Show fewer bots",
+
+	pinned: "Pinned",
+	others: "Other bots",
+	actions: (name: string) => `Arrange ${name}`,
+	pin: "Pin",
+	unpin: "Unpin",
+	up: "Move up",
+	down: "Move down",
+	keyUp: "Move the focused bot up in the sidebar",
+	keyDown: "Move the focused bot down in the sidebar",
+	moveTo: (section: string) => `Move to ${section}`,
+	takeOut: (section: string) => `Take out of ${section}`,
+	newSection: "New section…",
+	firstName: "New section",
+	sectionLine: "Section",
+	renameSection: "Rename",
+	removeSection: "Remove section",
+	removeTitle: (section: string) => `Remove ${section}?`,
+	removeText: "Its bots go back to the others. No bot is deleted.",
+	place: (at: number, of: number) => `, ${at} of ${of}`,
+	movedTo: (name: string, group: string, place: string) => `${name}: ${group}${place}`,
 };
 
 export const messages = botsPlugin.messages<typeof en, "rail">({ en }, "rail");
