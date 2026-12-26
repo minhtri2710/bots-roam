@@ -155,7 +155,10 @@ export class Speech {
 		try {
 			return await this.#temporary(async (folder) => {
 				const file = join(folder, "answer.m4a");
-				const args = ["-v", VOICES[language][0], "-o", file, "--data-format=aac", "--", text];
+				// Not as an argument: those are in the Mac's process list, and in the error of a program that failed.
+				const words = join(folder, "answer.txt");
+				await writeFile(words, text, { mode: 0o600 });
+				const args = ["-v", VOICES[language][0], "-o", file, "--data-format=aac", "-f", words];
 				await this.#machine.run("/usr/bin/say", args, { timeoutMs: 60_000, signal });
 				return new Uint8Array(await readFile(file));
 			});

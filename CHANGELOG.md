@@ -5,6 +5,7 @@
 - The coding rail shows the bots: coordinators first, then the projects' bots, each with its face, its name and what it does
   now. A press opens its chat, the button at the end of the row its page.
 - Under a coordinator is who works for it now, on which job and since when.
+- The text of an answer that is read aloud no longer shows in the Mac's process list, nor in the error when speaking fails.
 
 ## [0.5.0]
 

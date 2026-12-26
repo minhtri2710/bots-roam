@@ -7,7 +7,7 @@ import { dirname, join } from "node:path";
 import { afterEach, beforeEach, it } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { LISTEN_SWIFT } from "../listen.ts";
-import { AT_ONCE, FOUND_KEEP_MS, type Machine, type RunOptions, Speech } from "../speech.ts";
+import { AT_ONCE, FOUND_KEEP_MS, type Machine, type RunOptions, runHere, Speech } from "../speech.ts";
 import { SPOKEN_MAX, spoken } from "../text.ts";
 import { isWav, RATE, RECORDING_BYTES, RECORDING_SECONDS, wavOf } from "../wav.ts";
 
@@ -17,6 +17,7 @@ const SOUND = wavOf(new Float32Array(RATE));
 
 let folder: string;
 let ran: Ran[];
+let spokenText: string[];
 /** What the helper answers, by its first word. */
 let helper: Record<string, (args: readonly string[], options: RunOptions) => Promise<string>>;
 let voices: string;
@@ -38,6 +39,10 @@ const machine = (over: Partial<Machine> = {}): Machine => ({
 		}
 		if (file === "/usr/bin/say") {
 			if (args[0] === "-v" && args[1] === "?") return voices;
+			const text = args[args.indexOf("-f") + 1]!;
+			assert.equal((await stat(text)).mode & 0o077, 0);
+			assert.equal((await stat(dirname(text))).mode & 0o077, 0);
+			spokenText.push(await readFile(text, "utf8"));
 			await writeFile(args[args.indexOf("-o") + 1]!, "sound");
 			return "";
 		}
@@ -58,6 +63,7 @@ const key = async (call: Promise<unknown>) =>
 beforeEach(async () => {
 	folder = join(await mkdtemp(join(tmpdir(), "bots-voice-")), "voice");
 	ran = [];
+	spokenText = [];
 	voices = VOICES;
 	tools = true;
 	helper = { check: async () => "installed\n", transcribe: async () => " Xin chào Goat. \n" };
@@ -258,18 +264,55 @@ it("compiles the helper again, once, when its folder was emptied while the serve
 	assert.equal(ran.filter(({ file }) => file === "/usr/bin/xcrun").length, 2);
 });
 
-it("speaks with the language's voice, the text as one argument after the options", async () => {
+it("speaks with the language's voice, the text from a file only this user reads and in no argument", async () => {
 	const mac = speech();
 	const text = '-o /tmp/x "; rm -rf ~ $(id)';
 	assert.deepEqual(new TextDecoder().decode(await mac.say("vi", text)), "sound");
 	await mac.say("en", "Hello.");
 	const [vi, en] = ran.map(({ args }) => args);
-	assert.deepEqual([vi![1], ...vi!.slice(-2)], ["Linh", "--", text]);
-	assert.equal(en![1], "Samantha");
+	assert.deepEqual([vi![1], en![1]], ["Linh", "Samantha"]);
+	assert.deepEqual(spokenText, [text, "Hello."]);
+	assert.doesNotMatch(JSON.stringify(ran.map(({ args }) => args)), /rm -rf|Hello/);
 	assert.equal((await mac.canSpeak("vi")).state, "ready");
 	voices = "Samantha            en_US    # Hello!\nLinhda            vi_VN    # Hello!\n";
 	assert.equal((await mac.canSpeak("vi")).state, "no-voice");
 });
+
+it(
+	"speaks with the real say, and keeps the text out of the error of a failure, a time out and a Stop",
+	{
+		skip: process.platform !== "darwin",
+	},
+	async () => {
+		const text = "-o [[slnc 200]] a secret sentence. ".repeat(10);
+		const real = (change: (args: readonly string[], options: RunOptions) => [readonly string[], RunOptions]) =>
+			speech({
+				run: (file, args, options) => {
+					assert.doesNotMatch(args.join(" "), /secret/);
+					return runHere(file, ...change(args, options));
+				},
+			});
+		const sound = await real((args, options) => [args, options]).say("en", text);
+		assert.equal(new TextDecoder().decode(sound.slice(4, 8)), "ftyp");
+		const stop = new AbortController();
+		const quiet = (error: Error) => {
+			assert.match(error.message, /^not spoken: /);
+			assert.doesNotMatch(error.message, /secret/);
+			return true;
+		};
+		const failing = real((args, options) => [["--no-such-option", ...args], options]);
+		await assert.rejects(failing.say("en", text), quiet);
+		assert.deepEqual(await left(), []);
+		const late = real((args, options) => [args, { ...options, timeoutMs: 20 }]);
+		await assert.rejects(late.say("en", text), quiet);
+		assert.deepEqual(await left(), []);
+		const stopped = real((args, options) => {
+			setTimeout(() => stop.abort(), 20);
+			return [args, options];
+		});
+		await assert.rejects(stopped.say("en", text, stop.signal), quiet);
+	},
+);
 
 it("speaks the first sentences only, without code, tables, links and Markdown", () => {
 	const answer = [

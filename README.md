@@ -177,6 +177,8 @@ ends it. A browser that doesn't play sound by itself shows "Play the answer" ins
 
 The recording goes to the Mac Pi runs on, is turned into text there by macOS and is then deleted. One exception: if
 Pi's server is killed at that moment, the recording can stay on that Mac until this plugin next starts, which deletes it.
+The same holds for the part of an answer that is read aloud and its sound: macOS reads the text from a file only your user
+can open.
 The text you send goes to the coordinator's model provider, like anything you type.
 
 What it needs, and the page says which is missing:
