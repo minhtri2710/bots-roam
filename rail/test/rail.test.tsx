@@ -209,6 +209,19 @@ it("says of a job under its coordinator that it opens or waits, not that it is w
 	await waitFor(() => assert.equal(line(), "Fix the total"));
 });
 
+it("says of a job that was stopped or dropped that it is stopping, until all of it has ended", async () => {
+	const { at, by } = await world();
+	const session = await newSession(by.project, "Fix the total");
+	const row = session as unknown as WorkspaceId;
+	await at.things.setFacts({ row, kind: "pi.sessions.session", attention: "working", summary: undefined } as never);
+	const job = await newJob(by, "Fix the total", { state: "running", session });
+	draw(at);
+	await says("Mara", "Working on Fix the total");
+	await stepJob(job, { state: "stopping", why: "run-stopped", stopAt: Date.now() } as Step);
+	await says("Mara", "Stopping Fix the total");
+	assert.equal(document.querySelector("[data-rail-job] [data-rail-line]")!.textContent, "Stopping Fix the total");
+});
+
 it("folds many bots, but none that has a job", async () => {
 	const { at, by } = await world();
 	const made = [];

@@ -8,6 +8,7 @@
   and bots and stops the open jobs, subagents included. It shows what still ends and what it leaves alone. Go on lifts only the
   pauses it set; it holds after a restart, and no agent can press or lift it.
 - A job closed because its session was made Private or moved says that its agents were not stopped and may go on there.
+- The project list and the rail say "Stopping", no longer "Working", of a job that was stopped or dropped and has not ended yet.
 - "Stop all work", a job's row and the request to open a job are also in Vietnamese.
 
 ## [0.6.0]

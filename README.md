@@ -28,8 +28,8 @@ reported, failed, stopped or declined, at once: the looks' quiet hours and wakes
 looks at it (`jobs`) and closes it (`close_job`). Reported is not accepted.
 Accepting, by the coordinator or a person, archives the session once it is idle with no terminal open, its subagents too;
 it stops nothing. Stop and Drop end the job's agents, its subagents and theirs among them, and the session stays. Until all
-have ended the job shows as "Stopping" with the names of those still at work; the coordinator is told so, and again once
-they have ended. It is tried again until then, also after a restart of Pi. What you start yourself in the session after a
+have ended the job shows as "Stopping" with the names of those still at work, and its session in the project list as "Stopping"
+too; the coordinator is told so, and again once they have ended. It is tried again until then, also after a restart of Pi. What you start yourself in the session after a
 Stop goes on. On a project's bot page people with Editor say whether coordinators may open jobs (ask first, on, off)
 and how many at once (1 to 3; ask first and 1 at the start), and stop or close a job.
 
@@ -151,8 +151,8 @@ Below the pins the rail has the bots: the coordinators with a larger face, then 
 nothing is there.
 
 - **The line** below a name says the first of these that is true: needs you, and for what; what it works on, a job with the
-  time since, or of a coordinator how many of its jobs are at work; paused; the last job of the last 24 hours that was
-  accepted; its role. If none is, there is no line.
+  time since ("Stopping" until a stopped one has ended), or of a coordinator how many of its jobs are at work; paused; the
+  last job of the last 24 hours that was accepted; its role. If none is, there is no line.
 - **A press** opens the chat. A coordinator's is the session you picked for it in the door, else its first. A project's bot
   opens the session its line is about, else the last active one. For a job without a session you can open it opens the
   bot's page, which has the job. If one of them waits for your answer, it opens where you

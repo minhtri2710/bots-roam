@@ -158,6 +158,23 @@ it("lists coordinators and projects with what their sessions do, in words", asyn
 	assert.match(hrefOf(sessions[1]!), /pi\.coding\.app/);
 });
 
+it("lists a session as stopping, not as working, while its job was stopped and hasn't ended", async () => {
+	const at = await world();
+	const session = await at.session("Fix the total");
+	await at.things.setFacts({ row: asPlace(session), kind: SessionWorkspace.name, attention: "working" });
+	const job = await newJob(await at.otto(), "Fix the total", { state: "running", session });
+	await opened(at);
+	await (await rowOf(at, "Mara")).findByText("Shop · 1 working");
+	await at.user.click(await button(at, "Sessions of Mara"));
+	const state = async () => (await rowOf(at, "Mara")).getAllByRole("link")[1]!.textContent;
+	assert.match((await state())!, /Working/);
+	await stepJob(job, { state: "stopping", why: "run-stopped", stopAt: Date.now() } as Step);
+	await (await rowOf(at, "Mara")).findByText("Shop · 1 stopping");
+	assert.match((await state())!, /Stopping/);
+	await ask(session, "Which total?");
+	await (await rowOf(at, "Mara")).findByText("Shop · 1 waiting for you");
+});
+
 it("edits a bot at the revision read, and pauses it", async () => {
 	const at = await world();
 	await opened(at, at.inShop);
