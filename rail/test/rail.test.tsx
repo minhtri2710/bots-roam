@@ -100,6 +100,14 @@ it("says of a project's bot the first that is true: needs you, works, paused, la
 	await says("Mara", "Needs you: Fix the total");
 });
 
+it("says what was last done for 24 hours, also on a page that stays open", async () => {
+	const { at, by } = await world();
+	await newJob(by, "Old prices", closed("accepted"), 24 * 60 * MINUTE - 6_000);
+	draw(at);
+	await says("Mara", "Last done: Old prices");
+	await waitFor(() => assert.equal(lineOf("Mara"), "Keeper of the shop"), { timeout: 10_000 });
+});
+
 it("says that a session works, by its name, where no job does", async () => {
 	const { at, shop } = await world();
 	const row = (await newSession(shop.project, "Fix the cart")) as unknown as WorkspaceId;

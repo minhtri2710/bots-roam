@@ -30,6 +30,7 @@ import { TimeAgo } from "@earendil-works/pi-roam/v1/web/sessions";
 import { type ComponentProps, type ReactNode, useEffect, useEffectEvent, useState } from "react";
 import { BotKind, BotSessions, BotsApp, CoordinatorKind, type Job, type Look, RailBots } from "../contract.ts";
 import { Picked, type Talk, Talks, Today, talkKey } from "../door/contract.ts";
+import { useDoneToday } from "../door/done.ts";
 import { botsPlugin } from "../plugin.ts";
 import { Avatar } from "../view/avatar.tsx";
 import { lookOf, useAllPaused } from "../view/data.ts";
@@ -73,7 +74,8 @@ function Bots({ root, model }: RailProps) {
 	const { jobs: needs } = useNeeds();
 	const talks = told.kind === "ready" ? told.held.data.talks : [];
 	const lists = today.kind === "ready" ? today.held.data : { running: [], done: [] };
-	const jobs = today.kind === "loading" ? undefined : { ...lists, needs };
+	const done = useDoneToday(lists.done);
+	const jobs = today.kind === "loading" ? undefined : { ...lists, done, needs };
 	return (
 		<>
 			<Coordinators jobs={jobs} model={model} talks={talks} />
