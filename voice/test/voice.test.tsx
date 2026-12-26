@@ -15,8 +15,9 @@ import {
 } from "@earendil-works/pi-roam/v1";
 import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import { type ComponentPage, componentPage } from "@earendil-works/pi-roam/v1/testing/component";
+import { SessionFrame } from "@earendil-works/pi-roam/v1/web/coding";
 import { waitFor } from "@testing-library/dom";
-import { newSession } from "../../test/world.node.ts";
+import { newCoordinator, newSession } from "../../test/world.node.ts";
 import { Voice, type VoiceState } from "../contract.ts";
 import { messages } from "../messages.ts";
 import { VoicePart } from "../voice.tsx";
@@ -291,4 +292,64 @@ it("offers to play an answer the browser wouldn't play by itself", async () => {
 	await on.screen.findByRole("region", { name: "Voice" });
 	await answers(on, 200);
 	await on.screen.findByRole("button", { name: "Play the answer" });
+});
+
+/** The coding app's own view of a session, whose composer has the voice where a coordinator has the session. */
+async function composer(state: Partial<VoiceState>, taken: boolean) {
+	[texts, played, tracks, calls] = [[], [], { stopped: 0, opened: 0 }, []];
+	[transcript, allowed, now] = ["Chào Goat", true, { ...READY, ...state }];
+	const page = await componentPage();
+	const session = await newSession(page.team, "Goat");
+	await newCoordinator(page.team, "Goat", taken ? [session] : []);
+	answered(page);
+	browser({ playable: true });
+	page.render(<SessionFrame session={session} />);
+	await waitFor(() => assert.ok(document.querySelector("[data-composer-field] [contenteditable=true]") !== null));
+	await page.loaded();
+	return { ...page, session };
+}
+const voices = () => document.querySelectorAll("[data-voice]").length;
+
+it("writes what was said into the draft of a coordinator's own session, unsent", async () => {
+	const on = await composer({}, true);
+	await on.screen.findByText(/is then deleted.*model provider/);
+	await tap(on);
+	await on.user.click(await stop(on));
+	const field = document.querySelector("[data-composer-field] [contenteditable=true]")!;
+	await waitFor(() => assert.match(field.textContent!, /Chào Goat/));
+	await on.screen.findByText(/Nothing is sent until you press Send/);
+	assert.deepEqual(
+		[...new Set(on.calls.log.map(({ method }) => method))].filter((name) => /send/i.test(name)),
+		[],
+	);
+});
+
+it("has no voice at the composer of a session no coordinator has", async () => {
+	await composer({}, false);
+	assert.equal(voices(), 0);
+	assert.deepEqual(calls, []);
+});
+
+it("records and reads aloud in one place while the door's sheet is open too", async () => {
+	const on = await composer({ speak: "ready" }, true);
+	await talk(on);
+	await answers(on, 100);
+	await tap(on);
+	await recorded(on);
+	const mod = /^Mac/.test(navigator.platform) ? "Meta" : "Control";
+	await on.user.keyboard(`{${mod}>}{Shift>}j{/Shift}{/${mod}}`);
+	const sheet = await on.screen.findByRole("dialog", { name: "Coordinator" });
+	await waitFor(() => assert.ok(sheet.querySelector("[data-voice]") !== null));
+	await on.loaded();
+	assert.equal(voices(), 1, "the sheet's alone");
+	assert.deepEqual(tracks, { opened: 1, stopped: 1 }, "what was recorded at the composer is discarded");
+	calls = [];
+	await answers(on, 200);
+	await on.screen.findByText("Speaking the answer");
+	assert.equal(made("speak").length, 1);
+	await on.user.keyboard("{Escape}");
+	await waitFor(() => assert.ok(on.screen.queryByRole("dialog") === null));
+	await talk(on);
+	assert.equal(voices(), 1, "the composer's again");
+	assert.deepEqual(made("transcribe"), []);
 });

@@ -1,11 +1,8 @@
 // What the door's sheet holds.
-import { Button } from "@earendil-works/elanor-react";
 import { type Context, PI_WORKSPACE, type SessionId } from "@earendil-works/pi-roam/v1";
 import { AgentConversation } from "@earendil-works/pi-roam/v1/sessions";
 import {
 	ErrorLine,
-	ExpandLessIcon,
-	ExpandMoreIcon,
 	NotAvailable,
 	PickRow,
 	RowList,
@@ -13,6 +10,7 @@ import {
 	useHeld,
 	useLinks,
 	useMessages,
+	usePageSlot,
 	useWorkspace,
 } from "@earendil-works/pi-roam/v1/web";
 import { MainConversationOf, type MainConversationTold, NOT_TOLD } from "@earendil-works/pi-roam/v1/web/sessions";
@@ -23,9 +21,9 @@ import {
 	TranscriptDock,
 	useMarkRead,
 } from "@earendil-works/pi-roam/v1/web/transcript";
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type ReactNode, useLayoutEffect, useRef, useState } from "react";
 import { AboutPart } from "../about/about.tsx";
-import { BotsApp, type Job } from "../contract.ts";
+import { BotsApp, type CoordinatorId, type Job } from "../contract.ts";
 import { JobRow } from "../view/jobs.tsx";
 import { messages as viewMessages } from "../view/messages.ts";
 import { NeedsList, useNeeds } from "../view/needs.tsx";
@@ -34,15 +32,16 @@ import view from "../view/view.module.css";
 import { VoicePart } from "../voice/voice.tsx";
 import { type Talk, Talks, Today, talkKey } from "./contract.ts";
 import styles from "./door.module.css";
+import { Few, Fold } from "./fold.tsx";
 import { LooksPart } from "./looks.tsx";
 import { messages } from "./messages.ts";
+import { DoorShown } from "./shown.ts";
 
 const TALKS = ["talks"] as const;
 const TODAY = ["running", "done"] as const;
 const TO_BOTS = { kind: "app", app: BotsApp } as const;
 const INFO = ["info"] as const;
 const NO_READ = [] as const;
-const FEW = 5;
 const DAY_MS = 86_400_000;
 
 export function DoorSheet({
@@ -53,38 +52,19 @@ export function DoorSheet({
 	readonly pick: (key: string, ctx: Context) => Promise<void>;
 }) {
 	const { t } = useMessages(messages);
-	const { t: v } = useMessages(viewMessages);
 	const told = useHeld(Talks, {}, TALKS);
-	const today = useHeld(Today, {}, TODAY);
-	const needs = useNeeds();
+	const [, setShown] = usePageSlot(DoorShown);
+	useLayoutEffect(() => {
+		setShown(true);
+		return () => setShown(false);
+	}, [setShown]);
 	const action = useAction();
 	const talks = told.kind === "ready" ? told.held.data.talks : [];
 	const talk = talks.find((one) => talkKey(one) === picked) ?? talks[0];
-	// A job that waits for the reader is under Needs you.
-	const own = new Set(needs.jobs.map(({ id }) => id));
-	const since = Date.now() - DAY_MS;
-	const lists = today.kind === "ready" ? today.held.data : undefined;
-	const running = lists?.running.filter(({ id }) => !own.has(id));
-	const done = lists?.done.filter(({ changedAt }) => changedAt > since);
 	return (
 		<div className={styles.door} data-door-sheet="">
 			<div className={styles.now}>
-				<Block
-					inline={needs.error === undefined && needs.jobs.length + needs.requests.length === 0}
-					title={v("needsYou")}
-				>
-					<NeedsList {...needs} none={t("nothingNeeds")} />
-				</Block>
-				<Block inline={running?.length === 0} title={t("running")}>
-					{running === undefined ? (
-						<Waiting hold={today as Unready} />
-					) : (
-						<Jobs jobs={running} none={t("nothingRuns")} />
-					)}
-				</Block>
-				<Fold count={done?.length} title={t("done")}>
-					{done === undefined ? <Waiting hold={today as Unready} /> : <Jobs jobs={done} none={t("nothingDone")} />}
-				</Fold>
+				<Now />
 				{talk === undefined ? null : <LooksPart key={talk.coordinator} talk={talk} />}
 				<Fold title={t("about")}>
 					<AboutPart />
@@ -122,6 +102,41 @@ export function DoorSheet({
 	);
 }
 
+/** What needs the reader, what runs and what was done today; the last two of `coordinator` alone where one is given. */
+export function Now({ coordinator }: { readonly coordinator?: CoordinatorId }) {
+	const { t } = useMessages(messages);
+	const { t: v } = useMessages(viewMessages);
+	const today = useHeld(Today, {}, TODAY);
+	const needs = useNeeds();
+	// A job that waits for the reader is under Needs you.
+	const own = new Set(needs.jobs.map(({ id }) => id));
+	const since = Date.now() - DAY_MS;
+	const lists = today.kind === "ready" ? today.held.data : undefined;
+	const its = (job: Job) => coordinator === undefined || job.coordinator === coordinator;
+	const running = lists?.running.filter((job) => its(job) && !own.has(job.id));
+	const done = lists?.done.filter((job) => its(job) && job.changedAt > since);
+	return (
+		<>
+			<Block
+				inline={needs.error === undefined && needs.jobs.length + needs.requests.length === 0}
+				title={v("needsYou")}
+			>
+				<NeedsList {...needs} none={t("nothingNeeds")} />
+			</Block>
+			<Block inline={running?.length === 0} title={t("running")}>
+				{running === undefined ? (
+					<Waiting hold={today as Unready} />
+				) : (
+					<Jobs jobs={running} none={t("nothingRuns")} />
+				)}
+			</Block>
+			<Fold count={done?.length} title={t("done")}>
+				{done === undefined ? <Waiting hold={today as Unready} /> : <Jobs jobs={done} none={t("nothingDone")} />}
+			</Fold>
+		</>
+	);
+}
+
 /** The session's name goes along when the coordinator's own would stand there twice. */
 const nameOf = ({ name, sessionName, coordinator }: Talk, all: readonly Talk[]): string =>
 	sessionName === "" || all.filter((one) => one.name === name || one.coordinator === coordinator).length === 1
@@ -146,62 +161,14 @@ function Block({
 	);
 }
 
-/** `note`: what to see without opening it. */
-export function Fold({
-	title,
-	note,
-	count,
-	children,
-}: {
-	readonly title: string;
-	readonly note?: string | undefined;
-	readonly count?: number | undefined;
-	readonly children: ReactNode;
-}) {
-	const [open, setOpen] = useState(false);
-	const section = useRef<HTMLElement>(null);
-	// It opens at the end of the lists, where what it holds would be out of sight.
-	useEffect(() => {
-		if (open) section.current?.scrollIntoView({ block: "nearest" });
-	}, [open]);
-	return (
-		<section aria-label={title} className={styles.block} data-open={open || undefined} ref={section}>
-			<div className={styles.fold}>
-				<Button
-					aria-expanded={open}
-					aria-label={count === undefined ? undefined : `${title}: ${count}`}
-					density="compact"
-					hierarchy="tertiary"
-					iconEnd={open ? <ExpandLessIcon /> : <ExpandMoreIcon />}
-					onClick={() => setOpen(!open)}
-				>
-					{title}
-				</Button>
-				{count === undefined ? null : <span className={view.quiet}>{count}</span>}
-				{note === undefined ? null : <span className={view.stale}>{note}</span>}
-			</div>
-			{open ? children : null}
-		</section>
-	);
-}
-
 function Jobs({ jobs, none }: { readonly jobs: readonly Job[]; readonly none: string }) {
-	const { t } = useMessages(messages);
-	const [all, setAll] = useState(false);
 	if (jobs.length === 0) return <p className={view.quiet}>{none}</p>;
 	return (
-		<>
-			<ul className={view.list}>
-				{(all ? jobs : jobs.slice(0, FEW)).map((job) => (
-					<JobRow job={job} key={job.id} linked name={job.projectName} />
-				))}
-			</ul>
-			{jobs.length > FEW ? (
-				<Button hierarchy="tertiary" onClick={() => setAll(!all)}>
-					{all ? t("less") : t("more", jobs.length - FEW)}
-				</Button>
-			) : null}
-		</>
+		<Few always>
+			{jobs.map((job) => (
+				<JobRow job={job} key={job.id} linked name={job.projectName} />
+			))}
+		</Few>
 	);
 }
 

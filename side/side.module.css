@@ -1,0 +1,48 @@
+.side {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	align-content: start;
+	gap: var(--semantic-dimension-space-gap-medium);
+	box-sizing: border-box;
+	block-size: 100%;
+	overflow-y: auto;
+	overscroll-behavior: contain;
+	padding: var(--semantic-dimension-space-padding-large);
+	color: var(--semantic-color-text-primary);
+	font: var(--semantic-typography-ui-primary);
+}
+
+.side p,
+.side h3 {
+	margin: 0;
+}
+
+/* The sheet keeps room for what is still read; here it would be a gap between the parts. */
+.side section[data-open] {
+	min-block-size: auto;
+}
+
+.side article {
+	gap: var(--semantic-dimension-space-gap-medium);
+	inline-size: 100%;
+}
+
+.name {
+	display: inline-block;
+	max-inline-size: 10rem;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	vertical-align: bottom;
+	white-space: nowrap;
+}
+
+/* The row under the composer centres its chips; this has the row to itself. */
+.voice {
+	inline-size: 100%;
+}
+
+@media (width < 48rem) {
+	.name {
+		display: none;
+	}
+}

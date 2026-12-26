@@ -6,8 +6,8 @@ import { useSettings } from "../view/data.ts";
 import { Waiting } from "../view/parts.tsx";
 import view from "../view/view.module.css";
 import type { Talk } from "./contract.ts";
+import { Fold } from "./fold.tsx";
 import { messages } from "./messages.ts";
-import { Fold } from "./sheet.tsx";
 
 const LOOKS = ["looks"] as const;
 

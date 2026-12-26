@@ -14,6 +14,7 @@ import {
 } from "@earendil-works/pi-roam/v1/web";
 import { useState } from "react";
 import { BotKind, BotsApp, JOB_MODES, JOBS_MAX, type Job } from "../contract.ts";
+import { Few } from "../door/fold.tsx";
 import type { BotHeld } from "./data.ts";
 import { messages, type Words } from "./messages.ts";
 import { InboxLink, Part, type Unready, Waiting } from "./parts.tsx";
@@ -64,7 +65,7 @@ export function JobsPart({
 	const open = jobs.filter(({ state }) => state !== "closed");
 	const closed = jobs.filter(({ state }) => state === "closed");
 	const list = (rows: readonly Job[]) => (
-		<ul className={styles.list}>
+		<Few>
 			{rows.map((job) => (
 				<JobRow
 					job={job}
@@ -72,7 +73,7 @@ export function JobsPart({
 					name={names === "project" ? job.projectName : job.coordinatorName || t("aCoordinator")}
 				/>
 			))}
-		</ul>
+		</Few>
 	);
 	return (
 		<Part line={t(names === "project" ? "jobsLineCoordinator" : "jobsLine")} title={t("jobs")}>

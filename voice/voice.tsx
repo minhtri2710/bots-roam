@@ -32,7 +32,7 @@ function useVoice() {
 }
 type VoiceHeld = NonNullable<ReturnType<typeof useVoice>>;
 
-function useSummary(session: SessionId): SessionSummary | null | undefined {
+export function useSummary(session: SessionId): SessionSummary | null | undefined {
 	const hold = useWorkspace(session, ACTIVITY);
 	return hold.kind === "ready"
 		? ((hold.held.data.activity?.summary as SessionSummary | undefined) ?? null)

@@ -136,7 +136,11 @@ function Shown({ path, focus, route }: AppProps<BotsRoute>) {
 	);
 }
 
-function ThingShown({ focus }: { readonly focus: { readonly workspace: WorkspaceId; readonly thing: ThingId } }) {
+export function ThingShown({
+	focus,
+}: {
+	readonly focus: { readonly workspace: WorkspaceId; readonly thing: ThingId };
+}) {
 	const { workspace, thing } = focus;
 	const things = useThings(workspace);
 	const row = things.kind === "ready" ? things.rows.find((one) => one.thing === thing) : undefined;
@@ -160,19 +164,28 @@ function ThingShown({ focus }: { readonly focus: { readonly workspace: Workspace
 }
 
 /** The bot in effect in a project: the nearest one, its own unless a place above it has one. */
-function useBotIn(project: WorkspaceId) {
+export function useBotIn(project: WorkspaceId) {
 	const things = useThings(project, { kind: BotKind });
 	const row = things.kind === "ready" ? things.rows.at(-1) : undefined;
 	return { things, thing: row && idOf(BotKind, row) };
 }
 
-function ProjectShown({ project, asked }: { readonly project: WorkspaceId; readonly asked: SessionId | undefined }) {
+/** `here`: the session it shows beside. */
+export function ProjectShown({
+	project,
+	asked,
+	here,
+}: {
+	readonly project: WorkspaceId;
+	readonly asked?: SessionId | undefined;
+	readonly here?: SessionId;
+}) {
 	const { things, thing } = useBotIn(project);
 	const hold = useThing(BotKind, project, thing, BOT_READ);
 	if (things.kind !== "ready") return <Waiting hold={things} />;
 	if (thing === undefined) return <NoBot project={project} />;
 	return hold.kind === "ready" ? (
-		<BotPage asked={asked} held={hold.held} key={thing} thing={thing} workspace={project} />
+		<BotPage asked={asked} here={here} held={hold.held} key={thing} thing={thing} workspace={project} />
 	) : (
 		<Waiting hold={hold} />
 	);

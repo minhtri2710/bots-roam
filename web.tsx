@@ -9,6 +9,7 @@ import {
 	thingPage,
 } from "@earendil-works/pi-roam/v1/web";
 import { CodingRailActions, CodingRailSections } from "@earendil-works/pi-roam/v1/web/coding";
+import { composerPart, SessionParts, sidePart } from "@earendil-works/pi-roam/v1/web/transcript";
 import { BotKind, BotsApp, CoordinatorKind, JobRequest, messages, ProfileRequest, SettingsKind } from "./contract.ts";
 import { Door, OpenDoor } from "./door/door.tsx";
 import { messages as doorMessages } from "./door/messages.ts";
@@ -17,6 +18,8 @@ import { AskDescription, AskForm } from "./looks/ask.tsx";
 import { PersonRequest } from "./looks/contract.ts";
 import { messages as looksMessages } from "./looks/messages.ts";
 import { botsPlugin } from "./plugin.ts";
+import { messages as sideMessages } from "./side/messages.ts";
+import { BotSide, BotSideView, ComposerVoice, HeaderButton, SideName, sideRoute, TitleButton } from "./side/side.tsx";
 import { BotsAppView, botsRoute } from "./view/app.tsx";
 import { BotPage, CoordinatorPage } from "./view/bot.tsx";
 import { BOT_READ, COORDINATOR_READ } from "./view/data.ts";
@@ -35,7 +38,7 @@ import { messages as voiceMessages } from "./voice/messages.ts";
 
 export default defineFacet((_host, self) => {
 	// A plugin adds its translations in one call.
-	const parts = [messages, viewMessages, doorMessages, looksMessages, voiceMessages];
+	const parts = [messages, viewMessages, doorMessages, looksMessages, voiceMessages, sideMessages];
 	self.contribute(
 		Translations,
 		parts.flatMap(({ translations }) => translations),
@@ -57,6 +60,21 @@ export default defineFacet((_host, self) => {
 	requestForm(self, CallRequest, CallForm, { icon: SmartToyIcon, description: CallDescription });
 	pageHold(self, Door);
 	command(self, OpenDoor);
+	self.contribute(SessionParts, [
+		{ slot: "header", part: botsPlugin.id("open-side"), component: HeaderButton },
+		sidePart({
+			token: BotSide,
+			title: sideMessages.message("title"),
+			icon: SmartToyIcon,
+			component: BotSideView,
+			route: sideRoute,
+			// The "+" menu would offer it in every session, also where no bot belongs to it.
+			opens: "open",
+			tabName: SideName,
+			commands: TitleButton,
+		}),
+	]);
+	composerPart(self, { slot: "below", part: botsPlugin.id("voice"), component: ComposerVoice });
 	thingPage(self, BotKind, {
 		title: messages.message("bot"),
 		icon: SmartToyIcon,

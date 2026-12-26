@@ -132,12 +132,27 @@ can be allowed or declined there. With several coordinators you pick one, and Pi
 projects" has the last and the next look, what failed, how often the coordinator was woken, and Mute for a project; under it
 is "What it knows about you".
 
+### Beside the chat
+
+In a session a coordinator took on, and in every session of a project with a bot, a button with its face and name opens it
+beside the chat. On a phone it is a tab of the session.
+
+- A coordinator's session shows what needs you, its own jobs at work and those closed in the last 24 hours, its looks, what
+  it knows about you, and the coordinator's page. In a project, the project's bot is folded below.
+- A project's session shows the project's bot: its page, and whether this session has a role; an Editor can give it one there.
+- Any other session has no button.
+
+You see and change there what you may on the Bots pages, no more.
+
 ### Voice
 
 Off until an Admin turns it on in the settings, listening and speaking each by itself, in Vietnamese or English.
 
 **Talk** to a coordinator: hold the microphone while you speak, or tap it to start and tap again to stop. What you said is
 written into the message box, for you to correct and send. Voice never sends a message and never approves or answers a request.
+
+The microphone is in the door's sheet and below the message box of a session a coordinator took on. While the sheet is open,
+only the sheet has it.
 
 **Answers** that finish while the coordinator is open are read aloud, their first sentences only and without code. Stop
 ends it. A browser that doesn't play sound by itself shows "Play the answer" instead.
@@ -157,8 +172,9 @@ What it needs, and the page says which is missing:
 ### What it knows about you
 
 Coordinators share one memory about you, over all projects: your preferences, lessons and facts about you. You alone see it
-here, in the door's sheet; owners of this Pi don't. You edit, clear and undo it like a bot's memory. An agent adds to it with
-`beowulf__bots__coordinator__remember_person`, only in a run your own messages started, and each change shows with an Undo.
+here, in the door's sheet and beside a coordinator's chat; owners of this Pi don't. You edit, clear and undo it like a bot's
+memory. An agent adds to it with `beowulf__bots__coordinator__remember_person`, only in a run your own messages started, and
+each change shows with an Undo.
 
 An agent is told it only in a session that took a coordinator on, that you alone can open, and with nothing Private from it up
 to Pi. The server checks that before every request to the model, so it stops as soon as somebody else gets access, and with a
@@ -294,4 +310,4 @@ Only a session's main agent can send. The receiver may answer each message once;
 
 `npm ci`, `npm run link`, then `npm run check` and `npm test`. The page tests need a Chromium (`CHROMIUM_BIN`, an installed
 Chrome or Chromium, or Playwright's) and fail without one. The tests of the whole app in a browser are run by themselves; the
-heads of `door/test/browser.test.ts` and `voice/test/browser.test.ts` say how.
+heads of `door/test/browser.test.ts`, `side/test/browser.test.ts` and `voice/test/browser.test.ts` say how.

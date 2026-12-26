@@ -3,8 +3,9 @@ import type { RequestId, SessionId, WorkspaceId } from "@earendil-works/pi-roam/
 import { CodingApp } from "@earendil-works/pi-roam/v1/coding";
 import { ErrorLine, NotAvailable, useLinks, useMessages } from "@earendil-works/pi-roam/v1/web";
 import { markOf, type RowStatus, reasonOf, SessionMark } from "@earendil-works/pi-roam/v1/web/sessions";
-import type { ReactNode } from "react";
+import { type ReactNode, useContext } from "react";
 import type { SpecialRole } from "../contract.ts";
+import { Beside, Fold } from "../door/fold.tsx";
 import { stateOf } from "./data.ts";
 import { messages } from "./messages.ts";
 import { RoleIcon } from "./role-icon.tsx";
@@ -40,6 +41,14 @@ export function Part({
 	readonly actions?: ReactNode;
 	readonly children: ReactNode;
 }) {
+	const beside = useContext(Beside);
+	if (beside !== undefined)
+		return (
+			<Fold actions={actions} starts={beside} title={title}>
+				{line === undefined ? null : <p className={styles.quiet}>{line}</p>}
+				{children}
+			</Fold>
+		);
 	return (
 		<section aria-label={title} className={styles.part}>
 			<div className={styles.partHead}>

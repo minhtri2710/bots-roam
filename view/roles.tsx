@@ -17,6 +17,7 @@ import {
 } from "@earendil-works/pi-roam/v1/web";
 import { useEffect, useRef, useState } from "react";
 import { BotSessions, ICONS, ROLE_TEXT_MAX, type RoleDraft, type SpecialRole } from "../contract.ts";
+import { Few } from "../door/fold.tsx";
 import { ROLE_PRESETS } from "../presets.ts";
 import type { BotHeld } from "./data.ts";
 import { messages } from "./messages.ts";
@@ -40,11 +41,14 @@ export function RolesPart({
 	held,
 	project,
 	asked,
+	here,
 }: {
 	readonly held: BotHeld;
 	readonly project: WorkspaceId;
 	/** A session whose role the address asks to edit. */
 	readonly asked?: SessionId | undefined;
+	/** The session it shows beside: it can be given a role in one press. */
+	readonly here?: SessionId | undefined;
 }) {
 	const { t } = useMessages(messages);
 	const sheet = useSheet();
@@ -78,8 +82,18 @@ export function RolesPart({
 			line={t("rolesLine")}
 			title={t("roles")}
 		>
-			{roles.length === 0 ? <p>{t("noRoles")}</p> : null}
-			<ul className={styles.list}>
+			{here === undefined || roles.some(({ session }) => session === here) ? null : (
+				<p>
+					{t("noRoleHere")}{" "}
+					{may ? (
+						<Button density="compact" hierarchy="secondary" onClick={() => start(here)}>
+							{t("giveRole")}
+						</Button>
+					) : null}
+				</p>
+			)}
+			{roles.length === 0 && here === undefined ? <p>{t("noRoles")}</p> : null}
+			<Few>
 				{roles.map((role) => {
 					const row = rows.find((one) => one.row === role.session);
 					return (
@@ -120,7 +134,7 @@ export function RolesPart({
 						</li>
 					);
 				})}
-			</ul>
+			</Few>
 			{edit !== undefined && sheet.isOpen("role") ? (
 				<RoleForm
 					held={held}

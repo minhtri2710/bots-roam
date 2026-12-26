@@ -18,6 +18,7 @@ import {
 } from "@earendil-works/pi-roam/v1/web";
 import { type ReactNode, useState } from "react";
 import { BotKind, CoordinatorKind, type Look, PERSONAL, type Proposal } from "../contract.ts";
+import { Few } from "../door/fold.tsx";
 import { Avatar } from "./avatar.tsx";
 import {
 	type AnyHeld,
@@ -46,15 +47,18 @@ export function BotPage({
 	thing,
 	workspace,
 	asked,
+	here,
 }: Pick<ThingViewProps<typeof BotKind, typeof BOT_READ>, "held" | "thing" | "workspace"> & {
 	readonly asked?: SessionId | undefined;
+	/** The session it shows beside. */
+	readonly here?: SessionId | undefined;
 }) {
 	const follow = useThing(BotKind, workspace, thing, FOLLOW_READ);
 	const proposal = follow.kind === "ready" ? follow.held.data.proposal : null;
 	return (
 		<Page held={held} id={thing} proposal={proposal} workspace={workspace}>
 			<JobsPart held={held as BotHeld} hold={follow} names="coordinator" />
-			<RolesPart asked={asked} held={held as BotHeld} project={workspace} />
+			<RolesPart asked={asked} here={here} held={held as BotHeld} project={workspace} />
 		</Page>
 	);
 }
@@ -274,7 +278,7 @@ function TakenPart({ held, workspace }: { readonly held: CoordinatorHeld; readon
 			title={t("sessions")}
 		>
 			{sessions.length === 0 ? <p>{t("noTaken")}</p> : null}
-			<ul className={styles.list}>
+			<Few>
 				{sessions.map((session) => (
 					<li className={styles.entry} key={session}>
 						<Taken session={session}>
@@ -293,7 +297,7 @@ function TakenPart({ held, workspace }: { readonly held: CoordinatorHeld; readon
 						</Taken>
 					</li>
 				))}
-			</ul>
+			</Few>
 			{action.error === undefined ? null : <ErrorLine text={action.error} />}
 		</Part>
 	);

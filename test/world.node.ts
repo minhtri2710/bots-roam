@@ -169,6 +169,10 @@ export async function editCoordinator(workspace: WorkspaceId, thing: Coordinator
 	return asServer(async (ctx) => (await coordinatorAt(workspace, thing, ctx)).editProfile(edit, ctx));
 }
 
+export async function rememberFor(workspace: WorkspaceId, thing: CoordinatorId, edit: MemoryEdit) {
+	return asServer(async (ctx) => (await coordinatorAt(workspace, thing, ctx)).changeMemory(edit, ctx));
+}
+
 export async function pauseCoordinator(workspace: WorkspaceId, thing: CoordinatorId): Promise<void> {
 	await asServer(async (ctx) => (await coordinatorAt(workspace, thing, ctx)).pause({ paused: true }, ctx));
 }

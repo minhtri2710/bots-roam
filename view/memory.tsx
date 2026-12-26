@@ -29,6 +29,7 @@ import {
 	type MemoryEdit,
 	SECTIONS,
 } from "../contract.ts";
+import { Few } from "../door/fold.tsx";
 import type { AnyHeld } from "./data.ts";
 import { messages } from "./messages.ts";
 import { Part, SaveError } from "./parts.tsx";
@@ -85,7 +86,7 @@ export function MemoryPart({
 				return here.length === 0 ? null : (
 					<div key={section}>
 						<h4 className={styles.label}>{t(section)}</h4>
-						<ul className={styles.list}>
+						<Few>
 							{here.map((entry) => {
 								const stale = isStale(entry, now);
 								const named = { id: entry.id, rev: entry.rev };
@@ -130,7 +131,7 @@ export function MemoryPart({
 									</li>
 								);
 							})}
-						</ul>
+						</Few>
 					</div>
 				);
 			})}

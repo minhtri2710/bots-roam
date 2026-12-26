@@ -116,6 +116,8 @@ const en = {
 	roles: "Special threads",
 	rolesLine: "A session with a standing role. The project's other sessions are told when to turn to it.",
 	noRoles: "No session has a role.",
+	noRoleHere: "This session has no role.",
+	giveRole: "Give it one",
 	newRole: "New special thread",
 	editRole: (name: string) => `Edit ${name}`,
 	removeRole: (name: string) => `Remove the role ${name}`,

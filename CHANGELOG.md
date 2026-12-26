@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.5.0]
+
+- A session shows its coordinator, or its project's bot, beside the chat: a button with the bot's face opens it.
+- A project's session can be given a role from there.
+- The microphone and the spoken answers are also at the message box of a coordinator's own session.
+
 ## [0.4.2]
 
 - Speech to text works again by itself after a program that cleans up emptied Pi's cache folder while Pi runs.
