@@ -190,6 +190,7 @@ function Sets({ said }: { readonly said: Said }) {
 		<>
 			{"name" in said && said.name !== undefined ? <NewName name={said.name} /> : null}
 			{"shared" in said && said.shared !== undefined ? <p>{t(said.shared ? "shared" : "private")}</p> : null}
+			{said.act === "makeSession" && said.shared === undefined ? <p>{t("byDefault")}</p> : null}
 			{"also" in said && said.also.length > 0 ? (
 				<p>{t("also", said.also.map((setting) => t(setting)).join(", "))}</p>
 			) : null}

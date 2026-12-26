@@ -155,7 +155,7 @@ const KNOWN: ReadonlyMap<string, ReadonlyMap<string, Reads>> = new Map([
 						act: "makeProject",
 						target: at(workspace),
 						name,
-						...setsOf({ ...sets, location: folder }, sets.private === undefined ? undefined : !sets.private),
+						...setsOf({ ...sets, location: folder }, sets.private !== true),
 					}),
 				},
 			],

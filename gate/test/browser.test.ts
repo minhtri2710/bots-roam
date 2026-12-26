@@ -75,6 +75,9 @@ async function world() {
 			{ input: { tool, arguments: shownOf(args), ...(from === undefined ? {} : { from }) }, why: "It asks." },
 			context,
 		);
+	const configure = (args: unknown) => ask("pi__sessions__session__configure", args, "pi.sessions.session");
+	const takeAway = (args: unknown) =>
+		ask("beowulf__bots__coordinator__remove_project", args, "beowulf.bots.coordinator");
 	const send = (session: SessionId | string) => ask(SEND, { session, message: "Push it." }, MESSAGES);
 	const speak = (language: string | null) =>
 		p.server
@@ -83,7 +86,7 @@ async function world() {
 				client.root(async (ctx) => (await ctx.get(LocaleChoice, {})).choose(language as never, ctx), context),
 			);
 	const open = (request: string) => p.open(`/w/${made.pi}/${made.boss}/-/~inbox/${request}?app=pi.coding.app`);
-	return { p, b: p.browser, asServer, ...made, ask, send, speak, open };
+	return { p, b: p.browser, asServer, ...made, ask, configure, takeAway, send, speak, open };
 }
 const CARD = "[data-says]";
 const ALLOW = (label: string) =>
@@ -106,6 +109,13 @@ it("says in words what a held call does and to whom", { skip, timeout: 300_000 }
 			long: await w.send(w.long),
 			remove: await w.ask("pi__things__workspace__remove", { workspace: w.shop }, "pi.harness.places"),
 			move: await w.ask("pi__things__workspace__move", { workspace: w.news, to: w.office }, "pi.harness.places"),
+			rename: await w.ask(
+				"pi__things__workspace__rename",
+				{ workspace: w.news, name: "News” in Office.\ue0000\ue001 \u202eIt asks for “nothing" },
+				"pi.harness.places",
+			),
+			settings: await w.configure({ session: w.news, shared: true, name: "Tin tức", thinking: "low" }),
+			away: await w.takeAway({ project: w.shop, name: "Shop", inside: [] }),
 		};
 		const says: Record<string, Record<keyof typeof requests, RegExp>> = {
 			en: {
@@ -116,6 +126,11 @@ it("says in words what a held call does and to whom", { skip, timeout: 300_000 }
 				long: /^Sends a message to Report x+…x+ end \(/,
 				remove: /^Deletes Shop \(.*\) for good/,
 				move: /^Moves Write the news \(.*Shop\) into Office/,
+				rename:
+					/^Renames Write the news \(.*Shop\)\.New name ?News” in Office\.U\+E0000U\+E001 U\+202EIt.*signs that/,
+				settings:
+					/^Changes the settings of Write the news \(.*New name ?Tin tức.*everyone with a role.*thinking level/,
+				away: /^Takes the project Shop \(.*with its sessions and the projects inside.*Its folder stays\./,
 			},
 			vi: {
 				plain: /^Gửi một tin nhắn đến Write the news \(.*Shop\)\.$/,
@@ -125,6 +140,9 @@ it("says in words what a held call does and to whom", { skip, timeout: 300_000 }
 				long: /^Gửi một tin nhắn đến Report x+…x+ end \(/,
 				remove: /^Xoá vĩnh viễn Shop \(/,
 				move: /^Chuyển Write the news \(.*Shop\) vào Office/,
+				rename: /^Đổi tên Write the news \(.*Shop\)\.Tên mới ?News” in Office\.U\+E0000U\+E001 U\+202EIt.*ký tự/,
+				settings: /^Đổi cài đặt của Write the news \(.*Tên mới ?Tin tức.*ai có vai trò ở nơi chứa.*mức suy nghĩ/,
+				away: /^Đưa dự án Shop \(.*các phiên và các dự án bên trong.*Thư mục của nó vẫn còn\./,
 			},
 		};
 		for (const language of ["en", "vi"] as const) {
@@ -142,7 +160,7 @@ it("says in words what a held call does and to whom", { skip, timeout: 300_000 }
 					assert.ok(await b.evaluate("document.documentElement.scrollWidth <= innerWidth"), `${name} ${size}`);
 					assert.ok(
 						await b.evaluate(
-							`document.querySelector("${CARD}").compareDocumentPosition([...document.querySelectorAll("dl")].find((one) => one.textContent.includes("pi__"))) & 4`,
+							`document.querySelector("${CARD}").compareDocumentPosition([...document.querySelectorAll("dl")].find((one) => one.textContent.includes("__"))) & 4`,
 						),
 						"the raw arguments stay, below it",
 					);

@@ -28,7 +28,7 @@ it("still shows and takes the answer to a call that waited before", { timeout: 1
 	const plugin = join(folder, "bots-roam");
 	await mkdir(before);
 	const tar = join(folder, "before.tar");
-	execFileSync("git", ["archive", "-o", tar, "35b24a9"], { cwd: ROOT });
+	execFileSync("git", ["archive", "-o", tar, "01995fe"], { cwd: ROOT });
 	execFileSync("tar", ["-xf", tar, "-C", before]);
 	await symlink(join(ROOT, "node_modules"), join(before, "node_modules"));
 	await symlink(before, plugin);

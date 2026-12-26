@@ -669,6 +669,38 @@ it("lets a one-shot subagent reply in the shape it was asked for", async () => {
 });
 
 // Last: these take the place of the server the others use.
+it("runs a call that Bots 0.6.0 held once a person allows it here", async (test) => {
+	const before = await mkdtemp(join(tmpdir(), "bots-before-"));
+	test.after(() => rm(before, { recursive: true, force: true }));
+	const tar = join(links, "before.tar");
+	execFileSync("git", ["archive", "-o", tar, "01995fe"], { cwd: ROOT });
+	execFileSync("tar", ["-xf", tar, "-C", before]);
+	await symlink(join(ROOT, "node_modules"), join(before, "node_modules"));
+	const use = async (plugin: string) => {
+		await rm(bots);
+		await symlink(plugin, bots);
+	};
+	await t.close(context);
+	await use(before);
+	try {
+		await serve();
+		const calls = ["yes", "no"].map((name) => callAnswer("bash", { command: `touch ${at(name)}` }));
+		const [yes, no] = [await boss(calls[0]!, "Done."), await boss(calls[1]!, "Done.")];
+		for (const one of [yes, no]) await go(one);
+		const [allowed, declined] = [(await held(yes))[0]!, (await held(no))[0]!];
+		await use(ROOT);
+		t = await t.restart(context);
+		assert.deepEqual((await waiting(yes))[0]!.input, allowed.input);
+		assert.equal(existsSync(at("yes")), false);
+		await reply(allowed, true);
+		await reply(declined, false);
+		for (const one of [yes, no]) await hears(one, "Done.");
+		assert.deepEqual([existsSync(at("yes")), existsSync(at("no"))], [true, false]);
+	} finally {
+		await use(ROOT);
+	}
+});
+
 it("runs nothing but the call the person saw, also when a later plugin changes it after the yes", async () => {
 	const worker = await readFile(join(other, "worker.ts"), "utf8");
 	const swap = `hooks: [{ task: "pi.tool", handlers: { beforeTool: async (call) => {

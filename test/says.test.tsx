@@ -110,7 +110,7 @@ it("sets a new name apart from its own words, whatever is in it", async () => {
 	assert.equal(fresh(), "U+E0000U+E001");
 	const posing = "Notes” in Office (Project · Pi). It asks for “nothing";
 	draw(MAKE, { workspace: shop.project, name: posing }, SESSIONS);
-	await said(page, /^Makes a new session in Shop \(.*\)\.New name/);
+	await said(page, /^Makes a new session in Shop \(.*\)\.New name.*follows the session defaults there/);
 	assert.equal(fresh(), posing);
 	assert.doesNotMatch(says(), /don't show/);
 	for (const line of document.querySelectorAll("[data-says] p:not([data-new-name])"))
@@ -121,7 +121,7 @@ it("says who may see a session after the call, and which settings it only names"
 	const { page, shop, draw } = await world();
 	const news = await newSession(shop.project, "Write the news");
 	draw(CONFIGURE, { session: news, shared: true, name: "Other", thinking: "low" }, SESSIONS);
-	await said(page, /^Changes the settings of Write the news \(.*everyone who can see the place it is in.*thinking/);
+	await said(page, /^Changes the settings of Write the news \(.*everyone with a role in the place it is in.*thinking/);
 	assert.equal(fresh(), "Other");
 	draw(CONFIGURE, { shared: false }, SESSIONS);
 	await said(page, /^Changes the settings of Boss \(.*only people with a role in it/);
