@@ -55,6 +55,7 @@ import {
 import { serveDoor } from "./door/server.ts";
 import { dreamGone, dreamMembers, serveDreams } from "./dream/server.ts";
 import { CallRequest } from "./gate/contract.ts";
+import { AllNamed, serveLookalikes } from "./gate/lookalikes.ts";
 import { removeMembers } from "./gate/remove.ts";
 import { gateMembers, serveGate } from "./gate/server.ts";
 import { botMembers, coordinatorMembers, jobsGone, serveJobs } from "./jobs/server.ts";
@@ -187,11 +188,12 @@ async function checkSession(
 
 export default defineFacet((host, self) => {
 	serveStore(host);
-	serveSelections(host, [BotProjects, BotSessions, RailBots]);
+	serveSelections(host, [BotProjects, BotSessions, RailBots, AllNamed]);
 	serveProjectBots(host);
 	serveDreams(host);
 	serveJobs(host);
 	serveGate(host);
+	serveLookalikes(host);
 	// A plugin adds its request types in one call.
 	serveRequestTypes(self, [JobRequest, ProfileRequest, CallRequest, PersonRequest]);
 	serveLooks(host);

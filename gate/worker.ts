@@ -46,6 +46,7 @@ import { BotKind, CoordinatorKind } from "../contract.ts";
 import { botsPlugin } from "../plugin.ts";
 import { block } from "../src/words.ts";
 import { CALL_MAX, CallRequest, Gate, LOOK_AT, LookedAt, REF_MAX } from "./contract.ts";
+import { shownOf } from "./shown.ts";
 
 const of = (name: string, verbs: readonly string[]) => verbs.map((verb) => agentTool(name, verb));
 /**
@@ -83,24 +84,29 @@ const wraps = (extension: Extension, tool: string) =>
 /** The extension with a one-shot subagent's `reply`, by which it answers: its conversation's own. */
 const replyOf = (id: ConversationId) => `pi.harness.reply.${conversationKey(id)}`;
 
-/** Whether `tool` is one of those that pass. `isPlugins`: whether a plugin installed an extension under that name itself. */
-async function isFree(
+/**
+ * The extension whose code `tool` runs; undefined where another plugin has a hand in it. `isPlugins`: whether a plugin
+ * installed an extension under that name itself.
+ */
+async function originOf(
 	tool: string,
 	isPlugins: (extension: string) => boolean,
 	api: HookApi,
 	context: Context,
-): Promise<boolean> {
+): Promise<string | undefined> {
 	const { extensions } = await api.agent(context);
 	// A wrap runs in the tool's place, wherever its extension comes in the order.
-	if (extensions.some((extension) => extension.name !== SHOWN && wraps(extension, tool))) return false;
+	if (extensions.some((extension) => extension.name !== SHOWN && wraps(extension, tool))) return undefined;
 	// The last one that brings a tool is the one whose code runs.
 	const from = extensions.findLast(({ tools }) => tools?.some(({ name }) => name === tool))?.name;
-	if (from === undefined || isPlugins(from)) return false;
-	return from === replyOf(api.conversationId) ? tool === "reply" : FREE.get(from)?.includes(tool) === true;
+	return from === undefined || isPlugins(from) ? undefined : from;
 }
+const isFree = (tool: string, from: string, api: HookApi): boolean =>
+	from === replyOf(api.conversationId) ? tool === "reply" : FREE.get(from)?.includes(tool) === true;
 const WHY = "A coordinator's session acts outside its own tools only with a person's yes to each call.";
 const ASKED = "bots.asked";
-type Asked = { request: RequestId; shown: string };
+/** `from`: whose tool the person was told it is; not there where the card said nothing of it. */
+type Asked = { request: RequestId; shown: string; from?: string };
 
 /** The tools that do less in a run no person started. */
 const TOLD: ReadonlySet<string> = new Set(
@@ -142,13 +148,6 @@ async function peopleAlone(api: HookApi, context: Context): Promise<PersonId[]> 
 export const startedBy = async (api: Pick<ToolExecutionApi, "memo">, context: Context): Promise<PersonId[]> =>
 	(await api.memo<PersonId[]>(STARTED, context)) ?? [];
 
-/** The arguments as a person reads them, whole: what would hide or turn round text is written out. */
-const shownOf = (args: unknown) =>
-	JSON.stringify(args, null, 2).replace(
-		/[\p{Cf}\p{Zl}\p{Zp}]/gu,
-		(mark) => `\\u{${mark.codePointAt(0)!.toString(16)}}`,
-	);
-
 /**
  * Runs `tool` only with the arguments a person was shown: the hooks of the plugins after this one, and their wraps, may
  * change a call once the gate let it go.
@@ -173,7 +172,8 @@ const gate = (isPlugins: (extension: string) => boolean, wrap: (tool: string) =>
 	hook(ToolTask, {
 		beforeTool: async (call, api, context) => {
 			if (TOLD.has(call.name)) await api.memo<PersonId[]>(STARTED, await peopleAlone(api, context), context);
-			if (await isFree(call.name, isPlugins, api, context)) return undefined;
+			const from = await originOf(call.name, isPlugins, api, context);
+			if (from !== undefined && isFree(call.name, from, api)) return undefined;
 			const asked = await api.memo<Asked>(ASKED, context);
 			// One that was asked about waits for its answer, also when the coordinator was let go since.
 			if (asked === undefined && !(await chord(async (ctx) => (await ctx.get(Gate, {})).holds({}, ctx), context)))
@@ -189,7 +189,7 @@ const gate = (isPlugins: (extension: string) => boolean, wrap: (tool: string) =>
 				return { sleep: { until: api.now() + WRAPPED_MS } };
 			}
 			const shown = shownOf(call.arguments);
-			if (asked !== undefined && asked.shown !== shown)
+			if (asked !== undefined && (asked.shown !== shown || (asked.from !== undefined && asked.from !== from)))
 				return { block: "This call changed after a person was asked about it." };
 			if (shown.length > CALL_MAX || call.name.length > 200)
 				return { block: `This call is too long to show a person whole (${shown.length} characters).` };
@@ -197,15 +197,16 @@ const gate = (isPlugins: (extension: string) => boolean, wrap: (tool: string) =>
 			if (settled?.kind === "value")
 				return settled.value.status === "resolved" ? undefined : { block: refusal(settled.value.status) };
 			const gated = { conversationId: api.conversationId, callId: call.id, taskId: api.taskId };
+			const whose: { from: string } | Record<never, never> = from === undefined ? {} : { from };
 			let receipt: Awaited<ReturnType<typeof raiseAsAgents>>;
 			try {
-				const input = { tool: call.name, arguments: shown };
+				const input = { tool: call.name, arguments: shown, ...whose };
 				receipt = await raiseAsAgents(CallRequest, { input, why: WHY }, withRequestInvocation(gated, context));
 			} catch (error) {
 				if (asked === undefined) throw error;
 				return { sleep: { signals: [RequestSettled.key(asked.request)] } };
 			}
-			if (asked === undefined) await api.memo<Asked>(ASKED, { request: receipt.request, shown }, context);
+			if (asked === undefined) await api.memo<Asked>(ASKED, { request: receipt.request, shown, ...whose }, context);
 			if (receipt.status !== "open" && receipt.status !== "resolved") return { block: refusal(receipt.status) };
 			return { sleep: { signals: [RequestSettled.key(receipt.request)] } };
 		},

@@ -92,7 +92,13 @@ A session that took a coordinator on, its subagents too, does by itself only wha
 places and things, what other sessions answered), what its coordinator's own tools do, and asking a person. `edit` and `write`
 are refused. Every other call, `bash`, a message to another session, a new subagent, any tool of another plugin and any that
 a plugin wraps among them, waits: a person sees the tool and everything it is called with, under the call and in the Inbox,
-and allows that one call or declines it. There is no "always". A call nobody answers doesn't run, and one too long to show
+and allows that one call or declines it. For the calls a coordinator makes most, one sentence above that says in English or
+Vietnamese what the call will do and to what: a message to a session or stopping its work; making a session or a project;
+renaming, moving, archiving, restoring or deleting a place or a thing; a session's settings; taking a project out of Pi;
+turning plugins on or off. Pi looks the names up from the ids as the card is shown, and shows only what that person may see:
+an id it can't name is said to be so. When something else of the same kind has a similar name, both are shown with their
+place, their last change and their id. Of any other call the card says nothing more. What runs is the call that was shown:
+one that another plugin changes after the yes is refused. There is no "always". A call nobody answers doesn't run, and one too long to show
 whole (20,000 characters) is refused.
 
 To check evidence without `bash` its agent has `look_at`: a project's status, log, diff, a commit or file, pull requests,
@@ -225,6 +231,9 @@ Only a session's main agent can send. The receiver may answer each message once;
   inside a Private place, never shows. Give a coordinator only to a session whose people may know this.
 - The role of a Private session is told to that session alone, and on the page to people who can open it.
 - What a person allows runs as it is: a `bash` command can change files.
+- A plugin that puts its own code in a tool's place can do something else with an allowed call than the tool would. The card
+  then has no sentence.
+- An allowed call goes to the id on the card. What has that id can be renamed or moved between the yes and the run.
 - The gate is this plugin's: while the plugin is off, or failed to load, nothing is held. A session let go by its coordinator
   is a session like any other again; a call that waited then still waits.
 - What a coordinator's agent says of you in its answers, and what it writes when it remembers something, is part of that

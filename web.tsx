@@ -14,6 +14,7 @@ import { BotKind, BotsApp, CoordinatorKind, JobRequest, messages, ProfileRequest
 import { Door, OpenDoor } from "./door/door.tsx";
 import { messages as doorMessages } from "./door/messages.ts";
 import { CallRequest } from "./gate/contract.ts";
+import { messages as gateMessages } from "./gate/messages.ts";
 import { AskDescription, AskForm } from "./looks/ask.tsx";
 import { PersonRequest } from "./looks/contract.ts";
 import { messages as looksMessages } from "./looks/messages.ts";
@@ -40,7 +41,16 @@ import { messages as voiceMessages } from "./voice/messages.ts";
 
 export default defineFacet((_host, self) => {
 	// A plugin adds its translations in one call.
-	const parts = [messages, viewMessages, doorMessages, looksMessages, voiceMessages, sideMessages, railMessages];
+	const parts = [
+		messages,
+		viewMessages,
+		gateMessages,
+		doorMessages,
+		looksMessages,
+		voiceMessages,
+		sideMessages,
+		railMessages,
+	];
 	self.contribute(
 		Translations,
 		parts.flatMap(({ translations }) => translations),

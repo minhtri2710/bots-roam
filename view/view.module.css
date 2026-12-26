@@ -266,6 +266,25 @@
 	margin: 0;
 }
 
+.says {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	gap: var(--semantic-dimension-space-gap-small);
+	overflow-wrap: anywhere;
+}
+
+.alike {
+	display: grid;
+	gap: var(--semantic-dimension-space-gap-x-small);
+	margin: var(--semantic-dimension-space-gap-x-small) 0 0;
+	padding: 0;
+	list-style: none;
+}
+
+.alike .quiet {
+	display: block;
+}
+
 .request {
 	display: grid;
 	grid-template-columns: minmax(0, 1fr);
