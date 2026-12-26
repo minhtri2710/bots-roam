@@ -597,6 +597,17 @@ it("frames Open session, not Accept, for a job that nothing proves", async () =>
 	assert.deepEqual(order, [unproven, unproven, ["Accept", "Open session"]]);
 });
 
+it("says of a job closed because its session was taken away that nothing was stopped there", async () => {
+	const at = await world();
+	const session = await at.session("Landing");
+	await newJob(await at.otto(), "Job gone", { ...dropped("dropped"), why: "gone", session });
+	await opened(at, at.inShop);
+	await at.user.click(await button(at, "1 closed job"));
+	await at.screen.findByText(
+		/made private\. Its agents were not stopped: where the session is still there, they may go on\./,
+	);
+});
+
 it("asks whether a coordinator may open a job, with its goal and when it is done", async () => {
 	const at = await world();
 	const sent: unknown[] = [];

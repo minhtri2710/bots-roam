@@ -226,7 +226,8 @@ const en = {
 	whyRunFailed: "Its run failed.",
 	whyDeclined: "A person declined it.",
 	whyExpired: "Nobody answered in time.",
-	whyGone: "Its session or project was archived, deleted, moved or made private.",
+	whyGone:
+		"Its session or project was archived, deleted, moved or made private. Its agents were not stopped: where the session is still there, they may go on.",
 	whyLetGo: "The session that asked for it no longer has the coordinator.",
 	whyPaused: "The bot or the coordinator was paused.",
 	whyOff: "Jobs are off in this project.",
@@ -332,6 +333,8 @@ const vi: Partial<typeof en> = {
 	jobAccepted: "Đã nhận",
 	jobDropped: "Đã bỏ",
 	whyRunStopped: "Có người đã dừng nó.",
+	whyGone:
+		"Phiên hoặc dự án của nó đã được lưu trữ, xóa, chuyển đi hoặc đặt thành riêng tư. Các agent ở đó không bị dừng: nếu phiên vẫn còn, chúng có thể đang làm tiếp.",
 	whyStillWorks: (left) =>
 		`Chưa kết thúc: ${left.replace("the main agent", "agent chính")}. Bots thử dừng lại cho đến khi kết thúc.`,
 	answerRequest: "Trả lời",

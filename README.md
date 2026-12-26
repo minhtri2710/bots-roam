@@ -295,7 +295,8 @@ Only a session's main agent can send. The receiver may answer each message once;
   sessions of jobs and coordinators, and only on machines that answer. A bot or coordinator made after it was pressed isn't
   paused, and neither is a session that has nothing to do with a job or a coordinator. A job that waits for approval stays
   open: approved before Go on, it fails as paused.
-- A job closed because its session was made Private or moved is not stopped: its agents go on there.
+- A job closed because its session was made Private or moved is not stopped: its agents go on there, and the job says so. Whoever
+  took the session away can stop them in it. "Stop all work" names such a session while an agent works there.
 - A page shows all open and at most 20 closed jobs.
 - Coordinators can't give jobs to coordinators, a job's session opens none, and no job goes to a session that is there already.
 - The reason given for a proposal is shown to the project's people, also when its agent wrote it in a Private session.
@@ -361,4 +362,5 @@ Only a session's main agent can send. The receiver may answer each message once;
 
 `npm ci`, `npm run link`, then `npm run check` and `npm test`. The page tests need a Chromium (`CHROMIUM_BIN`, an installed
 Chrome or Chromium, or Playwright's) and fail without one. The tests of the whole app in a browser are run by themselves; the
-heads of `door/test/browser.test.ts`, `side/test/browser.test.ts` and `voice/test/browser.test.ts` say how.
+heads of `door/test/browser.test.ts`, `side/test/browser.test.ts`, `stopall/test/browser.test.ts` and
+`voice/test/browser.test.ts` say how.

@@ -1276,15 +1276,23 @@ it("closes a job whose session is archived, deleted or made Private, and tells t
 		],
 	];
 	for (const [what, change] of cases) {
-		const project = await newProject([code("await new Promise(() => {})"), "Secret."], ON);
+		const file = beatFile();
+		const project = await newProject([beating(file), "Secret."], ON);
 		const boss = await newCoordinator();
 		const { job } = await openJob(boss, project);
 		const { session } = await becomes(job, "running");
+		await beats(file);
 		await change(session!, project.app);
 		const [now] = await seeJobs(boss);
 		assert.equal(now!.gone, true, `${what}: before the loop looked`);
 		const row = await becomes(job, "closed", what);
 		assert.deepEqual([row.why, row.closed!.outcome, row.tell], ["gone", "dropped", 0], what);
+		// As the page says: whoever took the session away decides about what works there.
+		if (what === "private") {
+			const before = await sizeOf(file);
+			await sleep(1_000);
+			assert.ok((await sizeOf(file)) > before, "its agent goes on");
+		}
 		const [seen] = await seeJobs(boss);
 		assert.deepEqual([seen!.gone, seen!.session, seen!.why, seen!.closed], [true, null, "gone", null], what);
 		assert.ok(!(await transcript(boss.session).catch(() => "")).includes(job), what);

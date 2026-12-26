@@ -7,6 +7,7 @@
 - "Stop all work" under Coordinator, for the owners of this Pi alone: one button with one confirmation pauses the coordinators
   and bots and stops the open jobs, subagents included. It shows what still ends and what it leaves alone. Go on lifts only the
   pauses it set; it holds after a restart, and no agent can press or lift it.
+- A job closed because its session was made Private or moved says that its agents were not stopped and may go on there.
 - "Stop all work", a job's row and the request to open a job are also in Vietnamese.
 
 ## [0.6.0]
