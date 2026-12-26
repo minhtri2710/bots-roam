@@ -2,8 +2,6 @@
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 
-export const KEY = "private-0123456789abcdef0123456789abcdef";
-export const LINK = `https://calendar.google.com/calendar/ical/goat%40example.com/${KEY}/basic.ics`;
 /** `day` from now as a file writes it, in UTC. */
 export const dayIn = (day: number) =>
 	new Date(Date.now() + day * 86_400_000).toISOString().slice(0, 10).replaceAll("-", "");

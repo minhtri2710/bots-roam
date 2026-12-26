@@ -1,5 +1,11 @@
 # Changelog
 
+## [Unreleased]
+
+- A coordinator can read your Google Calendar, once an owner pasted the calendar's secret iCal address on its page. It is off until
+  then, reads only, and only in a session nobody else can open.
+- A session that read the calendar asks a person before every job, also where jobs open by themselves.
+
 ## [0.6.0]
 
 - The coding rail shows the bots: coordinators first, then the projects' bots, each with its face, its name and what it does

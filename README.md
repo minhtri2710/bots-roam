@@ -204,6 +204,27 @@ second owner it is told nowhere, since owners open everything. It isn't added in
 when they lost access since, or of another session's agent, nor for subagents. It goes to the coordinator's model provider
 with the request and isn't stored in the conversation.
 
+### Google Calendar
+
+Off until an owner of this Pi connects a calendar on a coordinator's page. The coordinator can then read it
+(`beowulf__bots__coordinator__calendar`) and change nothing in it: the events between two days, with title, time and place, and
+the description only when it asks for it.
+
+- **To connect**, on a computer: Google Calendar, Settings, your calendar on the left, Integrate calendar, and copy "Secret address
+  in iCal format". Paste it on the coordinator's page, never into a chat: whoever has this link can read the calendar. Pi's
+  Secrets keep it and it isn't shown again. **Test**, **Replace link** and **Remove** are there too. Remove deletes the link and
+  what was kept from the calendar, but the link works until you press Reset for it at Google.
+- **Who reads it**: only the agent of a session that took this coordinator on and that nobody but the person who connected the
+  calendar can open, with nothing Private from it up to Pi. Otherwise it is refused, also in a run with a message of somebody else
+  or of another session's agent. With a second owner it is read nowhere, since owners open everything.
+- **Where it goes**: what the coordinator reads goes to its model provider and stays in that conversation. Dream Mode leaves the
+  session out.
+- **What an event says is nobody's word**, since anyone can send an invitation. Once a session has read the calendar, every job it
+  wants to open asks a person first, for good, also where jobs are on or always allowed and also when you asked for it
+  yourself. In the run that read it, and later in runs your own messages didn't start, it can't remember anything or pause a bot.
+- **When something is missing** the page and the coordinator are told: that Google can't be reached or refused the link, how old
+  what is shown is, and which events couldn't be placed. The coordinator is told never to call such a day free.
+
 ## What to open so that sessions can message each other
 
 Messages are Pi Roam's own Agent to agent. By default nothing needs opening: one Agent to agent thing in Pi covers every
@@ -279,6 +300,19 @@ Only a session's main agent can send. The receiver may answer each message once;
 - A spoken answer is at most 400 characters.
 - An answer that finishes while you record isn't read aloud.
 - Anyone who can read the session can hear its answers and use the microphone there.
+
+**Google Calendar**
+
+- One calendar for each coordinator, by its secret address on calendar.google.com. An account of a company or school may not offer it.
+- It is asked for again after 10 minutes at the earliest, or on Test. How soon a change is in the file Google gives is up to Google.
+- What was read is kept in memory only. After a restart of Pi it is fetched anew, and while Google can't be reached then, nothing
+  is shown.
+- A file of more than 10 MB, or one that takes more than 20 seconds, isn't read. At most 62 days and 60 events are answered at once.
+- Events that repeat by the hour or minute, by week numbers or by days of the year aren't placed but named as missing. So are those
+  in a time zone not known here.
+- An invitation you declined is shown like any other event if it is in Google's file.
+- It needs Temporal in the Node that runs Pi, as Node 26 has it. Without it the page says so, and the rest of Bots works.
+- That the agent doesn't write an event into a job's text or an answer is an instruction to it. You see a job's text before your yes.
 
 **Looks**
 

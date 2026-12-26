@@ -52,7 +52,8 @@ import { CalendarLink, CalendarReader } from "../contract.ts";
 import { SIZE_MAX } from "../fetch.ts";
 import { eventsOfToday } from "../server.ts";
 import { CalendarStore } from "../store.ts";
-import { event, google, KEY, LINK } from "./google.ts";
+import { event, google } from "./google.ts";
+import { KEY, LINK } from "./link.ts";
 
 type Call = Ctx<PiRoamPrincipal>;
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
