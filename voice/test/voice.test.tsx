@@ -19,7 +19,7 @@ import { SessionFrame } from "@earendil-works/pi-roam/v1/web/coding";
 import type { ComposerButtonProps } from "@earendil-works/pi-roam/v1/web/transcript";
 import { waitFor } from "@testing-library/dom";
 import { ComposerVoice } from "../../side/side.tsx";
-import { newCoordinator, newSession } from "../../test/world.node.ts";
+import { newCoordinator, newSession, setSettings } from "../../test/world.node.ts";
 import { Voice, type VoiceState } from "../contract.ts";
 import { messages } from "../messages.ts";
 import { VoicePart } from "../voice.tsx";
@@ -39,6 +39,8 @@ let asks: { allow: () => void; refuse: () => void }[] | undefined;
 let played: string[];
 /** What the server says, and whether the browser gives a microphone: a case may change them before it draws again. */
 let now: VoiceState;
+/** While set, what the next look at the machine answers, however late. */
+let looks: Promise<VoiceState> | undefined;
 let transcript: string | Error | Promise<string>;
 let sound: Uint8Array | Promise<Uint8Array>;
 let allowed: boolean;
@@ -98,7 +100,11 @@ function answered({ host }: ComponentPage) {
 			return answer();
 		};
 	const methods: Readonly<Record<PropertyKey, unknown>> = {
-		check: logged("check", () => now),
+		check: logged("check", () => {
+			const late = looks;
+			looks = undefined;
+			return late ?? now;
+		}),
 		transcribe: logged("transcribe", async () => {
 			if (transcript instanceof Error) throw transcript;
 			return { text: await transcript };
@@ -244,6 +250,47 @@ it("sends nothing of a discarded recording, or of one the sheet was closed on", 
 	await on.loaded();
 	assert.deepEqual(made("transcribe"), []);
 	assert.deepEqual(texts, []);
+});
+
+it("takes Talk away, and the microphone with it, when voice is turned off while the page is open", async () => {
+	const on = await opened({});
+	await setSettings({ voice: { listen: true } });
+	await on.loaded();
+	await tap(on);
+	await recorded(on);
+	now = { ...now, listen: "off" };
+	await setSettings({ voice: { listen: false } });
+	await waitFor(() => assert.equal(voices(), 0), { timeout: 15_000 });
+	await allOff(1);
+	assert.deepEqual([made("transcribe"), texts], [[], []]);
+	// Turned on again, the machine is slow to say what it can: voice is off again before that.
+	const late = Promise.withResolvers<VoiceState>();
+	looks = late.promise;
+	const had = made("check").length;
+	await setSettings({ voice: { listen: true } });
+	await waitFor(() => assert.equal(made("check").length, had + 1));
+	await setSettings({ voice: { listen: false } });
+	await waitFor(() => assert.equal(made("check").length, had + 2));
+	late.resolve(READY);
+	await sleep(500);
+	assert.equal(voices(), 0);
+	now = { ...now, listen: "ready" };
+	await setSettings({ voice: { listen: true } });
+	await talk(on);
+});
+
+it("reads answers aloud again after a recording that ended because listening was turned off", async () => {
+	const on = await opened({ speak: "ready" });
+	await setSettings({ voice: { listen: true, speak: true } });
+	await on.loaded();
+	await tap(on);
+	await recorded(on);
+	now = { ...now, listen: "off" };
+	await setSettings({ voice: { listen: false } });
+	await waitFor(() => assert.equal(phase(), undefined), { timeout: 15_000 });
+	await answers(on, 200);
+	await waitFor(() => assert.equal(made("speak").length, 1), { timeout: 15_000 });
+	await on.screen.findByText("Speaking the answer");
 });
 
 it("stops recording when the microphone is taken away, and writes down what there is", async () => {
