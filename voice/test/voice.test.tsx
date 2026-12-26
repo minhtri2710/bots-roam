@@ -268,10 +268,17 @@ it("turns off a microphone that is allowed after its press was cancelled, with n
 	await inPhase("starting");
 	finger("pointercancel");
 	await inPhase("idle");
+	const phases: (string | undefined)[] = [];
+	const watch = new MutationObserver(() => phases.push(phase()));
+	watch.observe(document.body, { attributes: true, attributeFilter: ["data-talk"], subtree: true });
 	asks[0]!.allow();
-	await allOff(1);
+	// Soon: the longest recording would turn it off too, after a minute.
+	await waitFor(() => assert.deepEqual({ opened: tracks.opened, live: live() }, { opened: 1, live: 0 }), {
+		timeout: 2_000,
+	});
 	await on.loaded();
-	assert.equal(phase(), "idle");
+	watch.disconnect();
+	assert.deepEqual([phase(), phases], ["idle", []]);
 });
 
 it("lets the answer to a cancelled request change nothing for the next one", async () => {
