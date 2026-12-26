@@ -43,7 +43,12 @@ const WHY = {
 	"not-made": "whyNotMade",
 } as const;
 
-function stateOfJob({ state, report, closed }: Job, t: Words): string {
+/** Whether it was stopped or dropped, but something of it hasn't ended yet. */
+const isStopping = ({ state, why }: Job) => state === "running" && why === "run-stopped";
+
+function stateOfJob(job: Job, t: Words): string {
+	const { state, report, closed } = job;
+	if (isStopping(job)) return t("jobStopping");
 	if (state === "closed") return t(closed?.outcome === "accepted" ? "jobAccepted" : "jobDropped");
 	if (state === "reported") return t(report?.outcome === "blocked" ? "jobBlocked" : "jobReported");
 	return t(STATE[state]);
@@ -140,7 +145,14 @@ export function JobRow({ job, name, linked = false }: { job: Job; name: string; 
 	const held = hold.kind === "ready" ? hold.held : undefined;
 	const action = useAction(held);
 	const edit = held?.can.edit;
-	const why = job.why === "none" ? undefined : t(WHY[job.why]);
+	const stopping = isStopping(job);
+	const why = stopping
+		? job.detail === ""
+			? undefined
+			: t("whyStillWorks", job.detail)
+		: job.why === "none"
+			? undefined
+			: t(WHY[job.why]);
 	const unproven = state === "failed" || state === "stopped";
 	const openSession = session !== null && !job.hidden && (
 		<a
@@ -166,7 +178,7 @@ export function JobRow({ job, name, linked = false }: { job: Job; name: string; 
 			{open ? (
 				<dl className={styles.facts}>
 					{report === null || report.evidence === "" ? null : <Fact name={t("evidence")} text={report.evidence} />}
-					{job.detail === "" ? null : <Fact name={t("jobDetail")} text={job.detail} />}
+					{job.detail === "" || stopping ? null : <Fact name={t("jobDetail")} text={job.detail} />}
 					<Fact name={t("goal")} text={job.goal} />
 					<Fact name={t("doneWhen")} text={job.doneWhen} />
 					{job.closed === null || job.closed.note === "" ? null : (
@@ -190,7 +202,7 @@ export function JobRow({ job, name, linked = false }: { job: Job; name: string; 
 						{t("accept")}
 					</Button>
 				) : null}
-				{edit !== undefined && (state === "running" || state === "waiting") ? (
+				{edit !== undefined && !stopping && (state === "running" || state === "waiting") ? (
 					<Button
 						disabled={action.pending}
 						hierarchy="tertiary"
@@ -199,7 +211,7 @@ export function JobRow({ job, name, linked = false }: { job: Job; name: string; 
 						{t("stop")}
 					</Button>
 				) : null}
-				{edit === undefined ? null : (
+				{edit === undefined || job.closed !== null ? null : (
 					<Button disabled={action.pending} hierarchy="tertiary" onClick={() => sheet.open("drop")}>
 						{t("drop")}
 					</Button>

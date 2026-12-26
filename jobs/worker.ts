@@ -3,14 +3,21 @@
 import { contribute, type FacetHost, type PiRoamPrincipal } from "@earendil-works/pi-roam/v1";
 import { conversationKey } from "@earendil-works/pi-roam/v1/harness";
 import { chord, defineExtension, GenerationTask, hook } from "@earendil-works/pi-roam/v1/worker";
-import { HarnessPlugins, SessionSettings } from "@earendil-works/pi-roam/v1/worker/harness";
+import { HarnessPlugins, SessionHarness, SessionSettings } from "@earendil-works/pi-roam/v1/worker/harness";
 import { botsPlugin } from "../plugin.ts";
 import { JobRun } from "./contract.ts";
+import { endLateRun, serveJobSession } from "./stop.ts";
 
 export function jobsWorker(host: FacetHost<PiRoamPrincipal>): void {
+	serveJobSession(host);
 	contribute(host, botsPlugin.id("job-stops"), (part) => {
 		const session = part.registry(SessionSettings);
+		const harness = part.registry(SessionHarness);
 		const stops = hook(GenerationTask, {
+			beforeRequest: async (_request, api, context) => {
+				await endLateRun(harness.value, session.value, api.conversationId, context);
+				return undefined;
+			},
 			onRunEnd: async (end, api, context) => {
 				const now = session.value;
 				if (now?.known !== true || now.main !== conversationKey(api.conversationId)) return;

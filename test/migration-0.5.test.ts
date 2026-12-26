@@ -26,6 +26,7 @@ import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import { owner as machineOwner, testServer, within } from "@earendil-works/pi-roam/v1/testing";
 import * as now from "../contract.ts";
 import * as nowJobs from "../jobs/store.ts";
+import { goalText, retryText } from "../jobs/text.ts";
 
 type Call = Ctx<PiRoamPrincipal>;
 type Code = { contract: typeof now; jobs: typeof nowJobs };
@@ -151,7 +152,11 @@ for (const [version, commit] of [
 		await rm(plugin);
 		await symlink(ROOT, plugin);
 		t = await t.restart(context);
-		assert.deepEqual(await all({ contract: now, jobs: nowJobs }), stored);
+		const jobs = stored.jobs.map((job) => ({ ...job, stopAt: null, left: "", approvedBy: null }));
+		assert.deepEqual(await all({ contract: now, jobs: nowJobs }), { ...stored, jobs });
+		// How a job of before was approved isn't known.
+		for (const job of jobs)
+			for (const text of [goalText(job), retryText(job)]) assert.match(text, /Don't push, publish/);
 		// The rail's list finds the bot of before.
 		const rows = await asOwner(async (ctx) => {
 			const at = { selection: now.RailBots.name, workspace: pi, screen: "test" };
