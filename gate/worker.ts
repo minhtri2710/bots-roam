@@ -18,6 +18,7 @@ import {
 } from "@earendil-works/pi-roam/v1";
 import { MessagesKind } from "@earendil-works/pi-roam/v1/agent-to-agent";
 import { conversationKey, INPUT_ENTRY, inputAuthor } from "@earendil-works/pi-roam/v1/harness";
+import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import {
 	CODEMODE_TOOL_NAME,
 	type ConversationId,
@@ -41,6 +42,7 @@ import {
 	getThingWith,
 	HarnessPlugins,
 	type HeldThing,
+	SessionSettings,
 } from "@earendil-works/pi-roam/v1/worker/harness";
 import { BotKind, CoordinatorKind } from "../contract.ts";
 import { botsPlugin } from "../plugin.ts";
@@ -79,6 +81,10 @@ const FREE: ReadonlyMap<string, readonly string[]> = new Map([
 ]);
 /** The extension that holds a tool to the arguments a person was shown. */
 const SHOWN = botsPlugin.id("shown");
+/** The ones this plugin made under that name: Pi keeps the first extension of a name, which may be another plugin's. */
+const checks = new WeakSet<Extension>();
+/** Called by any conversation but the main one, it changes that conversation alone, with the same arguments. */
+const CONFIGURE = agentTool(SessionWorkspace.name, "configure");
 const wraps = (extension: Extension, tool: string) =>
 	extension.wraps?.some((wrap) => wrap.kind === "tool" && wrap.tool === tool) === true;
 /** The extension with a one-shot subagent's `reply`, by which it answers: its conversation's own. */
@@ -96,7 +102,7 @@ async function originOf(
 ): Promise<string | undefined> {
 	const { extensions } = await api.agent(context);
 	// A wrap runs in the tool's place, wherever its extension comes in the order.
-	if (extensions.some((extension) => extension.name !== SHOWN && wraps(extension, tool))) return undefined;
+	if (extensions.some((extension) => !checks.has(extension) && wraps(extension, tool))) return undefined;
 	// The last one that brings a tool is the one whose code runs.
 	const from = extensions.findLast(({ tools }) => tools?.some(({ name }) => name === tool))?.name;
 	return from === undefined || isPlugins(from) ? undefined : from;
@@ -105,7 +111,7 @@ const isFree = (tool: string, from: string, api: HookApi): boolean =>
 	from === replyOf(api.conversationId) ? tool === "reply" : FREE.get(from)?.includes(tool) === true;
 const WHY = "A coordinator's session acts outside its own tools only with a person's yes to each call.";
 const ASKED = "bots.asked";
-/** `from`: whose tool the person was told it is; not there where the card said nothing of it. */
+/** `from`: whose tool it was then; not there where nobody could tell. */
 type Asked = { request: RequestId; shown: string; from?: string };
 
 /** The tools that do less in a run no person started. */
@@ -168,7 +174,11 @@ const asShown = (tool: string): Wrap => ({
 /** How long a call waits for its tool's wrap to be in place, before it looks again. */
 const WRAPPED_MS = 50;
 
-const gate = (isPlugins: (extension: string) => boolean, wrap: (tool: string) => void) =>
+const gate = (
+	isPlugins: (extension: string) => boolean,
+	isMain: (conversation: ConversationId) => boolean,
+	wrap: (tool: string) => void,
+) =>
 	hook(ToolTask, {
 		beforeTool: async (call, api, context) => {
 			if (TOLD.has(call.name)) await api.memo<PersonId[]>(STARTED, await peopleAlone(api, context), context);
@@ -180,11 +190,10 @@ const gate = (isPlugins: (extension: string) => boolean, wrap: (tool: string) =>
 				return undefined;
 			if (call.name === "edit" || call.name === "write")
 				return { block: "This session is a coordinator: message a session of the project to have files changed." };
-			if (
-				!(await api.agent(context)).extensions.some(
-					(extension) => extension.name === SHOWN && wraps(extension, call.name),
-				)
-			) {
+			const check = (await api.agent(context)).extensions.find(({ name }) => name === SHOWN);
+			if (check !== undefined && !checks.has(check))
+				return { block: "Another plugin uses the name of the check on allowed calls, so no call can be allowed." };
+			if (check === undefined || !wraps(check, call.name)) {
 				wrap(call.name);
 				return { sleep: { until: api.now() + WRAPPED_MS } };
 			}
@@ -200,7 +209,8 @@ const gate = (isPlugins: (extension: string) => boolean, wrap: (tool: string) =>
 			const whose: { from: string } | Record<never, never> = from === undefined ? {} : { from };
 			let receipt: Awaited<ReturnType<typeof raiseAsAgents>>;
 			try {
-				const input = { tool: call.name, arguments: shown, ...whose };
+				const isPlain = call.name !== CONFIGURE || isMain(api.conversationId);
+				const input = { tool: call.name, arguments: shown, ...(isPlain ? whose : {}) };
 				receipt = await raiseAsAgents(CallRequest, { input, why: WHY }, withRequestInvocation(gated, context));
 			} catch (error) {
 				if (asked === undefined) throw error;
@@ -221,9 +231,11 @@ export function gateWorker(host: FacetHost<PiRoamPrincipal>): void {
 	let wrap = (_tool: string) => {};
 	contribute(host, botsPlugin.id("gate"), (part) => {
 		const plugins = part.registry(HarnessPlugins);
+		const settings = part.registry(SessionSettings);
 		const hooks = [
 			gate(
 				(extension) => plugins.value.has(extension),
+				(conversation) => settings.value?.known === true && settings.value.main === conversationKey(conversation),
 				(tool) => wrap(tool),
 			),
 		];
@@ -233,7 +245,11 @@ export function gateWorker(host: FacetHost<PiRoamPrincipal>): void {
 	contribute(host, SHOWN, (part) => {
 		/** The tools of the calls held so far. */
 		const held = new Set<string>();
-		const extension = () => [defineExtension({ name: SHOWN, wraps: [...held].map(asShown) })];
+		const extension = () => {
+			const check = defineExtension({ name: SHOWN, wraps: [...held].map(asShown) });
+			checks.add(check);
+			return [check];
+		};
 		const wrapping = part.writable<readonly Extension[]>(extension());
 		wrap = (tool) => {
 			if (held.has(tool)) return;
