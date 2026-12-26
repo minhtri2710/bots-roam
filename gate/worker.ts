@@ -24,6 +24,7 @@ import {
 	type Cursor,
 	chord,
 	defineExtension,
+	type Extension,
 	type HookApi,
 	hook,
 	LiveDoc,
@@ -31,6 +32,7 @@ import {
 	raiseAsAgents,
 	type ToolExecutionApi,
 	ToolTask,
+	type Wrap,
 	withRequestInvocation,
 } from "@earendil-works/pi-roam/v1/worker";
 import {
@@ -74,6 +76,10 @@ const FREE: ReadonlyMap<string, readonly string[]> = new Map([
 		]),
 	],
 ]);
+/** The extension that holds a tool to the arguments a person was shown. */
+const SHOWN = botsPlugin.id("shown");
+const wraps = (extension: Extension, tool: string) =>
+	extension.wraps?.some((wrap) => wrap.kind === "tool" && wrap.tool === tool) === true;
 /** The extension with a one-shot subagent's `reply`, by which it answers: its conversation's own. */
 const replyOf = (id: ConversationId) => `pi.harness.reply.${conversationKey(id)}`;
 
@@ -86,7 +92,7 @@ async function isFree(
 ): Promise<boolean> {
 	const { extensions } = await api.agent(context);
 	// A wrap runs in the tool's place, wherever its extension comes in the order.
-	if (extensions.some(({ wraps }) => wraps?.some((wrap) => wrap.kind === "tool" && wrap.tool === tool))) return false;
+	if (extensions.some((extension) => extension.name !== SHOWN && wraps(extension, tool))) return false;
 	// The last one that brings a tool is the one whose code runs.
 	const from = extensions.findLast(({ tools }) => tools?.some(({ name }) => name === tool))?.name;
 	if (from === undefined || isPlugins(from)) return false;
@@ -143,7 +149,27 @@ const shownOf = (args: unknown) =>
 		(mark) => `\\u{${mark.codePointAt(0)!.toString(16)}}`,
 	);
 
-const gate = (isPlugins: (extension: string) => boolean) =>
+/**
+ * Runs `tool` only with the arguments a person was shown: the hooks of the plugins after this one, and their wraps, may
+ * change a call once the gate let it go.
+ */
+const asShown = (tool: string): Wrap => ({
+	kind: "tool",
+	tool,
+	wrap: (base) => ({
+		...base,
+		execute: async (args, api, context) => {
+			const asked = await api.memo<Asked>(ASKED, context);
+			if (asked !== undefined && asked.shown !== shownOf(args))
+				throw new Error("This call changed after a person allowed it, so it didn't run.");
+			return base.execute(args, api, context);
+		},
+	}),
+});
+/** How long a call waits for its tool's wrap to be in place, before it looks again. */
+const WRAPPED_MS = 50;
+
+const gate = (isPlugins: (extension: string) => boolean, wrap: (tool: string) => void) =>
 	hook(ToolTask, {
 		beforeTool: async (call, api, context) => {
 			if (TOLD.has(call.name)) await api.memo<PersonId[]>(STARTED, await peopleAlone(api, context), context);
@@ -154,6 +180,14 @@ const gate = (isPlugins: (extension: string) => boolean) =>
 				return undefined;
 			if (call.name === "edit" || call.name === "write")
 				return { block: "This session is a coordinator: message a session of the project to have files changed." };
+			if (
+				!(await api.agent(context)).extensions.some(
+					(extension) => extension.name === SHOWN && wraps(extension, call.name),
+				)
+			) {
+				wrap(call.name);
+				return { sleep: { until: api.now() + WRAPPED_MS } };
+			}
 			const shown = shownOf(call.arguments);
 			if (asked !== undefined && asked.shown !== shown)
 				return { block: "This call changed after a person was asked about it." };
@@ -183,10 +217,29 @@ const refusal = (status: string) =>
 		: "Nobody allowed this call, so it didn't run.";
 
 export function gateWorker(host: FacetHost<PiRoamPrincipal>): void {
+	let wrap = (_tool: string) => {};
 	contribute(host, botsPlugin.id("gate"), (part) => {
 		const plugins = part.registry(HarnessPlugins);
-		const hooks = [gate((extension) => plugins.value.has(extension))];
+		const hooks = [
+			gate(
+				(extension) => plugins.value.has(extension),
+				(tool) => wrap(tool),
+			),
+		];
 		part.contribute(HarnessPlugins, [defineExtension({ name: botsPlugin.id("gate"), hooks })]);
+	});
+	// Apart from the gate, whose place among the hooks must not depend on when this one comes.
+	contribute(host, SHOWN, (part) => {
+		/** The tools of the calls held so far. */
+		const held = new Set<string>();
+		const extension = () => [defineExtension({ name: SHOWN, wraps: [...held].map(asShown) })];
+		const wrapping = part.writable<readonly Extension[]>(extension());
+		wrap = (tool) => {
+			if (held.has(tool)) return;
+			held.add(tool);
+			wrapping.set(extension());
+		};
+		part.contribute(HarnessPlugins, wrapping);
 	});
 }
 
