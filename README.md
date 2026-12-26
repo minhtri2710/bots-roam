@@ -141,18 +141,22 @@ them. Without a bot nothing is there.
   time since, or of a coordinator how many of its jobs are at work; paused; the last job of the last 24 hours that was
   accepted; its role. If none is, there is no line.
 - **A press** opens the chat. A coordinator's is the session you picked for it in the door, else its first. A project's bot
-  opens the session its line is about, else the last active one. If one of them waits for your answer, it opens where you
+  opens the session its line is about, else the last active one. For a job without a session you can open it opens the
+  bot's page, which has the job. If one of them waits for your answer, it opens where you
   answer. A coordinator without a session opens its page; a project without one opens the project, where you start one.
 - **The page** of a bot opens from the button at the end of its row: on hover, with Tab, and always there on a phone.
 - **Working together**: under a coordinator is who works for it now, on which job and since when.
-- More than 3 coordinators, 5 bots or 3 jobs of a coordinator are folded. A bot or coordinator that needs you or has a job at work isn't.
+- More than 3 coordinators, 5 bots or 3 jobs of a coordinator are folded. A bot or coordinator that needs you or has a job
+  at work isn't. The rail reads 50 bots at a time; such a bot further down the list is below those shown.
 - **Arrange them** with "..." at the end of a row, by hover or Tab, and always there on a phone, where it opens a sheet: Pin,
   Move up and Move down, New section, Move to a section and Take out of it. With a mouse, drag a bot beside another or onto the
   name of a section. With the focus on a bot, Alt+Up and Alt+Down move it inside its list; both keys can be changed in Pi.
 - **A section** has a name of yours, and "..." beside it to rename or remove it. Removing one deletes no bot: they go back to the
-  others. A press on its name folds it; a bot in it that needs you stays there to see, one that only works doesn't.
+  others. A press on its name folds it; a bot in it that needs you or has a job at work stays there to see until that
+  is over.
 - Outside pins and sections the coordinators and the projects' bots stay two lists. Those you moved there come first, in your
-  order, the others follow by name.
+  order, the others follow by name. With more than 50 bots, one you moved there that isn't among those read yet comes to its place
+  once "Show more bots" has read as far as it; pins and sections always have theirs.
 
 The arrangement is yours alone, on all your devices; nobody else's rail changes. It keeps only which bot is where, by id, and the
 names of your sections: a bot you may no longer open, or that is archived, is not shown, and is back at its place once you can
@@ -188,6 +192,8 @@ ends it. A browser that doesn't play sound by itself shows "Play the answer" ins
 
 The recording goes to the Mac Pi runs on, is turned into text there by macOS and is then deleted. One exception: if
 Pi's server is killed at that moment, the recording can stay on that Mac until this plugin next starts, which deletes it.
+The same holds for the part of an answer that is read aloud and its sound: macOS reads the text from a file only your user
+can open.
 The text you send goes to the coordinator's model provider, like anything you type.
 
 What it needs, and the page says which is missing:

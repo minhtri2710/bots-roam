@@ -4,7 +4,7 @@
 
 - The bots in the coding rail can be arranged, each person for themselves: pin a bot, put bots into sections with a name of your
   own, and move them with the mouse, with Alt+Up and Alt+Down, or in the "..." menu of each row, on a phone too. A bot that needs
-  you stays to see in a folded section.
+  you or has a job at work stays to see in a folded section.
 - Four more shapes for a bot's face: star, flower, heart and leaf. An older Bots shows them as the round one.
 
 ## [0.6.0]
@@ -12,6 +12,7 @@
 - The coding rail shows the bots: coordinators first, then the projects' bots, each with its face, its name and what it does
   now. A press opens its chat, the button at the end of the row its page.
 - Under a coordinator is who works for it now, on which job and since when.
+- The text of an answer that is read aloud no longer shows in the Mac's process list, nor in the error when speaking fails.
 
 ## [0.5.0]
 

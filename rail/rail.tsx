@@ -14,6 +14,7 @@ import {
 	useMessages,
 	useSelection,
 	useThing,
+	useThings,
 	useWorkspace,
 } from "@earendil-works/pi-roam/v1/web";
 import type { CodingRailSection, RailRow } from "@earendil-works/pi-roam/v1/web/coding";
@@ -32,6 +33,7 @@ import {
 	RailBots,
 } from "../contract.ts";
 import { Picked, type Talk, Talks, Today, talkKey } from "../door/contract.ts";
+import { useDoneToday } from "../door/done.ts";
 import { botsPlugin } from "../plugin.ts";
 import { Avatar } from "../view/avatar.tsx";
 import { lookOf, useAllPaused } from "../view/data.ts";
@@ -83,26 +85,29 @@ function Bots({ root, model }: RailProps) {
 	const waiting = useWaiting();
 	const requests = useRequests();
 	const { now } = useArranging();
-	const [projectOf, setProjectOf] = useState<ReadonlyMap<SessionId, WorkspaceId>>(new Map());
+	const [places, setPlaces] = useState<ReadonlyMap<SessionId, Asking>>(new Map());
 	const talks = told.kind === "ready" ? told.held.data.talks : [];
 	const lists = today.kind === "ready" ? today.held.data : { running: [], done: [] };
-	const jobs = today.kind === "loading" ? undefined : { ...lists, needs };
+	const done = useDoneToday(lists.done);
+	const jobs = today.kind === "loading" ? undefined : { ...lists, done, needs };
 	const asked = [...new Set(requests.flatMap(({ conversation }) => conversation?.session ?? []))];
-	const needing = new Set<string>([
-		...asked.flatMap((session) => projectOf.get(session) ?? []),
-		...needs.map(({ project }) => project),
+	const asking = asked.flatMap((session) => places.get(session) ?? []);
+	const busy = new Set<WorkspaceId>([
+		...asking.map(({ project }) => project),
+		...[...needs, ...lists.running].map(({ project }) => project),
 		...requests.map((one) => one.workspace),
 	]);
-	const needsReader = (one: ArrangedBot) =>
+	const isBusy = (one: ArrangedBot) =>
 		"bot" in one
-			? needing.has(one.project)
-			: talks.some(
+			? busy.has(one.project)
+			: lists.running.some(({ coordinator }) => coordinator === one.coordinator) ||
+				talks.some(
 					({ coordinator, session }) =>
 						coordinator === one.coordinator && session !== null && waiting.has(session),
 				);
 	const row = (one: ArrangedBot) =>
 		"bot" in one ? (
-			<ArrangedBotRow {...one} jobs={jobs} key={one.bot} model={model} root={root} />
+			<ArrangedBotRow {...one} asking={asking} jobs={jobs} key={one.bot} model={model} root={root} />
 		) : (
 			<CoordinatorRow
 				coordinator={one.coordinator}
@@ -115,9 +120,9 @@ function Bots({ root, model }: RailProps) {
 	return (
 		<>
 			{asked.map((session) => (
-				<ProjectOf
+				<PlaceOf
 					key={session}
-					onTold={(project) => setProjectOf((now) => new Map(now).set(session, project))}
+					onTold={(place) => setPlaces((now) => new Map(now).set(session, place))}
 					session={session}
 				/>
 			))}
@@ -136,14 +141,14 @@ function Bots({ root, model }: RailProps) {
 					<GroupHead group={section.id} section={section} />
 					<InGroup value={{ id: section.id }}>
 						<ul aria-label={section.name} className={styles.list}>
-							{(section.folded ? section.bots.filter(needsReader) : section.bots).map(row)}
+							{(section.folded ? section.bots.filter(isBusy) : section.bots).map(row)}
 						</ul>
 					</InGroup>
 				</Fragment>
 			))}
 			{now.pinned.length + now.sections.length === 0 ? null : <GroupHead group={REST} />}
 			<Coordinators jobs={jobs} model={model} talks={talks} />
-			<BotsBelow jobs={jobs} model={model} needing={needing} path={model.rootPath} workspace={root} />
+			<BotsBelow asking={asking} jobs={jobs} model={model} busy={busy} path={model.rootPath} workspace={root} />
 		</>
 	);
 }
@@ -308,12 +313,13 @@ type BelowProps = {
 	readonly path: readonly WorkspaceId[];
 	readonly jobs: Jobs | undefined;
 	readonly model: Model;
-	/** The places something in which waits for the reader. */
-	readonly needing: ReadonlySet<string>;
+	/** The projects in which something waits for the reader or a job is at work. */
+	readonly busy: ReadonlySet<WorkspaceId>;
+	readonly asking: readonly Asking[];
 };
 
 /** The bots of the projects below a place; where the reader isn't in that place, those of the places in it that they are in. */
-function BotsBelow({ workspace, path, jobs, model, needing }: BelowProps) {
+function BotsBelow({ workspace, path, asking, busy, jobs, model }: BelowProps) {
 	const { t } = useMessages(messages);
 	const { now } = useArranging();
 	const list = useSelection(RailBots, { workspace, ...SCREEN });
@@ -328,10 +334,11 @@ function BotsBelow({ workspace, path, jobs, model, needing }: BelowProps) {
 					?.filter(({ kind }) => kind !== SessionWorkspace.name)
 					.map((child) => (
 						<BotsBelow
+							asking={asking}
 							jobs={jobs}
 							key={child.workspace}
 							model={model}
-							needing={needing}
+							busy={busy}
 							path={[...path, child.workspace]}
 							workspace={child.workspace}
 						/>
@@ -344,15 +351,18 @@ function BotsBelow({ workspace, path, jobs, model, needing }: BelowProps) {
 		({ row }) => row,
 	);
 	if (rows.length === 0 && !moreAfter) return null;
-	const busy = new Set<string>([...needing, ...(jobs?.running ?? []).map(({ project }) => project)]);
 	const refs = rows.map(({ kind, row, parent }) => ({ bot: idOf(BotKind, { kind, thing: row })!, project: parent }));
 	const shown = all ? rows : rows.filter(({ parent }, at) => at < FEW_BOTS || busy.has(parent));
+	// Jobs and requests come whole, and say which bots are busy: of those not read yet only these are looked up.
+	const read = new Set(list.rows.map(({ parent }) => parent));
+	const beyond = moreAfter ? [...busy].filter((project) => !read.has(project)) : [];
 	const left = rows.length - rows.filter(({ parent }, at) => at < FEW_BOTS || busy.has(parent)).length;
 	return (
 		<InGroup value={{ id: REST, shown: refs }}>
 			<ul aria-label={t("bots")} className={styles.list}>
 				{shown.map(({ kind, row, name, parent }) => (
 					<BotRow
+						asking={asking}
 						bot={idOf(BotKind, { kind, thing: row })!}
 						jobs={jobs}
 						key={row}
@@ -361,6 +371,18 @@ function BotsBelow({ workspace, path, jobs, model, needing }: BelowProps) {
 						project={parent}
 					/>
 				))}
+				<InGroup value={{ id: REST, unread: true }}>
+					{beyond.map((project) => (
+						<BotBeyond
+							asking={asking}
+							jobs={jobs}
+							key={project}
+							model={model}
+							project={project}
+							root={workspace}
+						/>
+					))}
+				</InGroup>
 				{all && moreAfter ? (
 					<li className={styles.fold}>
 						<Button hierarchy="tertiary" onClick={() => void action.run(list.more)} pending={action.pending}>
@@ -374,26 +396,36 @@ function BotsBelow({ workspace, path, jobs, model, needing }: BelowProps) {
 	);
 }
 
+/** A session that asks its reader something, and the project it is in. */
+type Asking = { readonly session: SessionId; readonly name: string; readonly project: WorkspaceId };
+
 /** Tells where a session is that asks something: its request names the session alone, and its bot may be folded. */
-function ProjectOf({
-	session,
-	onTold,
-}: {
-	readonly session: SessionId;
-	readonly onTold: (project: WorkspaceId) => void;
-}) {
+function PlaceOf({ session, onTold }: { readonly session: SessionId; readonly onTold: (place: Asking) => void }) {
 	const hold = useWorkspace(session, INFO);
-	const parent = hold.kind === "ready" ? hold.held.data.info.parent : null;
+	const { parent, name } = hold.kind === "ready" ? hold.held.data.info : { parent: null, name: "" };
 	const tell = useEffectEvent(onTold);
 	useEffect(() => {
-		if (parent !== null) tell(parent);
-	}, [parent]);
+		if (parent !== null) tell({ session, name, project: parent });
+	}, [session, name, parent]);
 	return null;
+}
+
+/** The bot of `project`, which the list hasn't read yet; nothing where the project has none, isn't below `root`, or its bot is arranged. */
+function BotBeyond({ project, root, ...rest }: Omit<BotProps, "bot"> & { readonly root: WorkspaceId }) {
+	const { now } = useArranging();
+	const located = useLocate({ kind: "workspace", workspace: project });
+	const things = useThings(project, { kind: BotKind, from: "here" });
+	if (located.kind !== "ready" || !located.path.some(({ workspace }) => workspace === root)) return null;
+	const made = things.kind === "ready" ? things.rows[0] : undefined;
+	const bot = made && idOf(BotKind, { kind: made.kind, thing: made.thing });
+	if (made === undefined || bot === undefined || groupOf(now, bot) !== REST) return null;
+	return <BotRow {...rest} bot={bot} name={made.name} project={project} />;
 }
 
 type BotProps = {
 	readonly bot: BotId;
 	readonly project: WorkspaceId;
+	readonly asking: readonly Asking[];
 	readonly jobs: Jobs | undefined;
 	readonly model: Model;
 };
@@ -407,10 +439,9 @@ function ArrangedBotRow({ root, ...props }: BotProps & { readonly root: Workspac
 	return <BotRow {...props} name={name} />;
 }
 
-function BotRow({ bot, project, name, jobs, model }: BotProps & { readonly name: string }) {
+function BotRow({ bot, project, name, asking, jobs, model }: BotProps & { readonly name: string }) {
 	const { t } = useMessages(messages);
 	const links = useLinks();
-	const waiting = useWaiting();
 	const requests = useRequests();
 	const hold = useThing(BotKind, project, bot, PROFILE);
 	const pausedHere = useAllPaused(project);
@@ -420,15 +451,16 @@ function BotRow({ bot, project, name, jobs, model }: BotProps & { readonly name:
 	const sessions = list.kind === "ready" ? list.rows : [];
 	const page = links.href({ kind: "workspace", workspace: project }, TO_BOTS);
 	const its = (job: Job) => job.project === project;
-	const openable = (job: Job) => (job.hidden || job.session === null ? undefined : job.session);
+	/** Without a session of its own to open, what happened to a job is on the bot's page. */
+	const whereIs = (job: Job) => (job.hidden || job.session === null ? { href: page } : { session: job.session });
 	const working = sessions.find(({ attention }) => attention === "working");
 	const running = jobs?.running.find(its);
 
 	const line = (): Line | undefined => {
 		const failed = jobs?.needs.find(its);
-		if (failed !== undefined) return { text: t("needsFor", failed.title), session: openable(failed) };
-		const asks = sessions.find((one) => waiting.has(one.row));
-		if (asks !== undefined) return { text: t("needsFor", asks.name), session: sessionOf(asks.row) };
+		if (failed !== undefined) return { text: t("needsFor", failed.title), ...whereIs(failed) };
+		const asks = asking.find((one) => one.project === project);
+		if (asks !== undefined) return { text: t("needsFor", asks.name), session: asks.session };
 		// Of the project itself: it is answered in the Inbox, for it has no session that shows it.
 		const request = requests.find((one) => one.workspace === project && one.conversation === undefined);
 		if (request !== undefined) {
@@ -438,7 +470,7 @@ function BotRow({ bot, project, name, jobs, model }: BotProps & { readonly name:
 		if (data === undefined || jobs === undefined || list.kind === "loading") return undefined;
 		if (running !== undefined) {
 			const say = running.state === "waiting" ? "waits" : running.state === "opening" ? "opening" : "workingOn";
-			return { text: t(say, running.title), at: sinceOf(running), session: openable(running) };
+			return { text: t(say, running.title), at: sinceOf(running), ...whereIs(running) };
 		}
 		if (working !== undefined) return { text: t("workingOn", working.name), session: sessionOf(working.row) };
 		return restOf({ paused, done: jobs.done.find(isDone(its)), role: data.profile.role }, t);
@@ -456,7 +488,7 @@ function BotRow({ bot, project, name, jobs, model }: BotProps & { readonly name:
 			name={name}
 			one={{ bot, project }}
 			page={page}
-			shows={session ?? project}
+			shows={said?.href === undefined ? (session ?? project) : undefined}
 			working={working !== undefined || running?.state === "running"}
 		/>
 	);
@@ -518,7 +550,7 @@ function Row({
 	const current = model.state.useSelected({ kind: "workspace", workspace: shows } as RailRow);
 	const moves = useMoves(one, name);
 	return (
-		<li data-rail-bot={name} data-rail-thing={thingOf(one)}>
+		<li data-rail-bot={name} data-rail-thing={thingOf(one)} data-rail-unread={moves.unread}>
 			<div
 				{...moves.row}
 				className={styles.row}

@@ -83,8 +83,14 @@ type Dialog = { readonly kind: "rename" | "remove"; readonly section: string };
 const Current = createContext<Arranging | undefined>(undefined);
 export const useArranging = (): Arranging => useContext(Current)!;
 
-/** The list a row is in; `shown`: the whole order of one in `REST`, its folded bots too. */
-const Group = createContext<{ readonly id: string; readonly shown?: readonly ArrangedBot[] }>({ id: REST });
+type InList = {
+	readonly id: string;
+	/** The whole order of a list in `REST`, its folded bots too. */
+	readonly shown?: readonly ArrangedBot[];
+	/** Rows below the list, which hasn't read as far as them: they have no place in its order yet. */
+	readonly unread?: boolean;
+};
+const Group = createContext<InList>({ id: REST });
 export const InGroup = Group.Provider;
 
 /** Keeps the arrangement for everything in it; a change shows at once and goes back where it can't be saved. */
@@ -167,11 +173,14 @@ export function Arranging({ children }: { readonly children: ReactNode }) {
 }
 
 /** The rows of the list a row stands in, as they are drawn. */
-const rowsAround = (row: Element): Element[] => [...row.parentElement!.querySelectorAll(":scope > [data-rail-thing]")];
+const rowsAround = (row: Element): Element[] => [
+	...row.parentElement!.querySelectorAll(":scope > [data-rail-thing]:not([data-rail-unread])"),
+];
 const besideOf = (from: Element, by: -1 | 1): Spot | undefined => {
 	const row = from.closest("[data-rail-thing]")!;
 	const rows = rowsAround(row);
-	const next = rows[rows.indexOf(row) + by] as HTMLElement | undefined;
+	const at = rows.indexOf(row);
+	const next = at < 0 ? undefined : (rows[at + by] as HTMLElement | undefined);
 	return next && { by: next.dataset.railThing!, side: by < 0 ? "before" : "after" };
 };
 
@@ -192,14 +201,15 @@ export function useMoves(one: ArrangedBot, name: string) {
 		const row = at.current!.closest("[data-rail-thing]")!;
 		const rows = rowsAround(row);
 		const target = moved.current.focus === "menu" ? "[data-rail-more]" : "[data-rail-chat]";
-		settle(group.id, row.querySelector<HTMLElement>(target), t("place", rows.indexOf(row) + 1, rows.length));
+		const place = group.unread ? "" : t("place", rows.indexOf(row) + 1, rows.length);
+		settle(group.id, row.querySelector<HTMLElement>(target), place);
 	}, [now]);
 	const step = (spot: Spot | undefined, focus: Moved["focus"]) => {
 		if (spot !== undefined) change(put(now, one, group.id, spot, group.shown), { thing, name, focus });
 	};
 
 	const markAt = (event: DragEvent<HTMLElement>): Mark | undefined => {
-		if (dragged === undefined || thingOf(dragged.one) === thing) return undefined;
+		if (dragged === undefined || thingOf(dragged.one) === thing || group.unread) return undefined;
 		// The others are two lists, coordinators and projects' bots: a bot goes back to its own.
 		if (group.id === REST && "bot" in dragged.one !== "bot" in one)
 			return groupOf(now, thingOf(dragged.one)) === REST ? undefined : { group: REST };
@@ -273,7 +283,12 @@ export function useMoves(one: ArrangedBot, name: string) {
 		];
 		return made.filter((item) => typeof item === "object");
 	};
-	return { row, link, menu: <MoreMenu Icon={SmartToyIcon} items={items} line={null} name={name} /> };
+	return {
+		unread: group.unread ? "" : undefined,
+		row,
+		link,
+		menu: <MoreMenu Icon={SmartToyIcon} items={items} line={null} name={name} />,
+	};
 }
 
 /** A group's name above its bots, which takes a dragged one too; a section's folds it and has its menu. */

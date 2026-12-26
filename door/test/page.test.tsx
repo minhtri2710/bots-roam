@@ -104,6 +104,19 @@ it("counts and lists what needs the reader, what runs and what was done today", 
 	assert.ok(done.queryByText("Old") === null);
 });
 
+it("shows a job as done for 24 hours, also on a page that stays open", async () => {
+	const at = await doorPage();
+	const chat = await newSession(at.team, "Otto's");
+	const otto = await newCoordinator(at.team, "Otto", [chat]);
+	const by = { ...(await newProject(at.team, "Shop")), asker: chat, coordinator: otto, coordinatorName: "Otto" };
+	const over = { state: "closed", closed: { outcome: "accepted", by: { kind: "plugin" }, note: "" } } as const;
+	await newJob(by, "Prices", over, 24 * 60 * 60_000 - 6_000);
+	await opened(at, "Coordinator");
+	const done = await part(at, "Done today");
+	await done.findByRole("button", { name: "Done today: 1" });
+	await waitFor(() => assert.equal(done.queryByRole("button", { name: "Done today: 1" }), null), { timeout: 10_000 });
+});
+
 it("remembers the coordinator the person picked", async () => {
 	const at = await doorPage();
 	for (const name of ["Otto", "Ann"]) await newCoordinator(at.team, name);
