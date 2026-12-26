@@ -217,6 +217,49 @@ it("folds many coordinators, but none that needs its reader or has a job at work
 	await waitFor(() => assert.deepEqual(names(), ["A", "B", "C", "D", "Otto", "Zoe", "Mara"]));
 });
 
+it("folds no bot that needs its reader or has a job at work, also where the list's first page doesn't have it", async () => {
+	const { at, by } = await world();
+	for (let n = 10; n < 62; n++) await newProject(at.team, `P${n}`);
+	const [works, failed, asks, asked] = [
+		await newProject(at.team, "Z1"),
+		await newProject(at.team, "Z2"),
+		await newProject(at.team, "Z3"),
+		await newProject(at.team, "Z4"),
+	];
+	await newProject(at.team, "Z5");
+	const elsewhere = await newProject(at.pi, "Elsewhere");
+	await newJob({ ...by, ...works }, "Fix it", { state: "running" });
+	await newJob({ ...by, ...elsewhere }, "Fix that", { state: "running" });
+	await newJob({ ...by, ...failed }, "Try it", { state: "failed", why: "run-failed" });
+	await ask(await newSession(asks.project, "Look at it"), "Which?");
+	await askJob({ ...by, ...asked }, "Open it");
+	draw(at);
+	const busy = ["Z1", "Z2", "Z3", "Z4"];
+	const few = ["Otto", "Mara", "P10", "P11", "P12", "P13"];
+	await waitFor(() => assert.deepEqual([names().slice(0, 6), names().slice(6).sort()], [few, busy]));
+	await says("Z1", "Working on Fix it");
+	await says("Z2", "Needs you: Try it");
+	await says("Z3", "Needs you: Look at it");
+	await says("Z4", "Needs you");
+	await at.user.click(await at.screen.findByRole("button", { name: /more bots$/ }));
+	await waitFor(() => assert.deepEqual([names().length, names().slice(51).sort()], [55, busy]));
+	await at.user.click(await at.screen.findByRole("button", { name: "Show more bots" }));
+	await waitFor(() => assert.deepEqual(names().slice(-6), ["P61", ...busy, "Z5"]));
+	assert.equal(new Set(names()).size, names().length, "each once");
+	assert.equal(names().includes("Elsewhere"), false);
+});
+
+it("says that a session asks which isn't among the project's last fifty", async () => {
+	const { at, shop } = await world();
+	const old = await newSession(shop.project, "Fix the cart");
+	await ask(old, "Which cart?");
+	await at.things.setFacts({ row: old, kind: "pi.sessions.session", touchedAt: 1 } as never);
+	for (let n = 0; n < 51; n++) await newSession(shop.project, `Session ${n}`);
+	draw(at);
+	await says("Mara", "Needs you: Fix the cart");
+	await leadsTo("Mara", old);
+});
+
 it("tells a reader nothing of a project they can't open, nor of a job there", async () => {
 	const { at, by } = await world({ as: "viewer" });
 	const secret = await newProject(at.pi, "Secret");

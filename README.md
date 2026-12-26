@@ -145,7 +145,8 @@ nothing is there.
   answer. A coordinator without a session opens its page; a project without one opens the project, where you start one.
 - **The page** of a bot opens from the button at the end of its row: on hover, with Tab, and always there on a phone.
 - **Working together**: under a coordinator is who works for it now, on which job and since when.
-- More than 3 coordinators, 5 bots or 3 jobs of a coordinator are folded. A bot or coordinator that needs you or has a job at work isn't.
+- More than 3 coordinators, 5 bots or 3 jobs of a coordinator are folded. A bot or coordinator that needs you or has a job
+  at work isn't. The rail reads 50 bots at a time; such a bot further down the list is below those shown.
 
 You see there what you may open, no more: a job in a project you aren't in isn't there, nor in the count. The collapsed rail
 shows no bots, as it shows no pins and projects.
