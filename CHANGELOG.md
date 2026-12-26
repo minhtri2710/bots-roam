@@ -1,5 +1,10 @@
 # Changelog
 
+## [Unreleased]
+
+- A coordinator's agent no longer reads the report of an accepted job whose session it may not read, also once that session is
+  archived. Its list says that the report is no longer open to it. For jobs accepted before this version it says so too.
+
 ## [0.6.0]
 
 - The coding rail shows the bots: coordinators first, then the projects' bots, each with its face, its name and what it does

@@ -106,7 +106,7 @@ const ROW_V2 = {
 	stoppedBy: union([PersonId, nul()]),
 };
 const JobRowV2 = obj(ROW_V2);
-export const JobRow = obj({
+const ROW_V3 = {
 	...ROW_V2,
 	state: State,
 	/** When it was stopped or dropped: what others start in its session later isn't the job's. */
@@ -115,6 +115,15 @@ export const JobRow = obj({
 	approvedBy: union([PersonId, nul()]),
 	/** What still worked there after the last try to stop it; empty before the first. */
 	left: str(),
+};
+const JobRowV3 = obj(ROW_V3);
+export const JobRow = obj({
+	...ROW_V3,
+	/**
+	 * When this plugin archived its session, while nothing hid that from the coordinator; null: never, or before this was
+	 * kept. Nobody can ask of an archived session whether it is Private, nor make one so.
+	 */
+	archivedAt: TimeOrNull,
 });
 export type JobRow = Static<typeof JobRow>;
 /** What a step may change. */
@@ -152,7 +161,7 @@ export type ProposalRow = Static<typeof ProposalRow>;
 const Gone = union([obj({ workspace: WorkspaceId }), obj({ bot: BotId }), obj({ coordinator: CoordinatorId })]);
 
 export const JobStore = botsPlugin.local("job-store", {
-	version: 3,
+	version: 4,
 	params: {},
 	members: {
 		jobs: queries(JobRow, {
@@ -180,8 +189,8 @@ export const JobStore = botsPlugin.local("job-store", {
 		told: method(obj({ id: JobId, tell: int() })),
 		/** A retry's message is sent, or not wanted any more. */
 		sent: method(obj({ id: JobId })),
-		/** Its session was archived or stopped. */
-		done: method(obj({ id: JobId })),
+		/** Nothing is left to do with its session. `archivedAt`: as in the row. */
+		done: method(obj({ id: JobId, archivedAt: TimeOrNull })),
 		/** Refused past the day's most. */
 		propose: method(obj(Proposed)),
 		/** Changes the thing's proposal while it is the one of `to.id` and open. */
@@ -228,16 +237,30 @@ const JobsV2 = evolveTable(JobsV1, (t) =>
 		.dropIndex("closed")
 		.index("ended", ["closed", "changedAt"]),
 );
-const Jobs = evolveTable(JobsV2, (t) =>
+const JobsV3 = evolveTable(JobsV2, (t) =>
 	t.json(
 		"row",
-		json(JobRow, {
+		json(JobRowV3, {
 			version: 3,
 			// Called alone, whichever version `old` has.
 			migrate: (old) => ({
 				...{ retries: 0, retrying: false, stoppedBy: null },
 				...(old as Static<typeof JobRowV1> | Static<typeof JobRowV2>),
 				...{ stopAt: null, left: "", approvedBy: null },
+			}),
+		}),
+	),
+);
+const Jobs = evolveTable(JobsV3, (t) =>
+	t.json(
+		"row",
+		json(JobRow, {
+			version: 4,
+			// As above: `old` may have any version before.
+			migrate: (old) => ({
+				...{ retries: 0, retrying: false, stoppedBy: null, stopAt: null, left: "", approvedBy: null },
+				...(old as Static<typeof JobRowV1> | Static<typeof JobRowV2> | Static<typeof JobRowV3>),
+				archivedAt: null,
 			}),
 		}),
 	),
@@ -350,7 +373,7 @@ export function serveJobStore(host: FacetHost<PiRoamPrincipal>): void {
 						...job,
 						...{ id: uuidv7(), mark: uuidv7(), state, session: null, request: null, report: null },
 						...{ why: "none", detail: "", openedAt: null, closed: null, tries: 0, retries: 0, todo: "none" },
-						...{ retrying: false, stoppedBy: null, stopAt: null, left: "", approvedBy: null },
+						...{ retrying: false, stoppedBy: null, stopAt: null, left: "", approvedBy: null, archivedAt: null },
 						...{ rev: 0, tell: 0, askedAt: at, changedAt: at },
 					});
 				}, ctx),
@@ -378,7 +401,8 @@ export function serveJobStore(host: FacetHost<PiRoamPrincipal>): void {
 			told: ({ id, tell }, ctx) =>
 				self.tx((tx) => patch(tx, id, (row) => (row.tell === tell ? { ...row, tell: 0 } : row)), ctx),
 			sent: ({ id }, ctx) => self.tx((tx) => patch(tx, id, (row) => ({ ...row, retrying: false })), ctx),
-			done: ({ id }, ctx) => self.tx((tx) => patch(tx, id, (row) => ({ ...row, todo: "none" })), ctx),
+			done: ({ id, archivedAt }, ctx) =>
+				self.tx((tx) => patch(tx, id, (row) => ({ ...row, todo: "none", archivedAt })), ctx),
 			propose: (row, ctx) =>
 				self.tx(async (tx) => {
 					const { thing, proposal } = row;

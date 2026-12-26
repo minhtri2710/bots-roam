@@ -453,6 +453,37 @@ it("shows an accepted job's report once its session is archived, to those who co
 	assert.equal((await seenBy(owner, job, () => true)).report?.summary, "Fixed.");
 });
 
+it("keeps an accepted job's report from its coordinator once its session is one it may not read, also archived", async () => {
+	const project = await newProject(REPORTS, ON);
+	const boss = await newCoordinator();
+	const { job } = await openJob(boss, project);
+	await becomes(job, "reported");
+	await closeOwn(boss, job, "accepted");
+	const { session } = await becomes(job, ({ state, todo }) => state === "closed" && todo === "none", "archived");
+	const archive = (archived: boolean) =>
+		asOwner(async (ctx) =>
+			withTicks(await ctx.get(Workspace, { workspace: project.app }), "move")!.archiveWorkspace(
+				{ workspace: place(session!), archived },
+				ctx,
+			),
+		);
+	const seen = async () => (await seeJobs(boss))[0]!;
+	assert.equal((await seen()).report?.summary, "Fixed.", "nothing hid it when it was archived");
+	await archive(false);
+	assert.equal((await seen()).report?.summary, "Fixed.", "restored, it is as open as before");
+	await setPrivate(place(session!), true);
+	await sleep(1_000);
+	for (const what of ["Private", "Private and archived"]) {
+		if (what !== "Private") await archive(true);
+		const now = await seen();
+		assert.deepEqual([now.report, now.closed?.note ?? ""], [null, ""], what);
+		assert.match(now.detail, /report is no longer open to you/, what);
+		assert.ok(!JSON.stringify(now).includes("Fixed."), what);
+	}
+	t = await t.restart(context);
+	assert.equal((await seen()).report, null, "after a restart");
+});
+
 it("archives an accepted job's session whose agent proposed a character that nobody answered", async () => {
 	const propose = code(`return await ${B}propose_profile({ soul: "Terse.", why: "It fits." })`);
 	const project = await newProject([propose, ...REPORTS], ON);
