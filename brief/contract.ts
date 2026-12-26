@@ -55,7 +55,8 @@ export const Brief = obj({
 		}),
 	),
 	done: arr(obj(Job)),
-	working: arr(obj(Job)),
+	/** `stopping`: it was stopped or dropped, but not all of it has ended yet. */
+	working: arr(obj({ ...Job, stopping: opt(bool()) })),
 	held: arr(HeldLine),
 	/** How many of each aren't listed. */
 	more: obj({ needs: Count, done: Count, working: Count, held: Count }),

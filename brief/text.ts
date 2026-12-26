@@ -28,6 +28,7 @@ const en = {
 	needs: "Needs you",
 	done: "Finished since the last one",
 	working: "Still at work",
+	stopping: "being stopped",
 	held: "Held back by the looks",
 	state: {
 		request: "waits for your answer",
@@ -75,6 +76,7 @@ const vi: typeof en = {
 	needs: "Cần bạn",
 	done: "Đã xong từ lần trước",
 	working: "Đang làm",
+	stopping: "đang được dừng",
 	held: "Phần theo dõi giữ lại",
 	state: {
 		request: "chờ bạn trả lời",

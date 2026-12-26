@@ -46,7 +46,7 @@ export function BriefView({ brief }: { readonly brief: Brief }) {
 			<Lines more={more.done} rows={done.map((job) => line(job.title, "", job.project))} t={t} title={t.done} />
 			<Lines
 				more={more.working}
-				rows={working.map((job) => line(job.title, "", job.project))}
+				rows={working.map((job) => line(job.title, job.stopping === true ? t.stopping : "", job.project))}
 				t={t}
 				title={t.working}
 			/>

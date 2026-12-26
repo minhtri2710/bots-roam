@@ -1,7 +1,7 @@
 // The brief's settings and the brief itself, on a page of a real browser with a real server.
 import assert from "node:assert/strict";
 import { it } from "node:test";
-import type { EpochMs, ThingId, WorkspaceId } from "@earendil-works/pi-roam/v1";
+import type { EpochMs, PersonId, ThingId, WorkspaceId } from "@earendil-works/pi-roam/v1";
 import { componentPage } from "@earendil-works/pi-roam/v1/testing/component";
 import { waitFor } from "@testing-library/dom";
 import { newCoordinator, newJob, newProject, newSession } from "../../test/world.node.ts";
@@ -9,6 +9,7 @@ import type { Brief, HeldLine } from "../contract.ts";
 import { BriefSettings } from "../settings.tsx";
 import { wordsIn } from "../text.ts";
 import { BriefView } from "../view.tsx";
+import { newPerson, putBrief } from "./brief.node.ts";
 
 const t = wordsIn("en");
 const AT = Date.parse("2026-03-04T01:00:00Z") as EpochMs;
@@ -25,7 +26,7 @@ const BRIEF: Brief = {
 		},
 	],
 	done: [{ title: "**Bold** <b>one</b> [x](https://evil.example)", project: "Shop" }],
-	working: [],
+	working: [{ title: "Old one", project: "Shop", stopping: true }],
 	held: [
 		line({ kind: "pull", number: 7, title: "Add a cart", about: "merged", url: "https://github.com/a/b/pull/7" }),
 		line({ title: "A script", url: "javascript:alert(1)" }),
@@ -39,7 +40,7 @@ it("shows others' titles as plain text in quotes, by the brief's own clock and l
 	await at.screen.findByText(/Mar 4, 2026, 8:00/);
 	at.screen.getByText(/“\*\*Bold\*\* <b>one<\/b> \[x\]\(https:\/\/evil\.example\)”/);
 	at.screen.getByText("and 2 more");
-	assert.equal(at.screen.queryByRole("region", { name: t.working }), null, "an empty part isn't shown");
+	at.screen.getByText(/“Old one”: being stopped/);
 	const links = at.screen.getAllByRole("link").map((one: HTMLElement) => one.getAttribute("href"));
 	assert.equal(links.length, 2);
 	assert.match(links[0]!, /~inbox/);
@@ -47,6 +48,10 @@ it("shows others' titles as plain text in quotes, by the brief's own clock and l
 	at.render(<BriefView brief={{ ...BRIEF, language: "vi" }} />);
 	await at.screen.findByRole("heading", { name: "Bản tin hằng ngày" });
 	at.screen.getByText(/đã được gộp/);
+	at.screen.getByText(/“Old one”: đang được dừng/);
+	at.render(<BriefView brief={{ ...BRIEF, working: [] }} />);
+	await at.screen.findByRole("region", { name: t.done });
+	assert.equal(at.screen.queryByRole("region", { name: t.working }), null, "an empty part isn't shown");
 });
 
 it("is turned on, timed and shown from the settings, and says why it doesn't come", async () => {
@@ -67,6 +72,30 @@ it("is turned on, timed and shown from the settings, and says why it doesn't com
 	await at.user.click(toggle);
 	await waitFor(() => assert.equal(toggle.getAttribute("aria-checked"), "true"));
 	await at.screen.findByText(t.why["no-session"]);
+});
+
+it("says that a try failed, and that whoever turned it on is no longer an owner", async () => {
+	const at = await componentPage({ as: "owner" });
+	const kim = await newPerson("Kim");
+	const coordinator = await newCoordinator(at.team, "Goat", [await newSession(at.team, "Goat's")]);
+	const now = Date.now() as EpochMs;
+	const row = {
+		...{ coordinator, on: true, minute: 0, zone: "UTC", language: "en" as const, day: "9999-12-31" },
+		...{ since: now, last: null, broken: "The disk is full.", pending: null },
+	};
+	const put = (person: PersonId) => putBrief({ ...row, person });
+	at.render(<BriefSettings workspace={at.team} />);
+	// Put again each time: the server's own loop clears it once nothing is due.
+	await waitFor(
+		async () => {
+			await put(at.person);
+			at.screen.getByText(t.broken("The disk is full."));
+		},
+		{ timeout: 15_000, interval: 250 },
+	);
+	await put(kim);
+	await at.screen.findByText(t.why["not-owner"], {}, { timeout: 15_000 });
+	assert.equal(at.screen.queryByText(t.broken("The disk is full.")), null);
 });
 
 it("tells who isn't an owner that only an owner has it", async () => {

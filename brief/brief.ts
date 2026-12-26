@@ -140,7 +140,9 @@ export async function briefOf(bot: Bot, about: About, host: Server, ctx: Call) {
 			for (const { item, text, worth } of held) if (!worth) told.push({ project, item, text });
 		}
 	}
-	const working = open.filter(({ state }) => state === "opening" || state === "running").map(named);
+	const working = open
+		.filter(({ state }) => state === "opening" || state === "running" || state === "stopping")
+		.map((job) => ({ ...named(job), ...(job.state === "stopping" && { stopping: true }) }));
 	const lists = listed({ needs, done, working, held: heldLines(news) });
 	const brief: Brief | null = lists && { at: until as EpochMs, zone, language, ...lists };
 	return { brief, told };

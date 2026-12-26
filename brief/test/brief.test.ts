@@ -7,6 +7,7 @@ import { after, before, it } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import {
+	AllPeople,
 	type Ctx,
 	BACKGROUND_CONTEXT as context,
 	type EpochMs,
@@ -43,9 +44,9 @@ import { JobStore, type Step } from "../../jobs/store.ts";
 import { look } from "../../looks/look.ts";
 import type { Change } from "../../looks/seen.ts";
 import { LookStore } from "../../looks/store.ts";
-import { giveBriefs } from "../brief.ts";
+import { briefOf, coordinatorAt, giveBriefs } from "../brief.ts";
 import { type Brief, BriefEntry, Briefs, BriefWork } from "../contract.ts";
-import { BriefStore, type Stored, storedOf } from "../store.ts";
+import { BriefStore, type Stored, storedOf, summaryFrom } from "../store.ts";
 import { dayAt } from "../time.ts";
 
 type Call = Ctx<PiRoamPrincipal>;
@@ -307,6 +308,26 @@ it("neither repeats nor loses one that a server stopped in the middle of", async
 	assert.equal((await briefs(boss.session)).length, 2);
 });
 
+it("gives one again in another session when the first was archived before it was known to be there", async () => {
+	const boss = await newBoss();
+	const shop = await asServer((ctx) => projectIn(boss.place, "Shop", ctx));
+	await newJob(boss, shop, "Busy one", { state: "running" });
+	await turnOn(boss);
+	await give(FIRST);
+	assert.equal((await briefs(boss.session)).length, 1);
+	const pending = { day: dayAt(FIRST, ZONE), until: FIRST as EpochMs, session: boss.session, told: [] };
+	await step(boss, { day: YESTERDAY, last: null, pending });
+	const next = await asServer((ctx) => sessionIn(boss.place, "Next", boss.provider, ctx));
+	await asOwner(async (ctx) => {
+		await (await editing(boss, ctx)).takeOn({ session: next }, ctx);
+		const above = withTicks(await ctx.get(Workspace, { workspace: boss.place }), "move")!;
+		await above.archiveWorkspace({ workspace: boss.session as unknown as WorkspaceId, archived: true }, ctx);
+	});
+	await give(FIRST + 60_000);
+	await give(FIRST + 120_000);
+	assert.equal((await briefs(next)).length, 1);
+});
+
 it("stays silent while the coordinator or every bot is paused, and comes the same day after", async () => {
 	const boss = await newBoss();
 	const shop = await asServer((ctx) => projectIn(boss.place, "Shop", ctx));
@@ -446,6 +467,87 @@ it("takes the place of the looks' daily summary, which comes back a day after it
 	assert.equal(await looked(FIRST + 2 * DAY + 3_600_000), 0, "not on the day of the last brief");
 	assert.equal(await looked(FIRST + 3 * DAY + 3_600_000), 1);
 	await setting(boss, { looks: { on: false } });
+});
+
+it("lists a job that is being stopped as at work, and says so", async () => {
+	const boss = await newBoss();
+	const shop = await asServer((ctx) => projectIn(boss.place, "Shop", ctx));
+	const drop = { outcome: "dropped", by: { kind: "plugin" }, note: "" } as const;
+	for (const closed of [null, drop]) {
+		// The server's own loop may find it at rest at any time: then it is stopped, and another one is made.
+		for (let tries = 0; ; tries++) {
+			assert.ok(tries < 20, "never seen while it was stopped");
+			const title = `Stopped ${++made}`;
+			const id = await newJob(boss, shop, title, { state: "stopping", stopAt: Date.now() as EpochMs, closed });
+			const { brief, state } = await asServer(async (ctx) => {
+				const about = { person: owner.person, zone: ZONE, language: "en", session: boss.session } as const;
+				const times = { since: Date.now() - DAY, until: Date.now() };
+				const bot = (await coordinatorAt(boss.coordinator, ctx))!;
+				const { brief } = await briefOf(bot, { ...about, ...times }, t.host, ctx);
+				const { jobs } = await ctx.get(JobStore, {});
+				return { brief, state: (await jobs.one.page({ id }, 1, ctx)).items[0]!.state };
+			});
+			if (state !== "stopping") continue;
+			assert.deepEqual(
+				brief?.working.filter((job) => job.title === title),
+				[{ title, project: "Shop", stopping: true }],
+			);
+			assert.ok(![...brief!.needs, ...brief!.done].some((job) => job.title === title));
+			break;
+		}
+	}
+});
+
+it("doesn't come for somebody who is no longer an owner, and is forgotten when they are removed", async () => {
+	const [boss, other] = [await newBoss(true), await newBoss()];
+	const shop = await asServer((ctx) => projectIn(boss.place, "Shop", ctx));
+	await newJob(boss, shop, "Busy one", { state: "running" });
+	const eve = await person(t, { name: "Eve" }, context);
+	const setOwner = (on: boolean) =>
+		asOwner(async (ctx) => (await ctx.get(AllPeople, {})).setOwner({ person: eve.person, owner: on }, ctx));
+	const why = async () => (await rowsAt(boss.place))[0]!.why;
+	await setOwner(true);
+	await set(boss, { on: true, zone: ZONE, language: "vi", minute: 480 }, eve);
+	assert.equal((await stored(boss))!.person, eve.person);
+	assert.equal(await why(), "not-alone", "there are two owners");
+	const from = () => asServer((ctx) => summaryFrom(boss.coordinator, ctx));
+	assert.equal(await from(), Number.POSITIVE_INFINITY);
+	await setOwner(false);
+	assert.equal(await why(), "not-owner");
+	assert.equal(await from(), 0, "the looks' summary is back");
+	await give(FIRST);
+	assert.equal((await briefs(boss.session)).length, 0);
+	// As the page says: off and on again makes it another owner's.
+	await set(boss, { on: false });
+	await set(boss, { on: true });
+	assert.deepEqual([(await stored(boss))!.person, await why()], [owner.person, ""]);
+	await step(boss, { person: eve.person });
+	await turnOn(other);
+	await asOwner(async (ctx) => (await ctx.get(AllPeople, {})).removePerson({ person: eve.person }, ctx));
+	for (let tries = 0; tries < 200 && (await stored(boss)) !== undefined; tries++) await sleep(50);
+	assert.equal(await stored(boss), undefined);
+	assert.equal((await stored(other))!.person, owner.person, "another person's stays");
+});
+
+it("keeps why a try failed until one succeeds, which gives it once", async () => {
+	const boss = await newBoss();
+	const shop = await asServer((ctx) => projectIn(boss.place, "Shop", ctx));
+	await newJob(boss, shop, "Busy one", { state: "running" });
+	await turnOn(boss);
+	const broken = async () => (await rowsAt(boss.place))[0]!.broken;
+	// The session's worker can't be reached; what is read as a person can.
+	const root: typeof t.host.root = async (act, of, options) => {
+		if (options === undefined) throw new Error("The session doesn't answer.");
+		return t.host.root(act, of, options);
+	};
+	for (const at of [FIRST, FIRST + 60_000]) {
+		await asServer((ctx) => giveBriefs(at, { root }, ctx));
+		assert.equal(await broken(), "The session doesn't answer.");
+	}
+	assert.equal((await briefs(boss.session)).length, 0);
+	await give(FIRST + 120_000);
+	assert.equal(await broken(), "");
+	assert.equal((await briefs(boss.session)).length, 1);
 });
 
 it("comes by itself, once, over restarts of the server", async () => {
