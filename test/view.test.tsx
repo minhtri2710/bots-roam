@@ -603,6 +603,9 @@ it("asks whether a coordinator may open a job, with its goal and when it is done
 	await drawJob(at, await newJob(await at.otto(), "Job new", { state: "asked" }), sent);
 	await at.screen.findByText("Make the cart fast.");
 	await at.screen.findByText("The cart opens within a second.");
+	await at.screen.findByText(
+		/^Approving also allows a push, publish, deploy, merge or delete that the goal asks for\./,
+	);
 	for (const name of ["Approve", "Always allow in this project", "Decline"])
 		await at.user.click(await button(at, name));
 	assert.deepEqual(sent, [{ choice: "approve" }, { choice: "always" }, "declined"]);

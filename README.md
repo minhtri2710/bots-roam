@@ -20,8 +20,10 @@ is done (`beowulf__bots__coordinator__open_job`). A person with Editor in the pr
 or picks "Always allow in this project". That covers jobs asked for in a run people started: one a coordinator wants in a run
 of its own, after a look or a job's change, always asks first. The job then gets a new session there, with the project's
 defaults for folder, machine and model. That session is told that the work comes from a coordinator and not from a person, to
-leave uncommitted work alone, to use a git worktree of its own, and not to push, publish, deploy, merge or delete unless the
-goal says that a person asked for it. It ends with a report: done with evidence, or blocked. The coordinator is told once when a job is
+leave uncommitted work alone, and to use a git worktree of its own. It may push, publish, deploy, merge or delete only when a
+person approved that very job in the Inbox, and then only what the goal names; the request says so. In a job that started
+without a question it may do none of these, whatever the goal says a person asked for: it ends as blocked and names what you
+have to do. It ends with a report: done with evidence, or blocked. The coordinator is told once when a job is
 reported, failed, stopped or declined, at once: the looks' quiet hours and wakes a day don't hold these messages back. It
 looks at it (`jobs`) and closes it (`close_job`). Reported is not accepted.
 Accepting, by the coordinator or a person, archives the session once it is idle with no terminal open, its subagents too;
@@ -253,8 +255,10 @@ Only a session's main agent can send. The receiver may answer each message once;
   place of its name. The request to approve a job alone names it, so that the project's Editors know who asks. Pi itself
   still lets everyone in a project open what stands above it, a coordinator with its character and memory too.
 - A coordinator has at most 6 jobs open and opens at most 20 in 24 hours. A reported job counts as open until it is closed.
-- The rules a job's session gets (its own worktree, no push, no deploy) are instructions to its agent, not a lock. What the
-  session can really do is what the project's settings allow.
+- The rules a job's session gets (its own worktree, no push, no deploy) are instructions to its agent, not a wall: the session
+  has `bash`. What it can really do is what the project's settings and the machine allow.
+- Jobs approved before 0.6.0 count as not approved when they are opened or tried again after the update: who approved them
+  wasn't kept. A session that got its goal before keeps the old wording in its history.
 - A report is the word of the job's agent. Nothing checks its evidence but the coordinator or you.
 - Once a job is approved, its session is open to everyone in the project, like any session made there.
 - If a job is dropped, or a proposal replaced, while its request is still open, the request stays in the Inbox: a plugin

@@ -257,6 +257,8 @@ const en = {
 		`${coordinator} wants to open a job in ${project}: ${title}`,
 	jobRequestLine: (project: string) =>
 		`Approve, and a new session in ${project} starts on this right away. You accept or drop its result later.`,
+	jobAllowsLine:
+		"Approving also allows a push, publish, deploy, merge or delete that the goal asks for. A later job that starts without asking may do none of these.",
 	jobStale: "This job no longer waits for an answer. Approving it would open nothing.",
 	approve: "Approve",
 	callRequest: (tool: string) => `Its coordinator wants to use ${tool}`,

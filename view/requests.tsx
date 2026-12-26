@@ -85,7 +85,10 @@ export function JobForm(form: JobProps) {
 			{stale ? (
 				<ErrorLine text={t("jobStale")} />
 			) : (
-				<p className={styles.quiet}>{t("jobRequestLine", input.project)}</p>
+				<>
+					<p>{t("jobAllowsLine")}</p>
+					<p className={styles.quiet}>{t("jobRequestLine", input.project)}</p>
+				</>
 			)}
 		</Form>
 	);

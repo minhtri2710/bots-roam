@@ -111,6 +111,8 @@ export const JobRow = obj({
 	state: State,
 	/** When it was stopped or dropped: what others start in its session later isn't the job's. */
 	stopAt: TimeOrNull,
+	/** The person who approved this very job by its request; null where it started without one, or before this was kept. */
+	approvedBy: union([PersonId, nul()]),
 	/** What still worked there after the last try to stop it; empty before the first. */
 	left: str(),
 });
@@ -170,7 +172,7 @@ export const JobStore = botsPlugin.local("job-store", {
 		/** Refused beyond the caps, and for a session that works on a job itself. `max`: the project's. */
 		ask: method(obj({ job: obj(ASKED), state: oneOf("asked", "opening"), max: int() }), JobRow),
 		/** From `asked` to `opening`: null when it isn't asked any more, `full` when the project has `max` opened ones. */
-		begin: method(obj({ id: JobId, max: int() }), union([JobRow, nul(), oneOf("full")])),
+		begin: method(obj({ id: JobId, max: int(), approvedBy: opt(PersonId) }), union([JobRow, nul(), oneOf("full")])),
 		/** Changes a job in one of the states `from`; null when it is in none of them. `tell`: the coordinator is told. */
 		step: method(obj({ id: JobId, from: arr(State), to: Step, tell: opt(bool()) }), union([JobRow, nul()])),
 		/** From `stopping` to stopped, or closed when it was dropped; null where it was stopped anew since `at`. */
@@ -231,7 +233,7 @@ const Jobs = evolveTable(JobsV2, (t) =>
 		"row",
 		json(JobRow, {
 			version: 3,
-			migrate: (old) => ({ ...(old as Static<typeof JobRowV2>), stopAt: null, left: "" }),
+			migrate: (old) => ({ ...(old as Static<typeof JobRowV2>), stopAt: null, left: "", approvedBy: null }),
 		}),
 	),
 );
@@ -343,18 +345,20 @@ export function serveJobStore(host: FacetHost<PiRoamPrincipal>): void {
 						...job,
 						...{ id: uuidv7(), mark: uuidv7(), state, session: null, request: null, report: null },
 						...{ why: "none", detail: "", openedAt: null, closed: null, tries: 0, retries: 0, todo: "none" },
-						...{ retrying: false, stoppedBy: null, stopAt: null, left: "" },
+						...{ retrying: false, stoppedBy: null, stopAt: null, left: "", approvedBy: null },
 						...{ rev: 0, tell: 0, askedAt: at, changedAt: at },
 					});
 				}, ctx),
-			begin: ({ id, max }, ctx) =>
+			begin: ({ id, max, approvedBy = null }, ctx) =>
 				self.tx(async (tx) => {
 					const now = (await tx.get(jobs, { id }))?.row;
 					if (now?.state !== "asked") return null;
 					let opened = 0;
 					for await (const { row } of tx.rows(jobs, ofBot({ bot: now.bot, closed: false })))
 						if (row.state !== "asked" && takesPlace(row)) opened++;
-					return opened >= max ? "full" : change(tx, id, ["asked"], { state: "opening" });
+					if (opened >= max) return "full";
+					const row = await change(tx, id, ["asked"], { state: "opening" });
+					return row && put(tx, { ...row, approvedBy });
 				}, ctx),
 			step: ({ id, from, to, tell }, ctx) => self.tx((tx) => change(tx, id, from, to, tell), ctx),
 			rested: ({ id, at }, ctx) =>

@@ -126,7 +126,7 @@ export const attachJobs = (
 				!Object.hasOwn((await givenAt(held, server, within, caller, live)) ?? {}, within) &&
 				!(row.state === "closed" && (await opensArchived(host(), within, caller, live)));
 			const { asker, session, tries: _t, retries: _e, todo: _d, mark: _m, rev: _r, tell: _n, ...more } = row;
-			const { retrying: _g, stoppedBy: _s, stopAt: _a, left: _l, ...rest } = more;
+			const { retrying: _g, stoppedBy: _s, stopAt: _a, left: _l, approvedBy: _p, ...rest } = more;
 			const seesIt = async (place: WorkspaceId) =>
 				Object.hasOwn((await givenAt(held, server, place, caller, live)) ?? {}, place);
 			const home = await held.read(`home:${row.coordinator}`, () => {

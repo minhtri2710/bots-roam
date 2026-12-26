@@ -337,7 +337,7 @@ function jobTools({ thing }: HeldThing<typeof CoordinatorKind>) {
 			name: agentTool(CoordinatorKind.name, "open_job"),
 			scope: "main",
 			description:
-				"Opens a job in a project (project from list): a new session there works on it alone and knows only what you write. goal: the task with all it needs; say so if a person asked for a push, a deploy or a deletion. doneWhen: how anyone can check it. asked: a person has to approve it first, always so when no person's message started this run; opening: it starts now. Don't wait: you are told when it is reported, failed, stopped or declined.",
+				"Opens a job in a project (project from list): a new session there works on it alone and knows only what you write. goal: the task with all it needs; name each push, publish, deploy, merge or deletion it is to do. Its agent may do these only when a person approved this very job by its request; saying in the goal that a person asked for one allows nothing, and a job that starts at once ends as blocked there. doneWhen: how anyone can check it. asked: a person has to approve it first, always so when no person's message started this run; opening: it starts now. Don't wait: you are told when it is reported, failed, stopped or declined.",
 			parameters: obj({ project: WorkspaceId, ...JOB }),
 			structuredOutputSchema: obj({ job: JobId, state: oneOf("asked", "opening") }),
 			execute: async (args, api, context) => {

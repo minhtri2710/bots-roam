@@ -224,7 +224,8 @@ async function followRequest(job: JobRow, ctx: Call): Promise<void> {
 	}
 	if (await hinder(job, ctx)) return;
 	const { max } = (await jobSettingsOf(project, bot, ctx)).jobSettings.value;
-	if ((await store.begin({ id, max }, ctx)) === "full") await step({ state: "failed", why: "full" }, true);
+	const begun = await store.begin({ id, max, ...(person !== undefined && { approvedBy: person }) }, ctx);
+	if (begun === "full") await step({ state: "failed", why: "full" }, true);
 }
 
 /** Ends a job that may not be opened any more. */
@@ -357,11 +358,12 @@ export async function endStopped({ id, session, stopAt, left: before }: JobRow, 
  * Sends the message of a retry, once: its id is its own. A person may stop, drop or see the job reported between the step
  * that decided it and the message; then the run it started ends at once.
  */
-async function retry({ id, state, session, retries, why, detail, changedAt }: JobRow, ctx: Call): Promise<void> {
+async function retry(job: JobRow, ctx: Call): Promise<void> {
 	const store = await ctx.get(JobStore, {});
+	const { id, state, session, retries, changedAt } = job;
 	const sent = { retrying: false, why: "none", detail: "" } as const;
 	if (state === "running") {
-		await send(session!, retryText({ why, detail }), `${id}:retry:${retries}`, ctx);
+		await send(session!, retryText(job), `${id}:retry:${retries}`, ctx);
 		if ((await store.step({ id, from: ["running"], to: sent }, ctx)) !== null) return;
 	}
 	const now = (await store.jobs.one.page({ id }, 1, ctx)).items[0];
