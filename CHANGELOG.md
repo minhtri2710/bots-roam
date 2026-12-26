@@ -11,6 +11,7 @@
 - A job's agent may push, publish, deploy, merge or delete only when a person approved that very job, and only what its goal
   names. Before, it was enough that the goal, which an agent writes, said that a person asked for it. The request to approve
   a job says what a yes allows.
+- The note of a closed job is hidden, as its report is, from people who can't open the job's session.
 - The page says that a pause leaves running work alone, and a job stopped in its own session that its subagents go on.
 - The text of an answer that is read aloud no longer shows in the Mac's process list, nor in the error when speaking fails.
 

@@ -140,7 +140,8 @@ export const attachJobs = (
 				...shownOf(row),
 				...{ asker, session, canAct, hidden },
 				...(named ? {} : { coordinatorName: "" }),
-				...(hidden ? { report: null, detail: "" } : {}),
+				// The note too: who closed it may have written it from the report.
+				...(hidden ? { report: null, detail: "", closed: row.closed && { ...row.closed, note: "" } } : {}),
 			});
 		}
 		return seen;

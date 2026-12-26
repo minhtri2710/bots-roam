@@ -421,7 +421,7 @@ export const Job = obj({
 	closed: union([JobClosed, nul()]),
 	/** The reader may stop and close it: Editor in the project. */
 	canAct: bool(),
-	/** The reader can't open its session: `report` is null and `detail` empty then. */
+	/** The reader can't open its session: `report` is null, `detail` and the note of `closed` empty then. */
 	hidden: bool(),
 });
 export type Job = Static<typeof Job>;

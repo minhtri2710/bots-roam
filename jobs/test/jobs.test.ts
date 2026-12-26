@@ -1277,6 +1277,33 @@ it("hides what is said in a session from a person who can't open it", async () =
 	assert.deepEqual([hidden.report, hidden.detail], [null, ""]);
 });
 
+it("hides a closed job's note from a person who can't open its session, and shows it to one who can", async () => {
+	const project = await newProject(["Secret words."], ON);
+	const boss = await newCoordinator();
+	const { job } = await openJob(boss, project);
+	const session = place((await becomes(job, "stopped")).session!);
+	await asAgent(boss.session, async (ctx) =>
+		(await working(boss, ctx)).closeOwnJob({ job, outcome: "dropped", note: "It said: Secret words." }, ctx),
+	);
+	await becomes(job, "closed");
+	await setPrivate(session, true);
+	const without = await person(t, { name: "Vera", in: [project.app], role: "viewer" }, context);
+	const invited = await person(t, { name: "Ivo", in: [project.app, session], role: "viewer" }, context);
+	for (const [who, hidden, note] of [
+		[without, true, ""],
+		[invited, false, "It said: Secret words."],
+	] as const)
+		await asPerson(who, async (ctx) => {
+			const follow = withTicks(await heldBot(project, ctx), "follow")!;
+			for (const list of [follow.jobs, (await ctx.get(Today, {})).done]) {
+				const mine = (all: readonly Job[]) => all.find(({ id }) => id === job);
+				const seen = mine(await until(list, (all) => mine(all)?.hidden === hidden, within("the job", ctx)))!;
+				assert.deepEqual([seen.state, seen.closed!.outcome, seen.closed!.note], ["closed", "dropped", note]);
+				assert.equal(JSON.stringify(seen).includes("Secret words"), !hidden);
+			}
+		});
+});
+
 it("cleans the jobs of a deleted coordinator and bot up; the sessions stay", async () => {
 	const project = await newProject(["Did it."], { mode: "on", max: 2 });
 	const [first, second] = [await newCoordinator(), await newCoordinator()];
