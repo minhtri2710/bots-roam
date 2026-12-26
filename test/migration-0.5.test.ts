@@ -1,4 +1,4 @@
-// What versions 0.4.2 and 0.5.0 stored, read by this one as it was: a server runs their code from this repository's history,
+// What versions 0.4.2, 0.5.0 and 0.6.0 stored, read by this one as it was: a server runs their code from this repository's history,
 // is filled, and starts again on the same data with the code of now. Needs git and the whole history.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
@@ -43,6 +43,7 @@ const LOOK = { color: "#e44f67", shape: "cloud", expression: "happy", motion: "c
 for (const [version, commit] of [
 	["0.4.2", "2b6c90b"],
 	["0.5.0", "6df7790"],
+	["0.6.0", "35b24a9"],
 ] as const)
 	it(`keeps the bots, looks, sessions, jobs and settings ${version} stored`, { timeout: 120_000 }, async (test) => {
 		const folder = await mkdtemp(join(tmpdir(), "bots-before-"));
@@ -60,7 +61,7 @@ for (const [version, commit] of [
 			contract: await import(join(before, "contract.ts")),
 			jobs: await import(join(before, "jobs", "store.ts")),
 		};
-		assert.equal("RailBots" in old.contract, false);
+		assert.equal("RailBots" in old.contract, version === "0.6.0");
 
 		let t = await testServer({ plugins: [plugin] }, context);
 		test.after(() => t.close(context));

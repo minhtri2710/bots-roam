@@ -63,7 +63,14 @@ async function change({ coordinator, ...edit }: Static<typeof BriefEdit>, person
 	};
 	const { last = null, broken = "", pending = null } = was ?? {};
 	await store.put(
-		{ coordinator, last, broken, pending, ...next, ...(on ? from : { day, since: was?.since ?? now }) },
+		{
+			coordinator,
+			last,
+			broken,
+			pending,
+			...next,
+			...(on ? from : { day, since: was?.since ?? ((now - DAY_MS) as EpochMs) }),
+		},
 		ctx,
 	);
 }

@@ -236,6 +236,8 @@ it("says in one message what needs its owner, what finished, what is at work and
 	assert.ok(!all.some((one) => /"role":"(user|assistant)"/.test(JSON.stringify(one))), JSON.stringify(all));
 	const row = await asServer((ctx) => rowNow(boss.session, ctx));
 	assert.notEqual(row!.summary?.run, "busy");
+	// No answer either: the session doesn't show as unread.
+	assert.ok(!row!.summary?.answeredAt, String(row!.summary?.answeredAt));
 	// What it told of the looks isn't held for later any more.
 	assert.deepEqual(await heldNow(boss), []);
 });
@@ -387,7 +389,7 @@ it("is off until an owner turns it on, and nobody else can or sees it", async ()
 	const boss = await newBoss();
 	const [row] = await rowsAt(boss.place);
 	assert.deepEqual([row!.on, row!.next, row!.language, row!.name], [false, null, null, "Goat"]);
-	const admin = await person(t, { name: "Ada", in: [pi], role: "admin" }, context);
+	const admin = await person(t, { name: "Ada", in: [boss.place], role: "admin" }, context);
 	await assert.rejects(set(boss, { on: true, zone: ZONE, language: "vi" }, admin));
 	await assert.rejects(rowsAt(boss.place, admin));
 	assert.equal(await stored(boss), undefined);
@@ -444,6 +446,22 @@ it("takes the place of the looks' daily summary, which comes back a day after it
 	assert.equal(await looked(FIRST + 2 * DAY + 3_600_000), 0, "not on the day of the last brief");
 	assert.equal(await looked(FIRST + 3 * DAY + 3_600_000), 1);
 	await setting(boss, { looks: { on: false } });
+});
+
+it("comes by itself, once, over restarts of the server", async () => {
+	const boss = await newBoss();
+	const shop = await asServer((ctx) => projectIn(boss.place, "Shop", ctx));
+	await newJob(boss, shop, "Busy one", { state: "running" });
+	// By the real clock: due since midnight.
+	assert.equal((await rowsAt(boss.place))[0]!.why, "");
+	await turnOn(boss, { minute: 0, day: dayAt(Date.now() - DAY, ZONE) });
+	t = await t.restart(context);
+	for (let tries = 0; tries < 200 && (await stored(boss))!.last === null; tries++) await sleep(50);
+	assert.equal((await briefs(boss.session)).length, 1);
+	t = await t.restart(context);
+	await give(Date.now());
+	assert.equal((await briefs(boss.session)).length, 1);
+	assert.equal((await stored(boss))!.pending, null);
 });
 
 it("is forgotten with its coordinator", async () => {
