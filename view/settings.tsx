@@ -16,6 +16,7 @@ import {
 	useOverriddenStart,
 } from "@earendil-works/pi-roam/v1/web";
 import { ModelPicker, useSessionModels } from "@earendil-works/pi-roam/v1/web/providers";
+import { BriefSettings } from "../brief/settings.tsx";
 import {
 	FIRST_SETTINGS,
 	LANGUAGES,
@@ -96,6 +97,7 @@ export function Settings({ held, readOnly, workspace }: Props) {
 					{...(save && { onPick: (value: string) => save({ looks: { quietTo: Number(value) } }) })}
 				/>
 			</RowList>
+			<BriefSettings workspace={workspace} />
 			<RowHeading>{t("jobs")}</RowHeading>
 			<RowList>
 				<SwitchRow

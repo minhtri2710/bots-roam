@@ -30,6 +30,7 @@ import {
 import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import { aboutMembers, serveAbout } from "./about/server.ts";
 import { AboutStore } from "./about/store.ts";
+import { briefGone, serveBriefs } from "./brief/server.ts";
 import {
 	BotKind,
 	BotProjects,
@@ -196,6 +197,7 @@ export default defineFacet((host, self) => {
 	serveRequestTypes(self, [JobRequest, ProfileRequest, CallRequest, PersonRequest]);
 	serveLooks(host);
 	serveAbout(host);
+	serveBriefs(host);
 	serveDoor(host);
 	serveVoice(host);
 	thingServer(host, BotKind, {
@@ -301,6 +303,7 @@ export default defineFacet((host, self) => {
 			await dreamGone(coordinator, ctx);
 			await jobsGone({ coordinator }, ctx);
 			await looksGone(coordinator, ctx);
+			await briefGone(coordinator, ctx);
 		},
 	});
 	thingServer(host, SettingsKind, {

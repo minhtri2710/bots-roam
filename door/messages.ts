@@ -30,7 +30,7 @@ const en = {
 	looksNext: (at: number) => `Next look: ${formatTime(at, WHEN)}`,
 	wakes: (n: number, most: number) => `Woken ${n} of at most ${most} times in the last 24 hours.`,
 	wakesOnly: (n: number) => `Woken ${n} ${n === 1 ? "time" : "times"} in the last 24 hours.`,
-	held: (n: number) => `${changes(n)} for the next time it is woken.`,
+	held: (n: number) => `${changes(n)} to be told.`,
 	noLooks: "No project was looked at yet.",
 	lookLast: (at: number) => `Last look: ${formatTime(at, WHEN)}`,
 	lookNever: "Not looked at yet",
