@@ -110,7 +110,7 @@ is sent and no model is called.
 - **Worth a wake**: a run that failed on the default branch or on the newest commit of your own open pull request; a pull
   request that asks for your review by name; changes requested on your own. What is found in one round, in all projects, is
   one message to the session with the coordinator that was last active. The rest, such as moved branches, others' pull
-  requests and runs that failed elsewhere, waits for a summary, at most once a day.
+  requests and runs that failed elsewhere, waits for a summary, at most once a day, or for the daily brief where that is on.
 - **Held back** in the quiet hours (22 to 7 at first, by the clock of the machine Pi runs on), above the wakes a day (6 at
   first, the summary among them), and while the coordinator or the project's bot is paused or looks are off there. It comes
   with the next wake, unless it is over by then. A wake put together but not sent yet waits whole: when one of its projects
@@ -121,6 +121,25 @@ is sent and no model is called.
   in its session (`beowulf__bots__coordinator__ask_person`): pick an answer, write one, or dismiss it. Your answer goes back
   to the session. There is one open request for each matter, and one you dismissed comes back only when the pull request, run
   or job it is about changed. A coordinator asks about 20 matters in 24 hours at most.
+
+### Daily brief
+
+Off until an owner of this Pi turns it on, for each coordinator, beside the looks in the settings. Then the coordinator gives
+that owner one short message a day, at the time picked there (08:00 at first), in Vietnamese or English: what needs him, what
+finished since the last one, what is still at work, and what the looks held back. It is put together from what is stored,
+without a model, and starts no run. With nothing to say, no message comes. Titles and names from agents and repositories are
+plain text in quotes.
+
+- **It takes the place of the looks' daily summary.** Whoever gets that summary now keeps it until an owner turns the brief on.
+  While the brief is on, the summary stays away, also on days when the brief can't come. Turned off, the summary is back a day
+  after the last brief. What is worth a wake still wakes the coordinator at once, and may show in the brief too.
+- **Asleep at that time**, the machine gives it once after it wakes, on the same day. Days missed are dropped; what finished in
+  them is in the next one. The time is that of the device it was turned on or last timed at, daylight saving included. A
+  restart neither repeats nor loses one.
+- **Where**: the coordinator's session that this owner alone can open. Without one, while the coordinator or every bot is paused,
+  or once he is no longer an owner, none comes, and the settings say why.
+- **Only what he may see**: what is Private, or inside a Private place, is left out.
+- **Show me one now** shows on the page how one would look. It sends nothing, and the next brief still has it all.
 
 ### The door
 
@@ -290,6 +309,14 @@ Only a session's main agent can send. The receiver may answer each message once;
 - "You" is whoever is signed in to `gh` on the project's machine. Without `gh`, or signed out, a project on GitHub shows as
   broken; its branches are still looked at.
 - While the machine sleeps nothing is looked at; one look follows when it wakes.
+
+**Daily brief**
+
+- It is a note in the session, not an answer: the coordinator's agent doesn't read it, and the session doesn't show as unread.
+- Finished means accepted. A job that was dropped isn't in it.
+- Each part shows its first lines and how many more there are.
+- The words of a look about something of a kind the brief doesn't know stay in English.
+- Another owner's change of the time or language of a brief that is on keeps it with who turned it on.
 - Two coordinators above the same project both look at it and both tell.
 
 **The app**
@@ -333,4 +360,4 @@ Only a session's main agent can send. The receiver may answer each message once;
 
 `npm ci`, `npm run link`, then `npm run check` and `npm test`. The page tests need a Chromium (`CHROMIUM_BIN`, an installed
 Chrome or Chromium, or Playwright's) and fail without one. The tests of the whole app in a browser are run by themselves; the
-heads of `door/test/browser.test.ts`, `side/test/browser.test.ts` and `voice/test/browser.test.ts` say how.
+heads of `brief/test/browser.test.ts`, `door/test/browser.test.ts`, `side/test/browser.test.ts` and `voice/test/browser.test.ts` say how.

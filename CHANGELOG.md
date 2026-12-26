@@ -1,5 +1,12 @@
 # Changelog
 
+## [Unreleased]
+
+- Daily brief: once a day, at a time you pick, a coordinator tells its owner what needs him, what finished, what is still at
+  work and what the looks held back, in Vietnamese or English. Without a model, and only when there is something to say.
+- It is off until an owner turns it on, beside the looks in the settings, with "Show me one now". While it is on it takes the
+  place of the looks' daily summary; whoever has that summary keeps it until then.
+
 ## [0.6.0]
 
 - The coding rail shows the bots: coordinators first, then the projects' bots, each with its face, its name and what it does
