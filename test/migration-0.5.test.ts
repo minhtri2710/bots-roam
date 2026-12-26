@@ -27,6 +27,7 @@ import { owner as machineOwner, testServer, within } from "@earendil-works/pi-ro
 import * as now from "../contract.ts";
 import * as nowJobs from "../jobs/store.ts";
 import { goalText, retryText } from "../jobs/text.ts";
+import { RemindMe } from "../remind/contract.ts";
 
 type Call = Ctx<PiRoamPrincipal>;
 type Code = { contract: typeof now; jobs: typeof nowJobs };
@@ -162,6 +163,12 @@ for (const [version, commit] of [
 		// How a job of before was approved isn't known.
 		for (const job of jobs)
 			for (const text of [goalText(job), retryText(job)]) assert.match(text, /Don't push, publish/);
+		// What came since starts empty, and off.
+		await asOwner(async (ctx) => {
+			const goat = withTicks(await ctx.get(now.CoordinatorKind.contract, atGoat), "follow")!;
+			const mine = await ctx.get(RemindMe, {});
+			assert.deepEqual([goat.waits.value, mine.hours.value, mine.requests.value], [[], 0, []]);
+		});
 		// The rail's list finds the bot of before.
 		const rows = await asOwner(async (ctx) => {
 			const at = { selection: now.RailBots.name, workspace: pi, screen: "test" };

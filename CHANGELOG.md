@@ -10,6 +10,11 @@
 - A job closed because its session was made Private or moved says that its agents were not stopped and may go on there.
 - The project list and the rail say "Stopping", no longer "Working", of a job that was stopped or dropped and has not ended yet.
 - "Stop all work", a job's row and the request to open a job are also in Vietnamese.
+- A coordinator can wait for a pull request to be merged or closed, a CI run to finish or one of its jobs to be closed. The
+  server checks it without a model and wakes the coordinator once, when it happens or when the deadline passes. Its page lists
+  the waits, each with Cancel. A job that such a wake leads to waits for your yes.
+- A reminder, off at first: under Coordinator each person picks how long a request may wait for them. Then a notice on any page
+  of Pi names it, once for each request.
 
 ## [0.6.0]
 

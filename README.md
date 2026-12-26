@@ -60,8 +60,8 @@ session is restored or moved back the role counts again, unless another session 
 
 **Coordinators** live outside projects, for example in Pi. A person with Editor there lets a session take one on. That
 session then gets the coordinator's character and memory, and has `list` (projects, bots, roles, coordinators), `inspect`
-(one project: its bot, memory, and last sessions with their state), `look_at`, `pause_bot`, `check_removal`,
-`remove_project` and the tools for jobs. What else it may do is under Safe.
+(one project: its bot, memory, and last sessions with their state), `look_at`, `wait_for`, `pause_bot`,
+`check_removal`, `remove_project` and the tools for jobs. What else it may do is under Safe.
 
 **Pause** a bot, or every bot at a place in the settings: its agents are told to start nothing for other sessions, Dream
 Mode, the archiving and the looks leave it alone, and no new job is opened. What is at work goes on, jobs and subagents too;
@@ -128,6 +128,23 @@ is sent and no model is called.
   to the session. There is one open request for each matter, and one you dismissed comes back only when the pull request, run
   or job it is about changed. A coordinator asks about 20 matters in 24 hours at most.
 
+### Waits
+
+A coordinator can wait for one of three things (`beowulf__bots__coordinator__wait_for`): a pull request is merged or closed, a
+CI run has finished, or a job of its own is closed. It gives a number or a job, and a deadline of 1 hour to 14 days; it can't
+write a condition or a script. The server checks every 5 minutes with fixed commands that only read, without a model, whether
+looks are on or not. When it happens, or the deadline passes, the coordinator is woken once and told which.
+
+- **You see them** on the coordinator's page, under "Waits for", and can cancel each. A cancelled one wakes nobody.
+- **At most** 10 are open for a coordinator, and it makes at most 30 in 24 hours.
+- **Not your word**: a job it opens after such a wake waits for your yes, also where jobs may start by themselves. Titles
+  from GitHub reach it in quotes.
+- **Held back** in the quiet hours and above the wakes a day, which waits and looks share. While the coordinator or the
+  project's bot is paused, or all work is stopped, nothing is checked or told. After Resume or **Go on** each wait that is due
+  is checked at once: what happened meanwhile is told, else a deadline that passed meanwhile. A deadline isn't moved.
+- **Rights** are read at each check and again before it is told: of a project made Private since, the coordinator reads only
+  that a wait ended.
+
 ### The door
 
 **Coordinator**, a button in the title bar of every page, opens a sheet; so does Cmd+Shift+J (Ctrl+Shift+J elsewhere), which
@@ -136,7 +153,12 @@ shows over all projects you may see what needs you, the jobs at work, and those 
 coordinator's own session: what you write there is your message, as in the session itself, and a call that waits for a yes
 can be allowed or declined there. With several coordinators you pick one, and Pi remembers it on all your devices. "Looks at
 projects" has the last and the next look, what failed, how often the coordinator was woken, and Mute for a project; under it
-is "What it knows about you".
+are "Reminder" and "What it knows about you".
+
+**Reminder** is each person's own and off at first. Pick how long a request may wait for you, 1 hour to 3 days. After that a
+notice on every page of Pi names the requests, with a link to each. A request is named in one reminder and never in another; the
+notice stays until you close it or answer. It is silent in the quiet hours of Pi's own Bots settings, and there are at most as
+many reminders in 24 hours as the wakes a day set there. It calls no model, and a pause doesn't hold it.
 
 **Stop all work**, at the top of that sheet, is for the owners of this Pi alone; no agent can press or lift it. After one
 confirmation it pauses every coordinator and bot you may pause and stops every open job you may stop, its subagents too. The
@@ -321,6 +343,16 @@ Only a session's main agent can send. The receiver may answer each message once;
 - While the machine sleeps nothing is looked at; one look follows when it wakes.
 - Two coordinators above the same project both look at it and both tell.
 
+**Waits and the reminder**
+
+- Only github.com, asked of `gh` as whoever is signed in there on the project's machine. A check that fails shows on the page
+  with the reason and is tried less often, at least once an hour. If it still fails at the deadline, the coordinator is told so.
+- What happens is told up to 5 minutes later, more after failed checks. A pull request that was closed and opened again
+  between two checks is missed. A run that is started again after it finished counts as finished.
+- A project's bot that is paused holds back a message put together before with news of other projects too.
+- The reminder shows where Pi is open. It sends nothing to a phone or a closed browser.
+- The reminder's number a day is counted for itself: reminders use up no wakes, and wakes no reminders.
+
 **The app**
 
 - The coding rail's rows of sessions show no role and no bot's face: the public API lets a plugin add no mark to a row there.
@@ -362,5 +394,5 @@ Only a session's main agent can send. The receiver may answer each message once;
 
 `npm ci`, `npm run link`, then `npm run check` and `npm test`. The page tests need a Chromium (`CHROMIUM_BIN`, an installed
 Chrome or Chromium, or Playwright's) and fail without one. The tests of the whole app in a browser are run by themselves; the
-heads of `door/test/browser.test.ts`, `side/test/browser.test.ts`, `stopall/test/browser.test.ts` and
-`voice/test/browser.test.ts` say how.
+heads of `door/test/browser.test.ts`, `side/test/browser.test.ts`, `stopall/test/browser.test.ts`,
+`voice/test/browser.test.ts` and `waits/test/browser.test.ts` say how.

@@ -62,6 +62,7 @@ import { PersonRequest } from "./looks/contract.ts";
 import { looksGone, looksMembers, serveLooks } from "./looks/server.ts";
 import { botsPlugin } from "./plugin.ts";
 import { isPreset } from "./presets.ts";
+import { serveRemind } from "./remind/server.ts";
 import { changeMemory, type Kept, NO_MEMORY, undoMemory } from "./src/memory.ts";
 import { inspect, overview } from "./src/overview.ts";
 import { standingNow } from "./src/place.ts";
@@ -206,6 +207,7 @@ export default defineFacet((host, self) => {
 	serveRequestTypes(self, [JobRequest, ProfileRequest, CallRequest, PersonRequest]);
 	serveLooks(host);
 	serveWaits(host);
+	serveRemind(host);
 	serveAbout(host);
 	serveDoor(host);
 	serveStopAll(host);

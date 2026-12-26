@@ -15,6 +15,7 @@
 		"test/**/*",
 		"view/**/*",
 		"voice/**/*",
-		"waits/**/*"
+		"waits/**/*",
+		"remind/**/*"
 	]
 }

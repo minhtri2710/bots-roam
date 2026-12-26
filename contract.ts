@@ -2,7 +2,7 @@
 // A coordinator lives outside projects, and sessions take it on. The settings, seeded in Pi, hold the pause, Dream Mode
 // and the archiving of idle sessions; a place that wants them different makes its own. Jobs, the work a coordinator hands
 // out, and the texts agents propose for a bot are in the kinds' second version; a coordinator's looks, its reading of a
-// project's repository and what it knows of its person in the third. What only one part uses is in that part's contract.ts.
+// project's repository and what it knows of its person in the third, what it waits for in the fourth. What only one part uses is in that part's contract.ts.
 import {
 	admin,
 	arr,

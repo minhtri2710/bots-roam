@@ -24,6 +24,7 @@ import {
 import { type ReactNode, useLayoutEffect, useRef, useState } from "react";
 import { AboutPart } from "../about/about.tsx";
 import { BotsApp, type CoordinatorId, type Job } from "../contract.ts";
+import { ReminderPart } from "../remind/remind.tsx";
 import { StopPart } from "../stopall/stop.tsx";
 import { JobRow } from "../view/jobs.tsx";
 import { messages as viewMessages } from "../view/messages.ts";
@@ -69,6 +70,7 @@ export function DoorSheet({
 				<StopPart />
 				<Now />
 				{talk === undefined ? null : <LooksPart key={talk.coordinator} talk={talk} />}
+				<ReminderPart />
 				<Fold title={t("about")}>
 					<AboutPart />
 				</Fold>
