@@ -1,0 +1,27 @@
+.devices {
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+.device {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: space-between;
+	gap: var(--semantic-dimension-space-gap-x-small);
+	padding: var(--semantic-dimension-space-gap-x-small);
+	border-block-end: 1px solid var(--semantic-color-border-secondary);
+}
+
+.words {
+	flex: 1 1 11rem;
+	min-inline-size: 0;
+	overflow-wrap: anywhere;
+}
+
+.words > output {
+	display: block;
+	color: var(--semantic-color-text-secondary);
+	font: var(--semantic-typography-ui-secondary);
+}

@@ -6,6 +6,9 @@
   work and what the looks held back, in Vietnamese or English. Without a model, and only when there is something to say.
 - It is off until an owner turns it on, beside the looks in the settings, with "Show me one now". While it is on it takes the
   place of the looks' daily summary; whoever has that summary keeps it until then.
+- Notices on your own devices, an iPhone among them, also with Pi closed: when something new waits for you in Bots or in a
+  coordinator's session, and when a coordinator finished an answer nobody has seen. Off until you press **Notify this
+  device** in the settings of Bots. A real iPhone is untested.
 
 ## [0.6.0]
 

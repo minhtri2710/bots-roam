@@ -74,7 +74,7 @@ projects in it. The call is refused when these changed since, while a session or
 inside it, and in a run your own message didn't start: there the request still comes, and your yes does nothing. To take it back,
 press Restore in Pi's Archive.
 
-**The settings** are the thing "Bots" in Pi; what runs by itself, and the microphone, is off at first, but for the one retry of
+**The settings** are the thing "Bots" in Pi; what runs by itself, the notices and the microphone are off at first, but for the one retry of
 a job that failed, which is on. Changing them needs Admin. A project may have its own, which then apply there instead.
 
 **Dream Mode** reads, at an interval or on "Dream now", what was said in a bot's sessions since the last time, asks a model
@@ -148,6 +148,48 @@ repositories are plain text in quotes.
   or once he is no longer an owner, none comes, and the settings say why.
 - **Only what he may see**: what is Private, or inside a Private place, is left out.
 - **Show me one now** shows on the page how one would look. It sends nothing, and the next brief still has it all.
+
+### Notices on your devices
+
+Off until you press **Notify this device** in the settings of Bots, on each device by itself. Then a notice comes, also
+with Pi's page closed, for two things only:
+
+- **Something new waits for you**: a request of Bots, a request of a coordinator's session or of a job's, half a minute after
+  it came; or a job that is reported, failed or stopped and still not closed after 10 minutes, which its coordinator has to
+  look at it first. A job that is still stopping brings none, and one you stopped yourself on the Bots page none to you. A
+  run stopped in its session doesn't say by whom, so that one does.
+- **A coordinator finished an answer nobody has seen**, half a minute after.
+
+One notice for each matter, and several that are due together make one. None on a device for what waited before you turned
+it on, and none for what was answered, or for what you had on screen: its session, the Inbox, or a list of Bots that shows
+it, while you were at that page in the last minute. The looks' quiet hours and wakes a day hold for notices too, as set for
+the place it is about, counted apart from the looks: what came in the quiet hours is told after them, if it still waits.
+Pressing a notice opens the place. It never approves or answers anything.
+
+A notice says only that something waits. **Show details** adds what, such as a question or a job's title: whoever sees the lock
+screen can read it. **Send a test** and **Remove** stand at each of your devices. Only you see yours, and signing a
+device out, removing its person, or the browser ending its subscription ends its notices. What you may no longer see in Pi you are no longer
+told of.
+
+**What leaves the machine.** Each notice goes to the push service of the browser's maker: Apple (Safari, iPhone), Google
+(Chrome), Mozilla (Firefox) or Microsoft (Edge), encrypted for that one device. The service can't read it. It sees when it is sent,
+its size, the device's push address, this machine's internet address, and the https address you opened Pi at. Bots contacts
+those services' hosts only, over https. The key that signs the notices stays in Pi's vault.
+
+**On an iPhone** (iOS 16.4 or later) you do this yourself; Bots does none of it. It is **untested on a real iPhone**, as is a push
+through any real push service: the tests use a stand-in for the services and a real Chromium for the rest.
+
+1. Pi needs an https address the phone reaches. With Tailscale on this machine and on the phone, and https certificates on in the
+   tailnet: `tailscale serve --bg --https=8443 http://127.0.0.1:8799` (8799 is Pi's port; take another than 8443 if it is
+   used). Everyone in your tailnet can then open Pi's sign-in page. `tailscale serve --https=8443 off` ends it.
+2. In Pi, open **Settings → Public address** and add the name with its port, such as `my-mac.my-tailnet.ts.net:8443`.
+3. On the phone, with Tailscale on, open `https://my-mac.my-tailnet.ts.net:8443` in Safari, then **Share → Add to Home Screen**.
+4. Open Pi from the new icon: only there does an iPhone allow notices. It probably asks you to sign in again. **Sign in another
+   device** on the Mac makes a one-time link; whether the app on the Home Screen takes it is untested too.
+5. In the settings of Bots press **Notify this device**, allow it, and press **Send a test**.
+
+Tailscale has to be on to open Pi from a notice, not to get one. While this machine sleeps, nothing is sent; what still waits is told
+when it wakes.
 
 ### The door
 
@@ -343,6 +385,16 @@ Only a session's main agent can send. The receiver may answer each message once;
 
 - A dream uses tokens on its own. The limit in the settings is on what it reads; the memory, the instructions and up to
   16,000 tokens of answer come on top. It reads 8 sessions a run at most, the others next time.
+- If a push service refuses a notice that another of your devices got, that device alone is tried again: 8 times in all, 30
+  seconds after the first and then twice as long each time, and only while the matter still waits unseen. A restart of Pi
+  ends these tries. What no device got is tried on, at least once an hour.
+- Where Bots can't tell whether an answer was read, it counts as unread: a notice too many rather than one too few.
+- A notice may come twice after a crash between sending it and noting that; the second replaces the first on the device.
+- A notice on its way isn't taken back: a device that was offline can show one, up to 12 hours later but not in the quiet hours,
+  for what was answered meanwhile.
+- Safari on a page opened at localhost sends Apple no address to reach you at, which Apple may refuse; open Pi at its https
+  address there.
+- An answer counts as seen by anyone who opened its session since, also in the coordinator's sheet.
 - A model you pick works only while one of the bot's sessions runs on it. Otherwise the run ends with an error, at no cost.
   Without a pick it is the model of the session read first.
 - A dream or the check before archiving starts a session's worker. A model call cut off by a restart may be paid twice; its
@@ -374,4 +426,5 @@ Only a session's main agent can send. The receiver may answer each message once;
 
 `npm ci`, `npm run link`, then `npm run check` and `npm test`. The page tests need a Chromium (`CHROMIUM_BIN`, an installed
 Chrome or Chromium, or Playwright's) and fail without one. The tests of the whole app in a browser are run by themselves; the
-heads of `brief/test/browser.test.ts`, `door/test/browser.test.ts`, `side/test/browser.test.ts` and `voice/test/browser.test.ts` say how.
+heads of `brief/test/browser.test.ts`, `door/test/browser.test.ts`, `notices/test/browser.test.ts`,
+`side/test/browser.test.ts` and `voice/test/browser.test.ts` say how.

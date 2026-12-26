@@ -2,6 +2,7 @@
 // is filled, and starts again on the same data with the code of now. Needs git and the whole history.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
+import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, rm, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -44,7 +45,8 @@ const LOOK = { color: "#e44f67", shape: "cloud", expression: "happy", motion: "c
 for (const [version, commit] of [
 	["0.4.2", "2b6c90b"],
 	["0.5.0", "6df7790"],
-	["0.6.0", "35b24a9"],
+	["0.6.0 before its release", "a3a7ef8"],
+	["0.6.0", "01995fe"],
 ] as const)
 	it(`keeps the bots, looks, sessions, jobs and settings ${version} stored`, { timeout: 120_000 }, async (test) => {
 		const folder = await mkdtemp(join(tmpdir(), "bots-before-"));
@@ -62,7 +64,8 @@ for (const [version, commit] of [
 			contract: await import(join(before, "contract.ts")),
 			jobs: await import(join(before, "jobs", "store.ts")),
 		};
-		assert.equal("RailBots" in old.contract, version === "0.6.0");
+		assert.equal("RailBots" in old.contract, version.startsWith("0.6.0"));
+		assert.equal(existsSync(join(before, "notices")), false);
 
 		let t = await testServer({ plugins: [plugin] }, context);
 		test.after(() => t.close(context));
