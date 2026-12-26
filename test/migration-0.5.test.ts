@@ -25,9 +25,13 @@ import { ThisDevice } from "@earendil-works/pi-roam/v1/environments";
 import { makeThing, makeWorkspace, OneThing, Things } from "@earendil-works/pi-roam/v1/server";
 import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import { owner as machineOwner, testServer, within } from "@earendil-works/pi-roam/v1/testing";
+import { storedOf } from "../brief/store.ts";
 import * as now from "../contract.ts";
 import * as nowJobs from "../jobs/store.ts";
 import { goalText, retryText } from "../jobs/text.ts";
+import { NoticeStore } from "../notices/store.ts";
+import { stopNow } from "../stopall/store.ts";
+import { HearingStore } from "../voice/store.ts";
 
 type Call = Ctx<PiRoamPrincipal>;
 type Code = { contract: typeof now; jobs: typeof nowJobs };
@@ -165,6 +169,16 @@ for (const [version, commit] of [
 		// How a job of before was approved isn't known.
 		for (const job of jobs)
 			for (const text of [goalText(job), retryText(job)]) assert.match(text, /Don't push, publish/);
+		// What is new here is off, and holds nothing back.
+		const news = await asServer(async (ctx) => {
+			const notices = await ctx.get(NoticeStore, {});
+			return {
+				...{ stop: await stopNow(ctx), brief: await storedOf(coordinator, ctx) },
+				hex: await (await ctx.get(HearingStore, {})).hex({}, ctx),
+				devices: (await notices.devices.all.page({}, 9, ctx)).items,
+			};
+		});
+		assert.deepEqual(news, { stop: undefined, brief: undefined, hex: false, devices: [] });
 		// The rail's list finds the bot of before.
 		const rows = await asOwner(async (ctx) => {
 			const at = { selection: now.RailBots.name, workspace: pi, screen: "test" };

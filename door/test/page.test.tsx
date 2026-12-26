@@ -2,6 +2,8 @@
 // looks. No session here has run, so a conversation is only its region.
 import assert from "node:assert/strict";
 import { it } from "node:test";
+import type { WorkspaceId } from "@earendil-works/pi-roam/v1";
+import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import {
 	type ComponentPage,
 	type ComponentPageOptions,
@@ -11,10 +13,15 @@ import { componentOf } from "@earendil-works/pi-roam/v1/web";
 import { TitleBarItem } from "@earendil-works/pi-roam/v1/web/chrome";
 import { waitFor, within } from "@testing-library/dom";
 import type { ReactNode } from "react";
+import { BriefSettings } from "../../brief/settings.tsx";
+import { wordsIn } from "../../brief/text.ts";
 import { CoordinatorKind, FIRST_SETTINGS, JobsForMe } from "../../contract.ts";
+import type { Step } from "../../jobs/store.ts";
+import { BotsRail } from "../../rail/rail.tsx";
 import { clockOfPage } from "../../test/clock.ts";
 import { unfollowed } from "../../test/unfollowed.ts";
-import { ask, newCoordinator, newJob, newProject, newSession } from "../../test/world.node.ts";
+import { ask, newCoordinator, newJob, newProject, newSession, stepJob } from "../../test/world.node.ts";
+import { BotsAppView } from "../../view/app.tsx";
 import { Today } from "../contract.ts";
 import { isLifted, looked, stopNowIs } from "./page.node.ts";
 
@@ -118,6 +125,44 @@ it("shows a job as done for 24 hours, also on a page that stays open", async () 
 	await done.findByRole("button", { name: "Done today: 1" });
 	later(HOUR);
 	await waitFor(() => assert.equal(done.queryByRole("button", { name: "Done today: 1" }), null));
+});
+
+it("says Stopping of the same job in the rail, the project list, the brief and the door", async () => {
+	const at = await doorPage({ as: "owner" });
+	const chat = await newSession(at.team, "Otto's");
+	const coordinator = await newCoordinator(at.team, "Otto", [chat]);
+	const shop = await newProject(at.team, "Shop");
+	const session = await newSession(shop.project, "Fix the total");
+	const row = session as unknown as WorkspaceId;
+	await at.things.setFacts({ row, kind: SessionWorkspace.name, attention: "working" });
+	const by = { ...shop, asker: chat, coordinator, coordinatorName: "Otto" };
+	const job = await newJob(by, "Fix the total", { state: "running", session });
+	await stepJob(job, { state: "stopping", why: "run-stopped", stopAt: Date.now() } as Step);
+	const model = {
+		rootPath: [],
+		state: { useSelected: () => false },
+		source: { useLevel: () => ({ kind: "loading" }) },
+	};
+	const nav = { value: "bot", inner: [], go: () => {}, replace: () => {} };
+	const path = [{ workspace: at.team, kind: "pi.testing.places.place", name: "Team", present: true, opensWith: null }];
+	at.render(
+		<>
+			<BotsRail model={model as never} root={at.team} />
+			<BotsAppView focus={null} path={path as never} root={null} route={nav as never} />
+			<BriefSettings workspace={at.team} />
+		</>,
+	);
+	const rail = () => document.querySelector("[data-rail-job] [data-rail-line]")?.textContent;
+	await waitFor(() => assert.equal(rail(), "Stopping Fix the total"));
+	await at.screen.findByText(/Shop · 1 stopping|^1 stopping$/);
+	await at.user.click(await button(at, wordsIn("en").show));
+	await at.screen.findByText(/“Fix the total”: stopping/);
+	await at.loaded();
+	await at.user.click(await button(at, "Coordinator"));
+	const running = await part(at, "Running");
+	running.getByText("Fix the total");
+	running.getByText(/^Stopping/);
+	assert.equal(running.queryByText(/^Working/), null);
 });
 
 it("remembers the coordinator the person picked", async () => {
