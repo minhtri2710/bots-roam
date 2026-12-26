@@ -991,6 +991,36 @@ it("Stop ends the subagents that are started while it is under way", async () =>
 	await closeOwn(boss, job, "dropped");
 });
 
+it("Stop cancels a subagent's report that waits for it: none reaches the main agent", async () => {
+	const boss = await newCoordinator();
+	const { job, session, file, project } = await helped(boss);
+	await stopJob(project, job);
+	await becomes(job, "stopped");
+	await isStill(session, file);
+	assert.equal(count(await transcript(session), '"author":{"kind":"subagent"'), 0);
+	await closeOwn(boss, job, "dropped");
+});
+
+it("Stop cancels a message of the job's own agents that is still queued: it is never read", async () => {
+	const boss = await newCoordinator();
+	const file = beatFile();
+	const project = await newProject([beating(file), "Late.", "Late."], ON);
+	const { job } = await openJob(boss, project);
+	const session = (await becomes(job, "running")).session!;
+	await beats(file);
+	await asServer(async (ctx) => {
+		const conversation = (await rowNow(session, ctx))!.summary!.main;
+		const author = { kind: "subagent", conversation, name: "helper", outcome: "answered" } as never;
+		const message = { text: "Helper's queued report.", author, requestId: "queued", whenBusy: "followUp" } as const;
+		await (await ctx.get(SessionControl, { session })).send(message, ctx);
+	});
+	await stopJob(project, job);
+	await becomes(job, "stopped");
+	await isStill(session, file);
+	assert.equal(count(await transcript(session), "Helper's queued report."), 0);
+	await closeOwn(boss, job, "dropped");
+});
+
 /** The job as its project's page shows it. */
 const shown = (project: App, job: string) =>
 	asOwner(async (ctx) => {
