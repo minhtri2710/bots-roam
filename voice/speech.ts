@@ -1,5 +1,5 @@
 // Speech to text and back by macOS's own programs. Everything is started by path with a list of arguments, never a shell.
-import { execFile } from "node:child_process";
+import { execFile, execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
@@ -14,7 +14,12 @@ import { isWav } from "./wav.ts";
 
 type State = VoiceState["listen"];
 type Found = { readonly state: State; readonly detail: string };
-export type RunOptions = { readonly timeoutMs: number; readonly signal?: AbortSignal | undefined };
+/** `family`: the program starts others, which end with it. */
+export type RunOptions = {
+	readonly timeoutMs: number;
+	readonly signal?: AbortSignal | undefined;
+	readonly family?: boolean;
+};
 /** The machine: a test gives its own. `run` answers what a program printed and fails when it did. */
 export type Machine = {
 	readonly platform: string;
@@ -48,14 +53,40 @@ export class VoiceError extends Error {
 	}
 }
 
-export const runHere: Machine["run"] = async (file, args, { timeoutMs, signal }) => {
-	const { stdout } = await promisify(execFile)(file, [...args], {
-		timeout: timeoutMs,
-		killSignal: "SIGKILL",
-		maxBuffer: 1024 * 1024,
-		signal,
-	});
-	return stdout;
+/** Ends what `pid` started, each in a process group of its own; at once, as a closing server waits for nothing. */
+function endChildren(pid: number): void {
+	try {
+		// Stopped, it starts no more.
+		process.kill(pid, "SIGSTOP");
+		const lines = execFileSync("/bin/ps", ["-axo", "pid=,ppid="], { encoding: "utf8", timeout: 5_000 }).split("\n");
+		const all = lines.map((line) => line.trim().split(/\s+/).map(Number));
+		const family = [pid];
+		for (const parent of family) for (const [child, of] of all) if (of === parent) family.push(child!);
+		for (const child of family.slice(1)) process.kill(child, "SIGKILL");
+	} catch {
+		// It has ended, or a child has.
+	}
+}
+
+export const runHere: Machine["run"] = async (file, args, { timeoutMs, signal, family = false }) => {
+	signal?.throwIfAborted();
+	const ends = family ? AbortSignal.any([AbortSignal.timeout(timeoutMs), ...(signal ? [signal] : [])]) : signal;
+	let pid: number | undefined;
+	// Before the program's own end, which `execFile` listens for after this.
+	const onEnd = () => pid !== undefined && endChildren(pid);
+	if (family) ends?.addEventListener("abort", onEnd, { once: true });
+	try {
+		const running = promisify(execFile)(file, [...args], {
+			timeout: family ? 0 : timeoutMs,
+			killSignal: "SIGKILL",
+			maxBuffer: 1024 * 1024,
+			signal: ends,
+		});
+		pid = running.child.pid;
+		return (await running).stdout;
+	} finally {
+		ends?.removeEventListener("abort", onEnd);
+	}
 };
 
 const whyOf = (error: unknown) => {
@@ -79,7 +110,7 @@ export class Speech {
 		this.#folder = folder;
 	}
 
-	/** Removes what a server that was cut off left behind. A download ends with `live`. */
+	/** Removes what a server that was cut off left behind. A download and the compiler end with `live`. */
 	async open(live: AbortSignal | undefined): Promise<void> {
 		this.#live = live;
 		const left = await readdir(this.#folder).catch(() => []);
@@ -223,7 +254,11 @@ export class Speech {
 			await writeFile(source, LISTEN_SWIFT);
 			const target = [`${process.arch === "arm64" ? "arm64" : "x86_64"}-apple-macos26.0`];
 			const args = ["-O", "-swift-version", "5", "-target", ...target, "-module-cache-path", join(folder, "cache")];
-			await this.#machine.run("/usr/bin/xcrun", ["swiftc", ...args, "-o", made, source], { timeoutMs: 180_000 });
+			await this.#machine.run("/usr/bin/xcrun", ["swiftc", ...args, "-o", made, source], {
+				timeoutMs: 180_000,
+				signal: this.#live,
+				family: true,
+			});
 			await rename(made, helper);
 			return helper;
 		});
