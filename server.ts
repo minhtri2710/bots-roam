@@ -30,6 +30,8 @@ import {
 import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import { aboutMembers, serveAbout } from "./about/server.ts";
 import { AboutStore } from "./about/store.ts";
+import { calendarGone, hasReadCalendar, serveCalendar } from "./calendar/server.ts";
+import { CalendarStore } from "./calendar/store.ts";
 import {
 	BotKind,
 	BotProjects,
@@ -196,6 +198,7 @@ export default defineFacet((host, self) => {
 	serveRequestTypes(self, [JobRequest, ProfileRequest, CallRequest, PersonRequest]);
 	serveLooks(host);
 	serveAbout(host);
+	serveCalendar(host);
 	serveDoor(host);
 	serveVoice(host);
 	thingServer(host, BotKind, {
@@ -247,7 +250,9 @@ export default defineFacet((host, self) => {
 		},
 		workspaceGone: async (workspace, ctx) => {
 			await (await ctx.get(BotsStore, {})).gone({ what: { workspace } }, ctx);
-			await (await ctx.get(AboutStore, {})).forget({ session: workspace as unknown as SessionId }, ctx);
+			const session = workspace as unknown as SessionId;
+			await (await ctx.get(AboutStore, {})).forget({ session }, ctx);
+			await (await ctx.get(CalendarStore, {})).forget({ sessions: [session] }, ctx);
 			await jobsGone({ workspace }, ctx);
 		},
 	});
@@ -265,9 +270,15 @@ export default defineFacet((host, self) => {
 				return caller.session;
 			};
 			const taken = self.liveQuery(store.sessions.ofCoordinator, { coordinator: thing }, { first: EVERY });
+			const jobs = coordinatorMembers(self, { thing, caller, reader: () => reader() });
 			return {
 				...members,
-				...coordinatorMembers(self, { thing, caller, reader: () => reader() }),
+				...jobs,
+				openJob: async ({ byPerson = false, ...job }, ctx) => {
+					// Text that anyone may have put into the calendar can have led to it: a person answers first, whatever the mode.
+					const read = await runtime.value.host.root((root) => hasReadCalendar(reader(), root), ctx);
+					return jobs.openJob({ ...job, byPerson: byPerson && !read }, ctx);
+				},
 				...gateMembers(self, { thing, reader: () => reader() }),
 				...removeMembers(self, { thing, reader: () => reader() }),
 				...looksMembers(self, { thing, caller, reader: () => reader() }),
@@ -301,6 +312,7 @@ export default defineFacet((host, self) => {
 			await dreamGone(coordinator, ctx);
 			await jobsGone({ coordinator }, ctx);
 			await looksGone(coordinator, ctx);
+			await calendarGone(coordinator, ctx);
 		},
 	});
 	thingServer(host, SettingsKind, {

@@ -31,6 +31,7 @@ import {
 	thingHarness,
 } from "@earendil-works/pi-roam/v1/worker/harness";
 import { aboutHook, rememberPersonTool } from "./about/worker.ts";
+import { calendarTool } from "./calendar/worker.ts";
 import {
 	BotKind,
 	CoordinatorKind,
@@ -124,6 +125,7 @@ export default defineFacet((host) => {
 					proposeCoordinated(held),
 					lookAtTool(held),
 					rememberPersonTool(held, session),
+					calendarTool(),
 					...looksTools(held),
 				],
 				hooks: [aboutHook(held, (id) => live.isMain(id))],

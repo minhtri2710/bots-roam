@@ -60,7 +60,7 @@ export function serveAbout(host: FacetHost<PiRoamPrincipal>): void {
 }
 
 /** The one person who can open `session`; null when there are more, or something from it up to Pi is Private. */
-async function onlyPerson(session: SessionId, root: Call): Promise<PersonId | null> {
+export async function onlyPerson(session: SessionId, root: Call): Promise<PersonId | null> {
 	const workspace = session as unknown as WorkspaceId;
 	const pi = await (await root.get(Things, {})).pi({}, root);
 	if (!(await openTo(pi, workspace, root))) return null;

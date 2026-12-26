@@ -17,6 +17,7 @@ import {
 	useWorkspace,
 } from "@earendil-works/pi-roam/v1/web";
 import { type ReactNode, useState } from "react";
+import { CalendarPart } from "../calendar/calendar.tsx";
 import { BotKind, CoordinatorKind, type Look, PERSONAL, type Proposal } from "../contract.ts";
 import { Few } from "../door/fold.tsx";
 import { Avatar } from "./avatar.tsx";
@@ -74,6 +75,7 @@ export function CoordinatorPage({
 		<Page held={held} id={thing} proposal={proposal} workspace={workspace}>
 			<JobsPart hold={follow} names="project" />
 			<TakenPart held={held} workspace={workspace} />
+			<CalendarPart coordinator={thing} />
 		</Page>
 	);
 }

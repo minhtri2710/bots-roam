@@ -10,6 +10,7 @@ import {
 } from "@earendil-works/pi-roam/v1/web";
 import { CodingRailActions, CodingRailSections } from "@earendil-works/pi-roam/v1/web/coding";
 import { composerPart, SessionParts, sidePart } from "@earendil-works/pi-roam/v1/web/transcript";
+import { messages as calendarMessages } from "./calendar/messages.ts";
 import { BotKind, BotsApp, CoordinatorKind, JobRequest, messages, ProfileRequest, SettingsKind } from "./contract.ts";
 import { Door, OpenDoor } from "./door/door.tsx";
 import { messages as doorMessages } from "./door/messages.ts";
@@ -40,7 +41,16 @@ import { messages as voiceMessages } from "./voice/messages.ts";
 
 export default defineFacet((_host, self) => {
 	// A plugin adds its translations in one call.
-	const parts = [messages, viewMessages, doorMessages, looksMessages, voiceMessages, sideMessages, railMessages];
+	const parts = [
+		messages,
+		calendarMessages,
+		viewMessages,
+		doorMessages,
+		looksMessages,
+		voiceMessages,
+		sideMessages,
+		railMessages,
+	];
 	self.contribute(
 		Translations,
 		parts.flatMap(({ translations }) => translations),
