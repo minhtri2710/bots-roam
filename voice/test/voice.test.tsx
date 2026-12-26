@@ -261,6 +261,19 @@ it("turns off a microphone that is allowed after its press was cancelled, and st
 	await allOff(2);
 });
 
+it("turns off a microphone that is allowed after its press was cancelled, with no other press", async () => {
+	const on = await opened({});
+	asks = [];
+	finger("pointerdown");
+	await inPhase("starting");
+	finger("pointercancel");
+	await inPhase("idle");
+	asks[0]!.allow();
+	await allOff(1);
+	await on.loaded();
+	assert.equal(phase(), "idle");
+});
+
 it("lets the answer to a cancelled request change nothing for the next one", async () => {
 	const on = await opened({});
 	asks = [];
