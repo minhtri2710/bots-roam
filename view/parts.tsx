@@ -6,7 +6,7 @@ import { markOf, type RowStatus, reasonOf, SessionMark } from "@earendil-works/p
 import { type ReactNode, useContext } from "react";
 import type { SpecialRole } from "../contract.ts";
 import { Beside, Fold } from "../door/fold.tsx";
-import { stateOf } from "./data.ts";
+import { stateOf, useStopping } from "./data.ts";
 import { messages } from "./messages.ts";
 import { RoleIcon } from "./role-icon.tsx";
 import styles from "./view.module.css";
@@ -77,7 +77,8 @@ export function SessionLink({
 	const links = useLinks();
 	const waits = useWaiting().has(session);
 	const shown = status && waits ? { ...status, attention: "needs-you" as const } : status;
-	const state = shown === undefined ? undefined : stateOf(shown, t);
+	const stops = useStopping().has(session);
+	const state = shown === undefined ? undefined : stops && !waits ? t("stopping") : stateOf(shown, t);
 	return (
 		<a
 			className={styles.session}

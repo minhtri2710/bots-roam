@@ -33,7 +33,7 @@ import { Picked, type Talk, Talks, Today, talkKey } from "../door/contract.ts";
 import { useDoneToday } from "../door/done.ts";
 import { botsPlugin } from "../plugin.ts";
 import { Avatar } from "../view/avatar.tsx";
-import { lookOf, useAllPaused } from "../view/data.ts";
+import { isStopping, lookOf, useAllPaused } from "../view/data.ts";
 import { lookFrom } from "../view/look.ts";
 import { useNeeds } from "../view/needs.tsx";
 import { useRequests, useWaiting, WaitingSessions } from "../view/waiting.tsx";
@@ -193,13 +193,20 @@ function WorkingFor({ jobs, name }: { readonly jobs: readonly Job[]; readonly na
 	);
 }
 
+/** What a row says of a job at work. */
+function saysOf(job: Job) {
+	if (isStopping(job)) return "stopping";
+	return job.state === "waiting" ? "waits" : job.state === "opening" ? "opening" : "workingOn";
+}
+
 function WorkingJob({ job }: { readonly job: Job }) {
 	const { t } = useMessages(messages);
 	const links = useLinks();
 	const hold = useThing(BotKind, job.project, job.bot, FACE);
 	const data = hold.kind === "ready" ? hold.held.data : undefined;
 	const name = data?.name ?? job.projectName;
-	const line = job.state === "running" ? job.title : t(job.state === "waiting" ? "waits" : "opening", job.title);
+	const say = saysOf(job);
+	const line = say === "workingOn" ? job.title : t(say, job.title);
 	const row = (
 		<>
 			<Avatar
@@ -369,8 +376,7 @@ function BotRow({ row, asking, jobs, model }: BotRowProps) {
 		}
 		if (data === undefined || jobs === undefined || list.kind === "loading") return undefined;
 		if (running !== undefined) {
-			const say = running.state === "waiting" ? "waits" : running.state === "opening" ? "opening" : "workingOn";
-			return { text: t(say, running.title), at: sinceOf(running), ...whereIs(running) };
+			return { text: t(saysOf(running), running.title), at: sinceOf(running), ...whereIs(running) };
 		}
 		if (working !== undefined) return { text: t("workingOn", working.name), session: sessionOf(working.row) };
 		return restOf({ paused, done: jobs.done.find(isDone(its)), role: data.profile.role }, t);

@@ -16,7 +16,7 @@ import { clockOfPage } from "../../test/clock.ts";
 import { unfollowed } from "../../test/unfollowed.ts";
 import { ask, newCoordinator, newJob, newProject, newSession } from "../../test/world.node.ts";
 import { Today } from "../contract.ts";
-import { looked } from "./page.node.ts";
+import { isLifted, looked, stopNowIs } from "./page.node.ts";
 
 const HOUR = 3_600_000;
 /** What the page calls Mod. */
@@ -181,4 +181,31 @@ it("keeps what needs the reader and the conversation when today's jobs can't be 
 	await at.user.click(await button(at, "Done today"));
 	for (const name of ["Running", "Done today"]) await (await part(at, name)).findByText("Today can't be read.");
 	await button(at, "Looks at projects");
+});
+
+it("stops all work after one confirmation, says what ends and what goes on, and goes on again", async () => {
+	const at = await doorPage({ as: "owner" });
+	await asked(at, "Speed up the cart");
+	await opened(at, "Coordinator: 1 waiting for you");
+	const own = await part(at, "Stop all work");
+	await at.user.click(own.getByRole("button", { name: "Stop all work" }));
+	const confirm = within(await at.screen.findByRole("dialog", { name: "Stop all work?" }));
+	assert.equal(await stopNowIs(), false, "not before it is confirmed");
+	await at.user.click(confirm.getByRole("button", { name: "Stop all work" }));
+	await own.findByText(/^All work was stopped/);
+	await own.findByText("Paused by this: 2. Pauses set before are kept.");
+	await own.findByText(/left running in the background/);
+	await at.user.click(await own.findByRole("button", { name: "Go on" }));
+	await waitFor(() => assert.ok(own.queryByRole("button", { name: "Go on" }) === null));
+	assert.equal(await isLifted(), true);
+});
+
+it("has no Stop all work for a person who doesn't own this Pi", async () => {
+	const at = await doorPage();
+	await newCoordinator(at.team, "Otto");
+	await opened(at, "Coordinator");
+	await at.screen.findByRole("region", { name: "Running" });
+	const sheet = document.querySelector("[data-door-sheet]")!;
+	assert.ok(sheet.querySelector("[data-stop-all], [role=alert]") === null);
+	assert.doesNotMatch(sheet.textContent!, /Stop all work|owner/);
 });

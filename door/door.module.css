@@ -64,6 +64,13 @@
 	min-block-size: 12rem;
 }
 
+/* All work is stopped: apart from the lists below it. */
+.stopped {
+	gap: var(--semantic-dimension-space-gap-small);
+	padding-block-end: var(--semantic-dimension-space-padding-small);
+	border-block-end: var(--semantic-dimension-border-width-small) solid var(--semantic-color-border-secondary);
+}
+
 .fold {
 	display: flex;
 	flex-wrap: wrap;

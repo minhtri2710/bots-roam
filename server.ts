@@ -71,6 +71,8 @@ import { serveProjectBots } from "./src/projects.ts";
 import { attachRoles } from "./src/roles.ts";
 import { BotsStore, EVERY, serveStore } from "./src/store.ts";
 import { plain, refused, shortId } from "./src/stored.ts";
+import { serveStopAll } from "./stopall/server.ts";
+import { StopStore } from "./stopall/store.ts";
 import { serveVoice } from "./voice/server.ts";
 
 type Call = Ctx<PiRoamPrincipal>;
@@ -113,6 +115,9 @@ function shared(
 ) {
 	const things = self.get(Things, {});
 	const by = byOf(thing.caller);
+	const stops = self.liveQuery(self.get(StopStore, {}).stops.now, {}, { first: 1 });
+	/** Paused by "Stop all work", beside the pause of its own. */
+	const isHeld = ({ rows }: typeof stops.value = stops.value) => rows[0]?.held.includes(thing.id as ThingId) === true;
 	const change = async <A>(move: (now: Kept) => { kept: Kept; answer: A }, ctx: Call) => {
 		let result: { kept: Kept; answer: A } | undefined;
 		await stored.kept.update((now) => {
@@ -127,12 +132,12 @@ function shared(
 	};
 	return {
 		profile: () => self.derive([stored.who.value], ([{ profile }]) => profile),
-		paused: () => self.derive([stored.who.value], ([{ paused }]) => paused),
+		paused: () => self.derive([stored.who.value, stops], ([{ paused }, now]) => paused || isHeld(now)),
 		memory: () => self.derive([stored.kept.value], ([kept]) => kept.memory),
 		...dreamMembers(self, {
 			thing: thing.id,
 			by,
-			paused: () => stored.who.value.value.paused,
+			paused: () => stored.who.value.value.paused || isHeld(),
 		}),
 		editProfile: async ({ rev, name, ...fields }: Static<typeof import("./contract.ts").ProfileEdit>, ctx: Call) => {
 			let next = NOBODY.profile;
@@ -144,7 +149,11 @@ function shared(
 			if (name !== undefined) await things.rename({ thing: thing.id as never, name }, ctx);
 			return next;
 		},
-		pause: ({ paused }: { paused: boolean }, ctx: Call) => stored.who.update((now) => ({ ...now, paused }), ctx),
+		pause: async ({ paused }: { paused: boolean }, ctx: Call) => {
+			if (!paused && isHeld())
+				throw refused(new Error("all work was stopped: an owner of this Pi presses Go on under Coordinator first"));
+			return stored.who.update((now) => ({ ...now, paused }), ctx);
+		},
 		changeMemory: (edit: MemoryEdit, ctx: Call) =>
 			change((now) => {
 				const made = { change: edit.id ?? uuidv7(), by, at: epochNow(), newId: shortId };
@@ -200,6 +209,7 @@ export default defineFacet((host, self) => {
 	serveAbout(host);
 	serveBriefs(host);
 	serveDoor(host);
+	serveStopAll(host);
 	serveVoice(host);
 	serveNotices(host);
 	thingServer(host, BotKind, {

@@ -9,6 +9,7 @@ const en = {
 	needsFor: (what: string) => `Needs you: ${what}`,
 	workingOn: (what: string) => `Working on ${what}`,
 	working: "Working",
+	stopping: (job: string) => `Stopping ${job}`,
 	opening: (job: string) => `Opening ${job}`,
 	waits: (job: string) => `Waits for a person: ${job}`,
 	atWork: (n: number) => (n === 1 ? "1 job at work" : `${n} jobs at work`),

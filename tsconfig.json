@@ -13,6 +13,7 @@
 		"notices/**/*",
 		"rail/**/*",
 		"side/**/*",
+		"stopall/**/*",
 		"test/**/*",
 		"view/**/*",
 		"voice/**/*"

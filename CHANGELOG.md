@@ -9,6 +9,14 @@
 - Notices on your own devices, an iPhone among them, also with Pi closed: when something new waits for you in Bots or in a
   coordinator's session, and when a coordinator finished an answer nobody has seen. Off until you press **Notify this
   device** in the settings of Bots. A real iPhone is untested.
+- A coordinator's agent no longer reads the report of an accepted job whose session it may not read, also once that session is
+  archived. Its list says that the report is no longer open to it. For jobs accepted before this version it says so too.
+- "Stop all work" under Coordinator, for the owners of this Pi alone: one button with one confirmation pauses the coordinators
+  and bots and stops the open jobs, subagents included. It shows what still ends and what it leaves alone. Go on lifts only the
+  pauses it set; it holds after a restart, and no agent can press or lift it.
+- A job closed because its session was made Private or moved says that its agents were not stopped and may go on there.
+- The project list and the rail say "Stopping", no longer "Working", of a job that was stopped or dropped and has not ended yet.
+- "Stop all work", a job's row and the request to open a job are also in Vietnamese.
 
 ## [0.6.0]
 

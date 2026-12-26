@@ -43,7 +43,7 @@ import {
 } from "../contract.ts";
 import { Avatar } from "./avatar.tsx";
 import { BotPage, CoordinatorPage, Taken } from "./bot.tsx";
-import { BOT_READ, COORDINATOR_READ, lookOf, summaryOf, useAllPaused } from "./data.ts";
+import { BOT_READ, COORDINATOR_READ, lookOf, summaryOf, useAllPaused, useStopping } from "./data.ts";
 import { BotForm } from "./editor.tsx";
 import { lookFrom, randomLook } from "./look.ts";
 import { messages } from "./messages.ts";
@@ -379,6 +379,7 @@ function ProjectRow({
 	const { things, thing } = useBotIn(project);
 	const hold = useThing(BotKind, project, thing, BOT_ROW);
 	const waiting = useWaiting();
+	const stopping = useStopping();
 	const list = useSelection(BotSessions, { workspace: project });
 	const allPaused = useAllPaused(project);
 	const data = hold.kind === "ready" ? hold.held.data : undefined;
@@ -388,7 +389,9 @@ function ProjectRow({
 		data?.name === undefined || data.name === projectName ? undefined : projectName,
 		data?.paused || allPaused ? t("paused") : undefined,
 		things.kind === "ready" && thing === undefined ? t("noBotShort") : undefined,
-		list.kind === "ready" ? summaryOf(rows, waiting, t) : t(list.kind === "loading" ? "loading" : "notHere"),
+		list.kind === "ready"
+			? summaryOf(rows, waiting, stopping, t)
+			: t(list.kind === "loading" ? "loading" : "notHere"),
 	];
 	return (
 		<Row

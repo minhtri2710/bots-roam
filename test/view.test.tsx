@@ -158,6 +158,23 @@ it("lists coordinators and projects with what their sessions do, in words", asyn
 	assert.match(hrefOf(sessions[1]!), /pi\.coding\.app/);
 });
 
+it("lists a session as stopping, not as working, while its job was stopped and hasn't ended", async () => {
+	const at = await world();
+	const session = await at.session("Fix the total");
+	await at.things.setFacts({ row: asPlace(session), kind: SessionWorkspace.name, attention: "working" });
+	const job = await newJob(await at.otto(), "Fix the total", { state: "running", session });
+	await opened(at);
+	await (await rowOf(at, "Mara")).findByText("Shop · 1 working");
+	await at.user.click(await button(at, "Sessions of Mara"));
+	const state = async () => (await rowOf(at, "Mara")).getAllByRole("link")[1]!.textContent;
+	assert.match((await state())!, /Working/);
+	await stepJob(job, { state: "stopping", why: "run-stopped", stopAt: Date.now() } as Step);
+	await (await rowOf(at, "Mara")).findByText("Shop · 1 stopping");
+	assert.match((await state())!, /Stopping/);
+	await ask(session, "Which total?");
+	await (await rowOf(at, "Mara")).findByText("Shop · 1 waiting for you");
+});
+
 it("edits a bot at the revision read, and pauses it", async () => {
 	const at = await world();
 	await opened(at, at.inShop);
@@ -595,6 +612,17 @@ it("frames Open session, not Accept, for a job that nothing proves", async () =>
 	assert.ok(jobs.queryByRole("link", { name: "Answer" }) === null, "its request was answered");
 	const unproven = ["Open session", "Accept"];
 	assert.deepEqual(order, [unproven, unproven, ["Accept", "Open session"]]);
+});
+
+it("says of a job closed because its session was taken away that nothing was stopped there", async () => {
+	const at = await world();
+	const session = await at.session("Landing");
+	await newJob(await at.otto(), "Job gone", { ...dropped("dropped"), why: "gone", session });
+	await opened(at, at.inShop);
+	await at.user.click(await button(at, "1 closed job"));
+	await at.screen.findByText(
+		/made private\. Its agents were not stopped: where the session is still there, they may go on\./,
+	);
 });
 
 it("asks whether a coordinator may open a job, with its goal and when it is done", async () => {

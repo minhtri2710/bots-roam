@@ -28,8 +28,8 @@ reported, failed, stopped or declined, at once: the looks' quiet hours and wakes
 looks at it (`jobs`) and closes it (`close_job`). Reported is not accepted.
 Accepting, by the coordinator or a person, archives the session once it is idle with no terminal open, its subagents too;
 it stops nothing. Stop and Drop end the job's agents, its subagents and theirs among them, and the session stays. Until all
-have ended the job shows as "Stopping" with the names of those still at work; the coordinator is told so, and again once
-they have ended. It is tried again until then, also after a restart of Pi. What you start yourself in the session after a
+have ended the job shows as "Stopping" with the names of those still at work, and its session in the project list as "Stopping"
+too; the coordinator is told so, and again once they have ended. It is tried again until then, also after a restart of Pi. What you start yourself in the session after a
 Stop goes on. On a project's bot page people with Editor say whether coordinators may open jobs (ask first, on, off)
 and how many at once (1 to 3; ask first and 1 at the start), and stop or close a job.
 
@@ -201,14 +201,21 @@ can be allowed or declined there. With several coordinators you pick one, and Pi
 projects" has the last and the next look, what failed, how often the coordinator was woken, and Mute for a project; under it
 is "What it knows about you".
 
+**Stop all work**, at the top of that sheet, is for the owners of this Pi alone; no agent can press or lift it. After one
+confirmation it pauses every coordinator and bot you may pause and stops every open job you may stop, its subagents too. The
+sheet shows the jobs that still end, and what it leaves alone: jobs you may not stop, sessions where an agent still works, such
+as a coordinator's own, and sessions with a program in a terminal. **Go on** lifts these pauses and no other: a bot you had
+paused before stays paused, and a stopped job stays stopped. Until then nobody can resume a single bot. It holds after a restart.
+This part, a job's row and the request to open a job are also in Vietnamese, where the browser or Pi's settings ask for it.
+
 ### In the coding rail
 
 Below the pins the rail has the bots: the coordinators with a larger face, then the projects' bots by name. Without a bot
 nothing is there.
 
 - **The line** below a name says the first of these that is true: needs you, and for what; what it works on, a job with the
-  time since, or of a coordinator how many of its jobs are at work; paused; the last job of the last 24 hours that was
-  accepted; its role. If none is, there is no line.
+  time since ("Stopping" until a stopped one has ended), or of a coordinator how many of its jobs are at work; paused; the
+  last job of the last 24 hours that was accepted; its role. If none is, there is no line.
 - **A press** opens the chat. A coordinator's is the session you picked for it in the door, else its first. A project's bot
   opens the session its line is about, else the last active one. For a job without a session you can open it opens the
   bot's page, which has the job. If one of them waits for your answer, it opens where you
@@ -328,6 +335,11 @@ Only a session's main agent can send. The receiver may answer each message once;
   can't take one back. Approving it then does nothing.
 - A job whose session is archived, deleted or made Private is closed as dropped. The coordinator learns only that it can't be
   seen any more.
+- A coordinator's agent reads the report of an accepted job as long as it may read the job's session. After that its list says
+  that the report is no longer open to it. The session of an accepted job is archived, and Pi tells no plugin whether an
+  archived session is Private: so the report stays open only while the session is archived as Bots did it. Once you restored it
+  and archived it again, or where it was archived before this version, it is closed to the agent, though not to people who can
+  open the session.
 - When a job may no longer be opened just after its session was made (say, the bot was paused at that moment, or the project
   went back to asking first and a person declined), the empty session stays.
 - An opening that was interrupted three times, for example by restarts, ends as failed.
@@ -342,7 +354,12 @@ Only a session's main agent can send. The receiver may answer each message once;
   agent again. To end them all, press Stop on the Bots page instead, or Drop where the job shows as stopped already.
 - Stop and Drop end agents and the commands they wait for, not a terminal or a program left running in the background. One
   try takes up to 5 seconds, and other jobs wait for it; after a minute it is tried once a minute.
-- A job closed because its session was made Private or moved is not stopped: its agents go on there.
+- "Stop all work" can't see programs an agent left running in the background, and says so. It looks for terminals only in the
+  sessions of jobs and coordinators, and only on machines that answer. A bot or coordinator made after it was pressed isn't
+  paused, and neither is a session that has nothing to do with a job or a coordinator. A job that waits for approval stays
+  open: approved before Go on, it fails as paused.
+- A job closed because its session was made Private or moved is not stopped: its agents go on there, and the job says so. Whoever
+  took the session away can stop them in it. "Stop all work" names such a session while an agent works there.
 - A page shows all open and at most 20 closed jobs.
 - Coordinators can't give jobs to coordinators, a job's session opens none, and no job goes to a session that is there already.
 - The reason given for a proposal is shown to the project's people, also when its agent wrote it in a Private session.
@@ -427,4 +444,4 @@ Only a session's main agent can send. The receiver may answer each message once;
 `npm ci`, `npm run link`, then `npm run check` and `npm test`. The page tests need a Chromium (`CHROMIUM_BIN`, an installed
 Chrome or Chromium, or Playwright's) and fail without one. The tests of the whole app in a browser are run by themselves; the
 heads of `brief/test/browser.test.ts`, `door/test/browser.test.ts`, `notices/test/browser.test.ts`,
-`side/test/browser.test.ts` and `voice/test/browser.test.ts` say how.
+`side/test/browser.test.ts`, `stopall/test/browser.test.ts` and `voice/test/browser.test.ts` say how.
