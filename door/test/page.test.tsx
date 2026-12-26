@@ -260,12 +260,19 @@ it("says that the Inbox couldn't be read, never that nothing waits, until it is 
 	assert.equal(needs.queryByText(/^The Inbox couldn't be read/), null);
 });
 
-it("says so too when the Inbox itself is refused", async () => {
-	const at = await doorPage();
-	at.calls.refuseHolds(RequestInbox, "No Inbox here.");
-	await opened(at, "Coordinator: what waits for you couldn't be read");
-	(await part(at, "Needs you")).getByText(/^The Inbox couldn't be read/);
-});
+for (const viewport of [
+	{ width: 1280, height: 900, phone: false },
+	{ width: 390, height: 844, phone: true },
+])
+	it(`says so too when the Inbox itself is refused, and fits, at ${viewport.width}`, async () => {
+		const at = await doorPage({ viewport });
+		at.calls.refuseHolds(RequestInbox, "No Inbox here.");
+		await opened(at, "Coordinator: what waits for you couldn't be read");
+		(await part(at, "Needs you")).getByText(/^The Inbox couldn't be read/);
+		const sheet = document.querySelector("[data-door-sheet]")!;
+		assert.equal(innerWidth, viewport.width);
+		assert.ok(sheet.scrollWidth <= sheet.clientWidth);
+	});
 
 it("keeps what needs the reader and the conversation when today's jobs can't be read", async () => {
 	const at = await doorPage();
