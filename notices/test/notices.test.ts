@@ -44,6 +44,9 @@ import {
 	testServer,
 	within,
 } from "@earendil-works/pi-roam/v1/testing";
+import { giveBriefs } from "../../brief/brief.ts";
+import { BriefStore, storedOf } from "../../brief/store.ts";
+import { dayAt } from "../../brief/time.ts";
 import {
 	type BotId,
 	BotKind,
@@ -56,6 +59,8 @@ import {
 import { rowNow } from "../../dream/places.ts";
 import { followJob } from "../../jobs/follow.ts";
 import { JobStore, type Step } from "../../jobs/store.ts";
+import { StopAll } from "../../stopall/contract.ts";
+import { hasEnded, stopNow } from "../../stopall/store.ts";
 import { MyNotices, OnScreen, requestKey } from "../contract.ts";
 import { answersOf, coordinatorSessions, isReadByAny, readUpTo, type Server, waitingFor } from "../matters.ts";
 import { NoticeStore } from "../store.ts";
@@ -835,4 +840,76 @@ it("tells each device once when the vault that failed works again", async () => 
 	await step(now + HOUR);
 	assert.deepEqual(count(), [1, 1]);
 	assert.equal((await devicesOf(owner)).length, 2);
+});
+
+it("gives no notice of a daily brief that came", async () => {
+	const phone = await device(owner);
+	const { coordinator, session } = await newTalk();
+	// The brief goes only where its owner alone reads.
+	await as(owner, async (ctx) => {
+		const place = await ctx.get(Workspace, { workspace: session as unknown as WorkspaceId });
+		await withTicks(place, "share")!.setPrivate({ private: true }, ctx);
+	});
+	await newJob({ coordinator, session }, "Finished one", {
+		state: "closed",
+		closed: { outcome: "accepted", by: { kind: "plugin" }, note: "" },
+	});
+	const now = Date.now();
+	await asServer(async (ctx) => {
+		const since = (now - DAY) as EpochMs;
+		const row = { coordinator, person: owner.person, on: true, minute: 0, zone: "UTC", language: "en" } as const;
+		const last = { day: dayAt(now - DAY, "UTC"), since, last: null, broken: "", pending: null };
+		await (await ctx.get(BriefStore, {})).put({ ...row, ...last }, ctx);
+		await giveBriefs(now, t.host, ctx);
+	});
+	assert.ok((await asServer((ctx) => storedOf(coordinator, ctx)))!.last, "it was given");
+	for (const later of [MINUTE, HOUR]) await step(Date.now() + later);
+	// Another test's job may be told.
+	assert.deepEqual(
+		phone.notices().filter(({ path }) => path!.includes(session)),
+		[],
+	);
+	const told = await storeOf(
+		async (store, ctx) => (await store.told.of.page({ person: owner.person }, 100, ctx)).items,
+	);
+	assert.deepEqual(
+		told.filter(({ key }) => key.includes(session)),
+		[],
+	);
+});
+
+it("gives who pressed Stop all work no notice of any job that this ends", async () => {
+	await device(owner);
+	const states = ["running", "waiting", "opening"] as const;
+	const made: string[] = [];
+	for (const state of states) {
+		const session = await newSession(shop.project);
+		made.push((await newJob(await newTalk(), `Was ${state}`, { state, session }, true))!);
+	}
+	const press = (what: "stop" | "goOn") => as(owner, async (ctx) => (await ctx.get(StopAll, {}))[what](ctx));
+	await press("stop");
+	// Stored here, it is seen by the server's own loop within a minute only.
+	await asServer((ctx) => followJob(made[2]!, t.host, ctx));
+	for (let tries = 0; ; tries++) {
+		const stop = await asServer(stopNow);
+		if (stop !== undefined && hasEnded(stop)) break;
+		assert.ok(tries < 400, "it never ended");
+		await new Promise((resolve) => setTimeout(resolve, 50));
+	}
+	const ended = await asServer(async (ctx) => {
+		const { jobs } = await ctx.get(JobStore, {});
+		return Promise.all(made.map(async (id) => (await jobs.one.page({ id }, 1, ctx)).items[0]!));
+	});
+	for (const { title, state } of ended) assert.ok(state === "stopped" || state === "failed", `${title}: ${state}`);
+	await step(Date.now() + HOUR);
+	await press("goOn");
+	await step(Date.now() + 2 * HOUR);
+	// Another test's job, which somebody else stopped, may be told.
+	const told = await storeOf(
+		async (store, ctx) => (await store.told.of.page({ person: owner.person }, 100, ctx)).items,
+	);
+	assert.deepEqual(
+		told.filter(({ key }) => made.some((id) => key.includes(id))),
+		[],
+	);
 });

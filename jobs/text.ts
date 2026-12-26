@@ -81,7 +81,7 @@ export function newsText(job: JobRow): string {
 	];
 	return [
 		`${head} ${WHAT[state as keyof typeof WHAT]}.`,
-		stoppedBy === null ? WHY[why] : "A person stopped it.",
+		stoppedBy === null || why === "paused" ? WHY[why] : "A person stopped it.",
 		state !== "reported" && retries > 0 && "It was tried once more by itself, and ended this way again.",
 		detail && `Details:\n${block(detail, TOLD_MAX)}`,
 		words &&

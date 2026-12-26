@@ -110,7 +110,7 @@ export async function briefOf(bot: Bot, about: About, host: Server, ctx: Call) {
 	/** Whether "Stop all work" stopped it; one that was dropped since is only still ending. */
 	const isHeldBack = ({ state, closed, stoppedBy, stopAt }: JobRow) =>
 		hold !== undefined &&
-		(state === "stopping" || state === "stopped") &&
+		(state === "stopping" || state === "stopped" || state === "failed") &&
 		closed === null &&
 		stoppedBy === hold.by &&
 		stopAt !== null &&

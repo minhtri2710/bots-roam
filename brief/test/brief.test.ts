@@ -40,6 +40,7 @@ import {
 } from "@earendil-works/pi-roam/v1/testing";
 import { BotKind, type CoordinatorId, CoordinatorKind, FIRST_SETTINGS, SettingsKind } from "../../contract.ts";
 import { rowNow } from "../../dream/places.ts";
+import { followJob } from "../../jobs/follow.ts";
 import { JobStore, type Step } from "../../jobs/store.ts";
 import { look } from "../../looks/look.ts";
 import type { Change } from "../../looks/seen.ts";
@@ -348,9 +349,10 @@ it("stays silent while the coordinator or every bot is paused, and comes the sam
 });
 
 const pressed = (what: "stop" | "goOn") => asOwner(async (ctx) => (await ctx.get(StopAll, {}))[what](ctx));
-/** Pressed, and all it stops has ended. */
-async function stopAll(): Promise<void> {
+/** Pressed, and all it stops has ended. `opening`: a job stored here, which the server's own loop sees within a minute only. */
+async function stopAll(opening?: string): Promise<void> {
 	await pressed("stop");
+	if (opening !== undefined) await asServer((ctx) => followJob(opening, t.host, ctx));
 	for (let tries = 0; tries < 400; tries++) {
 		const stop = await asServer(stopNow);
 		if (stop !== undefined && hasEnded(stop)) return;
@@ -375,16 +377,17 @@ it("comes while only Stop all work holds the coordinator, names what that stoppe
 	const at = await asServer((ctx) => sessionIn(shop, "Cut short", boss.provider, ctx));
 	await newJob(boss, shop, "Failed before", { state: "failed", why: "run-failed" });
 	await newJob(boss, shop, "Cut short", { state: "running" }, at);
+	const opening = await newJob(boss, shop, "Being opened", {});
 	await turnOn(boss);
-	await stopAll();
+	await stopAll(opening);
 	t = await t.restart(context);
 	assert.equal(await whyOf(boss), "");
 	await give(FIRST);
 	const [first] = await briefs(boss.session);
-	assert.deepEqual(
-		first!.stopped?.jobs.map(({ title, project, session }) => [title, project, session]),
-		[["Cut short", "Shop", at]],
-	);
+	assert.deepEqual(first!.stopped?.jobs.map(({ title, project, session }) => [title, project, session]).sort(), [
+		["Being opened", "Shop", null],
+		["Cut short", "Shop", at],
+	]);
 	assert.deepEqual(
 		first!.needs.map(({ title }) => title),
 		["Failed before"],
@@ -416,6 +419,7 @@ it("comes while only Stop all work holds the coordinator, names what that stoppe
 	const after = (await briefs(boss.session)).at(-1)!;
 	assert.equal(after.stopped, undefined);
 	assert.deepEqual(after.needs.map(({ title, state }) => [title, state]).sort(), [
+		["Being opened", "failed"],
 		["Cut short", "stopped"],
 		["Failed before", "failed"],
 	]);

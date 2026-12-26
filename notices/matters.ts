@@ -123,10 +123,11 @@ function ofRequest({ request, conversation, workspace, raisedAt, description }: 
 }
 
 /** Whether `person` pressed Stop on the job. One stopped in its session doesn't say by whom, and is told. */
-const isStoppedBy = (person: PersonId, { id, state }: Job, host: Server, ctx: Call): Promise<boolean> =>
+const isStoppedBy = (person: PersonId, { id, state, why }: Job, host: Server, ctx: Call): Promise<boolean> =>
 	orElse(
 		async () => {
-			if (state !== "stopped") return false;
+			// Failed as paused: it was being opened when all work was stopped.
+			if (state !== "stopped" && !(state === "failed" && why === "paused")) return false;
 			const page = await inTime(
 				host,
 				async (own) => (await own.get(JobStore, {})).jobs.one.page({ id }, 1, own),
