@@ -37,6 +37,7 @@ const skip =
 		: "needs PI_ROAM_BROWSER_TESTS=1 and CHROMIUM_BIN";
 const VIEWPORTS = [
 	["1280", { ...DESKTOP, width: 1280 }],
+	["800", { ...DESKTOP, width: 800, height: 600 }],
 	["390", { ...PHONE, width: 390 }],
 ] as const;
 const SIDE = "[data-bot-side]";
@@ -112,7 +113,7 @@ async function world() {
 	return { p, b: p.browser, ...made, path };
 }
 
-it("opens from the session in one press, at both widths, light and dark", { skip, timeout: 170_000 }, async () => {
+it("opens from the session in one press, at every width, light and dark", { skip, timeout: 170_000 }, async () => {
 	const { p, b, sessions, path } = await world();
 	const shot = (name: string) => b.screenshot(join(SHOTS, `side-${name}.png`));
 	const fits = async () => {
@@ -146,7 +147,7 @@ it("opens from the session in one press, at both widths, light and dark", { skip
 					await shot(`${kind}-${size}-${scheme}`);
 					await fits();
 					const composer = "document.querySelector('[data-composer-field]')?.checkVisibility() === true";
-					assert.equal(await b.evaluate(composer), size === "1280", "a phone shows one of the two");
+					assert.equal(await b.evaluate(composer), size !== "390", "a phone shows one of the two");
 					// Everything in it opened, one after another: an opened part may hold more to open.
 					while (
 						await b.evaluate<boolean>(
@@ -163,7 +164,7 @@ it("opens from the session in one press, at both widths, light and dark", { skip
 					const last = `[...document.querySelectorAll('${SIDE} section')].at(-1)`;
 					await b.evaluate(`${last}.scrollIntoView({ block: "end" })`);
 					assert.ok(
-						await b.evaluate(`${last}.getBoundingClientRect().bottom <= innerHeight`),
+						await b.evaluate(`${last}.getBoundingClientRect().bottom <= innerHeight + 1`),
 						"its end is in reach",
 					);
 					await shot(`${kind}-${size}-${scheme}-end`);

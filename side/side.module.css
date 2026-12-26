@@ -27,6 +27,13 @@
 	inline-size: 100%;
 }
 
+/* Beside a chat on a small window there is less room than a button's words take in one line. */
+.side button {
+	min-inline-size: 0;
+	text-align: start;
+	white-space: normal;
+}
+
 .name {
 	display: inline-block;
 	max-inline-size: 10rem;

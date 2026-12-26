@@ -8,8 +8,11 @@ import {
 	type ComponentPageOptions,
 	componentPage,
 } from "@earendil-works/pi-roam/v1/testing/component";
+import { componentOf } from "@earendil-works/pi-roam/v1/web";
+import { TitleBarItem } from "@earendil-works/pi-roam/v1/web/chrome";
 import { SessionFrame } from "@earendil-works/pi-roam/v1/web/coding";
 import { waitFor, within } from "@testing-library/dom";
+import type { ReactNode } from "react";
 import { know } from "../../about/test/about.node.ts";
 import type { EntryDraft } from "../../contract.ts";
 import {
@@ -125,6 +128,20 @@ it("folds a long memory and long jobs", async () => {
 	assert.equal(document.querySelectorAll("[data-bot-side] [data-bot-entry]").length, 5);
 	await at.user.click(memory.getByRole("button", { name: "2 more" }));
 	assert.equal(document.querySelectorAll("[data-bot-side] [data-bot-entry]").length, 7);
+});
+
+it("has one button where the session has a header, though the title bar could show it too", async () => {
+	const at = await componentPage({
+		builtIns: ["things", "transcript", "mentions", "preferences", "sessions", "providers", "coding"],
+		components: [componentOf(TitleBarItem, ({ children }: { children: ReactNode }) => children)],
+	});
+	const session = await newSession(at.team, "Otto's");
+	await newCoordinator(at.team, "Otto", [session]);
+	at.render(<SessionFrame session={session} />);
+	await at.screen.findByRole("button", { name: /^Coordinator/ });
+	await waitFor(() => assert.ok(document.querySelector("[data-open-bot-side]") !== null));
+	await at.loaded();
+	assert.equal(document.querySelectorAll("[data-open-bot-side]").length, 1);
 });
 
 it("offers nothing in a session with neither, and says so where the view was open", async () => {

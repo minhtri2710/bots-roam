@@ -26,6 +26,7 @@ import {
 import type { Step } from "../jobs/store.ts";
 import { BotsAppView, type BotsRoute, botsRoute } from "../view/app.tsx";
 import { dreamsIdle, lookOf } from "../view/data.ts";
+import { JobsPart } from "../view/jobs.tsx";
 import { lookFrom } from "../view/look.ts";
 import { RAIL_ACTIONS } from "../view/rail.tsx";
 import { JobForm, ProfileForm } from "../view/requests.tsx";
@@ -393,6 +394,27 @@ it("lists a bot's jobs with what can be done, the closed ones folded, and the pr
 	await at.user.click(jobs.getByRole("button", { name: "1 closed job" }));
 	await jobs.findByText("Job old");
 	jobs.getByText("Ask first");
+});
+
+it("offers what can be done with a job only where the server says that the reader may", async () => {
+	const at = await world();
+	const otto = await at.otto();
+	const jobs = await Promise.all(
+		["Job busy", "Job theirs"].map(async (title) => ({
+			...(await jobNow(await newJob(otto, title, { state: "running" }))),
+			canAct: title === "Job busy",
+			hidden: false,
+		})),
+	);
+	// The reader is Editor of the bot of both.
+	at.render(<JobsPart hold={{ kind: "ready", held: { data: { jobs } } }} names="coordinator" />);
+	await button(at, "Stop");
+	await at.loaded();
+	at.screen.getByText("Job theirs");
+	assert.deepEqual(
+		at.screen.getAllByRole("button").map((one: HTMLElement) => one.textContent),
+		["Stop", "Drop", "Details", "Details"],
+	);
 });
 
 it("keeps the requests in sight when the jobs can't be read, and says so", async () => {

@@ -393,8 +393,14 @@ it("wakes no oftener than the settings say; what waits comes with the next wake,
 
 it("keeps still in the quiet hours, while muted, paused or off, and tells after", async () => {
 	await says(REPO, { runs: [], reviews: [], own: [], pulls: [] });
-	const boss = await newBoss();
+	const boss = await newBoss({ on: false });
 	const project = await newProject(boss);
+	// The server's own loop goes by the real clock, whose hours are other ones: a look later than its time keeps it out.
+	await asServer(async (ctx) => {
+		const round = { at: now as EpochMs, next: null, summary: now as EpochMs };
+		await (await ctx.get(LookStore, {})).round({ coordinator: boss.coordinator, round }, ctx);
+	});
+	await setting(boss, { looks: { on: true } });
 	await looks();
 	let id = 20;
 	let times = 0;
