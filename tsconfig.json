@@ -4,6 +4,7 @@
 		"*.ts",
 		"*.tsx",
 		"about/**/*",
+		"calendar/**/*",
 		"door/**/*",
 		"dream/**/*",
 		"gate/**/*",
