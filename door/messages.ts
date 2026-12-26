@@ -19,6 +19,8 @@ const en = {
 	conversation: "Conversation",
 	conversationWith: (name: string) => `Conversation with ${name}`,
 	talkTo: "Talk to",
+	choose: "Choose a coordinator",
+	pickedGone: "The conversation you picked is no longer there. Choose whom to talk to.",
 	none: "There is no coordinator yet. Make one in the Bots app with New coordinator, then give it a session on its page. You talk to it here.",
 	openBots: "Open Bots",
 	noSession: (name: string) =>

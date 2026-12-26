@@ -61,7 +61,13 @@ export function DoorSheet({
 	}, [setShown]);
 	const action = useAction();
 	const talks = told.kind === "ready" ? told.held.data.talks : [];
-	const talk = talks.find((one) => talkKey(one) === picked) ?? talks[0];
+	/** What the sheet showed last, and for which pick: it goes to another coordinator only when the person says so. */
+	const last = useRef<{ readonly picked: string; readonly talk: Talk }>(undefined);
+	const had = last.current?.picked === picked ? last.current.talk : undefined;
+	const talk = talkFor(talks, picked, had);
+	useLayoutEffect(() => {
+		if (talk !== undefined) last.current = { picked, talk };
+	}, [picked, talk]);
 	return (
 		<div className={styles.door} data-door-sheet="">
 			<div className={styles.now}>
@@ -72,14 +78,19 @@ export function DoorSheet({
 				</Fold>
 			</div>
 			<div className={styles.main}>
-				{talks.length < 2 || talk === undefined ? null : (
+				{talks.length < (talk === undefined ? 1 : 2) ? null : (
 					<RowList>
 						<PickRow
+							// The picker saves another choice by itself when the one it shows leaves its options.
+							key={talks.map(talkKey).join()}
 							label={t("talkTo")}
 							onPick={(key: string) => void action.run((ctx) => pick(key, ctx))}
-							options={talks.map((one) => ({ value: talkKey(one), label: nameOf(one, talks) }))}
+							options={[
+								...(talk === undefined ? [{ value: "", label: t("choose") }] : []),
+								...talks.map((one) => ({ value: talkKey(one), label: nameOf(one, talks) })),
+							]}
 							presentation="dropdown"
-							value={talkKey(talk)}
+							value={talk === undefined ? "" : talkKey(talk)}
 						/>
 					</RowList>
 				)}
@@ -91,7 +102,11 @@ export function DoorSheet({
 					{told.kind !== "ready" ? (
 						<Waiting hold={told} />
 					) : talk === undefined ? (
-						<None />
+						talks.length === 0 ? (
+							<None />
+						) : (
+							<p className={view.quiet}>{t("pickedGone")}</p>
+						)
 					) : talk.session === null ? (
 						<NoSession talk={talk} />
 					) : (
@@ -101,6 +116,18 @@ export function DoorSheet({
 			</div>
 		</div>
 	);
+}
+
+/** The picked one, else the one shown for that pick, also by its coordinator alone: its sessions come and go. */
+function talkFor(talks: readonly Talk[], picked: string, had: Talk | undefined): Talk | undefined {
+	const found =
+		talks.find((one) => talkKey(one) === picked) ??
+		talks.find((one) => had !== undefined && talkKey(one) === talkKey(had)) ??
+		talks.find(({ coordinator }) => coordinator === picked || coordinator === had?.coordinator);
+	if (found !== undefined) return found;
+	if (had !== undefined) return undefined;
+	const isOnly = talks.every(({ coordinator }) => coordinator === talks[0]!.coordinator);
+	return isOnly || picked === "" ? talks[0] : undefined;
 }
 
 /** What needs the reader, what runs and what was done today; the last two of `coordinator` alone where one is given. */

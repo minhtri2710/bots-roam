@@ -2,6 +2,7 @@
 // looks. No session here has run, so a conversation is only its region.
 import assert from "node:assert/strict";
 import { it } from "node:test";
+import { BACKGROUND_CONTEXT as context, type SessionId, withTicks } from "@earendil-works/pi-roam/v1";
 import {
 	type ComponentPage,
 	type ComponentPageOptions,
@@ -11,7 +12,7 @@ import { componentOf } from "@earendil-works/pi-roam/v1/web";
 import { TitleBarItem } from "@earendil-works/pi-roam/v1/web/chrome";
 import { waitFor, within } from "@testing-library/dom";
 import type { ReactNode } from "react";
-import { CoordinatorKind, FIRST_SETTINGS, JobsForMe } from "../../contract.ts";
+import { type CoordinatorId, CoordinatorKind, FIRST_SETTINGS, JobsForMe } from "../../contract.ts";
 import { clockOfPage } from "../../test/clock.ts";
 import { unfollowed } from "../../test/unfollowed.ts";
 import { ask, newCoordinator, newJob, newProject, newSession } from "../../test/world.node.ts";
@@ -133,6 +134,81 @@ it("remembers the coordinator the person picked", async () => {
 	await gone(at);
 	await at.user.click(await button(at, "Coordinator"));
 	await at.screen.findByRole("region", { name: "Conversation with Otto" });
+});
+
+const talksTo = (at: ComponentPage, name: string) =>
+	at.screen.findByRole("region", { name: `Conversation with ${name}` });
+const picks = async (at: ComponentPage, name: string) => {
+	await at.user.click(await at.screen.findByRole("combobox", { name: /Talk to/ }));
+	await at.user.click(await at.screen.findByRole("option", { name }));
+	await talksTo(at, name);
+	await at.loaded();
+};
+/** How often the page saved a pick. */
+const saved = (at: ComponentPage) =>
+	at.calls.log.filter(({ method, args }) => method === "set" && "value" in Object(args[0]));
+const held = async (at: ComponentPage, thing: CoordinatorId) =>
+	withTicks(await at.host.get(CoordinatorKind.contract, { workspace: at.team, thing }, context), "edit")!;
+const inSheet = (at: ComponentPage, text: string | RegExp) =>
+	waitFor(() => within(at.screen.getByRole("dialog", { name: "Coordinator" })).getByText(text));
+
+it("stays with the picked coordinator when it is given a session, and when that is let go", async () => {
+	const at = await doorPage();
+	await newCoordinator(at.team, "Ann", [await newSession(at.team, "Ann's")]);
+	const otto = await newCoordinator(at.team, "Otto");
+	const session: SessionId = await newSession(at.team, "Otto's");
+	await opened(at, "Coordinator");
+	await picks(at, "Otto");
+	await inSheet(at, /Otto has no session you can open/);
+	await (await held(at, otto)).takeOn({ session }, context);
+	await waitFor(() => assert.ok(at.screen.queryByText(/has no session you can open/) === null));
+	await at.loaded();
+	await talksTo(at, "Otto");
+	await (await held(at, otto)).letGo({ session }, context);
+	await inSheet(at, /Otto has no session you can open/);
+	assert.equal(saved(at).length, 1, "only the person picks");
+});
+
+it("stays with the coordinator it shows when one is made that comes before it", async () => {
+	const at = await doorPage();
+	await newCoordinator(at.team, "Otto");
+	await opened(at, "Coordinator");
+	await talksTo(at, "Otto");
+	await newCoordinator(at.team, "Ann");
+	await at.screen.findByRole("combobox", { name: /Talk to/ });
+	await at.loaded();
+	await talksTo(at, "Otto");
+	assert.equal(saved(at).length, 0);
+});
+
+it("asks before it goes to the only coordinator left when the one it shows is gone", async () => {
+	const at = await doorPage();
+	await newCoordinator(at.team, "Otto");
+	const session = await newSession(at.team, "Ann's");
+	const ann = await newCoordinator(at.team, "Ann", [session]);
+	await opened(at, "Coordinator");
+	await talksTo(at, "Ann");
+	await at.things.remove({ workspace: at.team, thing: ann } as never);
+	await inSheet(at, /The conversation you picked is no longer there/);
+	await picks(at, "Otto");
+});
+
+it("asks whom to talk to, and takes no other coordinator, when the one picked can't be told", async () => {
+	const at = await doorPage();
+	await newCoordinator(at.team, "Ann");
+	const session = await newSession(at.team, "Otto's");
+	const otto = await newCoordinator(at.team, "Otto", [session]);
+	await opened(at, "Coordinator");
+	await picks(at, "Otto");
+	await at.user.keyboard("{Escape}");
+	await gone(at);
+	await (await held(at, otto)).letGo({ session }, context);
+	await at.loaded();
+	await at.user.click(await button(at, "Coordinator"));
+	await inSheet(at, /The conversation you picked is no longer there/);
+	assert.equal(at.screen.queryByRole("region", { name: /^Conversation with/ }), null);
+	assert.equal(saved(at).length, 1);
+	await picks(at, "Ann");
 });
 
 it("shows the looks, what is broken in them, and mutes a project", async () => {

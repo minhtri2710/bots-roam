@@ -129,7 +129,18 @@ async function world(script: string[]) {
 				),
 			);
 		};
-		return { p, b, asServer, pi, project, key, shown, closed, shot, sent, fits };
+		/** Another coordinator, with a session on the same model. */
+		const another = (name: string) =>
+			asServer(async (ctx) => {
+				const things = await ctx.get(Things, {});
+				const { thing } = await makeThing(things, CoordinatorKind, { workspace: pi, name, input: {}, by }, ctx);
+				const input = { model: { provider, model: ids.model("faux-1"), thinking: "off" } } as const;
+				const at = { workspace: pi, name: `${name}'s`, input, by };
+				const session = sessionOf((await makeWorkspace(things, SessionWorkspace, at, ctx)).workspace);
+				const held = await ctx.get(CoordinatorKind.contract, { workspace: pi, thing });
+				await withTicks(held, "edit")!.takeOn({ session }, ctx);
+			});
+		return { p, b, asServer, pi, project, key, shown, closed, shot, sent, fits, another };
 	} catch (error) {
 		await p.close(context);
 		throw error;
@@ -195,6 +206,51 @@ it("opens from two pages by button and key, and sends what the person writes", {
 		await p.close(context);
 	}
 });
+
+for (const [size, viewport] of VIEWPORTS)
+	it(
+		`keeps a draft with the coordinator it was written to, and sends it there, at ${size}`,
+		{ skip, timeout: 110_000 },
+		async () => {
+			const { p, b, shown, shot, sent, fits, another } = await world(["The cart is fine."]);
+			const talksTo = (name: string) =>
+				b.wait(`document.querySelector('${SHEET} section[aria-label="Conversation with ${name}"]') !== null`);
+			const draft = () => b.evaluate<string>(`document.querySelector(${JSON.stringify(FIELD)})?.textContent ?? ""`);
+			const picks = async (name: string) => {
+				await b.click(`${SHEET} [role="combobox"]`);
+				const option = `[...document.querySelectorAll('[role="option"]')].find((e) => e.textContent.includes("${name}"))`;
+				await b.wait(`${option} !== undefined`);
+				await b.evaluate(`${option}.setAttribute("data-test-option", "${name}")`);
+				await b.click(`[data-test-option="${name}"]`);
+				await talksTo(name);
+				await b.wait(`document.querySelector(${JSON.stringify(FIELD)}) !== null`);
+			};
+			try {
+				await b.size(viewport);
+				await p.open("/");
+				await b.click("[data-door]");
+				await shown();
+				await b.type(FIELD, "Is the cart right?");
+				// By name it comes before Goat.
+				await another("Ann");
+				await b.wait(`document.querySelector('${SHEET} [role="combobox"]') !== null`);
+				await talksTo("Goat");
+				assert.match(await draft(), /Is the cart right\?/);
+				await fits();
+				await shot(`draft-${size}`);
+				await picks("Ann");
+				assert.doesNotMatch(await draft(), /cart/);
+				await picks("Goat");
+				assert.match(await draft(), /Is the cart right\?/);
+				await b.click(`${SHEET} [data-composer-send]`);
+				await b.wait(`document.querySelector("${SHEET}").textContent.includes("The cart is fine.")`);
+				assert.equal((await sent("is the cart right?")).length, 1);
+				assert.deepEqual(b.errors, []);
+			} finally {
+				await p.close(context);
+			}
+		},
+	);
 
 const speechSkip =
 	skip ||
