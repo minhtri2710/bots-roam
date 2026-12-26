@@ -21,6 +21,7 @@ import { CoordinatorKind } from "../contract.ts";
 import { attachJobs } from "../jobs/server.ts";
 import { type JobRow, JobStore } from "../jobs/store.ts";
 import { botsPlugin } from "../plugin.ts";
+import { RailArrangement } from "../rail/contract.ts";
 import { peopleOnly } from "../src/people.ts";
 import { attachHeld, givenAt, type Server } from "../src/roles.ts";
 import { EVERY } from "../src/store.ts";
@@ -77,7 +78,9 @@ const attachTalks = (host: () => Server, caller: Caller) =>
 
 export function serveDoor(host: FacetHost<PiRoamPrincipal>): void {
 	serveSelections(host, [Coordinators]);
-	contribute(host, botsPlugin.id("door-preference"), (self) => self.contribute(Preferences, [Picked]));
+	contribute(host, botsPlugin.id("door-preference"), (self) =>
+		self.contribute(Preferences, [Picked, RailArrangement]),
+	);
 	host.serve(
 		Talks,
 		(_params, principal, _admitted, own) => {

@@ -22,6 +22,7 @@ import { messages as looksMessages } from "./looks/messages.ts";
 import { NoticesHold } from "./notices/hold.tsx";
 import { messages as noticesMessages } from "./notices/messages.ts";
 import { botsPlugin } from "./plugin.ts";
+import { MoveDown, MoveUp } from "./rail/arranging.tsx";
 import { messages as railMessages } from "./rail/messages.ts";
 import { BotsRail } from "./rail/rail.tsx";
 import { messages as sideMessages } from "./side/messages.ts";
@@ -63,6 +64,9 @@ export default defineFacet((_host, self) => {
 		{ slot: "body", part: botsPlugin.id("rail"), order: 20, component: BotsRail },
 	]);
 	self.contribute(CodingRailActions, RAIL_ACTIONS);
+	// A row listens for them itself: they mean the bot that has the focus.
+	command(self, MoveUp);
+	command(self, MoveDown);
 	requestForm(self, JobRequest, JobForm, { icon: SmartToyIcon, description: JobDescription });
 	requestForm(self, ProfileRequest, ProfileForm, { icon: SmartToyIcon, description: ProfileDescription });
 	requestForm(self, PersonRequest, AskForm, { icon: SmartToyIcon, description: AskDescription });

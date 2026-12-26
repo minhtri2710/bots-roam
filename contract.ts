@@ -55,7 +55,19 @@ export const BotSessions = botsPlugin.selection("sessions", {
 const Rev = int({ min: 0 });
 const Color = str({ pattern: "^#[0-9a-fA-F]{6}$" });
 
-export const SHAPES = ["round", "blob", "squircle", "capsule", "triangle", "hexagon", "cloud", "droplet"] as const;
+/** Those a bot's stored look may name: an older Bots reads no other, so `DRAWN` are stored beside it. */
+export const FIRST_SHAPES = [
+	"round",
+	"blob",
+	"squircle",
+	"capsule",
+	"triangle",
+	"hexagon",
+	"cloud",
+	"droplet",
+] as const;
+export const DRAWN = ["star", "flower", "heart", "leaf"] as const;
+export const SHAPES = [...FIRST_SHAPES, ...DRAWN] as const;
 export const EXPRESSIONS = [
 	"curious",
 	"happy",
@@ -75,29 +87,35 @@ export const EXPRESSIONS = [
 	"unimpressed",
 ] as const;
 export const MOTIONS = ["calm", "playful", "still"] as const;
-export const Look = obj({
-	color: Color,
-	shape: oneOf(...SHAPES),
-	expression: oneOf(...EXPRESSIONS),
-	motion: oneOf(...MOTIONS),
-});
+const lookWith = <const S extends readonly [string, ...string[]]>(shapes: S) =>
+	obj({
+		color: Color,
+		shape: oneOf(...shapes),
+		expression: oneOf(...EXPRESSIONS),
+		motion: oneOf(...MOTIONS),
+	});
+export const Look = lookWith(SHAPES);
 export type Look = Static<typeof Look>;
+const LookV1 = lookWith(FIRST_SHAPES);
 
 export const NAME_MAX = 120;
 export const SOUL_MAX = 8_000;
 const Name = str({ min: 1, max: NAME_MAX });
-export const PROFILE = { role: str({ max: NAME_MAX }), soul: str({ max: SOUL_MAX }), look: Look };
+const PROFILE_V1 = { role: str({ max: NAME_MAX }), soul: str({ max: SOUL_MAX }), look: LookV1 };
+export const PROFILE = { ...PROFILE_V1, look: Look };
 /** Who a bot is, besides its name, which is its thing's own (`ref.name`). `edited`: a person changed it since it was made. */
 export const Profile = obj({ rev: Rev, edited: bool(), ...PROFILE });
 export type Profile = Static<typeof Profile>;
-export const ProfileEdit = obj({
+/** As it is stored. */
+export const ProfileV1 = obj({ rev: Rev, edited: bool(), ...PROFILE_V1 });
+const EDIT_PROFILE = {
 	/** The profile's `rev` as the editor read it: refused when it changed since. */
 	rev: Rev,
 	name: opt(Name),
 	role: opt(PROFILE.role),
 	soul: opt(PROFILE.soul),
-	look: opt(Look),
-});
+};
+export const ProfileEdit = obj({ ...EDIT_PROFILE, look: opt(Look) });
 
 /** Who wrote something: a person, a session's agent, or this plugin (Dream Mode). */
 export const By = union([
@@ -217,9 +235,9 @@ export const Dreams = obj({
 });
 export type Dreams = Static<typeof Dreams>;
 
-const SHARED_STATE = { profile: Profile, paused: bool(), memory: Memory, dreams: Dreams };
+const SHARED_STATE = { profile: ProfileV1, paused: bool(), memory: Memory, dreams: Dreams };
 const SHARED_METHODS = {
-	editProfile: method(ProfileEdit, Profile),
+	editProfile: method(obj({ ...EDIT_PROFILE, look: opt(LookV1) }), ProfileV1),
 	pause: method(obj({ paused: bool() })),
 	changeMemory: method(MemoryEdit, MemoryAnswer),
 	/** The changes kept, the newest first: `CHANGES_KEPT` at most, fewer when they are large. */
@@ -230,6 +248,7 @@ const SHARED_METHODS = {
 	dreamNow: method(),
 };
 const SHARED_READS = ["profile", "paused", "memory", "memoryChanges", "dreams"] as const;
+const INPUT_V1 = obj({ role: opt(PROFILE.role), soul: opt(PROFILE.soul), look: opt(LookV1) });
 const INPUT = obj({ role: opt(PROFILE.role), soul: opt(PROFILE.soul), look: opt(Look) });
 
 /** One per project, made by the plugin for each project it sees; one a person deletes stays away until they make one. */
@@ -258,7 +277,7 @@ const BotKindV1 = botsPlugin.thing("bot", {
 			atLeast: editor,
 		},
 	},
-	input: INPUT,
+	input: INPUT_V1,
 });
 export type BotId = IdOf<typeof BotKindV1>;
 export const BotId = str<BotId>();
@@ -321,7 +340,7 @@ const CoordinatorKindV1 = botsPlugin.thing("coordinator", {
 			atLeast: editor,
 		},
 	},
-	input: INPUT,
+	input: INPUT_V1,
 });
 export type CoordinatorId = IdOf<typeof CoordinatorKindV1>;
 export const CoordinatorId = str<CoordinatorId>();
@@ -523,7 +542,7 @@ const FOLLOW = {
 } as const;
 const EDIT = ["read", "editProfile", "pause", "changeMemory", "undoMemory", "dreamNow"] as const;
 
-export const BotKind = BotKindV1.evolve(
+const BotKindV2 = BotKindV1.evolve(
 	(e) =>
 		e
 			.addMembers({
@@ -552,6 +571,11 @@ export const BotKind = BotKindV1.evolve(
 			})
 			.changeTick("edit", { gives: [...EDIT, "setRole", "removeRole", "setJobs", "stopJob", "closeJob"] }),
 	FOLLOW.data,
+);
+
+export const BotKind = BotKindV2.evolve(
+	(e) => e.state("profile", Profile).method("editProfile", ProfileEdit, Profile),
+	{ input: INPUT },
 );
 
 /** Every project's bot below a place, for the rail. */
@@ -630,7 +654,7 @@ const CoordinatorKindV3 = CoordinatorKindV2.evolve((e) =>
 		.changeTick("edit", { gives: [...EDIT, "takeOn", "letGo", "mute"] }),
 );
 
-export const CoordinatorKind = CoordinatorKindV3.evolve((e) =>
+const CoordinatorKindV4 = CoordinatorKindV3.evolve((e) =>
 	e
 		.addMembers({
 			methods: {
@@ -662,6 +686,11 @@ export const CoordinatorKind = CoordinatorKindV3.evolve((e) =>
 				...["askPerson", "lookAt", "aboutPerson", "rememberPerson", "pauseBot", "checkRemoval", "removeProject"],
 			] as const,
 		}),
+);
+
+export const CoordinatorKind = CoordinatorKindV4.evolve(
+	(e) => e.state("profile", Profile).method("editProfile", ProfileEdit, Profile),
+	{ input: INPUT },
 );
 
 /** The jobs of all projects that wait for the reader: waiting, failed, stopped or reported, where they are Editor. */
