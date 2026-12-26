@@ -269,7 +269,13 @@ only the sheet has it.
 **Answers** that finish while the coordinator is open are read aloud, their first sentences only and without code. Stop
 ends it. A browser that doesn't play sound by itself shows "Play the answer" instead.
 
-The recording goes to the Mac Pi runs on, is turned into text there by macOS and is then deleted. One exception: if
+**Hex**, if you use that dictation program on the Mac Pi runs on, can turn the speech into text instead: in the settings,
+"Speech to text by". It is one choice for the whole Pi, macOS at first, and only an Admin of this Pi changes it. Bots runs
+Hex's own command from `/Applications/Hex.app` with the model chosen in Hex, and changes nothing in Hex. When Hex is missing,
+fails or takes more than 20 seconds, macOS does it and the page says so, or says that neither could and what macOS needs.
+The settings say whether Hex is missing or is there but doesn't start.
+
+The recording goes to the Mac Pi runs on, is turned into text there by macOS or Hex and is then deleted. One exception: if
 Pi's server is killed at that moment, the recording can stay on that Mac until this plugin next starts, which deletes it.
 The same holds for the part of an answer that is read aloud and its sound: macOS reads the text from a file only your user
 can open.
@@ -385,6 +391,8 @@ Only a session's main agent can send. The receiver may answer each message once;
 - A recording is at most 60 seconds, then it stops by itself and is written down. Two recordings and two answers are worked
   on at once, for all people together.
 - A spoken answer is at most 400 characters.
+- Hex has to know the language with the model chosen in it; otherwise macOS does it each time. When macOS has no speech model
+  for the language, the page offers its Download only while Hex isn't chosen, isn't there or doesn't start.
 - An answer that finishes while you record isn't read aloud.
 - Anyone who can read the session can hear its answers and use the microphone there.
 

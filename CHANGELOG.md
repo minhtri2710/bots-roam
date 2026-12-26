@@ -22,6 +22,8 @@
   own, and move them with the mouse, with Alt+Up and Alt+Down, or in the "..." menu of each row, on a phone too. A bot that needs
   you or has a job at work stays to see in a folded section.
 - Four more shapes for a bot's face: star, flower, heart and leaf. An older Bots shows them as the round one.
+- Hex, a dictation program for the Mac, can turn what you say into text instead of macOS: one choice for the whole Pi, off
+  until an Admin of this Pi picks it. When Hex can't, macOS does it and the page says so, or says that neither could.
 
 ## [0.6.0]
 

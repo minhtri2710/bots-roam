@@ -68,7 +68,7 @@ function SessionVoice({ session, onText }: VoiceProps) {
 			{listen === "off" ? null : listen !== "ready" ? (
 				<NoMicrophone held={held} onChange={look} session={session} state={state} />
 			) : hasMicrophone() ? (
-				<Talk held={held} onTalking={setTalking} onText={onText} session={session} />
+				<Talk held={held} hex={state.hex} onTalking={setTalking} onText={onText} session={session} />
 			) : (
 				<p>{t("insecure")}</p>
 			)}
@@ -117,12 +117,14 @@ function Talk({
 	session,
 	onText,
 	onTalking,
-}: Part & Pick<VoiceProps, "onText"> & { readonly onTalking: (talking: boolean) => void }) {
+	hex,
+}: Part & Pick<VoiceProps, "onText"> & { readonly onTalking: (talking: boolean) => void; readonly hex: boolean }) {
 	const { t } = useMessages(messages);
 	const action = useAction(held);
 	const [phase, setPhase] = useState<Phase>("idle");
 	const [seconds, setSeconds] = useState(0);
 	const [note, setNote] = useState<Note>();
+	const [hexFailed, setHexFailed] = useState(false);
 	const recording = useRef<Recording>(undefined);
 	/** The request for the microphone that still counts: a stream that comes for any other is stopped at once. */
 	const request = useRef<symbol>(undefined);
@@ -135,6 +137,7 @@ function Talk({
 
 	const begin = async () => {
 		setNote(undefined);
+		setHexFailed(false);
 		setSeconds(0);
 		go("starting");
 		const mine = Symbol();
@@ -175,6 +178,7 @@ function Talk({
 			if (result.kind === "done") {
 				if (result.value.text !== "") onText(result.value.text);
 				setNote(result.value.text === "" ? "nothingHeard" : "written");
+				setHexFailed(result.value.hexFailed);
 			}
 		} catch {
 			setNote("notWritten");
@@ -270,7 +274,8 @@ function Talk({
 				</output>
 			</div>
 			{action.error === undefined || phase !== "idle" ? null : <ErrorLine text={action.error} />}
-			<p className={styles.quiet}>{t("privacy")}</p>
+			{hexFailed && note !== undefined ? <output className={styles.quiet}>{t("hexFailed")}</output> : null}
+			<p className={styles.quiet}>{t(hex ? "privacyHex" : "privacy")}</p>
 		</>
 	);
 }

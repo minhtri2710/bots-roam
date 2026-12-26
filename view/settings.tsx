@@ -25,6 +25,7 @@ import {
 	SettingsKind,
 } from "../contract.ts";
 import { NoticeSettings } from "../notices/section.tsx";
+import { HearingRow } from "../voice/hearing.tsx";
 import { messages } from "./messages.ts";
 
 export const SETTINGS_READ = ["settings"] as const;
@@ -134,6 +135,7 @@ export function Settings({ held, readOnly, workspace }: Props) {
 						onPick: (language: SettingsData["voice"]["language"]) => save({ voice: { language } }),
 					})}
 				/>
+				<HearingRow />
 			</RowList>
 			<RowHeading>{t("dreamMode")}</RowHeading>
 			<RowList>

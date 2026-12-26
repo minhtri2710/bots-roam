@@ -248,6 +248,19 @@ const ask = (boss: Boss, matter: string, what = "Look at it?", choices?: string[
 		return work.askPerson({ matter, what, why: "It blocks the release.", ...(choices && { choices }) }, ctx);
 	});
 
+/**
+ * Turns on the looks of a boss made with them off, for this test alone. The server's own loop goes by the real time and
+ * would take what the test holds: a look stored at `now` keeps it waiting, and the restart ends one that began before.
+ */
+async function onlyOurLooks(boss: Boss): Promise<void> {
+	await asServer(async (ctx) => {
+		const round = { at: now as EpochMs, next: null, summary: 0 as EpochMs };
+		await (await ctx.get(LookStore, {})).round({ coordinator: boss.coordinator, round }, ctx);
+	});
+	t = await t.restart(context);
+	await setting(boss, { looks: { on: true } });
+}
+
 /** One look of every coordinator, `later` than the one before. */
 async function looks(later = ROUND_MS): Promise<number> {
 	now += later;
@@ -519,10 +532,12 @@ it("neither looks at a Private project nor tells of one, also when it became Pri
 it("tells once when the server stopped between sending and storing, or before sending", async () => {
 	await says(REPO, { runs: [], reviews: [], own: [], pulls: [] });
 	const boss = await newBoss({
+		on: false,
 		quietFrom: new Date(now + ROUND_MS).getHours(),
 		quietTo: new Date(now + ROUND_MS).getHours(),
 	});
 	const project = await newProject(boss);
+	await onlyOurLooks(boss);
 	await looks();
 	const stopped = async (id: number, sent: boolean) => {
 		// Quiet at the look alone, so that only this test takes what it holds.
@@ -796,8 +811,9 @@ it("asks again whether a wake a stopped server left may be told", async () => {
 	const other = "acme/left";
 	await says(REPO, { runs: [], reviews: [], own: [], pulls: [] });
 	await says(other, {});
-	const boss = await newBoss();
+	const boss = await newBoss({ on: false });
 	const [project, loud] = [await newProject(boss), await newProject(boss, `git@github.com:${other}.git`)];
+	await onlyOurLooks(boss);
 	await looks();
 	const left = async (repo: string, id: number) => {
 		const hour = new Date(now + ROUND_MS).getHours();

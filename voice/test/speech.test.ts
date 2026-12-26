@@ -6,10 +6,11 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, it } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
+import { HEX, HEX_MS } from "../hex.ts";
 import { LISTEN_SWIFT } from "../listen.ts";
 import { AT_ONCE, FOUND_KEEP_MS, type Machine, type RunOptions, runHere, Speech } from "../speech.ts";
 import { SPOKEN_MAX, spoken } from "../text.ts";
-import { isWav, RATE, RECORDING_BYTES, RECORDING_SECONDS, wavOf } from "../wav.ts";
+import { isWav, plainWav, RATE, RECORDING_BYTES, RECORDING_SECONDS, wavOf } from "../wav.ts";
 
 type Ran = { file: string; args: readonly string[]; options: RunOptions };
 const VOICES = "Linh                vi_VN    # Xin chào!\nSamantha            en_US    # Hello!\n";
@@ -46,6 +47,7 @@ const machine = (over: Partial<Machine> = {}): Machine => ({
 			await writeFile(args[args.indexOf("-o") + 1]!, "sound");
 			return "";
 		}
+		if (file === HEX) return helper.hex!(args, options);
 		assert.equal(dirname(file), folder);
 		if (!existsSync(file)) throw new Error(`spawn ${file} ENOENT`);
 		return helper[args[0]!]!(args.slice(1), options);
@@ -111,6 +113,141 @@ it("removes the recording also when the transcriber fails or its caller goes awa
 	};
 	assert.equal(await key(speech().transcribe("vi", SOUND, away.signal)), "notWritten");
 	assert.equal(existsSync(seen), false);
+});
+
+const reply = (text: string) => JSON.stringify({ version: 6, status: "transcript", text });
+const failed = (code: number | null, stdout = "") => Object.assign(new Error("Command failed"), { code, stdout });
+
+it("has Hex transcribe plain samples in the setting's language, from a file gone afterwards", async () => {
+	let seen = "";
+	helper.hex = async (args, { timeoutMs }) => {
+		seen = args.at(-1)!;
+		assert.deepEqual(args.slice(0, -1), ["transcribe", "--json", "--language", "vi"]);
+		assert.equal(timeoutMs, HEX_MS);
+		assert.deepEqual(new Uint8Array(await readFile(seen)), plainWav(SOUND));
+		assert.equal((await stat(seen)).mode & 0o077, 0);
+		assert.equal((await stat(dirname(seen))).mode & 0o077, 0);
+		return reply(" Mở pull request. \n");
+	};
+	assert.equal(await speech().transcribeByHex("vi", SOUND), "Mở pull request.");
+	assert.equal(existsSync(seen), false);
+	assert.deepEqual(
+		ran.map(({ file }) => file),
+		[HEX],
+		"nothing else is started",
+	);
+	helper.hex = async () => {
+		throw failed(4, JSON.stringify({ version: 6, status: "error", code: "no-speech", message: "no speech" }));
+	};
+	assert.equal(await speech().transcribeByHex("vi", SOUND), "", "silence is an answer, not a failure");
+});
+
+it("answers undefined when Hex is missing, slow, fails or says something else, and removes the recording", async () => {
+	const answers: (() => string)[] = [
+		() => {
+			throw failed("ENOENT" as never);
+		},
+		() => {
+			throw failed(null);
+		},
+		() => {
+			throw failed(1, JSON.stringify({ version: 6, status: "error", code: "failed", message: "no-speech" }));
+		},
+		() => "Mở pull request.",
+		() => "null",
+		() => JSON.stringify({ version: 7, status: "started" }),
+		() => JSON.stringify({ version: 7, status: "transcript", text: 5 }),
+	];
+	for (const answer of answers) {
+		let seen = "";
+		helper.hex = async (args) => {
+			seen = args.at(-1)!;
+			return answer();
+		};
+		assert.equal(await speech().transcribeByHex("vi", SOUND), undefined, String(answer));
+		assert.notEqual(seen, "");
+		assert.equal(existsSync(seen), false);
+	}
+	ran = [];
+	assert.equal(await speech({ platform: "linux" }).transcribeByHex("vi", SOUND), undefined);
+	assert.deepEqual(ran, []);
+});
+
+it("gives Hex no other bytes, no more recordings at once, and up when the caller went away", async () => {
+	helper.hex = async () => assert.fail("started");
+	assert.equal(await key(speech().transcribeByHex("vi", new TextEncoder().encode("RIFF, no sound"))), "badRecording");
+	const going = Promise.withResolvers<string>();
+	helper.hex = () => going.promise;
+	const mac = speech();
+	const under = Array.from({ length: AT_ONCE }, () => mac.transcribeByHex("vi", SOUND));
+	assert.equal(await key(mac.transcribeByHex("vi", SOUND)), "busy");
+	assert.equal(await key(mac.transcribe("vi", SOUND)), "busy");
+	going.resolve(reply("a"));
+	assert.deepEqual(await Promise.all(under), ["a", "a"]);
+	const away = new AbortController();
+	helper.hex = async () => {
+		away.abort();
+		throw failed(null);
+	};
+	assert.equal(await key(mac.transcribeByHex("vi", SOUND, away.signal)), "notWritten", "no second try for nobody");
+});
+
+it("looks whether Hex is there without giving it anything", async () => {
+	helper.hex = async (args) => {
+		assert.deepEqual(args, ["--version"]);
+		return "hex 3.9.1\n";
+	};
+	const mac = speech();
+	assert.deepEqual(await Promise.all([mac.hexHere(), mac.hexHere()]), ["ready", "ready"]);
+	assert.equal(ran.length, 1, "once for all who ask");
+	for (const [code, here] of [
+		["ENOENT", "missing"],
+		["EACCES", "broken"],
+		[1, "broken"],
+		[null, "broken"],
+	] as const) {
+		helper.hex = async () => {
+			throw failed(code as never);
+		};
+		assert.equal(await speech().hexHere(), here, String(code));
+	}
+	assert.equal(await speech({ platform: "linux" }).hexHere(), "missing");
+});
+
+it("kills a real program that takes too long, and reads what a failing one printed", async () => {
+	const script = (name: string, body: string) => {
+		const file = join(dirname(folder), name);
+		return writeFile(file, `#!/bin/sh\n${body}\n`, { mode: 0o700 }).then(() => file);
+	};
+	const pid = join(dirname(folder), "pid");
+	const slow = await script("slow", `echo $$ > '${pid}'; exec sleep 60`);
+	const quiet = await script("quiet", `echo '{"status":"error","code":"no-speech"}'; exit 4`);
+	const as = (file: string, timeoutMs: number) =>
+		speech({ run: (_hex, args, { signal }) => runHere(file, args, { timeoutMs, signal }) });
+	assert.equal(await as(slow, 1_000).transcribeByHex("vi", SOUND), undefined);
+	const id = Number(await readFile(pid, "utf8"));
+	assert.throws(() => process.kill(id, 0), /ESRCH/);
+	assert.equal(await as(quiet, 20_000).transcribeByHex("vi", SOUND), "");
+	assert.equal(await as(join(dirname(folder), "none"), 20_000).transcribeByHex("vi", SOUND), undefined);
+});
+
+it("turns the page's sound into plain samples that differ by no more than mu-law's own step", () => {
+	const wave = Float32Array.from({ length: RATE }, (_none, at) => Math.sin(at / 9) * (at / RATE));
+	const plain = plainWav(wavOf(wave));
+	const view = new DataView(plain.buffer);
+	assert.deepEqual(
+		[4, 16, 24, 28, 40].map((at) => view.getUint32(at, true)),
+		[plain.length - 8, 16, RATE, RATE * 2, RATE * 2],
+	);
+	assert.deepEqual(
+		[20, 22, 32, 34].map((at) => view.getUint16(at, true)),
+		[1, 1, 2, 16],
+	);
+	wave.forEach((sample, at) => {
+		const off = Math.abs(view.getInt16(44 + at * 2, true) - sample * 0x7fff);
+		assert.ok(off <= Math.abs(sample) * 0x7fff * 0.04 + 8, `${at}: ${off}`);
+	});
+	assert.deepEqual([...plainWav(wavOf(new Float32Array(3))).subarray(44)], [0, 0, 0, 0, 0, 0]);
 });
 
 it("removes what a server that was cut off left, and keeps the helper", async () => {

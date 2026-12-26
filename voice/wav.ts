@@ -43,6 +43,29 @@ export function wavOf(samples: Float32Array): Uint8Array<ArrayBuffer> {
 	return bytes;
 }
 
+/** What `wavOf` made, as plain 16-bit samples: Hex reads no mu-law. */
+export function plainWav(recording: Uint8Array): Uint8Array<ArrayBuffer> {
+	const codes = recording.subarray(HEAD);
+	const bytes = new Uint8Array(HEAD + codes.length * 2);
+	bytes.set(recording.subarray(0, HEAD));
+	const view = new DataView(bytes.buffer);
+	for (const [at, value] of [
+		[20, 1],
+		[32, 2],
+		[34, 16],
+	] as const)
+		view.setUint16(at, value, true);
+	view.setUint32(4, bytes.length - 8, true);
+	view.setUint32(28, RATE * 2, true);
+	view.setUint32(40, codes.length * 2, true);
+	codes.forEach((code, at) => {
+		const kept = ~code & 0xff;
+		const size = ((((kept & 0x0f) << 3) + 132) << ((kept >> 4) & 7)) - 132;
+		view.setInt16(HEAD + at * 2, kept & 0x80 ? -size : size, true);
+	});
+	return bytes;
+}
+
 /** Whether these bytes are exactly what `wavOf` makes: nothing else reaches macOS's audio code. */
 export function isWav(bytes: Uint8Array): boolean {
 	if (bytes.length < HEAD || bytes.length > RECORDING_BYTES) return false;
