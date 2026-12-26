@@ -2,7 +2,7 @@
 // looks. No session here has run, so a conversation is only its region.
 import assert from "node:assert/strict";
 import { it } from "node:test";
-import { BACKGROUND_CONTEXT as context, type SessionId, withTicks } from "@earendil-works/pi-roam/v1";
+import { BACKGROUND_CONTEXT as context, RequestInbox, type SessionId, withTicks } from "@earendil-works/pi-roam/v1";
 import {
 	type ComponentPage,
 	type ComponentPageOptions,
@@ -245,6 +245,26 @@ it("keeps the rest for a person who may not follow the coordinator, and when the
 	needs.getByText("The jobs can't be read.");
 	await at.screen.findByText("Run A");
 	await at.screen.findByRole("region", { name: "Conversation with Otto" });
+});
+
+it("says that the Inbox couldn't be read, never that nothing waits, until it is read again", async () => {
+	const at = await doorPage();
+	at.calls.refuse(RequestInbox, "actionablePage", new Error("no Inbox"));
+	const shop = await newProject(at.team, "Shop");
+	await opened(at, "Coordinator: what waits for you couldn't be read");
+	const needs = await part(at, "Needs you");
+	needs.getByText(/^The Inbox couldn't be read/);
+	assert.equal(needs.queryByText("Nothing waits for you."), null);
+	await ask(await newSession(shop.project, "Fix the cart"), "Which cart?");
+	await needs.findByText("Which cart?");
+	assert.equal(needs.queryByText(/^The Inbox couldn't be read/), null);
+});
+
+it("says so too when the Inbox itself is refused", async () => {
+	const at = await doorPage();
+	at.calls.refuseHolds(RequestInbox, "No Inbox here.");
+	await opened(at, "Coordinator: what waits for you couldn't be read");
+	(await part(at, "Needs you")).getByText(/^The Inbox couldn't be read/);
 });
 
 it("keeps what needs the reader and the conversation when today's jobs can't be read", async () => {

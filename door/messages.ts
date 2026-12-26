@@ -9,6 +9,7 @@ const en = {
 	coordinator: "Coordinator",
 	open: "Open the coordinator",
 	buttonNeeds: (count: string) => `Coordinator: ${count} waiting for you`,
+	buttonUnread: "Coordinator: what waits for you couldn't be read",
 	nothingNeeds: "Nothing waits for you.",
 	running: "Running",
 	nothingRuns: "No job is running.",

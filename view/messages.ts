@@ -197,6 +197,7 @@ const en = {
 	dreamFailed: (why: string) => `Failed: ${why}`,
 
 	needsYou: "Needs you",
+	inboxUnread: "The Inbox couldn't be read, so more may wait for you there. Reload the page to try again.",
 	requestIn: (place: string) => `A question in ${place}`,
 	moreRequests: (n: number) => `${n} more in the Inbox`,
 	jobs: "Jobs",
