@@ -20,10 +20,10 @@ import {
 } from "@earendil-works/pi-roam/v1/web";
 import { usePluginInfo } from "@earendil-works/pi-roam/v1/web/kit";
 import { TimeAgo } from "@earendil-works/pi-roam/v1/web/sessions";
-import { type ReactNode, useEffect, useMemo, useState } from "react";
+import { Fragment, type ReactNode, useEffect, useMemo, useState } from "react";
 import { type AlikeAnswer, type CallRequest, Lookalikes } from "../gate/contract.ts";
-import { type GateWords, messages } from "../gate/messages.ts";
-import { shownName } from "../gate/names.ts";
+import { messages } from "../gate/messages.ts";
+import { newName, shownName } from "../gate/names.ts";
 import { type Said, saidOf, type Target } from "../gate/says.ts";
 import { shownOf } from "../gate/shown.ts";
 import styles from "./view.module.css";
@@ -82,7 +82,10 @@ const pathOf = (places: readonly string[]) => (places.length > 1 ? places.slice(
 
 type Alike = { kind: "loading" | "failed" } | ({ kind: "ready" } & Static<typeof AlikeAnswer>);
 
-/** What else has a name like the one found; asked again when the name or the place changes. */
+/** How often it is looked again for a similar name while the card is open. */
+const AGAIN_MS = 3_000;
+
+/** What else has a name like the one found; asked again when the name or the place changes, and every few seconds. */
 function useAlike(found: Found | undefined): Alike | undefined {
 	const [workspace, thing, name, path] =
 		found?.kind === "ready" ? [found.workspace, found.thing, found.name, found.path] : [];
@@ -95,11 +98,18 @@ function useAlike(found: Found | undefined): Alike | undefined {
 		if (held === undefined || workspace === undefined) return;
 		let current = true;
 		setAlike({ kind: "loading" });
-		overlap((ctx) => held.plain.of({ workspace, ...(thing === undefined ? {} : { thing }) }, ctx)).then((result) => {
-			if (current) setAlike(result.kind === "done" ? { kind: "ready", ...result.value } : { kind: "failed" });
-		});
+		let again: ReturnType<typeof setTimeout> | undefined;
+		const look = async () => {
+			const asked = { workspace, ...(thing === undefined ? {} : { thing }) };
+			const result = await overlap((ctx) => held.plain.of(asked, ctx));
+			if (!current) return;
+			setAlike(result.kind === "done" ? { kind: "ready", ...result.value } : { kind: "failed" });
+			again = setTimeout(look, AGAIN_MS);
+		};
+		void look();
 		return () => {
 			current = false;
+			clearTimeout(again);
 		};
 	}, [held, overlap, workspace, thing, name, path]);
 	if (workspace === undefined) return undefined;
@@ -155,17 +165,36 @@ function Doubts({ found, alike }: { readonly found: Found; readonly alike: Alike
 	);
 }
 
-function sentenceOf(said: Exclude<Said, { plugins: string[] }>, t: GateWords): string {
-	switch (said.act) {
-		case "rename":
-		case "makeSession":
-		case "makeProject":
-			return t(said.act, slot(0), shownName(said.name) || t("noName"));
-		case "move":
-			return t("move", slot(0), slot(1));
-		default:
-			return t(said.act, slot(0));
-	}
+/** The name a call will give, on lines of its own: nothing in it can pass for a word of the card. */
+function NewName({ name }: { readonly name: string }) {
+	const { t } = useMessages(messages);
+	const parts = newName(name);
+	return (
+		<div>
+			<span className={styles.label}>{t("newName")}</span>
+			<p className={styles.newName} data-new-name="" dir="auto">
+				{parts.map(({ text, isHidden }, i) =>
+					// biome-ignore lint/suspicious/noArrayIndexKey: the parts of one text, in its order
+					isHidden ? <code key={i}>{text}</code> : <Fragment key={i}>{text}</Fragment>,
+				)}
+			</p>
+			{parts.some(({ isHidden }) => isHidden) ? <p className={styles.stale}>{t("hiddenSigns")}</p> : null}
+		</div>
+	);
+}
+
+/** What a call sets besides what its sentence says. */
+function Sets({ said }: { readonly said: Said }) {
+	const { t } = useMessages(messages);
+	return (
+		<>
+			{"name" in said && said.name !== undefined ? <NewName name={said.name} /> : null}
+			{"shared" in said && said.shared !== undefined ? <p>{t(said.shared ? "shared" : "private")}</p> : null}
+			{"also" in said && said.also.length > 0 ? (
+				<p>{t("also", said.also.map((setting) => t(setting)).join(", "))}</p>
+			) : null}
+		</>
+	);
 }
 
 /**
@@ -207,6 +236,7 @@ export function useSays(
 							text={t(said.act, slot(0))}
 						/>
 					</p>
+					{said.isAlone ? <p>{t("leftAlone")}</p> : null}
 					{rows.map(({ id, title }) =>
 						title === undefined ? (
 							<p className={styles.stale} key={id}>
@@ -228,9 +258,10 @@ export function useSays(
 				<p>
 					<Sentence
 						slots={all.map((one) => (one === undefined ? null : <Named found={one} key={one.id} />))}
-						text={sentenceOf(said, t)}
+						text={said.act === "move" ? t("move", slot(0), slot(1)) : t(said.act, slot(0))}
 					/>
 				</p>
+				<Sets said={said} />
 				{found === undefined ? null : <Doubts alike={alike} found={found} />}
 				{to === undefined ? null : <Doubts alike={alikeTo} found={to} />}
 			</div>

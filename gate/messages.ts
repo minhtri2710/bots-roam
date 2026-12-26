@@ -1,5 +1,5 @@
 // The words of the card for a held call, in both languages people here read: it is what they say yes to.
-import type { CatalogShape, Translator } from "@earendil-works/pi-roam/v1";
+import type { CatalogShape } from "@earendil-works/pi-roam/v1";
 import { botsPlugin } from "../plugin.ts";
 
 const en = {
@@ -7,17 +7,28 @@ const en = {
 	steer: (target: string) => `Sends a message into the running work of ${target}.`,
 	stop: (target: string) => `Stops the work of ${target}.`,
 	remove: (target: string) => `Deletes ${target} for good, with everything in it.`,
-	archive: (target: string) => `Archives ${target}. You can restore it.`,
+	archive: (target: string) => `Archives ${target} with everything in it. You can restore it.`,
 	restore: (target: string) => `Restores ${target} from the archive.`,
 	configure: (target: string) => `Changes the settings of ${target}.`,
-	takeAway: (target: string) => `Takes the project ${target} out of Pi. Its folder stays.`,
-	rename: (target: string, name: string) => `Renames ${target} to “${name}”.`,
-	makeSession: (target: string, name: string) => `Makes a new session “${name}” in ${target}.`,
-	makeProject: (target: string, name: string) => `Makes a new project “${name}” in ${target}.`,
-	move: (target: string, to: string) => `Moves ${target} into ${to}.`,
+	takeAway: (target: string) =>
+		`Takes the project ${target} out of Pi: archives it with its sessions and the projects inside it. You can restore it. Its folder stays.`,
+	rename: (target: string) => `Renames ${target}.`,
+	makeSession: (target: string) => `Makes a new session in ${target}.`,
+	makeProject: (target: string) => `Makes a new project in ${target}.`,
+	move: (target: string, to: string) => `Moves ${target} into ${to}. Who can see it follows the new place.`,
 	turnOn: (plugins: string) => `Turns on for all of Pi: ${plugins}.`,
 	turnOff: (plugins: string) => `Turns off for all of Pi: ${plugins}.`,
-	noName: "a name that shows nothing",
+	leftAlone: "Other plugins that need them, or that they need, are left as they are.",
+	newName: "New name",
+	hiddenSigns:
+		"This name has signs that don't show, or not plainly. They are written by their number, such as U+200B.",
+	shared: "After this, everyone who can see the place it is in can see it too.",
+	private: "After this, only people with a role in it and the Admins above it can see it.",
+	also: (settings: string) => `It also sets, and only the full call below says to what: ${settings}.`,
+	model: "model",
+	location: "folder or machine",
+	thinking: "thinking level",
+	opensWith: "the view it opens in",
 	loading: "Looking up what this is about…",
 	missing: (id: string) => `Nothing with the id ${id} can be found, or you may not see it.`,
 	failed: (id: string) => `The name for the id ${id} couldn't be looked up.`,
@@ -39,17 +50,27 @@ const vi: CatalogShape<typeof en> = {
 	steer: (target) => `Gửi một tin nhắn chen vào việc đang chạy của ${target}.`,
 	stop: (target) => `Dừng công việc của ${target}.`,
 	remove: (target) => `Xoá vĩnh viễn ${target} cùng mọi thứ bên trong.`,
-	archive: (target) => `Lưu trữ ${target}. Bạn có thể khôi phục lại.`,
+	archive: (target) => `Lưu trữ ${target} cùng mọi thứ bên trong. Bạn có thể khôi phục lại.`,
 	restore: (target) => `Khôi phục ${target} từ kho lưu trữ.`,
 	configure: (target) => `Đổi cài đặt của ${target}.`,
-	takeAway: (target) => `Đưa dự án ${target} ra khỏi Pi. Thư mục của nó vẫn còn.`,
-	rename: (target, name) => `Đổi tên ${target} thành “${name}”.`,
-	makeSession: (target, name) => `Tạo phiên mới “${name}” trong ${target}.`,
-	makeProject: (target, name) => `Tạo dự án mới “${name}” trong ${target}.`,
-	move: (target, to) => `Chuyển ${target} vào ${to}.`,
+	takeAway: (target) =>
+		`Đưa dự án ${target} ra khỏi Pi: lưu trữ nó cùng các phiên và các dự án bên trong. Bạn có thể khôi phục lại. Thư mục của nó vẫn còn.`,
+	rename: (target) => `Đổi tên ${target}.`,
+	makeSession: (target) => `Tạo phiên mới trong ${target}.`,
+	makeProject: (target) => `Tạo dự án mới trong ${target}.`,
+	move: (target, to) => `Chuyển ${target} vào ${to}. Ai xem được nó sẽ tuỳ theo nơi mới.`,
 	turnOn: (plugins) => `Bật cho toàn bộ Pi: ${plugins}.`,
 	turnOff: (plugins) => `Tắt cho toàn bộ Pi: ${plugins}.`,
-	noName: "một tên không hiện ra gì",
+	leftAlone: "Các plugin khác cần đến chúng, hoặc được chúng cần đến, vẫn giữ nguyên.",
+	newName: "Tên mới",
+	hiddenSigns: "Tên này có ký tự không hiện ra hoặc khó thấy. Chúng được ghi bằng mã số, ví dụ U+200B.",
+	shared: "Sau lệnh này, ai xem được nơi chứa nó thì cũng xem được nó.",
+	private: "Sau lệnh này, chỉ người có vai trò trong đó và các Admin ở cấp trên xem được nó.",
+	also: (settings) => `Lệnh còn đặt các mục sau, giá trị chỉ có trong phần đầy đủ bên dưới: ${settings}.`,
+	model: "mô hình",
+	location: "thư mục hoặc máy",
+	thinking: "mức suy nghĩ",
+	opensWith: "giao diện khi mở",
 	loading: "Đang tra xem lệnh này nhắm vào đâu…",
 	missing: (id) => `Không tìm thấy gì có id ${id}, hoặc bạn không được xem.`,
 	failed: (id) => `Không tra được tên của id ${id}.`,
@@ -67,4 +88,3 @@ const vi: CatalogShape<typeof en> = {
 };
 
 export const messages = botsPlugin.messages<typeof en, "gate">({ en, vi }, "gate");
-export type GateWords = Translator<"beowulf.bots.gate", CatalogShape<typeof en>>;

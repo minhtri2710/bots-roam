@@ -11,16 +11,17 @@ import {
 	isChordError,
 	type PiRoamPrincipal,
 	sessionOf,
+	type ThingId,
 	ThingsList,
 	until,
 	type WorkspaceId,
 } from "@earendil-works/pi-roam/v1";
 import { Project } from "@earendil-works/pi-roam/v1/coding";
 import { ThisDevice } from "@earendil-works/pi-roam/v1/environments";
-import { makeWorkspace, OneThing, Things } from "@earendil-works/pi-roam/v1/server";
+import { makeThing, makeWorkspace, OneThing, Things } from "@earendil-works/pi-roam/v1/server";
 import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import { owner as machineOwner, type PagePerson, person, testServer } from "@earendil-works/pi-roam/v1/testing";
-import { BotKind } from "../../contract.ts";
+import { BotKind, CoordinatorKind } from "../../contract.ts";
 import { Lookalikes } from "../contract.ts";
 
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
@@ -42,18 +43,23 @@ it("tells a person what has a name like the target's, and never of what they may
 		};
 		const session = async (workspace: WorkspaceId, name: string) =>
 			(await makeWorkspace(things, SessionWorkspace, { workspace, name, input: {}, by }, ctx)).workspace;
+		const boss = async (workspace: WorkspaceId, name: string) =>
+			(await makeThing(things, CoordinatorKind, { workspace, name, input: {}, by }, ctx)).thing;
 		const [shop, office] = [await project("Shop"), await project("Office")];
 		return {
 			...{ shop, office },
 			cart: await session(shop, "Fix the cart"),
 			same: await session(office, "Fix the c\u0430rt"),
 			unlike: await session(shop, "Write the news"),
+			goat: await boss(shop, "Goat"),
+			goats: await boss(office, "Goats"),
 		};
 	}, context);
 	const guest = await person(t, { name: "Guest", in: [at.shop] }, context);
-	const ask = async (who: PagePerson, workspace: WorkspaceId) =>
+	const ask = async (who: PagePerson, workspace: WorkspaceId, thing?: string) =>
 		(await t.client(who, context)).root(
-			async (ctx) => (await ctx.get(Lookalikes, {})).of({ workspace }, ctx),
+			async (ctx) =>
+				(await ctx.get(Lookalikes, {})).of({ workspace, ...(thing && { thing: thing as ThingId }) }, ctx),
 			context,
 		);
 
@@ -74,6 +80,14 @@ it("tells a person what has a name like the target's, and never of what they may
 		assert.equal(rows[0]!.name, "Shop");
 	}, context);
 	assert.deepEqual((await ask(owner, at.shop)).others, []);
+
+	const thing = await ask(owner, at.shop, at.goat);
+	assert.equal(thing.target?.name, "Goat");
+	assert.deepEqual(
+		thing.others.map(({ id, name }) => [id, name]),
+		[[at.goats, "Goats"]],
+	);
+	assert.deepEqual((await ask(guest, at.shop, at.goat)).others, []);
 
 	const seen = await ask(guest, at.cart);
 	assert.equal(seen.target?.name, "Fix the cart");

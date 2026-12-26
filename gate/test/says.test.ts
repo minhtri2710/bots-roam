@@ -1,7 +1,7 @@
 // What a held call is said to do, and how a name somebody chose is shown.
 import assert from "node:assert/strict";
 import { it } from "node:test";
-import { areAlike, shownName } from "../names.ts";
+import { areAlike, newName, shownName } from "../names.ts";
 import { saidOf } from "../says.ts";
 import { shownOf } from "../shown.ts";
 
@@ -36,10 +36,72 @@ it("says what a call does and to which id, as the tool reads its arguments", () 
 		target: { thing: "t1" },
 		to: { workspace: "p2" },
 	});
-	assert.deepEqual(said("pi.control.tools", "pi__control__plugins__switch", { plugins: ["a.b", "c.d"], on: false }), {
-		act: "turnOff",
-		plugins: ["a.b", "c.d"],
+});
+
+it("tells the tools apart, each by what it does", () => {
+	const target = { workspace: "s1" };
+	const stop = "pi__agent_to_agent__messages__stop";
+	assert.deepEqual(said(MESSAGES, stop, { session: "s1" }), { act: "stop", target });
+	for (const act of ["archive", "restore", "remove"])
+		assert.deepEqual(said(PLACES, place(act), { workspace: "s1" }), { act, target });
+	const away = { project: "s1", name: "Shop", inside: ["Cart"] };
+	assert.deepEqual(said("beowulf.bots.coordinator", "beowulf__bots__coordinator__remove_project", away), {
+		act: "takeAway",
+		target,
 	});
+	const session = { workspace: "s1", name: "New" };
+	assert.deepEqual(said("pi.sessions.session", "pi__sessions__session__make", session), {
+		...{ act: "makeSession", target, name: "New", also: [] },
+	});
+	const project = { ...session, folder: "/x", private: true };
+	assert.deepEqual(said("pi.coding.project", "pi__coding__project__make", project), {
+		...{ act: "makeProject", target, name: "New", shared: false, also: ["location"] },
+	});
+});
+
+it("says which settings change, and whose", () => {
+	const configure = (args: unknown) => said("pi.sessions.session", "pi__sessions__session__configure", args);
+	assert.deepEqual(configure({ thinking: "low" }), {
+		...{ act: "configure", target: { workspace: "own" }, also: ["thinking"] },
+	});
+	assert.deepEqual(configure({ session: "s1", name: "New", shared: true, model: null, location: null }), {
+		...{ act: "configure", target: { workspace: "s1" }, name: "New", shared: true, also: ["model", "location"] },
+	});
+	assert.equal(configure({ session: "s1" }), undefined, "it changes nothing");
+});
+
+it("names each plugin once, and says when others are left as they are", () => {
+	const change = (args: unknown) => said("pi.control.tools", "pi__control__plugins__switch", args);
+	assert.deepEqual(change({ plugins: ["a.b", "c.d", "a.b"], on: false }), {
+		...{ act: "turnOff", plugins: ["a.b", "c.d"], isAlone: false },
+	});
+	assert.deepEqual(change({ plugins: ["a.b"], on: true, others: "leave" }), {
+		...{ act: "turnOn", plugins: ["a.b"], isAlone: true },
+	});
+	assert.equal(change({}), undefined);
+});
+
+it("writes out every sign of a new name that doesn't plainly show", () => {
+	const seen = (name: string) =>
+		newName(name)
+			.map(({ text, isHidden }) => (isHidden ? `[${text}]` : text))
+			.join("");
+	for (const plain of [
+		"Write the news",
+		"Tiếng Việt",
+		"Tiếng Việt".normalize("NFD"),
+		"👩‍💻 ❤️ 1️⃣",
+		"”. “(x) <b>",
+		"日本語",
+	])
+		assert.equal(seen(plain), plain);
+	assert.equal(seen("\ue0000\ue001"), "[U+E000]0[U+E001]");
+	assert.equal(seen("Safe\u202egnp\u200b"), "Safe[U+202E]gnp[U+200B]");
+	assert.equal(seen(" a  b\tc\u00a0d "), "[U+0020]a[U+0020][U+0020]b[U+0009]c[U+00A0]d[U+0020]");
+	assert.equal(seen("\u3164\u2800\u{e0041}\ufe0f"), "[U+3164][U+2800][U+E0041][U+FE0F]");
+	assert.equal(seen(`a${"\u0301".repeat(5)}`), `a${"\u0301".repeat(3)}[U+0301][U+0301]`);
+	assert.equal(seen("\u0301a"), "[U+0301]a");
+	assert.equal(seen("x".repeat(200)), "x".repeat(200), "nothing of it is cut");
 });
 
 it("says nothing of a call it doesn't know for sure", () => {
@@ -63,6 +125,7 @@ it("reads the id the tool gets out of what is shown, marks and all", () => {
 
 it("shows a name without what hides, turns round or stretches it", () => {
 	assert.equal(shownName("Shop\u202egnp.\u2066x\u0007\n\tY\u200b"), "Shopgnp.x Y");
+	assert.equal(shownName("Safe\ue0007\ue001 name"), "Safe\ufffd7\ufffd name");
 	assert.equal(shownName("\u3164\u2800 \u200d"), "");
 	assert.equal(shownName("Tiếng Việt 👩‍💻"), "Tiếng Việt 👩‍💻");
 	assert.equal([...shownName(`a${"\u0301".repeat(50)}b`).normalize("NFD")].length, 5);

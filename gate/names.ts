@@ -11,6 +11,8 @@ export function shownName(name: string): string {
 		name
 			.replace(/(?!\u200c|\u200d|\ufe0f)\p{Default_Ignorable_Code_Point}/gu, "")
 			.replace(/\u2800/gu, " ")
+			// Nobody knows what these show, and a sentence's slots are marked with them.
+			.replace(/\p{Co}/gu, "\ufffd")
 			.normalize("NFD")
 			.replace(/(\p{M}{3})\p{M}+/gu, "$1")
 			.normalize("NFC"),
@@ -18,6 +20,28 @@ export function shownName(name: string): string {
 	const signs = [...seen];
 	if (signs.length <= LONGEST) return seen;
 	return `${signs.slice(0, START).join("")}…${signs.slice(START - LONGEST + 1).join("")}`;
+}
+
+/** What doesn't plainly show in a text: a space at an end or beside another one, and marks piled up, too. Whole emoji are plain. */
+const HIDDEN =
+	/\p{RGI_Emoji}|(?<hidden>[\p{C}\p{Default_Ignorable_Code_Point}\u2800]|[\p{Z}--\x20]|^\x20+|\x20+$|\x20{2,}|(?<=^|\p{M}{3})\p{M})/gv;
+
+/** A name that a call will give, whole and as it is: each sign that doesn't plainly show is written out by its number. */
+export function newName(name: string): { text: string; isHidden: boolean }[] {
+	const parts: { text: string; isHidden: boolean }[] = [];
+	let from = 0;
+	for (const found of name.matchAll(HIDDEN)) {
+		const hidden = found.groups?.hidden;
+		if (hidden === undefined) continue;
+		if (found.index > from) parts.push({ text: name.slice(from, found.index), isHidden: false });
+		for (const sign of hidden) {
+			const number = sign.codePointAt(0)!.toString(16).toUpperCase().padStart(4, "0");
+			parts.push({ text: `U+${number}`, isHidden: true });
+		}
+		from = found.index + hidden.length;
+	}
+	if (from < name.length) parts.push({ text: name.slice(from), isHidden: false });
+	return parts;
 }
 
 /** Letters that look like a Latin one, by it. */

@@ -9,12 +9,25 @@ import { argumentsOf } from "./shown.ts";
 
 /** A workspace, or a thing in it; a thing alone is where it lives now. */
 export type Target = { workspace: string; thing?: string } | { workspace?: undefined; thing: string };
+/** What a call sets that is only named, not told. */
+export type Also = "model" | "location" | "thinking" | "opensWith";
+/** `shared`: whether those who see the place above see it after the call; not there where the call doesn't say. */
+type Sets = { shared?: boolean; also: Also[] };
 export type Said =
-	| { act: "send" | "steer" | "stop" | "remove" | "archive" | "restore" | "configure" | "takeAway"; target: Target }
-	| { act: "rename" | "makeSession" | "makeProject"; target: Target; name: string }
+	| { act: "send" | "steer" | "stop" | "remove" | "archive" | "restore" | "takeAway"; target: Target }
+	| { act: "rename"; target: Target; name: string }
+	| ({ act: "makeSession" | "makeProject"; target: Target; name: string } & Sets)
+	| ({ act: "configure"; target: Target; name?: string } & Sets)
 	| { act: "move"; target: Target; to: Target }
-	| { act: "turnOn" | "turnOff"; plugins: string[] };
+	/** `isAlone`: also where other plugins would have to follow. */
+	| { act: "turnOn" | "turnOff"; plugins: string[]; isAlone: boolean };
 type Args = Record<string, unknown>;
+
+const ALSO = ["model", "location", "thinking", "opensWith"] as const;
+const setsOf = (args: Args, shared: unknown): Sets => ({
+	...(typeof shared === "boolean" ? { shared } : {}),
+	also: ALSO.filter((key) => args[key] !== undefined),
+});
 
 /** `own`: the session that calls, which some tools take where none is named. */
 type Reads = {
@@ -23,6 +36,8 @@ type Reads = {
 	said: (args: never, own: string) => Said | undefined;
 };
 const at = (workspace: string, thing?: string): Target => (thing === undefined ? { workspace } : { workspace, thing });
+
+type MakeProject = { workspace: string; name: string; folder: string; private?: boolean };
 
 const PLACES = "pi.harness.places";
 /** By the extension that brings the tool, then its name: another plugin may give a tool of its own the same one. */
@@ -99,10 +114,11 @@ const KNOWN: ReadonlyMap<string, ReadonlyMap<string, Reads>> = new Map([
 				{
 					needs: ["workspace", "name"],
 					takes: ["model", "location", "shared"],
-					said: ({ workspace, name }: { workspace: string; name: string }) => ({
+					said: ({ workspace, name, ...sets }: { workspace: string; name: string; shared?: boolean }) => ({
 						act: "makeSession",
 						target: at(workspace),
 						name,
+						...setsOf(sets, sets.shared),
 					}),
 				},
 			],
@@ -111,7 +127,18 @@ const KNOWN: ReadonlyMap<string, ReadonlyMap<string, Reads>> = new Map([
 				{
 					needs: [],
 					takes: ["session", "name", "model", "location", "shared", "opensWith", "thinking"],
-					said: ({ session }: { session?: string }, own) => ({ act: "configure", target: at(session ?? own) }),
+					// Its own session's only where the main agent calls: of another conversation's call the gate gives no `from`.
+					said: ({ session, name, ...sets }: { session?: string; name?: string; shared?: boolean }, own) => {
+						const { shared, also } = setsOf(sets, sets.shared);
+						if (name === undefined && shared === undefined && also.length === 0) return undefined;
+						return {
+							act: "configure",
+							target: at(session ?? own),
+							...(name === undefined ? {} : { name }),
+							...(shared === undefined ? {} : { shared }),
+							also,
+						};
+					},
 				},
 			],
 		]),
@@ -124,10 +151,11 @@ const KNOWN: ReadonlyMap<string, ReadonlyMap<string, Reads>> = new Map([
 				{
 					needs: ["workspace", "name", "folder"],
 					takes: ["machine", "model", "private"],
-					said: ({ workspace, name }: { workspace: string; name: string }) => ({
+					said: ({ workspace, name, folder, ...sets }: MakeProject) => ({
 						act: "makeProject",
 						target: at(workspace),
 						name,
+						...setsOf({ ...sets, location: folder }, sets.private === undefined ? undefined : !sets.private),
 					}),
 				},
 			],
@@ -154,10 +182,10 @@ const KNOWN: ReadonlyMap<string, ReadonlyMap<string, Reads>> = new Map([
 				{
 					needs: [],
 					takes: ["plugins", "on", "others"],
-					said: ({ plugins, on }: { plugins: string[]; on: boolean }) => ({
-						act: on ? "turnOn" : "turnOff",
-						plugins,
-					}),
+					said: ({ plugins, on, others }: { plugins?: string[]; on?: boolean; others?: string }) =>
+						!Array.isArray(plugins) || plugins.length === 0 || typeof on !== "boolean"
+							? undefined
+							: { act: on ? "turnOn" : "turnOff", plugins: [...new Set(plugins)], isAlone: others === "leave" },
 				},
 			],
 		]),

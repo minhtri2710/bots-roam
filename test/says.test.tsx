@@ -8,6 +8,7 @@ import {
 	componentPage,
 } from "@earendil-works/pi-roam/v1/testing/component";
 import { waitFor } from "@testing-library/dom";
+import { Lookalikes } from "../gate/contract.ts";
 import { shownOf } from "../gate/shown.ts";
 import { CallForm } from "../view/requests.tsx";
 import { archivePlace, newCoordinator, newProject, newSession, renamePlace } from "./world.node.ts";
@@ -65,6 +66,82 @@ it("tells two targets of one name apart by their place and id", async () => {
 	];
 	draw(SEND, { session: cart, message: "Hi" }, MESSAGES);
 	await said(page, new RegExp(`This call.*Shop.*${cart}.*Not this call.*Office.*${same}`));
+});
+
+it("shows a similar name that comes while the card is open", async () => {
+	const { page, shop, draw } = await world();
+	const cart = await newSession(shop.project, "Fix the cart");
+	draw(SEND, { session: cart, message: "Hi" }, MESSAGES);
+	await said(page, /^Sends a message to Fix the cart \(.*Shop\)\.$/);
+	const same = await newSession(page.team, "Fix the card");
+	await said(page, new RegExp(`This call.*${cart}.*Not this call.*${same}`));
+});
+
+it("can't be allowed before the similar names are there, and says when they can't be looked up", async () => {
+	const { page, shop, draw } = await world();
+	const cart = await newSession(shop.project, "Fix the cart");
+	const answer = page.calls.holdAnswer(Lookalikes, "of");
+	draw(SEND, { session: cart, message: "Hi" }, MESSAGES);
+	await answer.made;
+	await waitFor(() => assert.match(says(), /^Sends a message to Fix the cart/), { timeout: 10_000 });
+	assert.equal(isAllowed(page), false);
+	answer.refuse(new Error("lost"));
+	await said(page, /Whether something else has a similar name couldn't be looked up/);
+});
+
+it("compares the place a move goes to as well", async () => {
+	const { page, shop, draw } = await world();
+	const [office, same] = [await newProject(page.team, "Office"), await newProject(page.team, "Offices")];
+	const news = await newSession(shop.project, "Write the news");
+	draw("pi__things__workspace__move", { workspace: news, to: office.project }, PLACES);
+	await said(page, new RegExp(`into Office \\(.*This call.*${office.project}.*Not this call.*${same.project}`));
+});
+
+const CONFIGURE = "pi__sessions__session__configure";
+const MAKE = "pi__sessions__session__make";
+const SESSIONS = "pi.sessions.session";
+const fresh = () => document.querySelector("[data-new-name]")?.textContent;
+
+it("sets a new name apart from its own words, whatever is in it", async () => {
+	const { page, shop, draw } = await world();
+	const news = await newSession(shop.project, "Write the news");
+	draw("pi__things__workspace__rename", { workspace: news, name: "\ue0000\ue001" }, PLACES);
+	await said(page, /^Renames Write the news \(.*Shop\)\.New name.*signs that don't show/);
+	assert.equal(fresh(), "U+E0000U+E001");
+	const posing = "Notes” in Office (Project · Pi). It asks for “nothing";
+	draw(MAKE, { workspace: shop.project, name: posing }, SESSIONS);
+	await said(page, /^Makes a new session in Shop \(.*\)\.New name/);
+	assert.equal(fresh(), posing);
+	assert.doesNotMatch(says(), /don't show/);
+	for (const line of document.querySelectorAll("[data-says] p:not([data-new-name])"))
+		assert.doesNotMatch(line.textContent!, /Office|nothing/);
+});
+
+it("says who may see a session after the call, and which settings it only names", async () => {
+	const { page, shop, draw } = await world();
+	const news = await newSession(shop.project, "Write the news");
+	draw(CONFIGURE, { session: news, shared: true, name: "Other", thinking: "low" }, SESSIONS);
+	await said(page, /^Changes the settings of Write the news \(.*everyone who can see the place it is in.*thinking/);
+	assert.equal(fresh(), "Other");
+	draw(CONFIGURE, { shared: false }, SESSIONS);
+	await said(page, /^Changes the settings of Boss \(.*only people with a role in it/);
+	draw(MAKE, { workspace: shop.project, name: "New", shared: false }, SESSIONS);
+	await said(page, /^Makes a new session in Shop .*only people with a role in it/);
+});
+
+it("says that what is in a project goes with it, and that it can come back", async () => {
+	const { page, shop, draw } = await world();
+	const args = { project: shop.project, name: "Shop", inside: ["Cart"] };
+	draw("beowulf__bots__coordinator__remove_project", args, "beowulf.bots.coordinator");
+	await said(page, /^Takes the project Shop \(.*\) out of Pi.*projects inside it.*restore.*folder stays/);
+});
+
+it("names a plugin given twice once", async () => {
+	const { page, draw } = await world();
+	const plugins = ["beowulf.bots", "beowulf.bots"];
+	draw("pi__control__plugins__switch", { plugins, on: false, others: "leave" }, "pi.control.tools");
+	await said(page, /^Turns off for all of Pi: Bots \(beowulf\.bots\)\..*left as they are/);
+	assert.deepEqual(page.errors, []);
 });
 
 it("names a thing by its kind, and where a move goes", async () => {
