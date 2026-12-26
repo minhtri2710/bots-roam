@@ -45,7 +45,7 @@ export const CalendarStore = botsPlugin.local("calendar-store", {
 		/** Does nothing once `token` isn't the link's any more. */
 		say: method(obj({ coordinator: CoordinatorId, token: str(), status: Status })),
 		remove: method(obj({ coordinator: CoordinatorId })),
-		/** Notes, before it is told anything, that the session read a calendar. */
+		/** Notes, before it is told anything, that the session read a calendar. An empty `run`, no agent's, leaves the last one. */
 		note: method(obj({ session: SessionId, run: str() })),
 		/** The last run of the session that read one; null: none did. */
 		readBy: method(obj({ session: SessionId }), union([str(), nul()])),
@@ -86,7 +86,7 @@ export function serveCalendarStore(host: FacetHost<PiRoamPrincipal>): void {
 				}, ctx),
 			note: ({ session, run }, ctx) =>
 				self.tx(async (tx) => {
-					tx.put(reads, { session, run });
+					if (run !== "" || (await tx.get(reads, { session })) === undefined) tx.put(reads, { session, run });
 					return null;
 				}, ctx),
 			readBy: ({ session }, ctx) => self.tx(async (tx) => (await tx.get(reads, { session }))?.run ?? null, ctx),

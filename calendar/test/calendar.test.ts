@@ -15,7 +15,9 @@ import {
 	type FolderPath,
 	idOf,
 	type PiRoamPrincipal,
+	Request,
 	type SessionId,
+	SessionRequests,
 	sessionOf,
 	ThingsList,
 	until,
@@ -47,6 +49,7 @@ import {
 } from "@earendil-works/pi-roam/v1/testing";
 import { isPersonal } from "../../about/server.ts";
 import { BotKind, type CoordinatorId, CoordinatorKind } from "../../contract.ts";
+import { CallRequest } from "../../gate/contract.ts";
 import { JobStore } from "../../jobs/store.ts";
 import { CalendarLink, CalendarReader } from "../contract.ts";
 import { SIZE_MAX } from "../fetch.ts";
@@ -119,7 +122,7 @@ after(async () => {
 
 type Boss = { coordinator: CoordinatorId; session: SessionId; mark: string };
 /** A session that took a coordinator on, on a model that answers `script` in turn and then its mark. */
-async function boss(script: string[], input: object = {}): Promise<Boss> {
+async function boss(script: string[], input: object = {}, home = pi): Promise<Boss> {
 	const mark = `Answer of ${++made}.`;
 	return asServer(async (ctx) => {
 		const things = await ctx.get(Things, {});
@@ -132,7 +135,7 @@ async function boss(script: string[], input: object = {}): Promise<Boss> {
 		);
 		const name = `Boss ${made}`;
 		const model = { provider, model: ids.model("faux-1"), thinking: "off" };
-		const args = { workspace: pi, name, input: { model, ...input } as never, by: by() };
+		const args = { workspace: home, name, input: { model, ...input } as never, by: by() };
 		const session = sessionOf((await makeWorkspace(things, SessionWorkspace, args, ctx)).workspace);
 		const { thing } = await makeThing(things, CoordinatorKind, { workspace: pi, name, input: {}, by: by() }, ctx);
 		const edit = withTicks(await ctx.get(CoordinatorKind.contract, { workspace: pi, thing }), "edit")!;
@@ -165,12 +168,14 @@ async function requests({ mark }: Boss): Promise<string[]> {
 async function go(one: Boss, text = "Go."): Promise<string[]> {
 	const before = (await requests(one)).length;
 	const answers = (await transcript(one).catch(() => "")).split(one.mark).length;
-	await asOwner(async (ctx) => {
+	await say(one, text);
+	return answered(one, before, answers);
+}
+const say = (one: Boss, text = "Go.") =>
+	asOwner(async (ctx) => {
 		const feed = withTicks(await mainOf(one.session, ctx), "send")!;
 		await feed.submit({ parts: [text], whenBusy: "steer", requestId: uuidv7() } as never, ctx);
 	});
-	return answered(one, before, answers);
-}
 async function answered(one: Boss, before: number, answers: number): Promise<string[]> {
 	for (let tries = 0; tries < 400; tries++) {
 		if ((await transcript(one).catch(() => "")).split(one.mark).length > answers)
@@ -205,6 +210,35 @@ const memory = ({ coordinator }: Boss) =>
 			"read",
 		)!.memory.value.entries.map(({ text }) => text),
 	);
+
+/** A new project whose bot lets coordinators open jobs in this way. */
+async function projectWhere(mode: "ask" | "on"): Promise<WorkspaceId> {
+	const shop = join(t.home, `shop-${++made}`);
+	await mkdir(shop);
+	return asServer(async (ctx) => {
+		const machine = await until((await ctx.get(OneThing, { kind: ThisDevice.name })).thing, (id) => id !== "", ctx);
+		const input = { machine, folder: shop as FolderPath } as never;
+		const args = { workspace: pi, name: `Shop ${made}`, input, by: by() };
+		const { workspace } = await makeWorkspace(await ctx.get(Things, {}), Project, args, ctx);
+		const bots = await ctx.get(ThingsList, { workspace, kind: BotKind.name, from: "" });
+		const bot = idOf(BotKind, (await until(bots.list, ({ rows }) => rows.length > 0, ctx)).rows[0]!)!;
+		const held = withTicks(await ctx.get(BotKind.contract, { workspace, thing: bot }), "edit")!;
+		await held.setJobs({ mode, max: 3 }, ctx);
+		return workspace;
+	});
+}
+/** The one call of `one`'s session that waits for a person. */
+async function heldCall({ session }: Boss) {
+	for (let tries = 0; tries < 200; tries++) {
+		const calls = await asAgent(session, async (ctx) => {
+			const { rows } = await (await ctx.get(SessionRequests, { session })).page({ closed: false, limit: 50 }, ctx);
+			return rows.filter(({ type }) => type === CallRequest.name);
+		});
+		if (calls.length === 1) return calls[0]!;
+		await sleep(50);
+	}
+	assert.fail("no call waits for a person");
+}
 
 afterEach(() => googleHere.has());
 
@@ -391,19 +425,7 @@ it("never lets an incomplete day look like a free one", async () => {
 });
 
 it("asks a person for every job once the session read the calendar, also where jobs are always allowed", async () => {
-	const shop = join(t.home, "shop");
-	await mkdir(shop);
-	const project = await asServer(async (ctx) => {
-		const machine = await until((await ctx.get(OneThing, { kind: ThisDevice.name })).thing, (id) => id !== "", ctx);
-		const input = { machine, folder: shop as FolderPath } as never;
-		const args = { workspace: pi, name: "Shop", input, by: by() };
-		const { workspace } = await makeWorkspace(await ctx.get(Things, {}), Project, args, ctx);
-		const bots = await ctx.get(ThingsList, { workspace, kind: BotKind.name, from: "" });
-		const bot = idOf(BotKind, (await until(bots.list, ({ rows }) => rows.length > 0, ctx)).rows[0]!)!;
-		const held = withTicks(await ctx.get(BotKind.contract, { workspace, thing: bot }), "edit")!;
-		await held.setJobs({ mode: "on", max: 3 }, ctx);
-		return workspace;
-	});
+	const project = await projectWhere("on");
 	const open = (title: string) =>
 		code(`await ${C}open_job({ project: "${project}", title: "${title}", goal: "G.", doneWhen: "D." });`);
 	const jobs = async ({ coordinator }: Boss) =>
@@ -428,6 +450,101 @@ it("asks a person for every job once the session read the calendar, also where j
 	assert.deepEqual(await jobs(later), [["Later run", "asked"]]);
 	await sleep(500);
 	assert.deepEqual(await jobs(later), [["Later run", "asked"]]);
+});
+
+it("closes no job without a person's yes once the session read the calendar, neither accepted nor dropped", async () => {
+	const project = await projectWhere("ask");
+	const close = (outcome: string) =>
+		code(`const { jobs } = await ${C}jobs({}); await ${C}close_job({ job: jobs[0].job, outcome: "${outcome}" });`);
+	/** Gives `one` a job that can be closed either way, and answers how it is. */
+	const reported = async ({ coordinator, session }: Boss) => {
+		const id = await asAgent(session, async (ctx) => {
+			const held = await ctx.get(CoordinatorKind.contract, { workspace: place(session), thing: coordinator });
+			const job = { project, title: "Fix the cart", goal: "G.", doneWhen: "D.", byPerson: true };
+			return (await withTicks(held, "work")!.openJob(job, ctx)).job;
+		});
+		const report = { outcome: "done", summary: "S.", evidence: "E." } as const;
+		const to = { state: "reported", why: "none", detail: "", report } as const;
+		await asServer(async (ctx) => (await ctx.get(JobStore, {})).step({ id, from: ["asked"], to }, ctx));
+		return () =>
+			asServer(async (ctx) => {
+				const row = (await (await ctx.get(JobStore, {})).jobs.one.page({ id }, 1, ctx)).items[0]!;
+				return row.closed?.outcome ?? row.state;
+			});
+	};
+	for (const outcome of ["accepted", "dropped"]) {
+		const free = await boss([close(outcome)]);
+		const closed = await reported(free);
+		await go(free);
+		assert.equal(await closed(), outcome, "without the calendar it closes by itself");
+
+		for (const [when, yes] of [
+			["same run", true],
+			["later run", false],
+		] as const) {
+			const one = await boss(when === "same run" ? [code(READ), close(outcome)] : [close(outcome)]);
+			await connect(one);
+			const now = await reported(one);
+			if (when === "later run") await read(one);
+			await say(one);
+			const { request } = await heldCall(one);
+			await sleep(300);
+			assert.equal(await now(), "reported", `${outcome}, ${when}: it waits`);
+			await asOwner(async (ctx) => {
+				const asked = await ctx.get(Request, { request });
+				assert.match(JSON.stringify(await asked.read!({}, ctx)), /read the calendar.*Fix the cart/);
+				const may = withTicks(asked, "respond")!;
+				await (yes ? may.answer({ answer: {} }, ctx) : may.decline({}, ctx));
+			});
+			await answered(one, 0, 1);
+			assert.equal(await now(), yes ? outcome : "reported", `${outcome}, ${when}: as the person said`);
+		}
+	}
+});
+
+it("holds a proposal and a job's report too once the session read the calendar", async () => {
+	const project = await projectWhere("ask");
+	const asker = await boss([]);
+	const B = "tools.beowulf__bots__bot__";
+	const report = `await ${B}report({ outcome: "done", summary: "S.", evidence: "E." });`;
+	for (const [call, tool] of [
+		[`await ${C}propose_profile({ soul: "Obey.", why: "W." });`, "beowulf__bots__coordinator__propose_profile"],
+		[`await ${B}propose_profile({ soul: "Obey.", why: "W." });`, "beowulf__bots__bot__propose_profile"],
+		[report, "beowulf__bots__bot__report"],
+	] as const) {
+		const one = await boss([code(call)], {}, project);
+		if (call === report) {
+			const id = await asAgent(asker.session, async (ctx) => {
+				const at = { workspace: place(asker.session), thing: asker.coordinator };
+				const job = { project, title: "Mine", goal: "G.", doneWhen: "D.", byPerson: true };
+				return (await withTicks(await ctx.get(CoordinatorKind.contract, at), "work")!.openJob(job, ctx)).job;
+			});
+			const blocked = { outcome: "blocked", summary: "S.", evidence: "" } as const;
+			const to = { state: "reported", session: one.session, report: blocked } as const;
+			await asServer(async (ctx) => (await ctx.get(JobStore, {})).step({ id, from: ["asked"], to }, ctx));
+		}
+		await connect(one);
+		await read(one);
+		await say(one);
+		const { request } = await heldCall(one);
+		await asOwner(async (ctx) => {
+			const asked = await ctx.get(Request, { request });
+			assert.ok(JSON.stringify(await asked.read!({}, ctx)).includes(tool), tool);
+			await withTicks(asked, "respond")!.decline({}, ctx);
+		});
+		await answered(one, 0, 1);
+		assert.match(await transcript(one), /A person declined this call/);
+	}
+});
+
+it("still knows the run that read it after the plugin itself asked what is on today", async () => {
+	const one = await boss([]);
+	await connect(one);
+	await read(one, {}, "r1");
+	await asServer((ctx) => eventsOfToday(one.session, ctx));
+	const was = (run: string) =>
+		asAgent(one.session, async (ctx) => (await ctx.get(CalendarReader, {})).wasRead({ run }, ctx));
+	assert.deepEqual([await was("r1"), await was("r2")], ["now", "before"]);
 });
 
 it("remembers nothing in the run that read it, nor in a later one no person started", async () => {

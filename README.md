@@ -93,7 +93,7 @@ places and things, what other sessions answered), what its coordinator's own too
 are refused. Every other call, `bash`, a message to another session, a new subagent, any tool of another plugin and any that
 a plugin wraps among them, waits: a person sees the tool and everything it is called with, under the call and in the Inbox,
 and allows that one call or declines it. There is no "always". A call nobody answers doesn't run, and one too long to show
-whole (20,000 characters) is refused.
+whole (20,000 characters) is refused. A session that read the calendar asks for more: see Google Calendar.
 
 To check evidence without `bash` its agent has `look_at`: a project's status, log, diff, a commit or file, pull requests,
 runs and checks, each a fixed command that only reads, run on the project's machine in its folder. `gh` has to be signed in
@@ -221,7 +221,8 @@ the description only when it asks for it.
   session out.
 - **What an event says is nobody's word**, since anyone can send an invitation. Once a session has read the calendar, every job it
   wants to open asks a person first, for good, also where jobs are on or always allowed and also when you asked for it
-  yourself. In the run that read it, and later in runs your own messages didn't start, it can't remember anything or pause a bot.
+  yourself. The same holds for closing a job, accepted or dropped, for a job's report and for a proposal of a role or character:
+  the request says that the session read the calendar, and names the job. In the run that read it, and later in runs your own messages didn't start, it can't remember anything or pause a bot.
 - **When something is missing** the page and the coordinator are told: that Google can't be reached or refused the link, how old
   what is shown is, and which events couldn't be placed. The coordinator is told never to call such a day free.
 

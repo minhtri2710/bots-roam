@@ -1,5 +1,5 @@
 // The gate's request, and what look_at may ask for. No import from ../contract.ts: that one imports this.
-import { bool, method, obj, oneOf, participant, Server, str } from "@earendil-works/pi-roam/v1";
+import { bool, method, nul, obj, oneOf, participant, Server, str, union } from "@earendil-works/pi-roam/v1";
 import { messages } from "../messages.ts";
 import { botsPlugin } from "../plugin.ts";
 
@@ -26,7 +26,11 @@ export const Gate = botsPlugin.remote("gate", {
 	params: {},
 	hostAddress: () => Server(),
 	admission: obj({}),
-	methods: { holds: method(obj({}), bool()) },
+	methods: {
+		holds: method(obj({}), bool()),
+		/** The title of a job of the session's coordinator, for the person who is asked about it; null: it has no such job. */
+		jobTitle: method(obj({ job: str({ max: 200 }) }), union([str(), nul()])),
+	},
 });
 
 /** The fixed read-only commands of look_at. `ref`: a branch, commit, pull request or run, as `what` takes it. */
