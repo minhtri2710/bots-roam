@@ -233,7 +233,12 @@ const Jobs = evolveTable(JobsV2, (t) =>
 		"row",
 		json(JobRow, {
 			version: 3,
-			migrate: (old) => ({ ...(old as Static<typeof JobRowV2>), stopAt: null, left: "", approvedBy: null }),
+			// Called alone, whichever version `old` has.
+			migrate: (old) => ({
+				...{ retries: 0, retrying: false, stoppedBy: null },
+				...(old as Static<typeof JobRowV1> | Static<typeof JobRowV2>),
+				...{ stopAt: null, left: "", approvedBy: null },
+			}),
 		}),
 	),
 );
