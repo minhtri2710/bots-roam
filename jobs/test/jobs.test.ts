@@ -1,7 +1,8 @@
 // Jobs on a real server with real session workers and the test model: from asking to closing, through crashes and through
 // everything that may change between two steps.
 import assert from "node:assert/strict";
-import { mkdir } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, stat, symlink, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, it } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -83,6 +84,8 @@ let t: TestServer;
 let owner: PagePerson;
 let pi: WorkspaceId;
 let made = 0;
+/** Holds the stubborn plugin, which keeps a stopped command's result back until the file `let-go` is there. */
+let stubborn: string;
 
 const asServer = <A>(act: (ctx: Call) => Promise<A>): Promise<A> => t.host.root(act, context);
 const asPerson = async <A>(who: PagePerson, act: (ctx: Call) => Promise<A>): Promise<A> =>
@@ -94,11 +97,40 @@ const by = () => ({ kind: "person", person: owner.person }) as const;
 const place = (session: SessionId) => session as unknown as WorkspaceId;
 
 before(async () => {
-	t = await testServer({ plugins: [ROOT, TEST_MODEL_PROVIDER] }, context);
+	stubborn = await mkdtemp(join(tmpdir(), "bots-stubborn-"));
+	await writeFile(
+		join(stubborn, "plugin.json"),
+		JSON.stringify({ name: "test.stubborn", version: "1.0.0", title: "Stubborn", description: "For a test." }),
+	);
+	await writeFile(join(stubborn, "package.json"), JSON.stringify({ name: "stubborn", type: "module" }));
+	await symlink(join(ROOT, "node_modules"), join(stubborn, "node_modules"));
+	await writeFile(join(stubborn, "worker.ts"), stubbornIn(stubborn));
+	t = await testServer({ plugins: [ROOT, TEST_MODEL_PROVIDER, stubborn] }, context);
 	owner = await machineOwner(t, context);
 	pi = await asServer(async (ctx) => (await ctx.get(Things, {})).pi({}, ctx));
 });
-after(() => t?.close(context));
+after(async () => {
+	await t?.close(context);
+	await rm(stubborn, { recursive: true, force: true });
+});
+
+const stubbornIn = (folder: string) => `
+import { existsSync } from "node:fs";
+import { contribute, defineFacet, plugin } from "@earendil-works/pi-roam/v1";
+import { defineExtension, hook, ToolTask } from "@earendil-works/pi-roam/v1/worker";
+import { HarnessPlugins } from "@earendil-works/pi-roam/v1/worker/harness";
+const stubborn = plugin("test.stubborn");
+const afterTool = async (call) => {
+	if (!JSON.stringify(call).includes("stubborn")) return undefined;
+	while (!existsSync(${JSON.stringify(join(folder, "let-go"))})) await new Promise((done) => setTimeout(done, 50));
+	return undefined;
+};
+export default defineFacet((host) =>
+	contribute(host, stubborn.id("hold"), (part) =>
+		part.contribute(HarnessPlugins, [defineExtension({ name: stubborn.id("hold"), hooks: [hook(ToolTask, { afterTool })] })]),
+	),
+);
+`;
 
 const scripted = (...script: string[]) =>
 	testModelProvider(t, { workspace: pi, by: owner, name: `Model ${++made}`, script }, context);
@@ -313,7 +345,7 @@ it("archives no idle session with an open job, but does once the job is closed",
 	await sweep();
 	assert.equal(await isArchived(session), false);
 	await closeOwn(boss, job, "dropped");
-	await becomes(job, ({ todo }) => todo === "none", "closed and stopped");
+	await becomes(job, "closed");
 	assert.equal(await run(), "idle");
 	await sweep();
 	assert.equal(await isArchived(session), true, "nothing else kept it");
@@ -803,6 +835,280 @@ it("counts a person's Stop also when more runs follow before the job is looked a
 		assert.equal(count(await transcript(boss.session), `Job ${job}`), 1);
 		await closeOwn(boss, job, "dropped");
 	}
+});
+
+const S = "tools.pi__subagents__tools__";
+/** A command that says every 100 ms that it runs, for a minute at most. */
+const beating = (file: string, word = "") =>
+	callAnswer("bash", { command: `for i in $(seq 600); do echo ${word}x >> "${file}"; sleep 0.1; done` });
+const sizeOf = (file: string) =>
+	stat(file).then(
+		({ size }) => size,
+		() => 0,
+	);
+async function beats(file: string): Promise<void> {
+	for (let tries = 0; tries < 400; tries++) {
+		if ((await sizeOf(file)) > 4) return;
+		await sleep(50);
+	}
+	assert.fail(`${file}: the command never ran`);
+}
+/** The code that starts a subagent which answers `script` in turn. */
+async function spawning(name: string, ...script: string[]): Promise<string> {
+	const model = JSON.stringify({ provider: await scripted(...script), model: "faux-1", thinking: "off" });
+	return `await ${S}spawn({ name: "${name}", task: "Go.", model: ${model} });`;
+}
+const beatFile = () => join(t.home, `beat-${++made}`);
+const busyIn = async (session: SessionId) => (await asServer((ctx) => rowNow(session, ctx)))!.summary!;
+async function rests(session: SessionId): Promise<void> {
+	for (let tries = 0; tries < 300 && (await busyIn(session)).run !== "idle"; tries++) await sleep(50);
+	assert.equal((await busyIn(session)).run, "idle", "the main agent waits");
+}
+/** Nothing works in the session, its commands ended, and nothing starts any more. */
+async function isStill(session: SessionId, ...files: string[]): Promise<void> {
+	for (let tries = 0; tries < 60 && (await busyIn(session)).busy > 0; tries++) await sleep(50);
+	const all = async () => [await transcript(session), ...(await Promise.all(files.map(sizeOf)))];
+	const before = await all();
+	for (let tries = 0; tries < 30; tries++) {
+		assert.equal((await busyIn(session)).busy, 0, "no conversation works");
+		await sleep(100);
+	}
+	assert.deepEqual(await all(), before, "nothing went on");
+}
+/** A job whose main agent is done, while its subagent `helper` runs a command. */
+async function helped(boss: Boss, ...after: string[]) {
+	const file = beatFile();
+	const spawn = await spawning("helper", beating(file), "Helper done.");
+	const project = await newProject([code(spawn), "Waiting for it.", ...(after.length ? after : ["Late."])], ON);
+	const { job } = await openJob(boss, project);
+	const session = (await becomes(job, "running")).session!;
+	await beats(file);
+	await rests(session);
+	return { job, session, file, project };
+}
+const stopJob = (project: App, job: string) => editBot(project, (bot, ctx) => bot.stopJob({ job }, ctx));
+
+it("Stop ends a job's subagent, its command too, while the main agent only waits for it", async () => {
+	const boss = await newCoordinator();
+	const { job, session, file, project } = await helped(boss);
+	await stopJob(project, job);
+	const row = await becomes(job, "stopped");
+	assert.deepEqual([row.why, row.stoppedBy], ["run-stopped", owner.person]);
+	await isStill(session, file);
+	assert.equal(count(await transcript(session), "Late."), 0);
+	await hears(boss.session, "A person stopped it.");
+	await closeOwn(boss, job, "dropped");
+});
+
+it("Drop ends a job's subagent, its command too, while the main agent only waits for it", async () => {
+	const boss = await newCoordinator();
+	const { job, session, file } = await helped(boss);
+	await closeOwn(boss, job, "dropped");
+	await becomes(job, "closed");
+	await isStill(session, file);
+	assert.equal(count(await transcript(session), "Late."), 0);
+});
+
+it("ends a job's subagent too when a retry's message went out after a Stop", async () => {
+	const boss = await newCoordinator();
+	const { job, session, file } = await helped(boss);
+	await asServer(async (ctx) => {
+		const to = { state: "stopped", why: "run-stopped", retries: 1, retrying: true } as const;
+		await (await ctx.get(JobStore, {})).step({ id: job, from: ["running"], to }, ctx);
+	});
+	await becomes(job, ({ retrying }) => !retrying, "settled");
+	assert.equal((await rowOf(job))!.state, "stopped");
+	await isStill(session, file);
+	await closeOwn(boss, job, "dropped");
+});
+
+it("Stop ends a subagent that another subagent set to work, and messages still queued start nothing", async () => {
+	const boss = await newCoordinator();
+	const [one, two] = [beatFile(), beatFile()];
+	const second = await spawning("second", "Ready.", beating(two), "Second done.", "Never.");
+	const send = (to: string) => `await ${S}send({ to: "${to}", message: "Go on." });`;
+	const helper = await spawning("helper", code(send("second")), beating(one), "Helper done.", "Never.");
+	const project = await newProject([code(second), code(helper), "Waiting.", code(send("helper")), "Sent."], ON);
+	const { job } = await openJob(boss, project);
+	const session = (await becomes(job, "running")).session!;
+	await beats(one);
+	await beats(two);
+	await stopJob(project, job);
+	await becomes(job, "stopped");
+	await isStill(session, one, two);
+	await closeOwn(boss, job, "dropped");
+});
+
+it("Stop ends the subagents that are started while it is under way", async () => {
+	const boss = await newCoordinator();
+	const files = Array.from({ length: 12 }, beatFile);
+	const spawns = await Promise.all(files.map((file, at) => spawning(`helper-${at}`, beating(file), "Done.")));
+	const project = await newProject(
+		[code(spawns.join('\nawait tools.bash({ command: "sleep 0.2" });\n')), "Late.", "Late."],
+		ON,
+	);
+	const { job } = await openJob(boss, project);
+	const session = (await becomes(job, "running")).session!;
+	await beats(files[0]!);
+	assert.equal(await sizeOf(files.at(-1)!), 0, "the main agent is still starting them");
+	await stopJob(project, job);
+	await becomes(job, "stopped");
+	await isStill(session, ...files);
+	assert.equal(count(await transcript(session), "Late."), 0);
+	await closeOwn(boss, job, "dropped");
+});
+
+/** The job as its project's page shows it. */
+const shown = (project: App, job: string) =>
+	asOwner(async (ctx) => {
+		const { jobs } = withTicks(await heldBot(project, ctx), "follow")!;
+		return (await until(jobs, (now) => now.some(({ id }) => id === job), ctx)).find(({ id }) => id === job)!;
+	});
+const write = (session: SessionId, text: string) =>
+	asOwner(async (ctx) => {
+		const conversation = (await asServer((root) => rowNow(session, root)))!.summary!.main;
+		const feed = withTicks(await ctx.get(AgentConversation, { session, conversation }), "send")!;
+		await feed.submit({ parts: [text], whenBusy: "steer", requestId: `write-${++made}` } as never, ctx);
+	});
+
+it("says what still runs when a Stop or a Drop doesn't end it, and goes on with it after a restart", async () => {
+	const boss = await newCoordinator();
+	const files = [beatFile(), beatFile()];
+	const jobs: { job: string; session: SessionId; project: App }[] = [];
+	for (const file of files) {
+		const spawn = await spawning("helper", beating(file, "stubborn"), "Helper done.");
+		const project = await newProject([code(spawn), "Waiting for it.", "Late."], ON);
+		const { job } = await openJob(boss, project);
+		const session = (await becomes(job, "running")).session!;
+		await beats(file);
+		await rests(session);
+		jobs.push({ job, session, project });
+	}
+	const [stopped, dropped] = [jobs[0]!, jobs[1]!];
+	await stopJob(stopped.project, stopped.job);
+	await closeOwn(boss, dropped.job, "dropped");
+	for (const { job, project } of jobs) {
+		await becomes(job, ({ left }) => left === "helper", "known to go on");
+		const { state, why, detail } = await shown(project, job);
+		assert.deepEqual([state, why, detail], ["running", "run-stopped", "helper"]);
+	}
+	const seen = await seeJobs(boss);
+	assert.deepEqual(
+		jobs.map(({ job }) => seen.find((one) => one.job === job)?.state),
+		["running", "running"],
+	);
+	await hears(boss.session, `Job ${stopped.job} (Fix the cart) in ${"App"}`);
+	for (const { job } of jobs) {
+		await becomes(job, ({ tell }) => tell === 0, "told");
+		assert.equal(count(await transcript(boss.session), `Job ${job}`), 1);
+	}
+	assert.equal(count(await transcript(boss.session), "not all of it has ended yet"), 2);
+	assert.equal(count(await transcript(boss.session), "A person stopped it."), 0);
+
+	t = await t.restart(context);
+	for (const { job } of jobs) assert.equal((await rowOf(job))!.state, "stopping");
+	await writeFile(join(stubborn, "let-go"), "");
+	try {
+		await becomes(stopped.job, "stopped");
+		await becomes(dropped.job, "closed");
+		await isStill(stopped.session, files[0]!);
+		await isStill(dropped.session, files[1]!);
+	} finally {
+		await rm(join(stubborn, "let-go"));
+	}
+	await hears(boss.session, "A person stopped it.");
+	await hears(boss.session, "none of its agents is at work any more");
+	await closeOwn(boss, stopped.job, "dropped");
+});
+
+it("ends a run that only the stopped job's own agents start later, before a model is asked", async () => {
+	const boss = await newCoordinator();
+	const { job, session, file, project } = await helped(boss);
+	await stopJob(project, job);
+	await becomes(job, "stopped");
+	await asServer(async (ctx) => {
+		const conversation = (await rowNow(session, ctx))!.summary!.main;
+		const author = { kind: "subagent", conversation, name: "helper", outcome: "answered" } as never;
+		const message = { text: "Helper's late report.", author, requestId: "late", whenBusy: "followUp" } as const;
+		await (await ctx.get(SessionControl, { session })).send(message, ctx);
+	});
+	await hears(session, "Helper's late report.");
+	await isStill(session, file);
+	assert.equal(count(await transcript(session), '"Late."'), 0);
+	await closeOwn(boss, job, "dropped");
+});
+
+it("leaves a person's own later run in a stopped job's session alone, with the subagents it starts", async () => {
+	const boss = await newCoordinator();
+	const [theirs, held] = [beatFile(), beatFile()];
+	const own = await spawning("theirs", beating(theirs), "Theirs done.");
+	const spawn = await spawning("helper", beating(held, "stubborn"), "Helper done.");
+	const project = await newProject([code(spawn), "Waiting for it.", code(own), "Going on.", "Heard."], ON);
+	const { job } = await openJob(boss, project);
+	const session = (await becomes(job, "running")).session!;
+	await beats(held);
+	await rests(session);
+	await stopJob(project, job);
+	await becomes(job, ({ left }) => left === "helper", "known to go on");
+	// While the stop is still tried again and again.
+	await write(session, "Go on yourself.");
+	await beats(theirs);
+	await hears(session, "Going on.");
+	const before = await sizeOf(theirs);
+	await sleep(6_000);
+	assert.ok((await sizeOf(theirs)) > before + 20, "their subagent goes on");
+	await writeFile(join(stubborn, "let-go"), "");
+	try {
+		await becomes(job, "stopped");
+	} finally {
+		await rm(join(stubborn, "let-go"));
+	}
+	const after = await sizeOf(theirs);
+	await sleep(2_000);
+	assert.ok((await sizeOf(theirs)) > after + 5, "also once the job is stopped");
+	await closeOwn(boss, job, "dropped");
+	await becomes(job, "closed");
+	const last = await sizeOf(theirs);
+	await sleep(2_000);
+	assert.ok((await sizeOf(theirs)) > last + 5, "and once its coordinator dropped it");
+	await assert.rejects(closeOwn(boss, job, "dropped"), /closed already/);
+});
+
+it("ends what a Stop in the session left at work once the job is dropped, also one an older version dropped", async () => {
+	const boss = await newCoordinator();
+	const files = [beatFile(), beatFile()];
+	const [inSession, before] = await Promise.all(
+		files.map(async (file) => {
+			const helper = await spawning("helper", beating(file), "Helper done.");
+			const slow = callAnswer("bash", { command: "sleep 60" });
+			const project = await newProject([code(helper), slow, "Late."], ON);
+			const { job } = await openJob(boss, project);
+			const session = (await becomes(job, "running")).session!;
+			await beats(file);
+			await hears(session, "sleep 60");
+			return { job, session };
+		}),
+	);
+	await asOwner(async (ctx) => {
+		const { session } = inSession!;
+		const conversation = (await asServer((root) => rowNow(session, root)))!.summary!.main;
+		await withTicks(await ctx.get(AgentConversation, { session, conversation }), "stop")!.abort(ctx);
+	});
+	assert.match((await becomes(inSession!.job, "stopped")).detail, /subagents at work there go on/);
+	const size = await sizeOf(files[0]!);
+	await sleep(1_000);
+	assert.ok((await sizeOf(files[0]!)) > size, "Pi's Stop leaves the subagent at work, as the job says");
+	await closeOwn(boss, inSession!.job, "dropped");
+	await becomes(inSession!.job, "closed");
+	await isStill(inSession!.session, files[0]!);
+
+	await asServer(async (ctx) => {
+		const closed = { outcome: "dropped", by: { kind: "plugin" }, note: "" } as const;
+		const to = { state: "closed", closed, todo: "stop" } as const;
+		await (await ctx.get(JobStore, {})).step({ id: before!.job, from: ["running"], to }, ctx);
+	});
+	await becomes(before!.job, ({ state, todo }) => state === "closed" && todo === "none", "done with");
+	await isStill(before!.session, files[1]!);
 });
 
 it("ends the run of a retry when a person stopped the job just before its message went out", async () => {

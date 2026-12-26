@@ -9,6 +9,7 @@ import {
 	type PersonId,
 	type PiRoamPrincipal,
 	type RequestId,
+	reportError,
 	type SessionId,
 	SessionRequests,
 	ThingPlace,
@@ -37,6 +38,7 @@ import { SessionPrograms } from "../dream/programs.ts";
 import { botsPlugin } from "../plugin.ts";
 import { standingNow } from "../src/place.ts";
 import { BotsStore } from "../src/store.ts";
+import { JobSession } from "./contract.ts";
 import { allOf, type JobRow, JobStore, type ProposalRow, type Step } from "./store.ts";
 import { goalText, newsText, retryText } from "./text.ts";
 
@@ -50,6 +52,9 @@ const ANSWER_MS = 60_000;
 /** How long a session may take to show the run that a retry started, in place of the one before. */
 const RETRY_MS = 10_000;
 const DETAIL_MAX = 1_000;
+/** Pi's own Stop reaches the main agent alone. */
+export const STOPPED_IN_SESSION =
+	"Stopped in its session: subagents at work there go on until they are done, or until the job is dropped.";
 
 type Server = Pick<Host<PiRoamPrincipal>, "root">;
 type Ids = Pick<JobRow, "bot" | "coordinator" | "project" | "asker">;
@@ -148,7 +153,14 @@ export async function followJob(id: string, host: Server, ctx: Call): Promise<vo
 	const now = async () => (await store.jobs.one.page({ id }, 1, ctx)).items[0];
 	let job = await now();
 	if (job === undefined) return;
-	if (job.state !== "closed" && !(await isSeen(job, ctx))) {
+	// Dropped by a version that stopped the main agent alone.
+	if (job.todo === "stop") {
+		const to = { state: "stopping", stopAt: job.changedAt, todo: "none" } as const;
+		job = (await store.step({ id, from: ["closed"], to }, ctx)) ?? job;
+	}
+	// Also where its session can't be seen any more: what was stopped has to end.
+	if (job.state === "stopping") await endStopped(job, ctx);
+	else if (job.state !== "closed" && !(await isSeen(job, ctx))) {
 		await store.step({ id, from: [job.state], to: dropped("gone", { report: null, detail: "" }) }, ctx);
 		return;
 	}
@@ -320,19 +332,40 @@ async function mayRetry(job: JobRow, ctx: Call): Promise<boolean> {
 	return job.retries < (await settingsAt(job.project, ctx)).retries && (await hindrance(job, ctx)) === null;
 }
 
+/** What of the job, stopped at `at`, is still at work in its session; empty: nothing. */
+async function endWork(session: SessionId, at: number, ctx: Call): Promise<string> {
+	if ((await rowNow(session, ctx)) === undefined) return "";
+	try {
+		const { left } = await (await ctx.get(JobSession, { session })).stop({ at }, ctx);
+		return left.join(", ").slice(0, DETAIL_MAX);
+	} catch (error) {
+		ctx.abortSignal?.throwIfAborted();
+		reportError("bots: stopping a job", error, ctx);
+		return "unknown, as its session doesn't answer";
+	}
+}
+
+/** Goes on ending a stopped job. It counts as stopped, or dropped, only once nothing of it is at work. */
+export async function endStopped({ id, session, stopAt, left: before }: JobRow, ctx: Call): Promise<void> {
+	const store = await ctx.get(JobStore, {});
+	const left = session === null ? "" : await endWork(session, stopAt!, ctx);
+	if (left === "") await store.rested({ id, at: stopAt }, ctx);
+	else if (left !== before) await store.step({ id, from: ["stopping"], to: { left }, tell: before === "" }, ctx);
+}
+
 /**
  * Sends the message of a retry, once: its id is its own. A person may stop, drop or see the job reported between the step
  * that decided it and the message; then the run it started ends at once.
  */
-async function retry({ id, state, session, retries, why, detail }: JobRow, ctx: Call): Promise<void> {
+async function retry({ id, state, session, retries, why, detail, changedAt }: JobRow, ctx: Call): Promise<void> {
 	const store = await ctx.get(JobStore, {});
 	const sent = { retrying: false, why: "none", detail: "" } as const;
 	if (state === "running") {
 		await send(session!, retryText({ why, detail }), `${id}:retry:${retries}`, ctx);
 		if ((await store.step({ id, from: ["running"], to: sent }, ctx)) !== null) return;
 	}
-	await (await ctx.get(SessionControl, { session: session! })).stop({}, ctx);
-	await store.sent({ id }, ctx);
+	const now = (await store.jobs.one.page({ id }, 1, ctx)).items[0];
+	if ((await endWork(session!, now?.stopAt ?? now?.changedAt ?? changedAt, ctx)) === "") await store.sent({ id }, ctx);
 }
 
 async function followRun(job: JobRow, host: Server, ctx: Call): Promise<void> {
@@ -345,7 +378,9 @@ async function followRun(job: JobRow, host: Server, ctx: Call): Promise<void> {
 	const { run, busy, answeredAt, reason } = row.summary;
 	// What a person's Stop leaves, and nothing tells it from another's: never tried again, whatever still works there.
 	if (run === "stopped") {
-		await step({ state: "stopped", why: "run-stopped", report: await lastAnswer(session!, ctx) }, true);
+		const report = await lastAnswer(session!, ctx);
+		const to = { state: "stopped", why: "run-stopped", detail: STOPPED_IN_SESSION, report } as const;
+		await step({ ...to, stopAt: epochNow() }, true);
 		return;
 	}
 	const asked = await askedBy(session!, answeredAt, host, ctx);
@@ -381,24 +416,21 @@ async function tell(job: JobRow, ctx: Call): Promise<void> {
 	await store.told({ id, tell: news }, ctx);
 }
 
-/** Stops a dropped job's session, and archives an accepted one's once it rests with no terminal open. */
-async function finish({ id, session, project, todo }: JobRow, ctx: Call): Promise<void> {
+/** Archives an accepted job's session once it rests, its subagents too, with no terminal open. */
+async function finish({ id, session, project }: JobRow, ctx: Call): Promise<void> {
 	const store = await ctx.get(JobStore, {});
 	const row = session === null ? undefined : await rowNow(session, ctx);
 	if (session === null || row === undefined) {
 		await store.done({ id }, ctx);
 		return;
 	}
-	if (todo === "stop") await (await ctx.get(SessionControl, { session })).stop({}, ctx);
-	else {
-		if (row.attention === "working" || (row.summary?.busy ?? 1) > 0) return;
-		const running = await (await ctx.get(SessionPrograms, {})).running({}, ctx);
-		if (running === null || running.includes(session)) return;
-		if (!(await (await ctx.get(DreamWork, { session })).idle({}, ctx))) return;
-		const above = withTicks(await ctx.get(Workspace, { workspace: row.parent }), "move");
-		if (above === undefined) throw new Error(`the session of a job in ${project} can't be archived`);
-		await above.archiveWorkspace({ workspace: asWorkspace(session), archived: true }, ctx);
-	}
+	if (row.attention === "working" || (row.summary?.busy ?? 1) > 0) return;
+	const running = await (await ctx.get(SessionPrograms, {})).running({}, ctx);
+	if (running === null || running.includes(session)) return;
+	if (!(await (await ctx.get(DreamWork, { session })).idle({}, ctx))) return;
+	const above = withTicks(await ctx.get(Workspace, { workspace: row.parent }), "move");
+	if (above === undefined) throw new Error(`the session of a job in ${project} can't be archived`);
+	await above.archiveWorkspace({ workspace: asWorkspace(session), archived: true }, ctx);
 	await store.done({ id }, ctx);
 }
 

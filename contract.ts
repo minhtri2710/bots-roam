@@ -412,7 +412,7 @@ export const Job = obj({
 	request: union([RequestIdSchema, nul()]),
 	report: union([JobReport, nul()]),
 	why: oneOf(...JOB_WHYS),
-	/** More on `why`: a person's words, or the error. */
+	/** More on `why`: a person's words, the error, or, while `running` with `run-stopped`, the agents still at work. */
 	detail: str(),
 	askedAt: EpochMs,
 	/** When its session got the goal. */
@@ -535,9 +535,9 @@ export const BotKind = BotKindV1.evolve(
 				},
 				methods: {
 					setJobs: method(JobSettings),
-					/** Stops its session's run. Refused before it is opened: drop it instead. */
+					/** Stops its session's agents, `running` with why `run-stopped` until all have ended. Refused before it is opened: drop it instead. */
 					stopJob: method(obj({ job: JobId })),
-					/** `accepted` archives its session once that is idle; `dropped` stops the session, which stays. */
+					/** `accepted` archives its session once that is idle; `dropped` stops its agents; the session stays. */
 					closeJob: method(JobClose),
 					/** For the agents of a job's session. */
 					report: method(obj({ outcome: oneOf("done", "blocked"), summary: str(), evidence: str() })),

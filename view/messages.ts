@@ -46,7 +46,8 @@ const en = {
 	edit: "Edit",
 	pause: "Pause",
 	resume: "Resume",
-	pausedLine: "Its agents are told to start nothing for other sessions, and Dream Mode leaves it alone.",
+	pausedLine:
+		"Its agents are told to start nothing for other sessions, and Dream Mode leaves it alone. What is at work goes on, subagents too.",
 	pausedAbove: "The settings pause every bot here.",
 	save: "Save",
 	cancel: "Cancel",
@@ -216,10 +217,12 @@ const en = {
 	jobBlocked: "Reported as blocked",
 	jobFailed: "Failed",
 	jobStopped: "Stopped",
+	jobStopping: "Stopping",
 	jobAccepted: "Accepted",
 	jobDropped: "Dropped",
 	whyNoReport: "Its run ended without a report, so nothing proves the result.",
 	whyRunStopped: "Someone stopped its run.",
+	whyStillWorks: (left: string) => `Not ended yet: ${left}. It is tried again until it ends.`,
 	whyRunFailed: "Its run failed.",
 	whyDeclined: "A person declined it.",
 	whyExpired: "Nobody answered in time.",
@@ -245,7 +248,8 @@ const en = {
 	details: "Details",
 	lessDetails: "Fewer details",
 	dropTitle: (title: string) => `Drop "${title}"?`,
-	dropText: "The job is closed and its session is stopped. The session stays.",
+	dropText:
+		"The job is closed and its agents are stopped, subagents too. What someone started there after a Stop goes on. The session stays.",
 	dropUnopened: "The job is closed and no session is opened.",
 
 	aCoordinator: "A coordinator",
@@ -275,7 +279,7 @@ const en = {
 	proposalRefused: "The last proposal was not applied: the person who agreed may no longer edit this bot.",
 
 	settingsPaused: "Pause every bot",
-	settingsPausedLine: "Here and below. Dream Mode leaves paused bots alone.",
+	settingsPausedLine: "Here and below. Dream Mode leaves paused bots alone. What is at work goes on, subagents too.",
 	looks: "Look at projects",
 	looksLine:
 		"Looks at branches, pull requests and runs, and wakes a coordinator only when something needs you. Looking uses no tokens; a wake does.",

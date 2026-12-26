@@ -52,8 +52,15 @@ export const retryText = ({ why, detail }: Pick<JobRow, "why" | "detail">): stri
 		.join("\n\n");
 
 export function newsText(job: JobRow): string {
-	const { id, title, projectName, state, why, report, detail, closed, retries, stoppedBy } = job;
+	const { id, title, projectName, state, why, report, detail, closed, retries, stoppedBy, left } = job;
 	const head = `Job ${id} (${line(title)}) in ${line(projectName)}`;
+	if (state === "stopping")
+		return [
+			`${head} ${closed === null ? "was stopped" : "was dropped"}, but not all of it has ended yet. Still at work in its session:\n${block(left)}`,
+			"It is tried again until all has ended, and you are told then. Until then don't count on it being stopped, and give its work to no other job.",
+		].join("\n\n");
+	if (state === "closed" && closed?.outcome === "dropped" && why !== "declined")
+		return `${head} is dropped, and none of its agents is at work any more.`;
 	if (state === "closed")
 		return [
 			`${head}: a person declined it. Don't ask for the same again unless a person tells you to.`,

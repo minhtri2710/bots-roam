@@ -151,7 +151,8 @@ for (const [version, commit] of [
 		await rm(plugin);
 		await symlink(ROOT, plugin);
 		t = await t.restart(context);
-		assert.deepEqual(await all({ contract: now, jobs: nowJobs }), stored);
+		const jobs = stored.jobs.map((job) => ({ ...job, stopAt: null, left: "" }));
+		assert.deepEqual(await all({ contract: now, jobs: nowJobs }), { ...stored, jobs });
 		// The rail's list finds the bot of before.
 		const rows = await asOwner(async (ctx) => {
 			const at = { selection: now.RailBots.name, workspace: pi, screen: "test" };

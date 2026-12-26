@@ -5,6 +5,10 @@
 - The coding rail shows the bots: coordinators first, then the projects' bots, each with its face, its name and what it does
   now. A press opens its chat, the button at the end of the row its page.
 - Under a coordinator is who works for it now, on which job and since when.
+- Stop and Drop on a job end its subagents too, with their commands, and what their reports would start. Before, a subagent
+  went on with its work after either. Until all have ended the job shows as "Stopping" and names who is still at work, its
+  coordinator is told, and it is tried again, also after a restart. What you start in the session after a Stop goes on.
+- The page says that a pause leaves running work alone, and a job stopped in its own session that its subagents go on.
 - The text of an answer that is read aloud no longer shows in the Mac's process list, nor in the error when speaking fails.
 
 ## [0.5.0]

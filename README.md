@@ -24,8 +24,11 @@ leave uncommitted work alone, to use a git worktree of its own, and not to push,
 goal says that a person asked for it. It ends with a report: done with evidence, or blocked. The coordinator is told once when a job is
 reported, failed, stopped or declined, at once: the looks' quiet hours and wakes a day don't hold these messages back. It
 looks at it (`jobs`) and closes it (`close_job`). Reported is not accepted.
-Accepting, by the coordinator or a person, archives the session once it is idle with no terminal open; dropping stops it
-and leaves it there. On a project's bot page people with Editor say whether coordinators may open jobs (ask first, on, off)
+Accepting, by the coordinator or a person, archives the session once it is idle with no terminal open, its subagents too;
+it stops nothing. Stop and Drop end the job's agents, its subagents and theirs among them, and the session stays. Until all
+have ended the job shows as "Stopping" with the names of those still at work; the coordinator is told so, and again once
+they have ended. It is tried again until then, also after a restart of Pi. What you start yourself in the session after a
+Stop goes on. On a project's bot page people with Editor say whether coordinators may open jobs (ask first, on, off)
 and how many at once (1 to 3; ask first and 1 at the start), and stop or close a job.
 
 **A job that fails, or ends without a report**, is tried once more by itself, in the same session and with a message that
@@ -59,7 +62,8 @@ session then gets the coordinator's character and memory, and has `list` (projec
 `remove_project` and the tools for jobs. What else it may do is under Safe.
 
 **Pause** a bot, or every bot at a place in the settings: its agents are told to start nothing for other sessions, Dream
-Mode, the archiving and the looks leave it alone, and no new job is opened. Jobs already running go on. A coordinator pauses or
+Mode, the archiving and the looks leave it alone, and no new job is opened. What is at work goes on, jobs and subagents too;
+the same holds for a coordinator's pause. Turning looks off starts no new ones, and a run that a look woke goes on. A coordinator pauses or
 resumes a project's bot when you tell it to (`pause_bot`): only in a run your own message started, and if you are Editor there.
 
 **Take a project away** by telling a coordinator to. It archives the project in Pi, with its sessions, its bot and the projects in
@@ -266,8 +270,12 @@ Only a session's main agent can send. The receiver may answer each message once;
 - A job is tried again only while it could be opened: not when its bot or coordinator is paused, or jobs are off in the project.
   A retry that fails at once shows up to 10 seconds later. Jobs that had ended before the update to 0.3.0 are left alone.
 - A Stop in the job's session can be missed, and the job then tried once more, when only a subagent was at work there, or
-  when the session's process died right after the Stop and somebody started a run before the job was looked at. Stop it on
-  the Bots page to be sure.
+  when the session's process died right after the Stop and somebody started a run before the job was looked at.
+- Pi's own Stop in the job's session reaches the main agent alone: its subagents go on, and the report of one starts the main
+  agent again. To end them all, press Stop on the Bots page instead, or Drop where the job shows as stopped already.
+- Stop and Drop end agents and the commands they wait for, not a terminal or a program left running in the background. One
+  try takes up to 5 seconds, and other jobs wait for it; after a minute it is tried once a minute.
+- A job closed because its session was made Private or moved is not stopped: its agents go on there.
 - A page shows all open and at most 20 closed jobs.
 - Coordinators can't give jobs to coordinators, a job's session opens none, and no job goes to a session that is there already.
 - The reason given for a proposal is shown to the project's people, also when its agent wrote it in a Private session.
