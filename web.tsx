@@ -38,12 +38,13 @@ import {
 } from "./view/requests.tsx";
 import { MakeSettings, SETTINGS_READ, Settings } from "./view/settings.tsx";
 import { messages as voiceMessages } from "./voice/messages.ts";
+import { messages as waitsMessages } from "./waits/messages.ts";
 
 export default defineFacet((_host, self) => {
 	// A plugin adds its translations in one call.
 	const parts = [
 		...[messages, viewMessages, doorMessages, looksMessages, voiceMessages, sideMessages, railMessages],
-		stopMessages,
+		...[stopMessages, waitsMessages],
 	];
 	self.contribute(Translations, [...parts.flatMap(({ translations }) => translations), vietnamese]);
 	appView(self, {

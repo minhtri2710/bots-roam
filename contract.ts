@@ -35,6 +35,7 @@ import { LOOK_AT, LookedAt, REF_MAX } from "./gate/contract.ts";
 import { Asked, Looks, Mute, PersonAsk } from "./looks/contract.ts";
 import { messages } from "./messages.ts";
 import { botsPlugin } from "./plugin.ts";
+import { WaitAnswer, WaitAsk, WaitCancel, Waits } from "./waits/contract.ts";
 
 export { messages } from "./messages.ts";
 
@@ -630,7 +631,7 @@ const CoordinatorKindV3 = CoordinatorKindV2.evolve((e) =>
 		.changeTick("edit", { gives: [...EDIT, "takeOn", "letGo", "mute"] }),
 );
 
-export const CoordinatorKind = CoordinatorKindV3.evolve((e) =>
+const CoordinatorKindV4 = CoordinatorKindV3.evolve((e) =>
 	e
 		.addMembers({
 			methods: {
@@ -662,6 +663,27 @@ export const CoordinatorKind = CoordinatorKindV3.evolve((e) =>
 				...["askPerson", "lookAt", "aboutPerson", "rememberPerson", "pauseBot", "checkRemoval", "removeProject"],
 			] as const,
 		}),
+);
+
+export const CoordinatorKind = CoordinatorKindV4.evolve((e) =>
+	e
+		.addMembers({
+			state: { waits: Waits },
+			methods: {
+				cancelWait: method(WaitCancel),
+				/** For the agents of a session that took it on. */
+				waitFor: method(obj(WaitAsk), WaitAnswer),
+			},
+		})
+		.changeTick("follow", { gives: [...FOLLOW.tick.gives, "looks", "waits"] })
+		.changeTick("work", {
+			gives: [
+				...["read", "changeMemory", "overview", "inspect", "openJob", "seeJobs", "closeOwnJob", "propose"],
+				...["askPerson", "lookAt", "aboutPerson", "rememberPerson", "pauseBot", "checkRemoval", "removeProject"],
+				"waitFor",
+			] as const,
+		})
+		.changeTick("edit", { gives: [...EDIT, "takeOn", "letGo", "mute", "cancelWait"] }),
 );
 
 /** The jobs of all projects that wait for the reader: waiting, failed, stopped or reported, where they are Editor. */

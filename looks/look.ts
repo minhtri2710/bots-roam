@@ -8,6 +8,7 @@ import { isPaused } from "../dream/dream.ts";
 import { type Bot, botsNow, type Call, rowsOf, sessionsOf, settingsAt } from "../dream/places.ts";
 import { botOf, holds, isSeen } from "../jobs/follow.ts";
 import { allOf } from "../jobs/store.ts";
+import { spentAt } from "./spent.ts";
 import { LookStore, NO_ROUND, type Wake } from "./store.ts";
 import { AUTHOR, newsText } from "./text.ts";
 import { LookWork } from "./work.ts";
@@ -24,7 +25,7 @@ export function isQuiet(now: number, { quietFrom, quietTo }: Settings["looks"]):
 }
 
 /** The session that is woken: of those that took the coordinator on, the one last active. */
-async function listenerOf(bot: Bot, ctx: Call): Promise<SessionId | undefined> {
+export async function listenerOf(bot: Bot, ctx: Call): Promise<SessionId | undefined> {
 	const coordinator = bot.thing as unknown as CoordinatorId;
 	for (const { session } of await sessionsOf(bot, ctx))
 		if (await holds({ coordinator, asker: session }, ctx)) return session;
@@ -110,7 +111,7 @@ async function lookFor(bot: Bot, now: EpochMs, clock: () => number, ctx: Call): 
 	const wakes = await allOf((options) => store.wakes.of.page({ coordinator }, PAGE, ctx, options));
 	// One that a server stopped before it was known to be sent.
 	for (const wake of wakes) if (!wake.told && (await tell(wake, session, ctx))) return;
-	if (wakes.filter(({ at }) => at > now - DAY_MS).length >= looks.wakesPerDay) return;
+	if ((await spentAt(coordinator, now, ctx)) >= looks.wakesPerDay) return;
 	const all = now >= round.summary + DAY_MS;
 	if (all) await put({ ...round, summary: now });
 	const projects: WorkspaceId[] = [];

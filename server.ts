@@ -72,6 +72,7 @@ import { plain, refused, shortId } from "./src/stored.ts";
 import { serveStopAll } from "./stopall/server.ts";
 import { StopStore } from "./stopall/store.ts";
 import { serveVoice } from "./voice/server.ts";
+import { serveWaits, waitsMembers } from "./waits/server.ts";
 
 type Call = Ctx<PiRoamPrincipal>;
 
@@ -204,6 +205,7 @@ export default defineFacet((host, self) => {
 	// A plugin adds its request types in one call.
 	serveRequestTypes(self, [JobRequest, ProfileRequest, CallRequest, PersonRequest]);
 	serveLooks(host);
+	serveWaits(host);
 	serveAbout(host);
 	serveDoor(host);
 	serveStopAll(host);
@@ -281,6 +283,7 @@ export default defineFacet((host, self) => {
 				...gateMembers(self, { thing, reader: () => reader() }),
 				...removeMembers(self, { thing, reader: () => reader() }),
 				...looksMembers(self, { thing, caller, reader: () => reader() }),
+				...waitsMembers(self, { thing, caller, reader: () => reader() }),
 				...aboutMembers(self, { reader: () => reader() }),
 				sessions: () => self.derive([taken], ([{ rows }]) => rows.map(({ session }) => session)),
 				changeMemory: (edit, ctx) => {
