@@ -1,7 +1,17 @@
 // What the voice part says on the page.
 import { botsPlugin } from "../plugin.ts";
 
+/** Why macOS can't turn speech into text, also where Hex was to do it. */
+const macos = {
+	"old-macos": "macOS can't turn speech into text here: it needs macOS 26 or later on the machine Pi runs on.",
+	"no-tools":
+		"macOS can't turn speech into text here yet: the Mac Pi runs on needs Apple's Command Line Tools, once (run xcode-select --install there).",
+	"no-model": "macOS has no speech model for this language yet.",
+	unsupported: "macOS on the machine Pi runs on can't transcribe this language.",
+};
+
 const en = {
+	...macos,
 	voice: "Voice",
 	talk: "Talk",
 	talkHint: "Hold to talk, or tap to start and tap again to stop.",
@@ -27,17 +37,16 @@ const en = {
 	macos: "macOS",
 	hex: "Hex",
 	hexMissing: "Hex isn't in the Applications folder of the Mac Pi runs on, so macOS does it.",
+	hexBroken: "Hex is on the Mac Pi runs on but doesn't start, so macOS does it.",
+	/** `why`: the state macOS is in. */
+	neither: (why: string) =>
+		`Hex couldn't do it this time, and neither could macOS. ${macos[why as keyof typeof macos] ?? ""}`.trim(),
 	adminOnly: "Only an Admin of this Pi can change this.",
 	insecure:
 		"There is no microphone at this address: browsers allow it only over https, or on the machine Pi runs on itself.",
 	"not-macos": "There is no voice here: it needs macOS on the machine Pi runs on.",
-	"old-macos": "There is no microphone here: it needs macOS 26 or later on the machine Pi runs on.",
-	"no-tools":
-		"There is no microphone yet: the Mac Pi runs on needs Apple's Command Line Tools, once (run xcode-select --install there).",
-	"no-model": "macOS has no speech model for this language yet.",
 	"no-voice": "Answers aren't spoken: this voice isn't installed on the Mac Pi runs on.",
 	downloading: "macOS is getting the speech model. This can take some minutes.",
-	unsupported: "macOS on the machine Pi runs on can't transcribe this language.",
 	failed: "Voice doesn't work on the machine Pi runs on.",
 	download: "Download",
 	downloadLine: "macOS gets the model from Apple and keeps it for the whole Mac.",

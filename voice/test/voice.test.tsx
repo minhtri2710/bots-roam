@@ -44,7 +44,7 @@ let transcript: string | Error | Promise<string>;
 let allowed: boolean;
 let hexFailed: boolean;
 /** Who turns speech into text, and who may change it. */
-let hearing: { hex: boolean; found: boolean; mayChange: boolean };
+let hearing: { hex: boolean; here: "ready" | "missing" | "broken"; mayChange: boolean };
 
 const put = (target: object, name: string, value: unknown) =>
 	Object.defineProperty(target, name, { value, configurable: true, writable: true });
@@ -238,6 +238,32 @@ it("says that Hex hears, and when macOS had to do it instead", async () => {
 	assert.equal(on.screen.queryByText(/Hex/), null);
 });
 
+it("doesn't say of a refused microphone that Hex failed before", async () => {
+	const on = await opened({ hex: true });
+	hexFailed = true;
+	await tap(on);
+	await on.user.click(await stop(on));
+	await on.screen.findByText(/so macOS turned it into text/);
+	allowed = false;
+	await tap(on);
+	await on.screen.findByText(/didn't let this page use a microphone/);
+	assert.equal(on.screen.queryByText(/so macOS turned it into text/), null);
+});
+
+it("says that neither Hex nor macOS could, and what macOS needs", async () => {
+	const on = await opened({ hex: true });
+	const said = async (macos: string, what: RegExp) => {
+		await on.draw({ hex: true });
+		transcript = invalid("args", "bots: neither", { message: messages.message("neither", macos) });
+		await tap(on);
+		await on.user.click(await stop(on));
+		await on.screen.findByText(what);
+	};
+	await said("old-macos", /Hex couldn't do it this time, and neither could macOS\. .*needs macOS 26/);
+	await said("failed", /Hex couldn't do it this time, and neither could macOS\.$/);
+	assert.deepEqual(texts, []);
+});
+
 it("lets an Admin of this Pi choose Hex in the settings, and others only see it", async () => {
 	const on = await opened({});
 	const drawn = async (next: typeof hearing) => {
@@ -247,10 +273,10 @@ it("lets an Admin of this Pi choose Hex in the settings, and others only see it"
 		on.render(<HearingRow />);
 		await on.screen.findByText("Speech to text by");
 	};
-	await drawn({ hex: false, found: true, mayChange: false });
+	await drawn({ hex: false, here: "ready", mayChange: false });
 	await on.screen.findByText(/stays on that Mac with either.*Only an Admin/);
 	assert.equal(on.screen.queryByRole("combobox") ?? on.screen.queryByRole("button"), null);
-	await drawn({ hex: false, found: false, mayChange: true });
+	await drawn({ hex: false, here: "missing", mayChange: true });
 	assert.equal(on.screen.queryByText(/isn't in the Applications/), null);
 	await on.user.click(on.screen.queryByRole("combobox") ?? (await on.screen.findByRole("button")));
 	await on.user.click(await on.screen.findByRole("menuitemradio", { name: "Hex" }));
@@ -261,6 +287,11 @@ it("lets an Admin of this Pi choose Hex in the settings, and others only see it"
 		),
 	);
 	await on.screen.findByText(/isn't in the Applications/);
+	await drawn({ hex: true, here: "broken", mayChange: true });
+	await on.screen.findByText(/is on the Mac Pi runs on but doesn't start/);
+	assert.equal(on.screen.queryByText(/isn't in the Applications/), null);
+	await drawn({ hex: true, here: "ready", mayChange: true });
+	assert.equal(on.screen.queryByText(/so macOS does it\.$/), null);
 });
 
 it("no longer says that nothing is sent once a run started", async () => {

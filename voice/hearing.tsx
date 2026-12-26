@@ -1,11 +1,11 @@
 // Who turns speech into text, in the settings of any place: one choice for the whole Pi, for its Admins.
 import { ErrorLine, PickRow, RowNote, useAction, useHeld, useMessages } from "@earendil-works/pi-roam/v1/web";
 import { useCallback, useEffect, useState } from "react";
-import { Voice } from "./contract.ts";
+import { type HEX_HERE, Voice } from "./contract.ts";
 import { messages } from "./messages.ts";
 
 const NOTHING = [] as const;
-type Now = { readonly hex: boolean; readonly found: boolean; readonly mayChange: boolean };
+type Now = { readonly hex: boolean; readonly here: (typeof HEX_HERE)[number]; readonly mayChange: boolean };
 
 export function HearingRow() {
 	const { t } = useMessages(messages);
@@ -35,7 +35,9 @@ export function HearingRow() {
 				value={now.hex ? "hex" : "macos"}
 				{...(now.mayChange && { onPick: (value: string) => void pick(value) })}
 			/>
-			{now.hex && !now.found ? <RowNote>{t("hexMissing")}</RowNote> : null}
+			{now.hex && now.here !== "ready" ? (
+				<RowNote>{t(now.here === "missing" ? "hexMissing" : "hexBroken")}</RowNote>
+			) : null}
 			{action.error === undefined ? null : <ErrorLine text={action.error} />}
 		</>
 	);

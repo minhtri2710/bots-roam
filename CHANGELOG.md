@@ -3,7 +3,7 @@
 ## [Unreleased]
 
 - Hex, a dictation program for the Mac, can turn what you say into text instead of macOS: one choice for the whole Pi, off
-  until an Admin of this Pi picks it. When Hex can't, macOS does it and the page says so.
+  until an Admin of this Pi picks it. When Hex can't, macOS does it and the page says so, or says that neither could.
 
 ## [0.6.0]
 

@@ -66,6 +66,17 @@ before(async () => {
 		.replace(/HEX_MS = [\d_]+/, "HEX_MS = 2_000");
 	assert.ok(code.includes(hex) && code.includes("HEX_MS = 2_000"));
 	await writeFile(file, code);
+	// The copy takes this Mac for as old as the file says, and looks each time.
+	const server = join(plugin, "voice", "server.ts");
+	const speech = join(plugin, "voice", "speech.ts");
+	const aged = (await readFile(server, "utf8")).replace(
+		"release: release()",
+		`get release() { return existsSync(${JSON.stringify(join(folder, "old"))}) ? "24.6.0" : release(); }`,
+	);
+	const eager = (await readFile(speech, "utf8")).replace(/FOUND_KEEP_MS = [\d_]+/, "FOUND_KEEP_MS = 0");
+	assert.ok(aged.includes("get release()") && eager.includes("FOUND_KEEP_MS = 0"));
+	await writeFile(server, `import { existsSync } from "node:fs";\n${aged}`);
+	await writeFile(speech, eager);
 	t = await testServer({ plugins: [plugin] }, context);
 	owner = await machineOwner(t, context);
 	session = await asServer(async (ctx) => {
@@ -126,7 +137,7 @@ it("is off at first, and only an Admin of the whole Pi turns it on, for every pl
 it("writes down what Hex heard, and keeps neither the recording nor the words", MAC, async () => {
 	await standIn(`[ "$1" = --version ] || echo '{"status":"transcript","text":" ${WORD} "}'`);
 	await voice(async (one, ctx) => {
-		assert.equal((await one.hearing({}, ctx)).found, true);
+		assert.equal((await one.hearing({}, ctx)).here, "ready");
 		assert.equal((await one.check({ session }, ctx)).listen, "ready", "also without macOS's own model");
 		assert.deepEqual(await one.transcribe({ session, audio: SILENCE }, ctx), { text: WORD, hexFailed: false });
 	});
@@ -141,6 +152,44 @@ it("writes down what Hex heard, and keeps neither the recording nor the words", 
 	assert.deepEqual(t.errors, []);
 });
 
+it("hears by Hex alone where macOS can't, and says that neither could when Hex fails too", MAC, async () => {
+	const good = `[ "$1" = --version ] || echo '{"status":"transcript","text":"${WORD}"}'`;
+	const old = join(folder, "old");
+	const listen = (one: Awaited<ReturnType<typeof held>>, ctx: Call) =>
+		one.check({ session }, ctx).then((now) => now.listen);
+	const why = (call: Promise<unknown>) =>
+		call.then(
+			() => assert.fail("not refused"),
+			(error) => (error as { details: { message: { key: string; args?: unknown } } }).details.message,
+		);
+	await writeFile(old, "");
+	try {
+		await voice(async (one, ctx) => {
+			await one.setHearing({ hex: true }, ctx);
+			await standIn(good);
+			assert.equal(await listen(one, ctx), "ready");
+			assert.deepEqual(await one.transcribe({ session, audio: SILENCE }, ctx), { text: WORD, hexFailed: false });
+			await standIn(`[ "$1" = --version ]`);
+			assert.equal(await listen(one, ctx), "ready");
+			const neither = await why(one.transcribe({ session, audio: SILENCE }, ctx));
+			assert.match(JSON.stringify(neither), /neither.*old-macos/);
+			await standIn("exit 1");
+			assert.equal(await listen(one, ctx), "old-macos", "a Hex that doesn't start is no help");
+			assert.equal((await one.hearing({}, ctx)).here, "broken");
+			await rm(hex);
+			assert.equal(await listen(one, ctx), "old-macos");
+			assert.equal((await one.hearing({}, ctx)).here, "missing");
+			await standIn(good);
+			await one.setHearing({ hex: false }, ctx);
+			assert.equal(await listen(one, ctx), "old-macos", "Hex isn't chosen");
+			const alone = await why(one.transcribe({ session, audio: SILENCE }, ctx));
+			assert.doesNotMatch(JSON.stringify(alone), /neither/);
+		});
+	} finally {
+		await rm(old, { force: true });
+	}
+});
+
 it("falls back to macOS and says so when Hex fails, is slow or is gone", MAC, async (test) => {
 	await standIn("exit 3");
 	await voice(async (one, ctx) => {
@@ -152,6 +201,8 @@ it("falls back to macOS and says so when Hex fails, is slow or is gone", MAC, as
 		assert.deepEqual(await one.transcribe({ session, audio: SILENCE }, ctx), { text: "", hexFailed: false });
 		assert.equal((await given()).length, before, "Hex isn't started while it isn't chosen");
 		await one.setHearing({ hex: true }, ctx);
+		await one.check({ session }, ctx);
+		assert.equal((await given()).length, before, "nor asked for where macOS can hear");
 		assert.deepEqual(await one.transcribe({ session, audio: SILENCE }, ctx), macos);
 		await standIn("exec sleep 60");
 		assert.deepEqual(await one.transcribe({ session, audio: SILENCE }, ctx), macos);

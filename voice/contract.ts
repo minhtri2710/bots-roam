@@ -33,6 +33,8 @@ export const VOICE_STATES = [
 	"unsupported",
 	"failed",
 ] as const;
+/** Whether Hex is on this Mac; `broken`: it is, but doesn't start. */
+export const HEX_HERE = ["ready", "missing", "broken"] as const;
 export const VoiceState = obj({
 	language: oneOf(...LANGUAGES),
 	listen: oneOf(...VOICE_STATES),
@@ -67,8 +69,8 @@ export const Voice = botsPlugin.remote("voice", {
 		speak: method(obj({ session: SessionId, after: EpochMs }), union([bytes(), nul()])),
 		/** Starts getting macOS's speech model for the language: for Admins of this Pi. `check` says how it goes. */
 		download: method(obj({ session: SessionId })),
-		/** Who turns speech into text, for the whole Pi. `found`: Hex is on this Mac. */
-		hearing: method(obj({}), obj({ hex: bool(), found: bool(), mayChange: bool() })),
+		/** Who turns speech into text, for the whole Pi. */
+		hearing: method(obj({}), obj({ hex: bool(), here: oneOf(...HEX_HERE), mayChange: bool() })),
 		/** For Admins of this Pi. */
 		setHearing: method(obj({ hex: bool() })),
 	},

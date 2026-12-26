@@ -87,8 +87,8 @@ export function serveVoice(host: FacetHost<PiRoamPrincipal>): void {
 							speak ? speech().found("canSpeak", language) : off,
 							listen && hearing.hex({}, root),
 						]);
-						const byHex = hex && macos.state !== "ready" ? await speech().found("hasHex", language) : macos;
-						const heard = byHex.state === "ready" ? byHex : macos;
+						const byHex = hex && macos.state !== "ready" && (await speech().hexHere()) === "ready";
+						const heard = byHex ? ({ state: "ready", detail: "" } as const) : macos;
 						return {
 							language,
 							listen: heard.state,
@@ -105,8 +105,18 @@ export function serveVoice(host: FacetHost<PiRoamPrincipal>): void {
 						const byHex = hex
 							? await told(speech().transcribeByHex(language, audio, ctx.abortSignal))
 							: undefined;
-						const text = byHex ?? (await told(speech().transcribe(language, audio, ctx.abortSignal)));
-						return { text, hexFailed: hex && byHex === undefined };
+						const hexFailed = hex && byHex === undefined;
+						const byMacos = () =>
+							speech()
+								.transcribe(language, audio, ctx.abortSignal)
+								.catch((error) => {
+									if (!hexFailed || !(error instanceof VoiceError) || error.macos === undefined) throw error;
+									throw new VoiceError(
+										`neither Hex nor macOS: ${error.message}`,
+										messages.message("neither", error.macos),
+									);
+								});
+						return { text: byHex ?? (await told(byMacos())), hexFailed };
 					}),
 				speak: ({ session, after }, ctx) =>
 					at(session, ctx, async ({ speak, language }, root) => {
@@ -129,7 +139,7 @@ export function serveVoice(host: FacetHost<PiRoamPrincipal>): void {
 				hearing: (_args, ctx) =>
 					asServer(ctx, async (root) => ({
 						hex: await hearing.hex({}, root),
-						found: (await speech().found("hasHex", "en")).state === "ready",
+						here: await speech().hexHere(),
 						mayChange: await isAdmin(caller, root),
 					})),
 				setHearing: ({ hex }, ctx) =>

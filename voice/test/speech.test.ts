@@ -191,12 +191,21 @@ it("looks whether Hex is there without giving it anything", async () => {
 		assert.deepEqual(args, ["--version"]);
 		return "hex 3.9.1\n";
 	};
-	assert.equal((await speech().hasHex("vi")).state, "ready");
-	helper.hex = async () => {
-		throw failed("ENOENT" as never);
-	};
-	assert.equal((await speech().hasHex("vi")).state, "failed");
-	assert.equal((await speech({ platform: "linux" }).hasHex("vi")).state, "not-macos");
+	const mac = speech();
+	assert.deepEqual(await Promise.all([mac.hexHere(), mac.hexHere()]), ["ready", "ready"]);
+	assert.equal(ran.length, 1, "once for all who ask");
+	for (const [code, here] of [
+		["ENOENT", "missing"],
+		["EACCES", "broken"],
+		[1, "broken"],
+		[null, "broken"],
+	] as const) {
+		helper.hex = async () => {
+			throw failed(code as never);
+		};
+		assert.equal(await speech().hexHere(), here, String(code));
+	}
+	assert.equal(await speech({ platform: "linux" }).hexHere(), "missing");
 });
 
 it("kills a real program that takes too long, and reads what a failing one printed", async () => {

@@ -6,7 +6,7 @@ import { mkdir, mkdtemp, readdir, readFile, rename, rm, writeFile } from "node:f
 import { join } from "node:path";
 import { promisify } from "node:util";
 import type { MessageData } from "@earendil-works/pi-roam/v1";
-import type { VoiceState } from "./contract.ts";
+import type { HEX_HERE, VoiceState } from "./contract.ts";
 import { HEX, HEX_MS, heardIn } from "./hex.ts";
 import { LISTEN_SWIFT } from "./listen.ts";
 import { messages } from "./messages.ts";
@@ -42,10 +42,13 @@ const LISTEN_STATES: Readonly<Record<string, State>> = {
 
 export class VoiceError extends Error {
 	readonly words: MessageData;
+	/** What keeps macOS from hearing; undefined when it wasn't asked. */
+	readonly macos: State | undefined;
 
-	constructor(text: string, words: MessageData) {
+	constructor(text: string, words: MessageData, macos?: State) {
 		super(text);
 		this.words = words;
+		this.macos = macos;
 	}
 }
 
@@ -69,7 +72,7 @@ export class Speech {
 	/** This plugin's own: the helper, and a temporary folder for each call. */
 	readonly #folder: string;
 	readonly #downloads = new Map<Language, "under-way" | { readonly failed: string }>();
-	readonly #found = new Map<string, { readonly answer: Promise<Found>; until: number }>();
+	readonly #found = new Map<string, { readonly answer: Promise<unknown>; until: number }>();
 	#helper: Promise<string> | undefined;
 	#transcribing = 0;
 	#speaking = 0;
@@ -88,12 +91,25 @@ export class Speech {
 			if (name.startsWith(TEMPORARY)) await rm(join(this.#folder, name), { recursive: true, force: true });
 	}
 
-	/** Looked up once for all who ask at once and shortly after. */
-	found(what: "canListen" | "canSpeak" | "hasHex", language: Language): Promise<Found> {
-		const key = `${what} ${language}`;
+	/** `canListen` or `canSpeak`, looked up once for all who ask at once and shortly after. */
+	found(what: "canListen" | "canSpeak", language: Language): Promise<Found> {
+		return this.#once(`${what} ${language}`, () => this[what](language));
+	}
+
+	hexHere(): Promise<(typeof HEX_HERE)[number]> {
+		return this.#once("hex", async () => {
+			if (this.#machine.platform !== "darwin") return "missing";
+			return this.#machine.run(HEX, ["--version"], { timeoutMs: 5_000 }).then(
+				() => "ready",
+				(error) => (error.code === "ENOENT" ? "missing" : "broken"),
+			);
+		});
+	}
+
+	#once<A>(key: string, look: () => Promise<A>): Promise<A> {
 		const had = this.#found.get(key);
-		if (had !== undefined && Date.now() < had.until) return had.answer;
-		const now = { answer: this[what](language), until: Number.POSITIVE_INFINITY };
+		if (had !== undefined && Date.now() < had.until) return had.answer as Promise<A>;
+		const now = { answer: look(), until: Number.POSITIVE_INFINITY };
 		this.#found.set(key, now);
 		void now.answer.then(() => {
 			now.until = Date.now() + FOUND_KEEP_MS;
@@ -127,15 +143,6 @@ export class Speech {
 		}
 	}
 
-	/** Hex is one program for every language. */
-	async hasHex(_language: Language): Promise<Found> {
-		if (this.#machine.platform !== "darwin") return { state: "not-macos", detail: "" };
-		return this.#machine.run(HEX, ["--version"], { timeoutMs: 5_000 }).then(
-			() => ({ state: "ready", detail: "" }),
-			(error) => ({ state: "failed", detail: whyOf(error) }),
-		);
-	}
-
 	/** What Hex heard; undefined when it is missing, slow or fails, for the caller to ask macOS. */
 	transcribeByHex(language: Language, audio: Uint8Array, signal?: AbortSignal): Promise<string | undefined> {
 		return this.#hearing(audio, async () => {
@@ -157,7 +164,11 @@ export class Speech {
 		return this.#hearing(audio, async () => {
 			const { state } = await this.canListen(language);
 			if (state !== "ready")
-				throw new VoiceError(`can't transcribe: ${state}`, messages.message(state === "off" ? "voiceOff" : state));
+				throw new VoiceError(
+					`can't transcribe: ${state}`,
+					messages.message(state === "off" ? "voiceOff" : state),
+					state,
+				);
 			return await this.#temporary(async (folder) => {
 				const file = join(folder, "recording.wav");
 				await writeFile(file, audio, { mode: 0o600 });
@@ -176,7 +187,7 @@ export class Speech {
 			return await act();
 		} catch (error) {
 			if (error instanceof VoiceError) throw error;
-			throw new VoiceError(`not transcribed: ${whyOf(error)}`, messages.message("notWritten"));
+			throw new VoiceError(`not transcribed: ${whyOf(error)}`, messages.message("notWritten"), "failed");
 		} finally {
 			this.#transcribing--;
 		}

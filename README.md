@@ -178,7 +178,8 @@ ends it. A browser that doesn't play sound by itself shows "Play the answer" ins
 **Hex**, if you use that dictation program on the Mac Pi runs on, can turn the speech into text instead: in the settings,
 "Speech to text by". It is one choice for the whole Pi, macOS at first, and only an Admin of this Pi changes it. Bots runs
 Hex's own command from `/Applications/Hex.app` with the model chosen in Hex, and changes nothing in Hex. When Hex is missing,
-fails or takes more than 20 seconds, macOS does it and the page says so.
+fails or takes more than 20 seconds, macOS does it and the page says so, or says that neither could and what macOS needs.
+The settings say whether Hex is missing or is there but doesn't start.
 
 The recording goes to the Mac Pi runs on, is turned into text there by macOS or Hex and is then deleted. One exception: if
 Pi's server is killed at that moment, the recording can stay on that Mac until this plugin next starts, which deletes it.
@@ -279,7 +280,7 @@ Only a session's main agent can send. The receiver may answer each message once;
   on at once, for all people together.
 - A spoken answer is at most 400 characters.
 - Hex has to know the language with the model chosen in it; otherwise macOS does it each time. When macOS has no speech model
-  for the language, the page offers its Download only while Hex isn't chosen or isn't there.
+  for the language, the page offers its Download only while Hex isn't chosen, isn't there or doesn't start.
 - An answer that finishes while you record isn't read aloud.
 - Anyone who can read the session can hear its answers and use the microphone there.
 
