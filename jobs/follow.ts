@@ -336,8 +336,13 @@ async function mayRetry(job: JobRow, ctx: Call): Promise<boolean> {
 	return job.retries < (await settingsAt(job.project, ctx)).retries && (await hindrance(job, ctx)) === null;
 }
 
+/** Has a job at work stopped; `endStopped` ends what is at work there. */
+export const stopStep = (stoppedBy: PersonId | null): Step => ({
+	...{ state: "stopping", why: "run-stopped", stoppedBy, stopAt: epochNow(), left: "" },
+});
+
 /** What of the job, stopped at `at`, is still at work in its session; empty: nothing. */
-async function endWork(session: SessionId, at: number, ctx: Call): Promise<string> {
+export async function endWork(session: SessionId, at: number, ctx: Call): Promise<string> {
 	if ((await rowNow(session, ctx)) === undefined) return "";
 	try {
 		const { left } = await (await ctx.get(JobSession, { session })).stop({ at }, ctx);

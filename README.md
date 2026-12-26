@@ -138,6 +138,13 @@ can be allowed or declined there. With several coordinators you pick one, and Pi
 projects" has the last and the next look, what failed, how often the coordinator was woken, and Mute for a project; under it
 is "What it knows about you".
 
+**Stop all work**, at the top of that sheet, is for the owners of this Pi alone; no agent can press or lift it. After one
+confirmation it pauses every coordinator and bot you may pause and stops every open job you may stop, its subagents too. The
+sheet shows the jobs that still end, and what it leaves alone: jobs you may not stop, sessions where an agent still works, such
+as a coordinator's own, and sessions with a program in a terminal. **Go on** lifts these pauses and no other: a bot you had
+paused before stays paused, and a stopped job stays stopped. Until then nobody can resume a single bot. It holds after a restart.
+This part, a job's row and the request to open a job are also in Vietnamese, where the browser or Pi's settings ask for it.
+
 ### In the coding rail
 
 Below the pins the rail has the bots: the coordinators with a larger face, then the projects' bots by name. Without a bot
@@ -284,6 +291,10 @@ Only a session's main agent can send. The receiver may answer each message once;
   agent again. To end them all, press Stop on the Bots page instead, or Drop where the job shows as stopped already.
 - Stop and Drop end agents and the commands they wait for, not a terminal or a program left running in the background. One
   try takes up to 5 seconds, and other jobs wait for it; after a minute it is tried once a minute.
+- "Stop all work" can't see programs an agent left running in the background, and says so. It looks for terminals only in the
+  sessions of jobs and coordinators, and only on machines that answer. A bot or coordinator made after it was pressed isn't
+  paused, and neither is a session that has nothing to do with a job or a coordinator. A job that waits for approval stays
+  open: approved before Go on, it fails as paused.
 - A job closed because its session was made Private or moved is not stopped: its agents go on there.
 - A page shows all open and at most 20 closed jobs.
 - Coordinators can't give jobs to coordinators, a job's session opens none, and no job goes to a session that is there already.

@@ -11,6 +11,7 @@
 		"looks/**/*",
 		"rail/**/*",
 		"side/**/*",
+		"stopall/**/*",
 		"test/**/*",
 		"view/**/*",
 		"voice/**/*"

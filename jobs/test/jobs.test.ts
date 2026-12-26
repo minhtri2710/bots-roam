@@ -64,6 +64,8 @@ import { Today } from "../../door/contract.ts";
 import { archiveIdle } from "../../dream/archive.ts";
 import { rowNow, rowsOf } from "../../dream/places.ts";
 import { BotsStore } from "../../src/store.ts";
+import { StopAll, type StopShown } from "../../stopall/contract.ts";
+import { StopStore } from "../../stopall/store.ts";
 import { followProposal, holds, mayEdit } from "../follow.ts";
 import { type JobRow, JobStore } from "../store.ts";
 import { goalText } from "../text.ts";
@@ -1757,4 +1759,200 @@ it("leaves a job alone that only waits for an answer, and goes on when the answe
 	assert.ok(Date.now() - from < 5_000);
 	await becomes(next, "stopped");
 	for (const id of [quiet, next]) await closeOwn(boss, id, "dropped");
+});
+
+const stopHeld = async (ctx: Call) => ctx.get(StopAll, {});
+const stopAll = (who = owner) => asPerson(who, async (ctx) => (await stopHeld(ctx)).stop(ctx));
+const goOn = (who = owner) => asPerson(who, async (ctx) => (await stopHeld(ctx)).goOn(ctx));
+const stopSeen = (fits: (now: StopShown | null) => boolean = () => true) =>
+	asOwner(async (ctx) => until((await stopHeld(ctx)).now, fits, within("the stop", ctx)));
+const allEnded = () => stopSeen((now) => now?.ended === true) as Promise<StopShown>;
+const isPausedNow = (project: App) =>
+	asOwner(async (ctx) => withTicks(await heldBot(project, ctx), "read")!.paused.value);
+const isBossPaused = (boss: Boss) => asOwner(async (ctx) => (await editOfBoss(boss.coordinator, ctx)).paused.value);
+
+it("Stop all work ends every open job with its subagents and pauses everyone; Go on lifts no earlier pause", async () => {
+	const boss = await newCoordinator();
+	const early = await newCoordinator("Early");
+	const { job, session, file, project } = await helped(boss);
+	const other = await helped(boss);
+	const before = await newProject(["Did it."], ON);
+	await editBot(before, (bot, ctx) => bot.pause({ paused: true }, ctx));
+	await editBoss(early, (one, ctx) => one.pause({ paused: true }, ctx));
+	assert.equal(await stopSeen(), null);
+	await stopAll();
+	await allEnded();
+	for (const id of [job, other.job]) {
+		const row = (await rowOf(id))!;
+		assert.deepEqual([row.state, row.why, row.stoppedBy], ["stopped", "run-stopped", owner.person]);
+	}
+	await isStill(session, file);
+	await isStill(other.session, other.file);
+	for (const one of [project, other.project, before]) assert.equal(await isPausedNow(one), true);
+	for (const one of [boss, early]) assert.equal(await isBossPaused(one), true);
+	await assert.rejects(openJob(boss, project), /paused/);
+	await assert.rejects(
+		editBot(project, (bot, ctx) => bot.pause({ paused: false }, ctx)),
+		/presses Go on/,
+	);
+	// Paused by a person while it holds: that is theirs, and stays.
+	await editBot(other.project, (bot, ctx) => bot.pause({ paused: true }, ctx));
+
+	t = await t.restart(context);
+	assert.equal((await allEnded()).lifted, false);
+	for (const one of [project, other.project, before]) assert.equal(await isPausedNow(one), true);
+	assert.equal(await isBossPaused(boss), true);
+
+	await goOn();
+	await stopSeen((now) => now === null);
+	assert.deepEqual(await Promise.all([project, other.project, before].map(isPausedNow)), [false, true, true]);
+	assert.deepEqual(await Promise.all([boss, early].map(isBossPaused)), [false, true]);
+	await sleep(3_000);
+	for (const id of [job, other.job]) assert.equal((await rowOf(id))!.state, "stopped", "it stays stopped");
+	await isStill(session, file);
+	await hears(boss.session, "A person stopped it.");
+	for (const id of [job, other.job]) await closeOwn(boss, id, "dropped");
+});
+
+it("Stop all work shows what still runs until it has ended, also after Go on and a restart", async () => {
+	const boss = await newCoordinator();
+	const file = beatFile();
+	const spawn = await spawning("helper", beating(file, "stubborn"), "Helper done.");
+	const project = await newProject([code(spawn), "Waiting for it.", "Late."], ON);
+	const { job } = await openJob(boss, project);
+	const session = (await becomes(job, "running")).session!;
+	await beats(file);
+	await rests(session);
+	await stopAll();
+	const now = (await stopSeen((one) => one?.ending[0]?.left === "helper"))!;
+	assert.deepEqual(
+		now.ending.map((one) => [one.job, one.title]),
+		[[job, SAID.title]],
+	);
+	assert.equal(now.ended, false);
+	await goOn();
+	t = await t.restart(context);
+	const later = (await stopSeen((one) => one?.ending.length === 1))!;
+	assert.deepEqual([later.lifted, later.paused, await isPausedNow(project)], [true, 0, false]);
+	await writeFile(join(stubborn, "let-go"), "");
+	try {
+		await stopSeen((one) => one === null);
+	} finally {
+		await rm(join(stubborn, "let-go"));
+	}
+	assert.equal((await rowOf(job))!.state, "stopped");
+	await isStill(session, file);
+	await closeOwn(boss, job, "dropped");
+});
+
+it("Stop all work also ends the subagents of a job whose main agent had reported, and opens none being opened", async () => {
+	const boss = await newCoordinator();
+	const file = beatFile();
+	const spawn = await spawning("helper", beating(file), "Helper done.");
+	const project = await newProject([code(spawn), ...REPORTS, "Late."], ON);
+	const { job } = await openJob(boss, project);
+	const { session } = await becomes(job, "reported");
+	await beats(file);
+	const asked = await newProject();
+	const waits = (await openJob(boss, asked)).job;
+	const request = await requested(waits);
+	await stopAll();
+	await allEnded();
+	assert.equal((await rowOf(job))!.state, "reported", "its report stays");
+	await isStill(session!, file);
+	await respond(request, "approve");
+	const row = await becomes(waits, "failed");
+	assert.deepEqual([row.why, row.session], ["paused", null]);
+	await goOn();
+	for (const id of [job, waits]) await closeOwn(boss, id, "dropped");
+});
+
+it("names what Stop all work leaves alone: a coordinator's own run, and a program in a terminal", async () => {
+	const file = beatFile();
+	const boss = await newCoordinator("Busy");
+	const { app } = await newProject([beating(file), "Never."]);
+	const busy = await asServer(async (ctx) => {
+		const at = { workspace: app, name: "Busy's", input: {}, by: by() };
+		return sessionOf((await makeWorkspace(await ctx.get(Things, {}), SessionWorkspace, at, ctx)).workspace);
+	});
+	const go = { text: "Go.", author: { kind: "plugin", plugin: "beowulf.bots", name: "Bots" }, whenBusy: "followUp" };
+	await asServer(async (ctx) =>
+		(await ctx.get(SessionControl, { session: busy })).send({ ...go, requestId: "go" } as never, ctx),
+	);
+	await beats(file);
+	// Only now: a coordinator's session asks a person before it runs a command.
+	await editBoss(boss, (one, ctx) => one.takeOn({ session: busy }, ctx));
+	const own = await newCoordinator();
+	const { job, session } = await helped(own);
+	await stopAll();
+	const now = (await stopSeen(
+		(one) => one?.ended === true && one.atWork.length > 0 && one.terminalsAre !== "looking",
+	))!;
+	assert.deepEqual(
+		now.atWork.map((one) => one.session),
+		[busy],
+	);
+	const before = await sizeOf(file);
+	await sleep(1_000);
+	assert.ok((await sizeOf(file)) > before, "it goes on");
+	assert.deepEqual([now.terminalsAre, now.terminals], ["known", []]);
+	await asServer(async (ctx) => (await ctx.get(StopStore, {})).look({ at: now.at, to: { programs: [session] } }, ctx));
+	const seen = (await stopSeen((one) => one?.terminals.length === 1))!;
+	assert.equal(seen.terminals[0]!.session, session);
+	await asServer(async (ctx) => (await ctx.get(StopStore, {})).look({ at: now.at, to: { programs: null } }, ctx));
+	await stopSeen((one) => one?.terminalsAre === "unknown");
+	// Something else than a job that hasn't ended.
+	const uses = (names: string[]) =>
+		asServer(async (ctx) => (await ctx.get(StopStore, {})).look({ at: now.at, to: { uses: names } }, ctx));
+	await uses(["Calculator"]);
+	assert.deepEqual((await stopSeen((one) => one?.ended === false))!.uses, ["Calculator"]);
+	await goOn();
+	assert.equal((await stopSeen((one) => one?.lifted === true))!.paused, 0);
+	await uses([]);
+	await stopSeen((one) => one === null);
+	await closeOwn(own, job, "dropped");
+	await asServer(async (ctx) => (await ctx.get(SessionControl, { session: busy })).stop({}, ctx));
+});
+
+it("lets nobody but an owner press Stop all work, see it or press Go on: no agent, and no Admin", async () => {
+	const boss = await newCoordinator();
+	const { job, session, project } = await helped(boss);
+	const admin = await person(t, { name: "Ada", in: [pi], role: "admin" }, context);
+	const tries: [string, (act: (ctx: Call) => Promise<unknown>) => Promise<unknown>][] = [
+		["the coordinator's agent", (act) => asAgent(boss.session, act)],
+		["the job's agent", (act) => asAgent(session, act)],
+		["an Admin", (act) => asPerson(admin, act)],
+	];
+	const refuses = async () => {
+		for (const [who, as] of tries) {
+			await assert.rejects(
+				as(async (ctx) => (await stopHeld(ctx)).stop(ctx)),
+				who,
+			);
+			await assert.rejects(
+				as(async (ctx) => (await stopHeld(ctx)).goOn(ctx)),
+				who,
+			);
+			await assert.rejects(
+				as(async (ctx) => (await stopHeld(ctx)).now.value),
+				who,
+			);
+		}
+	};
+	await refuses();
+	assert.equal(await stopSeen(), null);
+	assert.equal((await rowOf(job))!.state, "running");
+	await stopAll();
+	await allEnded();
+	await refuses();
+	// Nor by the way a coordinator resumes a bot when a person tells it to.
+	await assert.rejects(
+		asAgent(boss.session, async (ctx) =>
+			(await working(boss, ctx)).pauseBot({ project: project.app, paused: false, persons: [owner.person] }, ctx),
+		),
+	);
+	assert.equal(await isPausedNow(project), true);
+	assert.equal((await stopSeen())!.lifted, false);
+	await goOn();
+	await closeOwn(boss, job, "dropped");
 });

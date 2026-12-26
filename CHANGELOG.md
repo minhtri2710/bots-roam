@@ -4,6 +4,10 @@
 
 - A coordinator's agent no longer reads the report of an accepted job whose session it may not read, also once that session is
   archived. Its list says that the report is no longer open to it. For jobs accepted before this version it says so too.
+- "Stop all work" under Coordinator, for the owners of this Pi alone: one button with one confirmation pauses the coordinators
+  and bots and stops the open jobs, subagents included. It shows what still ends and what it leaves alone. Go on lifts only the
+  pauses it set; it holds after a restart, and no agent can press or lift it.
+- "Stop all work", a job's row and the request to open a job are also in Vietnamese.
 
 ## [0.6.0]
 

@@ -65,6 +65,7 @@ import {
 	mayEdit,
 	openRequest,
 	STOPPED_IN_SESSION,
+	stopStep,
 } from "./follow.ts";
 import { allOf, type JobRow, JobStore, serveJobStore } from "./store.ts";
 
@@ -268,7 +269,7 @@ export function botMembers(
 			const by = personOnly(caller);
 			const { session } = await ofThis(id, ctx);
 			const stoppedBy = by.kind === "person" ? by.person : null;
-			const to = { state: "stopping", why: "run-stopped", stoppedBy, stopAt: epochNow(), left: "" } as const;
+			const to = stopStep(stoppedBy);
 			const job = session === null ? null : await store.step({ id, from: ["running", "waiting"], to }, ctx);
 			if (job === null) throw refused("the job isn't running");
 			// At once, not when the loop comes to it, which goes on with what hasn't ended.

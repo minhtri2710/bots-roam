@@ -24,6 +24,7 @@ import {
 import { type ReactNode, useLayoutEffect, useRef, useState } from "react";
 import { AboutPart } from "../about/about.tsx";
 import { BotsApp, type CoordinatorId, type Job } from "../contract.ts";
+import { StopPart } from "../stopall/stop.tsx";
 import { JobRow } from "../view/jobs.tsx";
 import { messages as viewMessages } from "../view/messages.ts";
 import { NeedsList, useNeeds } from "../view/needs.tsx";
@@ -65,6 +66,7 @@ export function DoorSheet({
 	return (
 		<div className={styles.door} data-door-sheet="">
 			<div className={styles.now}>
+				<StopPart />
 				<Now />
 				{talk === undefined ? null : <LooksPart key={talk.coordinator} talk={talk} />}
 				<Fold title={t("about")}>

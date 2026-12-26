@@ -22,10 +22,11 @@ import { messages as railMessages } from "./rail/messages.ts";
 import { BotsRail } from "./rail/rail.tsx";
 import { messages as sideMessages } from "./side/messages.ts";
 import { BotSide, BotSideView, ComposerVoice, HeaderButton, SideName, sideRoute, TitleButton } from "./side/side.tsx";
+import { messages as stopMessages } from "./stopall/messages.ts";
 import { BotsAppView, botsRoute } from "./view/app.tsx";
 import { BotPage, CoordinatorPage } from "./view/bot.tsx";
 import { BOT_READ, COORDINATOR_READ } from "./view/data.ts";
-import { messages as viewMessages } from "./view/messages.ts";
+import { vietnamese, messages as viewMessages } from "./view/messages.ts";
 import { BotsButton, RAIL_ACTIONS } from "./view/rail.tsx";
 import {
 	CallDescription,
@@ -40,11 +41,11 @@ import { messages as voiceMessages } from "./voice/messages.ts";
 
 export default defineFacet((_host, self) => {
 	// A plugin adds its translations in one call.
-	const parts = [messages, viewMessages, doorMessages, looksMessages, voiceMessages, sideMessages, railMessages];
-	self.contribute(
-		Translations,
-		parts.flatMap(({ translations }) => translations),
-	);
+	const parts = [
+		...[messages, viewMessages, doorMessages, looksMessages, voiceMessages, sideMessages, railMessages],
+		stopMessages,
+	];
+	self.contribute(Translations, [...parts.flatMap(({ translations }) => translations), vietnamese]);
 	appView(self, {
 		id: BotsApp,
 		title: viewMessages.message("bots"),

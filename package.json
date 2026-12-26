@@ -25,7 +25,7 @@
 		"link": "node link.mjs",
 		"format": "biome check --write .",
 		"check": "tsc -p . && biome check --error-on-warnings . && pi-roam plugin check .",
-		"test": "node --disable-warning=ExperimentalWarning --test --test-timeout=120000 \"{.,about,door,dream,gate,jobs,looks,rail,side,view,voice}/test/*.test.ts\" && node --disable-warning=ExperimentalWarning --import ./test/register.mjs --test --test-timeout=120000 \"{.,about,door,dream,looks,rail,side,view,voice}/test/*.test.tsx\""
+		"test": "node --disable-warning=ExperimentalWarning --test --test-timeout=120000 \"{.,about,door,dream,gate,jobs,looks,rail,side,stopall,view,voice}/test/*.test.ts\" && node --disable-warning=ExperimentalWarning --import ./test/register.mjs --test --test-timeout=120000 \"{.,about,door,dream,looks,rail,side,stopall,view,voice}/test/*.test.tsx\""
 	},
 	"exports": {
 		"./contract.ts": "./contract.ts"
