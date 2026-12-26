@@ -132,16 +132,18 @@ is sent and no model is called.
 
 Off until an owner of this Pi turns it on, for each coordinator, beside the looks in the settings. Then the coordinator gives
 that owner one short message a day, at the time picked there (08:00 at first), in Vietnamese or English: what needs him, what
-finished since the last one, what is still at work, and what the looks held back. It is put together from what is stored,
-without a model, and starts no run. With nothing to say, no message comes. Titles and names from agents and repositories are
-plain text in quotes.
+finished since the last one, what is still at work or being stopped, and what the looks held back. It is put together from
+what is stored, without a model, and starts no run. With nothing to say, no message comes. Titles and names from agents and
+repositories are plain text in quotes.
 
 - **It takes the place of the looks' daily summary.** Whoever gets that summary now keeps it until an owner turns the brief on.
   While the brief is on, the summary stays away, also on days when the brief can't come. Turned off, the summary is back a day
   after the last brief. What is worth a wake still wakes the coordinator at once, and may show in the brief too.
 - **Asleep at that time**, the machine gives it once after it wakes, on the same day. Days missed are dropped; what finished in
   them is in the next one. The time is that of the device it was turned on or last timed at, daylight saving included. A
-  restart neither repeats nor loses one.
+  restart neither repeats nor loses one, nor does a server that is killed while it sends one: the session knows by the brief's
+  day whether it has it. Should that session be archived before the server is back, the brief comes in another one of the
+  coordinator: rather twice than not at all.
 - **Where**: the coordinator's session that this owner alone can open. Without one, while the coordinator or every bot is paused,
   or once he is no longer an owner, none comes, and the settings say why.
 - **Only what he may see**: what is Private, or inside a Private place, is left out.
