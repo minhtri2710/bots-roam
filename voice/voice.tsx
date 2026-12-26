@@ -144,6 +144,9 @@ function Talk({
 			if (request.current !== mine) return now.discard();
 			request.current = undefined;
 			recording.current = now;
+			void now.ended.then(() => {
+				if (recording.current === now) void latest.current();
+			});
 			go("recording");
 		} catch {
 			if (request.current !== mine) return;

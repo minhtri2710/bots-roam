@@ -246,6 +246,21 @@ it("sends nothing of a discarded recording, or of one the sheet was closed on", 
 	assert.deepEqual(texts, []);
 });
 
+it("stops recording when the microphone is taken away, and writes down what there is", async () => {
+	const on = await opened({});
+	await tap(on);
+	await recorded(on);
+	for (const track of given) track.stop();
+	// Soon: the longest recording ends by itself too, after a minute.
+	await waitFor(() => assert.equal(phase(), "idle"), { timeout: 15_000 });
+	assert.deepEqual(texts, ["Chào Goat"]);
+	assert.equal(made("transcribe").length, 1);
+	await tap(on);
+	await on.user.click(await stop(on));
+	await waitFor(() => assert.equal(texts.length, 2));
+	assert.equal(made("transcribe").length, 2);
+});
+
 it("turns off a microphone that is allowed after its press was cancelled, and stops the one that replaced it", async () => {
 	const on = await opened({});
 	asks = [];
