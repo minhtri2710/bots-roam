@@ -5,6 +5,8 @@
 - A session shows its coordinator, or its project's bot, beside the chat: a button with the bot's face opens it.
 - A project's session can be given a role from there.
 - The microphone and the spoken answers are also at the message box of a coordinator's own session.
+- The microphone no longer stays on when the browser cancels a touch on Talk while it still asks for the microphone, or while
+  the recording is being written down, and Talk is pressed again.
 
 ## [0.4.2]
 

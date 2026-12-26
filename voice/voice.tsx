@@ -124,6 +124,8 @@ function Talk({
 	const [seconds, setSeconds] = useState(0);
 	const [note, setNote] = useState<Note>();
 	const recording = useRef<Recording>(undefined);
+	/** The request for the microphone that still counts: a stream that comes for any other is stopped at once. */
+	const request = useRef<symbol>(undefined);
 	const press = useRef<{ readonly at: number; readonly began: boolean }>(undefined);
 	const gone = useRef(false);
 	const go = (next: Phase) => {
@@ -135,13 +137,17 @@ function Talk({
 		setNote(undefined);
 		setSeconds(0);
 		go("starting");
+		const mine = Symbol();
+		request.current = mine;
 		try {
 			const now = await record();
-			// The sheet was closed while the browser asked.
-			if (gone.current) return now.discard();
+			if (request.current !== mine) return now.discard();
+			request.current = undefined;
 			recording.current = now;
 			go("recording");
 		} catch {
+			if (request.current !== mine) return;
+			request.current = undefined;
 			setNote("noMicrophone");
 			go("idle");
 		}
@@ -152,6 +158,9 @@ function Talk({
 		return now;
 	};
 	const discard = () => {
+		// What is written down already goes on.
+		if (request.current === undefined && recording.current === undefined) return;
+		request.current = undefined;
 		take()?.discard();
 		go("idle");
 	};
@@ -199,6 +208,7 @@ function Talk({
 		gone.current = false;
 		return () => {
 			gone.current = true;
+			request.current = undefined;
 			recording.current?.discard();
 			recording.current = undefined;
 		};
