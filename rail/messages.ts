@@ -16,7 +16,6 @@ const en = {
 	lastDone: (job: string) => `Last done: ${job}`,
 	openPage: (name: string) => `Open the page of ${name}`,
 	workingFor: (name: string) => `Working for ${name}`,
-	job: (bot: string, job: string) => `${bot}: ${job}`,
 	more: (n: string) => `${n} more ${n === "1" ? "bot" : "bots"}`,
 	moreJobs: (n: number) => (n === 1 ? "1 more job" : `${n} more jobs`),
 	load: "Show more bots",

@@ -70,9 +70,9 @@
 	border-radius: var(--semantic-dimension-radius-small);
 }
 
-.job > .name {
-	flex: 1;
-	min-inline-size: 0;
+/* Its words start where the faces do. */
+.fold {
+	padding-inline-start: var(--semantic-dimension-space-gap-small);
 }
 
 .row[data-current] {

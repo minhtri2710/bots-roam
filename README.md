@@ -132,6 +132,24 @@ can be allowed or declined there. With several coordinators you pick one, and Pi
 projects" has the last and the next look, what failed, how often the coordinator was woken, and Mute for a project; under it
 is "What it knows about you".
 
+### In the coding rail
+
+Below the pins the rail has the bots: the coordinators with a larger face, then the projects' bots by name. Without a bot
+nothing is there.
+
+- **The line** below a name says the first of these that is true: needs you, and for what; what it works on, a job with the
+  time since, or of a coordinator how many of its jobs are at work; paused; the last job of the last 24 hours that was
+  accepted; its role. If none is, there is no line.
+- **A press** opens the chat. A coordinator's is the session you picked for it in the door, else its first. A project's bot
+  opens the session its line is about, else the last active one. If one of them waits for your answer, it opens where you
+  answer. A coordinator without a session opens its page; a project without one opens the project, where you start one.
+- **The page** of a bot opens from the button at the end of its row: on hover, with Tab, and always there on a phone.
+- **Working together**: under a coordinator is who works for it now, on which job and since when.
+- More than 3 coordinators, 5 bots or 3 jobs of a coordinator are folded. A bot or coordinator that needs you or has a job at work isn't.
+
+You see there what you may open, no more: a job in a project you aren't in isn't there, nor in the count. The collapsed rail
+shows no bots, as it shows no pins and projects.
+
 ### Beside the chat
 
 In a session a coordinator took on, and in every session of a project with a bot, a button with its face and name opens it
@@ -272,7 +290,8 @@ Only a session's main agent can send. The receiver may answer each message once;
 
 **The app**
 
-- The coding rail doesn't show a session's role or a bot's face: the public API lets a plugin add no mark to a row there.
+- The coding rail's rows of sessions show no role and no bot's face: the public API lets a plugin add no mark to a row there.
+  The bots have rows of their own above them.
 - A guest of one project sees that project only.
 
 **Dream Mode and archiving**

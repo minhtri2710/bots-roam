@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.6.0]
+
+- The coding rail shows the bots: coordinators first, then the projects' bots, each with its face, its name and what it does
+  now. A press opens its chat, the button at the end of the row its page.
+- Under a coordinator is who works for it now, on which job and since when.
+
 ## [0.5.0]
 
 - A session shows its coordinator, or its project's bot, beside the chat: a button with the bot's face opens it.

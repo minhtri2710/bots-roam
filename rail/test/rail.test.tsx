@@ -164,10 +164,21 @@ it("shows under a coordinator who works for it, on what and since when", async (
 	draw(at);
 	await waitFor(() => assert.equal(document.querySelectorAll("[data-rail-job]").length, 1));
 	const list = within(within(rowOf("Otto")!).getByRole("list", { name: "Working for Otto" }));
-	const link = await list.findByRole("link", { name: /^Mara: Fix the total/ });
+	const link = await list.findByRole("link", { name: /^Mara Fix the total/ });
 	assert.ok(link.getAttribute("href")!.includes(session));
 	assert.match(link.textContent!, /[67]m$/);
 	assert.ok(rowOf("Ann")!.querySelector("[data-rail-job]") === null, ann);
+});
+
+it("says of a job under its coordinator that it opens or waits, not that it is worked on", async () => {
+	const { at, by } = await world({ as: "viewer" });
+	const job = await newJob(by, "Fix the total", { state: "waiting" });
+	draw(at);
+	const line = () => document.querySelector("[data-rail-job] [data-rail-line]")?.textContent;
+	await waitFor(() => assert.equal(line(), "Waits for a person: Fix the total"));
+	await says("Mara", "Waits for a person: Fix the total");
+	await stepJob(job, { state: "running" });
+	await waitFor(() => assert.equal(line(), "Fix the total"));
 });
 
 it("folds many bots, but none that has a job", async () => {
@@ -191,6 +202,19 @@ it("folds no bot whose session asks its reader something", async () => {
 	draw(at);
 	await waitFor(() => assert.deepEqual(names(), ["Otto", "A", "B", "C", "D", "E", "Z"]));
 	await says("Z", "Needs you: Fix Z");
+});
+
+it("folds many coordinators, but none that needs its reader or has a job at work", async () => {
+	const { at, by } = await world();
+	for (const name of ["A", "B", "C", "D"]) await newCoordinator(at.team, name);
+	const chat = await newSession(at.team, "Zoe's");
+	await newCoordinator(at.team, "Zoe", [chat]);
+	await ask(chat, "Which?");
+	await newJob(by, "Fix the total", { state: "running" });
+	draw(at);
+	await waitFor(() => assert.deepEqual(names(), ["A", "B", "C", "Otto", "Zoe", "Mara"]));
+	await at.user.click(await at.screen.findByRole("button", { name: "1 more bot" }));
+	await waitFor(() => assert.deepEqual(names(), ["A", "B", "C", "D", "Otto", "Zoe", "Mara"]));
 });
 
 it("tells a reader nothing of a project they can't open, nor of a job there", async () => {

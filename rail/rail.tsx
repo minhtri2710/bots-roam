@@ -90,14 +90,19 @@ function Coordinators({
 	readonly model: Model;
 }) {
 	const { t } = useMessages(messages);
+	const waiting = useWaiting();
 	const [picked] = usePreference(Picked);
 	const [all, setAll] = useState(false);
 	const byId = Map.groupBy(talks, ({ coordinator }) => coordinator);
 	if (byId.size === 0) return null;
 	const rows = [...byId.values()];
+	const busy = (own: readonly Talk[]) =>
+		own.some(({ session }) => session !== null && waiting.has(session)) ||
+		jobs?.running.some(({ coordinator }) => coordinator === own[0]!.coordinator) === true;
+	const few = rows.filter((own, at) => at < FEW_COORDINATORS || busy(own));
 	return (
 		<ul aria-label={t("coordinators")} className={styles.list}>
-			{(all ? rows : rows.slice(0, FEW_COORDINATORS)).map((own) => (
+			{(all ? rows : few).map((own) => (
 				<CoordinatorRow
 					jobs={jobs}
 					key={own[0]!.coordinator}
@@ -106,7 +111,7 @@ function Coordinators({
 					talks={own}
 				/>
 			))}
-			<Fold all={all} left={rows.length - FEW_COORDINATORS} setAll={setAll} />
+			<Fold all={all} left={rows.length - few.length} setAll={setAll} />
 		</ul>
 	);
 }
@@ -174,7 +179,7 @@ function WorkingFor({ jobs, name }: { readonly jobs: readonly Job[]; readonly na
 				<WorkingJob job={job} key={job.id} />
 			))}
 			{left > 0 && !all ? (
-				<li>
+				<li className={styles.fold}>
 					<Button density="compact" hierarchy="tertiary" onClick={() => setAll(true)}>
 						{t("moreJobs", left)}
 					</Button>
@@ -189,7 +194,8 @@ function WorkingJob({ job }: { readonly job: Job }) {
 	const links = useLinks();
 	const hold = useThing(BotKind, job.project, job.bot, FACE);
 	const data = hold.kind === "ready" ? hold.held.data : undefined;
-	const text = t("job", data?.name ?? job.projectName, job.title);
+	const name = data?.name ?? job.projectName;
+	const line = job.state === "running" ? job.title : t(job.state === "waiting" ? "waits" : "opening", job.title);
 	const row = (
 		<>
 			<Avatar
@@ -197,7 +203,12 @@ function WorkingJob({ job }: { readonly job: Job }) {
 				size={20}
 				working={job.state === "running"}
 			/>
-			<span className={styles.name}>{text}</span>
+			<span className={styles.words}>
+				<span className={styles.name}>{name}</span>
+				<span className={styles.line} data-rail-line="">
+					{line}
+				</span>
+			</span>
 			<TimeAgo at={sinceOf(job)} className={styles.time} />
 		</>
 	);
@@ -206,7 +217,7 @@ function WorkingJob({ job }: { readonly job: Job }) {
 			{job.session === null || job.hidden ? (
 				<span className={styles.job}>{row}</span>
 			) : (
-				<a className={styles.job} href={chatOf(job.session, links)} title={text}>
+				<a className={styles.job} href={chatOf(job.session, links)} title={`${name}: ${line}`}>
 					{row}
 				</a>
 			)}
@@ -268,7 +279,7 @@ function BotsBelow({ workspace, path, jobs, model }: BelowProps) {
 				<BotRow jobs={jobs} key={row.row} model={model} row={row} />
 			))}
 			{all && moreAfter ? (
-				<li>
+				<li className={styles.fold}>
 					<Button hierarchy="tertiary" onClick={() => void action.run(list.more)} pending={action.pending}>
 						{t("load")}
 					</Button>
@@ -453,7 +464,7 @@ function Fold({
 	const { t } = useMessages(messages);
 	if (left <= 0 && !more) return null;
 	return (
-		<li>
+		<li className={styles.fold}>
 			<Button aria-expanded={all} hierarchy="tertiary" onClick={() => setAll(!all)}>
 				{all ? t("less") : t("more", more ? `${left}+` : String(left))}
 			</Button>
