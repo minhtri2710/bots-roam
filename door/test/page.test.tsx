@@ -12,6 +12,7 @@ import { TitleBarItem } from "@earendil-works/pi-roam/v1/web/chrome";
 import { waitFor, within } from "@testing-library/dom";
 import type { ReactNode } from "react";
 import { CoordinatorKind, FIRST_SETTINGS, JobsForMe } from "../../contract.ts";
+import { clockOfPage } from "../../test/clock.ts";
 import { unfollowed } from "../../test/unfollowed.ts";
 import { ask, newCoordinator, newJob, newProject, newSession } from "../../test/world.node.ts";
 import { Today } from "../contract.ts";
@@ -102,6 +103,21 @@ it("counts and lists what needs the reader, what runs and what was done today", 
 	await at.user.click(done.getByRole("button", { name: "Done today: 1" }));
 	await done.findByText("Prices");
 	assert.ok(done.queryByText("Old") === null);
+});
+
+it("shows a job as done for 24 hours, also on a page that stays open", async () => {
+	const at = await doorPage();
+	const chat = await newSession(at.team, "Otto's");
+	const otto = await newCoordinator(at.team, "Otto", [chat]);
+	const by = { ...(await newProject(at.team, "Shop")), asker: chat, coordinator: otto, coordinatorName: "Otto" };
+	const over = { state: "closed", closed: { outcome: "accepted", by: { kind: "plugin" }, note: "" } } as const;
+	await newJob(by, "Prices", over, 23 * HOUR);
+	const later = clockOfPage();
+	await opened(at, "Coordinator");
+	const done = await part(at, "Done today");
+	await done.findByRole("button", { name: "Done today: 1" });
+	later(HOUR);
+	await waitFor(() => assert.equal(done.queryByRole("button", { name: "Done today: 1" }), null));
 });
 
 it("remembers the coordinator the person picked", async () => {

@@ -31,6 +31,7 @@ import { type Unready, Waiting } from "../view/parts.tsx";
 import view from "../view/view.module.css";
 import { VoicePart } from "../voice/voice.tsx";
 import { type Talk, Talks, Today, talkKey } from "./contract.ts";
+import { useDoneToday } from "./done.ts";
 import styles from "./door.module.css";
 import { Few, Fold } from "./fold.tsx";
 import { LooksPart } from "./looks.tsx";
@@ -42,7 +43,7 @@ const TODAY = ["running", "done"] as const;
 const TO_BOTS = { kind: "app", app: BotsApp } as const;
 const INFO = ["info"] as const;
 const NO_READ = [] as const;
-const DAY_MS = 86_400_000;
+const NO_JOBS: readonly Job[] = [];
 
 export function DoorSheet({
 	picked,
@@ -110,11 +111,11 @@ export function Now({ coordinator }: { readonly coordinator?: CoordinatorId }) {
 	const needs = useNeeds();
 	// A job that waits for the reader is under Needs you.
 	const own = new Set(needs.jobs.map(({ id }) => id));
-	const since = Date.now() - DAY_MS;
 	const lists = today.kind === "ready" ? today.held.data : undefined;
+	const doneToday = useDoneToday(lists?.done ?? NO_JOBS);
 	const its = (job: Job) => coordinator === undefined || job.coordinator === coordinator;
 	const running = lists?.running.filter((job) => its(job) && !own.has(job.id));
-	const done = lists?.done.filter((job) => its(job) && job.changedAt > since);
+	const done = lists && doneToday.filter(its);
 	return (
 		<>
 			<Block

@@ -10,6 +10,7 @@ import {
 } from "@earendil-works/pi-roam/v1/testing/component";
 import { waitFor, within } from "@testing-library/dom";
 import type { Step } from "../../jobs/store.ts";
+import { clockOfPage } from "../../test/clock.ts";
 import {
 	ask,
 	askJob,
@@ -100,6 +101,16 @@ it("says of a project's bot the first that is true: needs you, works, paused, la
 	await says("Mara", "Needs you: Fix the total");
 });
 
+it("says what was last done for 24 hours, also on a page that stays open", async () => {
+	const { at, by } = await world();
+	await newJob(by, "Old prices", closed("accepted"), 23 * 60 * MINUTE);
+	const later = clockOfPage();
+	draw(at);
+	await says("Mara", "Last done: Old prices");
+	later(60 * MINUTE);
+	await says("Mara", "Keeper of the shop");
+});
+
 it("says that a session works, by its name, where no job does", async () => {
 	const { at, shop } = await world();
 	const row = (await newSession(shop.project, "Fix the cart")) as unknown as WorkspaceId;
@@ -146,6 +157,23 @@ it("opens the project bot's last active session, and where there is none the pro
 	await leadsTo("Mara", first);
 	await touch(second, Date.now() + 2 * MINUTE);
 	await leadsTo("Mara", second);
+});
+
+it("leads a job without a session its reader can open to the bot's page, never to another session", async () => {
+	const { at, by, shop } = await world();
+	const other = await newSession(shop.project, "Something else");
+	draw(at);
+	await leadsTo("Mara", other);
+	const page = () => within(rowOf("Mara")!).getByRole("link", { name: "Open the page of Mara" }).getAttribute("href");
+	const job = await newJob(by, "Fix the total", { state: "opening" });
+	await says("Mara", "Opening Fix the total");
+	assert.equal(linkOf("Mara"), page());
+	await stepJob(job, { state: "failed", why: "run-failed" });
+	await says("Mara", "Needs you: Fix the total");
+	assert.equal(linkOf("Mara"), page());
+	const own = await newSession(shop.project, "Fix the total");
+	await stepJob(job, { state: "failed", why: "run-failed", session: own });
+	await leadsTo("Mara", own);
 });
 
 it("leads a request to open a job to where it is answered", async () => {
@@ -215,6 +243,49 @@ it("folds many coordinators, but none that needs its reader or has a job at work
 	await waitFor(() => assert.deepEqual(names(), ["A", "B", "C", "Otto", "Zoe", "Mara"]));
 	await at.user.click(await at.screen.findByRole("button", { name: "1 more bot" }));
 	await waitFor(() => assert.deepEqual(names(), ["A", "B", "C", "D", "Otto", "Zoe", "Mara"]));
+});
+
+it("folds no bot that needs its reader or has a job at work, also where the list's first page doesn't have it", async () => {
+	const { at, by } = await world();
+	for (let n = 10; n < 62; n++) await newProject(at.team, `P${n}`);
+	const [works, failed, asks, asked] = [
+		await newProject(at.team, "Z1"),
+		await newProject(at.team, "Z2"),
+		await newProject(at.team, "Z3"),
+		await newProject(at.team, "Z4"),
+	];
+	await newProject(at.team, "Z5");
+	const elsewhere = await newProject(at.pi, "Elsewhere");
+	await newJob({ ...by, ...works }, "Fix it", { state: "running" });
+	await newJob({ ...by, ...elsewhere }, "Fix that", { state: "running" });
+	await newJob({ ...by, ...failed }, "Try it", { state: "failed", why: "run-failed" });
+	await ask(await newSession(asks.project, "Look at it"), "Which?");
+	await askJob({ ...by, ...asked }, "Open it");
+	draw(at);
+	const busy = ["Z1", "Z2", "Z3", "Z4"];
+	const few = ["Otto", "Mara", "P10", "P11", "P12", "P13"];
+	await waitFor(() => assert.deepEqual([names().slice(0, 6), names().slice(6).sort()], [few, busy]));
+	await says("Z1", "Working on Fix it");
+	await says("Z2", "Needs you: Try it");
+	await says("Z3", "Needs you: Look at it");
+	await says("Z4", "Needs you");
+	await at.user.click(await at.screen.findByRole("button", { name: /more bots$/ }));
+	await waitFor(() => assert.deepEqual([names().length, names().slice(51).sort()], [55, busy]));
+	await at.user.click(await at.screen.findByRole("button", { name: "Show more bots" }));
+	await waitFor(() => assert.deepEqual(names().slice(-6), ["P61", ...busy, "Z5"]));
+	assert.equal(new Set(names()).size, names().length, "each once");
+	assert.equal(names().includes("Elsewhere"), false);
+});
+
+it("says that a session asks which isn't among the project's last fifty", async () => {
+	const { at, shop } = await world();
+	const old = await newSession(shop.project, "Fix the cart");
+	await ask(old, "Which cart?");
+	await at.things.setFacts({ row: old, kind: "pi.sessions.session", touchedAt: 1 } as never);
+	for (let n = 0; n < 51; n++) await newSession(shop.project, `Session ${n}`);
+	draw(at);
+	await says("Mara", "Needs you: Fix the cart");
+	await leadsTo("Mara", old);
 });
 
 it("tells a reader nothing of a project they can't open, nor of a job there", async () => {

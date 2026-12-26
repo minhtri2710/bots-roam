@@ -124,6 +124,8 @@ async function fill(server: TestServer, person: PagePerson["person"], empty: boo
 			session: late,
 			openedAt,
 		});
+		await add("Data", "Count the orders", { state: "failed", why: "run-failed", detail: "No model." });
+		await session(projects.get("Data")!.project, "Another matter");
 		await add("Blog", "Write the launch post", {
 			state: "closed",
 			closed: { outcome: "accepted", by: { kind: "plugin" }, note: "" },
@@ -282,6 +284,27 @@ it(
 				),
 			);
 			await b.screenshot(join(SHOTS, "rail-1280-collapsed.png"));
+			assert.deepEqual(b.errors, []);
+		} finally {
+			await p.close(context);
+		}
+	},
+);
+
+it(
+	"opens the bot's page, which has the job, for one that failed before it got a session",
+	{
+		skip,
+		timeout: 60_000,
+	},
+	async () => {
+		const { p, b, notes, path } = await world();
+		try {
+			await p.open(path(notes));
+			await b.wait(`${lineOf("Dot")} === "Needs you: Count the orders"`);
+			await b.click(`${GROUP} [data-rail-bot="Dot"] [data-rail-chat]`);
+			await b.wait("document.querySelector('[data-bot-page]')?.textContent.includes('Count the orders')");
+			await b.screenshot(join(SHOTS, "rail-1280-failed-job.png"));
 			assert.deepEqual(b.errors, []);
 		} finally {
 			await p.close(context);

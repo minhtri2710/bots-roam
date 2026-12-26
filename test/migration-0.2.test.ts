@@ -33,6 +33,8 @@ type Code = { contract: typeof now; jobs: typeof nowJobs };
 /** The last commit of 0.2.0. */
 const SECOND = "f3cbfe8";
 const ROOT = fileURLToPath(new URL("../", import.meta.url));
+/** What a job's row has got since. */
+const ADDED = { retries: 0, retrying: false, stoppedBy: null, stopAt: null, left: "", approvedBy: null };
 const SAID = { goal: "Make the total right.", doneWhen: "The cart tests pass." };
 
 let t: TestServer | undefined;
@@ -176,7 +178,7 @@ it("keeps the settings, jobs and proposals 0.2.0 stored, and goes on with an ope
 	const { looks, retries, voice } = now.FIRST_SETTINGS;
 	assert.deepEqual(await all({ contract: now, jobs: nowJobs }), {
 		settings: { ...before.settings, looks, retries, voice },
-		jobs: before.jobs.map((row) => ({ ...row, retries: 0, retrying: false, stoppedBy: null })),
+		jobs: before.jobs.map((row) => ({ ...row, ...ADDED })),
 		proposals: before.proposals,
 	});
 	assert.deepEqual([looks.on, voice.listen, voice.speak], [false, false, false]);
@@ -201,7 +203,7 @@ it("keeps the settings, jobs and proposals 0.2.0 stored, and goes on with an ope
 	const later = (await all({ contract: now, jobs: nowJobs })).jobs.slice(3);
 	assert.deepEqual(
 		later,
-		before.jobs.slice(3).map((row) => ({ ...row, retries: 0, retrying: false, stoppedBy: null })),
+		before.jobs.slice(3).map((row) => ({ ...row, ...ADDED })),
 	);
 	assert.deepEqual(t.errors, []);
 });

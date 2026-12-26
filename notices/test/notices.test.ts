@@ -1,8 +1,8 @@
 // Notices on a real server: what brings one, once, and what never does; whose devices they are, and what ends them. The
 // push services are a stand-in. The time is given to each step, so that hours pass at once.
 import assert from "node:assert/strict";
-import { mkdir, readdir, readFile } from "node:fs/promises";
-import { join } from "node:path";
+import { mkdir, readdir, readFile, rename } from "node:fs/promises";
+import { basename, dirname, join } from "node:path";
 import { after, before, beforeEach, it } from "node:test";
 import { fileURLToPath } from "node:url";
 import {
@@ -256,6 +256,37 @@ it("tells of a job that ended after its coordinator had time to look at it", asy
 		phone.notices().map(({ path }) => path),
 		[`/at/w/${shop.project}?app=${BotsApp}`],
 	);
+});
+
+it("tells nothing of a job while it is stopping, nor who pressed Stop of the stop", async () => {
+	const other = await guestOf("Eda", shop.project, "editor");
+	const [phone, theirs] = [await device(owner), await device(other)];
+	const count = () => [phone, theirs].map((one) => one.notices().length);
+	const talk = await newTalk();
+	const stopping = { state: "stopping", why: "run-stopped", stopAt: Date.now() as EpochMs } as const;
+	const jobOf = async (title: string, to: Step) => (await newJob(talk, title, to, true))!;
+	const mineId = await jobOf("Stopped by me", { ...stopping, stoppedBy: owner.person });
+	await jobOf("Still stopping", { ...stopping, stoppedBy: other.person, left: "helper" });
+	await step(Date.now() + HOUR);
+	assert.deepEqual(count(), [0, 0], "while they are stopping");
+
+	const rested = (id: string) =>
+		asServer(async (ctx) => (await ctx.get(JobStore, {})).rested({ id, at: stopping.stopAt }, ctx));
+	await rested(mineId);
+	await step(Date.now() + HOUR);
+	assert.deepEqual(count(), [0, 1], "the other editor alone");
+	const at = { workspace: talk.session as unknown as WorkspaceId, thing: talk.coordinator };
+	await as({ kind: "worker", session: talk.session }, async (ctx) => {
+		const work = withTicks(await ctx.get(CoordinatorKind.contract, at), "work")!;
+		await work.askPerson({ matter: mineId, what: "Shall I go on?", why: "You stopped it." }, ctx);
+	});
+	await step(Date.now() + HOUR);
+	assert.equal(count()[0], 1, "what is asked about it is new");
+
+	const byNobody = await jobOf("Stopped in its session", { ...stopping, stoppedBy: null });
+	await rested(byNobody);
+	await step(Date.now() + 2 * HOUR);
+	assert.equal(count()[0], 2, "whose stop it was isn't known");
 });
 
 it("tells nothing of a session without a coordinator, of what waited before, was answered, or was seen", async () => {
@@ -775,4 +806,33 @@ it("keeps the signing key in the vault alone, and devices and what was told over
 	await step(now + HOUR);
 	assert.equal(phone.notices().length, 1);
 	assert.deepEqual(t.errors, []);
+});
+
+it("tells each device once when the vault that failed works again", async () => {
+	const devices = [await device(owner), await device(owner, "Chrome · Mac")];
+	const count = () => devices.map((one) => one.notices().length);
+	// The key is read from the vault anew after a start.
+	t = await t.restart(context);
+	await ask((await newTalk()).session);
+	const { dataDir } = t;
+	const beside = await readdir(dirname(dataDir));
+	const vaults = beside.filter((name) => name.startsWith(`.${basename(dataDir)}.secrets-key-`));
+	assert.ok(vaults.length > 0);
+	const move = async (from: string, to: string) => {
+		for (const vault of vaults) await rename(join(dirname(dataDir), vault, from), join(dirname(dataDir), vault, to));
+	};
+	const now = Date.now() + MINUTE;
+	await move("key", "away");
+	try {
+		await step(now);
+	} finally {
+		await move("away", "key");
+	}
+	assert.deepEqual(count(), [0, 0]);
+	await step(now + 1_000);
+	assert.deepEqual(count(), [0, 0], "each rests as after any failure");
+	await step(now + MINUTE);
+	await step(now + HOUR);
+	assert.deepEqual(count(), [1, 1]);
+	assert.equal((await devicesOf(owner)).length, 2);
 });

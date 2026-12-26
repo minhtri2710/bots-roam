@@ -20,7 +20,7 @@ import { BotsApp, type CoordinatorId, type Job, JobRequest, JobsForMe, ProfileRe
 import { botsNow, type Call, type Row, sessionsOf } from "../dream/places.ts";
 import { CallRequest } from "../gate/contract.ts";
 import { holds } from "../jobs/follow.ts";
-import { allOf } from "../jobs/store.ts";
+import { allOf, JobStore } from "../jobs/store.ts";
 import { PersonRequest } from "../looks/contract.ts";
 import { titled } from "../src/words.ts";
 import { answerKey, jobKey, requestKey } from "./contract.ts";
@@ -122,6 +122,22 @@ function ofRequest({ request, conversation, workspace, raisedAt, description }: 
 	};
 }
 
+/** Whether `person` pressed Stop on the job. One stopped in its session doesn't say by whom, and is told. */
+const isStoppedBy = (person: PersonId, { id, state }: Job, host: Server, ctx: Call): Promise<boolean> =>
+	orElse(
+		async () => {
+			if (state !== "stopped") return false;
+			const page = await inTime(
+				host,
+				async (own) => (await own.get(JobStore, {})).jobs.one.page({ id }, 1, own),
+				ctx,
+			);
+			return page.items[0]?.stoppedBy === person;
+		},
+		false,
+		ctx,
+	);
+
 /** What waits for `person`: requests of Bots and of the sessions `talks`, and jobs that ended. */
 export async function waitingFor(person: PersonId, talks: readonly Row[], host: Server, ctx: Call): Promise<Matter[]> {
 	const inboxOf = async (own: Call) => {
@@ -146,7 +162,7 @@ export async function waitingFor(person: PersonId, talks: readonly Row[], host: 
 	]);
 	const ended = new Map<string, Matter>();
 	for (const job of jobs) {
-		if (!isEnded(job)) continue;
+		if (!isEnded(job) || (await isStoppedBy(person, job, host, ctx))) continue;
 		const { id, project, session, changedAt, title, projectName } = job;
 		ended.set(id, {
 			keys: [jobKey(job)],

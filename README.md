@@ -20,12 +20,17 @@ is done (`beowulf__bots__coordinator__open_job`). A person with Editor in the pr
 or picks "Always allow in this project". That covers jobs asked for in a run people started: one a coordinator wants in a run
 of its own, after a look or a job's change, always asks first. The job then gets a new session there, with the project's
 defaults for folder, machine and model. That session is told that the work comes from a coordinator and not from a person, to
-leave uncommitted work alone, to use a git worktree of its own, and not to push, publish, deploy, merge or delete unless the
-goal says that a person asked for it. It ends with a report: done with evidence, or blocked. The coordinator is told once when a job is
+leave uncommitted work alone, and to use a git worktree of its own. It may push, publish, deploy, merge or delete only when a
+person approved that very job in the Inbox, and then only what the goal names; the request says so. In a job that started
+without a question it may do none of these, whatever the goal says a person asked for: it ends as blocked and names what you
+have to do. It ends with a report: done with evidence, or blocked. The coordinator is told once when a job is
 reported, failed, stopped or declined, at once: the looks' quiet hours and wakes a day don't hold these messages back. It
 looks at it (`jobs`) and closes it (`close_job`). Reported is not accepted.
-Accepting, by the coordinator or a person, archives the session once it is idle with no terminal open; dropping stops it
-and leaves it there. On a project's bot page people with Editor say whether coordinators may open jobs (ask first, on, off)
+Accepting, by the coordinator or a person, archives the session once it is idle with no terminal open, its subagents too;
+it stops nothing. Stop and Drop end the job's agents, its subagents and theirs among them, and the session stays. Until all
+have ended the job shows as "Stopping" with the names of those still at work; the coordinator is told so, and again once
+they have ended. It is tried again until then, also after a restart of Pi. What you start yourself in the session after a
+Stop goes on. On a project's bot page people with Editor say whether coordinators may open jobs (ask first, on, off)
 and how many at once (1 to 3; ask first and 1 at the start), and stop or close a job.
 
 **A job that fails, or ends without a report**, is tried once more by itself, in the same session and with a message that
@@ -59,7 +64,8 @@ session then gets the coordinator's character and memory, and has `list` (projec
 `remove_project` and the tools for jobs. What else it may do is under Safe.
 
 **Pause** a bot, or every bot at a place in the settings: its agents are told to start nothing for other sessions, Dream
-Mode, the archiving and the looks leave it alone, and no new job is opened. Jobs already running go on. A coordinator pauses or
+Mode, the archiving and the looks leave it alone, and no new job is opened. What is at work goes on, jobs and subagents too;
+the same holds for a coordinator's pause. Turning looks off starts no new ones, and a run that a look woke goes on. A coordinator pauses or
 resumes a project's bot when you tell it to (`pause_bot`): only in a run your own message started, and if you are Editor there.
 
 **Take a project away** by telling a coordinator to. It archives the project in Pi, with its sessions, its bot and the projects in
@@ -129,7 +135,8 @@ with Pi's page closed, for two things only:
 
 - **Something new waits for you**: a request of Bots, a request of a coordinator's session or of a job's, half a minute after
   it came; or a job that is reported, failed or stopped and still not closed after 10 minutes, which its coordinator has to
-  look at it first.
+  look at it first. A job that is still stopping brings none, and one you stopped yourself on the Bots page none to you. A
+  run stopped in its session doesn't say by whom, so that one does.
 - **A coordinator finished an answer nobody has seen**, half a minute after.
 
 One notice for each matter, and several that are due together make one. None on a device for what waited before you turned
@@ -182,11 +189,13 @@ nothing is there.
   time since, or of a coordinator how many of its jobs are at work; paused; the last job of the last 24 hours that was
   accepted; its role. If none is, there is no line.
 - **A press** opens the chat. A coordinator's is the session you picked for it in the door, else its first. A project's bot
-  opens the session its line is about, else the last active one. If one of them waits for your answer, it opens where you
+  opens the session its line is about, else the last active one. For a job without a session you can open it opens the
+  bot's page, which has the job. If one of them waits for your answer, it opens where you
   answer. A coordinator without a session opens its page; a project without one opens the project, where you start one.
 - **The page** of a bot opens from the button at the end of its row: on hover, with Tab, and always there on a phone.
 - **Working together**: under a coordinator is who works for it now, on which job and since when.
-- More than 3 coordinators, 5 bots or 3 jobs of a coordinator are folded. A bot or coordinator that needs you or has a job at work isn't.
+- More than 3 coordinators, 5 bots or 3 jobs of a coordinator are folded. A bot or coordinator that needs you or has a job
+  at work isn't. The rail reads 50 bots at a time; such a bot further down the list is below those shown.
 
 You see there what you may open, no more: a job in a project you aren't in isn't there, nor in the count. The collapsed rail
 shows no bots, as it shows no pins and projects.
@@ -218,6 +227,8 @@ ends it. A browser that doesn't play sound by itself shows "Play the answer" ins
 
 The recording goes to the Mac Pi runs on, is turned into text there by macOS and is then deleted. One exception: if
 Pi's server is killed at that moment, the recording can stay on that Mac until this plugin next starts, which deletes it.
+The same holds for the part of an answer that is read aloud and its sound: macOS reads the text from a file only your user
+can open.
 The text you send goes to the coordinator's model provider, like anything you type.
 
 What it needs, and the page says which is missing:
@@ -286,8 +297,10 @@ Only a session's main agent can send. The receiver may answer each message once;
   place of its name. The request to approve a job alone names it, so that the project's Editors know who asks. Pi itself
   still lets everyone in a project open what stands above it, a coordinator with its character and memory too.
 - A coordinator has at most 6 jobs open and opens at most 20 in 24 hours. A reported job counts as open until it is closed.
-- The rules a job's session gets (its own worktree, no push, no deploy) are instructions to its agent, not a lock. What the
-  session can really do is what the project's settings allow.
+- The rules a job's session gets (its own worktree, no push, no deploy) are instructions to its agent, not a wall: the session
+  has `bash`. What it can really do is what the project's settings and the machine allow.
+- Jobs approved before 0.6.0 count as not approved when they are opened or tried again after the update: who approved them
+  wasn't kept. A session that got its goal before keeps the old wording in its history.
 - A report is the word of the job's agent. Nothing checks its evidence but the coordinator or you.
 - Once a job is approved, its session is open to everyone in the project, like any session made there.
 - If a job is dropped, or a proposal replaced, while its request is still open, the request stays in the Inbox: a plugin
@@ -303,8 +316,12 @@ Only a session's main agent can send. The receiver may answer each message once;
 - A job is tried again only while it could be opened: not when its bot or coordinator is paused, or jobs are off in the project.
   A retry that fails at once shows up to 10 seconds later. Jobs that had ended before the update to 0.3.0 are left alone.
 - A Stop in the job's session can be missed, and the job then tried once more, when only a subagent was at work there, or
-  when the session's process died right after the Stop and somebody started a run before the job was looked at. Stop it on
-  the Bots page to be sure.
+  when the session's process died right after the Stop and somebody started a run before the job was looked at.
+- Pi's own Stop in the job's session reaches the main agent alone: its subagents go on, and the report of one starts the main
+  agent again. To end them all, press Stop on the Bots page instead, or Drop where the job shows as stopped already.
+- Stop and Drop end agents and the commands they wait for, not a terminal or a program left running in the background. One
+  try takes up to 5 seconds, and other jobs wait for it; after a minute it is tried once a minute.
+- A job closed because its session was made Private or moved is not stopped: its agents go on there.
 - A page shows all open and at most 20 closed jobs.
 - Coordinators can't give jobs to coordinators, a job's session opens none, and no job goes to a session that is there already.
 - The reason given for a proposal is shown to the project's people, also when its agent wrote it in a Private session.

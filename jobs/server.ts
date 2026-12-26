@@ -29,7 +29,6 @@ import {
 	withCancel,
 } from "@earendil-works/pi-roam/v1";
 import { callerOfPrincipal, ServerRuntime } from "@earendil-works/pi-roam/v1/server";
-import { SessionControl } from "@earendil-works/pi-roam/v1/sessions";
 import {
 	type BotId,
 	type CoordinatorId,
@@ -52,6 +51,7 @@ import { JobRun } from "./contract.ts";
 import {
 	answered,
 	botOf,
+	endStopped,
 	followJob,
 	followProposal,
 	hindrance,
@@ -63,6 +63,7 @@ import {
 	lastAnswer,
 	mayEdit,
 	openRequest,
+	STOPPED_IN_SESSION,
 } from "./follow.ts";
 import { allOf, type JobRow, JobStore, serveJobStore } from "./store.ts";
 
@@ -101,6 +102,10 @@ async function opensArchived(
 	}
 }
 
+/** One still being stopped is `running` for others, with why `run-stopped` and in `detail` what hasn't ended yet. */
+const shownOf = ({ state, why, detail, left }: JobRow) =>
+	state === "stopping" ? ({ state: "running", why: "run-stopped", detail: left } as const) : { state, why, detail };
+
 /** `rows` as `caller` may see them: none of a project they don't see, nothing said in a session they can't open. */
 export const attachJobs = (
 	host: () => Runtime["value"]["host"],
@@ -121,7 +126,7 @@ export const attachJobs = (
 				!Object.hasOwn((await givenAt(held, server, within, caller, live)) ?? {}, within) &&
 				!(row.state === "closed" && (await opensArchived(host(), within, caller, live)));
 			const { asker, session, tries: _t, retries: _e, todo: _d, mark: _m, rev: _r, tell: _n, ...more } = row;
-			const { retrying: _g, stoppedBy: _s, ...rest } = more;
+			const { retrying: _g, stoppedBy: _s, stopAt: _a, left: _l, approvedBy: _p, ...rest } = more;
 			const seesIt = async (place: WorkspaceId) =>
 				Object.hasOwn((await givenAt(held, server, place, caller, live)) ?? {}, place);
 			const home = await held.read(`home:${row.coordinator}`, () => {
@@ -132,9 +137,11 @@ export const attachJobs = (
 			const named = (home !== undefined && (await seesIt(home))) || (await seesIt(asker as unknown as WorkspaceId));
 			seen.push({
 				...rest,
+				...shownOf(row),
 				...{ asker, session, canAct, hidden },
 				...(named ? {} : { coordinatorName: "" }),
-				...(hidden ? { report: null, detail: "" } : {}),
+				// The note too: who closed it may have written it from the report.
+				...(hidden ? { report: null, detail: "", closed: row.closed && { ...row.closed, note: "" } } : {}),
 			});
 		}
 		return seen;
@@ -194,22 +201,28 @@ const personOnly = (caller: Caller) => {
 };
 
 async function close(
-	{ job, outcome, note = "" }: Static<typeof JobClose>,
+	{ outcome, note = "" }: Static<typeof JobClose>,
 	by: NonNullable<Job["closed"]>["by"],
 	store: Pick<JobStoreRef, "step">,
 	ctx: Call,
+	{ id, state, session, stopAt, closed: before }: JobRow,
 ): Promise<null> {
+	if (before !== null) throw refused("the job is closed already");
 	// One being opened can't be closed yet: its session would get the goal, or be left behind.
 	const from: JobRow["state"][] =
 		outcome === "accepted"
 			? ["reported", "failed", "stopped"]
-			: ["asked", "running", "waiting", "reported", "failed", "stopped"];
-	const to = {
-		state: "closed",
-		closed: { outcome, by, note },
-		todo: outcome === "accepted" ? "archive" : "stop",
-	} as const;
-	if ((await store.step({ id: job, from, to }, ctx)) === null)
+			: ["asked", "running", "waiting", "stopping", "reported", "failed", "stopped"];
+	const closed = { outcome, by, note };
+	// Of a stopped job only its own work ends: a person may have gone on in its session since.
+	const since = state === "stopped" || state === "stopping" ? stopAt : null;
+	const to =
+		outcome === "accepted"
+			? ({ state: "closed", closed, todo: "archive" } as const)
+			: session === null
+				? ({ state: "closed", closed } as const)
+				: ({ state: "stopping", closed, stopAt: since ?? epochNow() } as const);
+	if ((await store.step({ id, from, to }, ctx)) === null)
 		throw refused(
 			outcome === "accepted"
 				? "only a job that is reported, failed or stopped can be accepted"
@@ -244,7 +257,7 @@ export function botMembers(
 				const job = own === "" ? undefined : rows[0];
 				return job === undefined || job.state === "closed"
 					? null
-					: { id: job.id, title: job.title, state: job.state };
+					: { id: job.id, title: job.title, state: shownOf(job).state };
 			}),
 		setJobs: async (next: JobSettings, ctx: Call) => {
 			personOnly(caller);
@@ -254,20 +267,17 @@ export function botMembers(
 			const by = personOnly(caller);
 			const { session } = await ofThis(id, ctx);
 			const stoppedBy = by.kind === "person" ? by.person : null;
-			const to = { state: "stopped", why: "run-stopped", stoppedBy } as const;
-			if (session === null || (await store.step({ id, from: ["running", "waiting"], to, tell: true }, ctx)) === null)
-				throw refused("the job isn't running");
-			await runtime.value.host.root(
-				async (root) => (await root.get(SessionControl, { session })).stop({}, root),
-				ctx,
-			);
+			const to = { state: "stopping", why: "run-stopped", stoppedBy, stopAt: epochNow(), left: "" } as const;
+			const job = session === null ? null : await store.step({ id, from: ["running", "waiting"], to }, ctx);
+			if (job === null) throw refused("the job isn't running");
+			// At once, not when the loop comes to it, which goes on with what hasn't ended.
+			await runtime.value.host.root((root) => endStopped(job, root), ctx);
 			ring();
 			return null;
 		},
 		closeJob: async (args: Static<typeof JobClose>, ctx: Call) => {
 			const by = personOnly(caller);
-			await ofThis(args.job, ctx);
-			return close(args, by, store, ctx);
+			return close(args, by, store, ctx, await ofThis(args.job, ctx));
 		},
 		report: async (
 			{ outcome, summary, evidence }: { outcome: "done" | "blocked"; summary: string; evidence: string },
@@ -364,7 +374,8 @@ export function coordinatorMembers(
 				for (const row of rows) {
 					if (project !== undefined && row.project !== project) continue;
 					const gone = row.why === "gone" || !(await isSeen(await withoutArchived(row, root), root));
-					const { id: job, title, state, why, detail, closed, changedAt } = row;
+					const { id: job, title, closed, changedAt } = row;
+					const { state, why, detail } = shownOf(row);
 					const base = { job, project: row.project, title, gone, changedAt };
 					jobs.push(
 						gone
@@ -402,7 +413,7 @@ export function coordinatorMembers(
 				const session = await holding(root);
 				const job = (await store.jobs.one.page({ id: args.job }, 1, root)).items[0];
 				if (job?.coordinator !== thing) throw refused("there is no such job: take one from jobs");
-				return close(args, { kind: "agent", session }, store, root);
+				return close(args, { kind: "agent", session }, store, root, job);
 			}, ctx),
 		propose: async ({ project, ...draft }: { project?: WorkspaceId } & Draft, ctx: Call) =>
 			asServer(async (root) => {
@@ -432,6 +443,7 @@ export async function jobsGone(
 /** Whether a look finds nothing to do until somebody acts: also when telling or archiving has been kept up for a minute. */
 const isAtRest = ({ state, retrying, tell, todo, changedAt }: JobRow): boolean =>
 	!retrying &&
+	(state !== "stopping" || Date.now() - changedAt > LOOK_MS) &&
 	state !== "opening" &&
 	state !== "running" &&
 	((tell === 0 && todo === "none") || Date.now() - changedAt > LOOK_MS);
@@ -465,7 +477,13 @@ export function serveJobs(host: FacetHost<PiRoamPrincipal>): void {
 					if (job === undefined || !from.includes(job.state)) return null;
 					const report = await runtime.value.host.root((root) => lastAnswer(session, root), ctx);
 					await store.step(
-						{ id: job.id, from, to: { state: "stopped", why: "run-stopped", report }, tell: true },
+						{
+							...{ id: job.id, from, tell: true },
+							to: {
+								...{ state: "stopped", why: "run-stopped", detail: STOPPED_IN_SESSION, report },
+								stopAt: epochNow(),
+							},
+						},
 						ctx,
 					);
 					ring();
