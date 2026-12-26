@@ -307,7 +307,14 @@ function Answers({ held, session, quiet }: Part & { readonly quiet: boolean }) {
 	useEffect(() => {
 		if (quiet) stop();
 	}, [quiet, stop]);
-	useEffect(() => stop, [stop]);
+	useEffect(
+		() => () => {
+			// Sound still being made on the server is for a view that is gone.
+			told.current = undefined;
+			stop();
+		},
+		[stop],
+	);
 	useEffect(() => {
 		if (answeredAt === undefined) return;
 		const after = told.current;

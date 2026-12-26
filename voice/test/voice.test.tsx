@@ -40,6 +40,7 @@ let played: string[];
 /** What the server says, and whether the browser gives a microphone: a case may change them before it draws again. */
 let now: VoiceState;
 let transcript: string | Error | Promise<string>;
+let sound: Uint8Array | Promise<Uint8Array>;
 let allowed: boolean;
 
 const put = (target: object, name: string, value: unknown) =>
@@ -102,7 +103,7 @@ function answered({ host }: ComponentPage) {
 			if (transcript instanceof Error) throw transcript;
 			return { text: await transcript };
 		}),
-		speak: logged("speak", () => ANSWER),
+		speak: logged("speak", () => sound),
 		download: logged("download", () => {
 			now = { ...now, listen: "downloading" };
 			return null;
@@ -123,7 +124,7 @@ type Opened = ComponentPage & { session: SessionId; draw: (state?: Partial<Voice
 
 async function opened(state: Partial<VoiceState>, { playable = true } = {}): Promise<Opened> {
 	[texts, played, tracks] = [[], [], { stopped: 0, opened: 0 }];
-	[transcript, allowed] = ["Chào Goat", true];
+	[transcript, sound, allowed] = ["Chào Goat", ANSWER, true];
 	const page = await componentPage();
 	const session = await newSession(page.team, "Goat");
 	answered(page);
@@ -171,6 +172,7 @@ const tap = async (on: ComponentPage) => {
 		Date.now = now;
 	}
 };
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 const live = () => given.filter(({ readyState }) => readyState === "live").length;
 /** All `count` streams were given, and none is on. */
 const allOff = (count: number) =>
@@ -430,6 +432,21 @@ it("speaks an answer that finishes while it is open, and stops", async () => {
 	assert.equal(made("speak").length, 2);
 });
 
+it("doesn't speak an answer whose sound comes after the view was closed", async () => {
+	const on = await opened({ speak: "ready" });
+	await talk(on);
+	await on.user.click(document.body);
+	const late = Promise.withResolvers<Uint8Array>();
+	sound = late.promise;
+	await answers(on, 200);
+	await waitFor(() => assert.equal(made("speak").length, 1));
+	on.render(null);
+	await on.loaded();
+	late.resolve(ANSWER);
+	await sleep(1_000);
+	assert.deepEqual(played, []);
+});
+
 it("offers to play an answer the browser wouldn't play by itself", async () => {
 	const on = await opened({ listen: "off", speak: "ready" }, { playable: false });
 	await on.screen.findByRole("region", { name: "Voice" });
@@ -440,7 +457,7 @@ it("offers to play an answer the browser wouldn't play by itself", async () => {
 /** The coding app's own view of a session, whose composer has the voice where a coordinator has the session. */
 async function composer(state: Partial<VoiceState>, taken: boolean) {
 	[texts, played, tracks, calls] = [[], [], { stopped: 0, opened: 0 }, []];
-	[transcript, allowed, now] = ["Chào Goat", true, { ...READY, ...state }];
+	[transcript, sound, allowed, now] = ["Chào Goat", ANSWER, true, { ...READY, ...state }];
 	const page = await componentPage();
 	const session = await newSession(page.team, "Goat");
 	await newCoordinator(page.team, "Goat", taken ? [session] : []);
@@ -520,6 +537,30 @@ it("has no voice at the composer of a subagent", async () => {
 	await waitFor(() => assert.ok(document.querySelector("#main [data-voice]") !== null));
 	await on.loaded();
 	assert.ok(document.querySelector("#subagent [data-voice]") === null);
+});
+
+it("doesn't speak into the microphone at the composer an answer the closed sheet asked for", async () => {
+	const on = await composer({ speak: "ready" }, true);
+	await talk(on);
+	await answers(on, 100);
+	await on.user.keyboard(DOOR);
+	const sheet = await on.screen.findByRole("dialog", { name: "Coordinator" });
+	await waitFor(() => assert.ok(sheet.querySelector("[data-voice]") !== null));
+	await on.loaded();
+	const late = Promise.withResolvers<Uint8Array>();
+	sound = late.promise;
+	calls = [];
+	await answers(on, 200);
+	await waitFor(() => assert.equal(made("speak").length, 1));
+	await on.user.keyboard("{Escape}");
+	await waitFor(() => assert.ok(on.screen.queryByRole("dialog") === null));
+	await tap(on);
+	await inPhase("recording");
+	played = [];
+	late.resolve(ANSWER);
+	await sleep(1_000);
+	assert.equal(live(), 1);
+	assert.deepEqual(played, []);
 });
 
 it("records and reads aloud in one place while the door's sheet is open too", async () => {
