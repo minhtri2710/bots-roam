@@ -1,265 +1,154 @@
-// The door on page stand-ins: its button and key, its lists, the pick of a coordinator and the looks.
+// The door on a page of a real browser with a real server: its button and key, its lists, the pick of a coordinator and the
+// looks. No session here has run, so a conversation is only its region.
 import assert from "node:assert/strict";
-import { afterEach, it } from "node:test";
+import { it } from "node:test";
 import {
-	allow,
-	constant,
-	BACKGROUND_CONTEXT as context,
-	type EpochMs,
-	RequestInbox,
-	sessionOf,
-} from "@earendil-works/pi-roam/v1";
-import { Project } from "@earendil-works/pi-roam/v1/coding";
-import { ids } from "@earendil-works/pi-roam/v1/testing";
-import {
-	type PageStandIns,
-	pageStandIns,
-	type StandIn,
-	standIn,
-	standInValue,
-} from "@earendil-works/pi-roam/v1/testing/page";
+	type ComponentPage,
+	type ComponentPageOptions,
+	componentPage,
+} from "@earendil-works/pi-roam/v1/testing/component";
 import { componentOf } from "@earendil-works/pi-roam/v1/web";
 import { TitleBarItem } from "@earendil-works/pi-roam/v1/web/chrome";
 import { waitFor, within } from "@testing-library/dom";
 import type { ReactNode } from "react";
-import { BotKind, CoordinatorKind, FIRST_SETTINGS, type Job, JobsForMe, SettingsKind } from "../../contract.ts";
-import web from "../../web.tsx";
-import { type Talk, Talks, Today } from "../contract.ts";
+import { CoordinatorKind, FIRST_SETTINGS, JobsForMe } from "../../contract.ts";
+import { unfollowed } from "../../test/unfollowed.ts";
+import { ask, newCoordinator, newJob, newProject, newSession } from "../../test/world.node.ts";
+import { Today } from "../contract.ts";
+import { looked } from "./page.node.ts";
 
-const pi = ids.workspace("pi");
-const shop = ids.workspace("shop");
-const fix = ids.workspace("fix");
-const otto = ids.thing("c1", CoordinatorKind);
-const ann = ids.thing("c2", CoordinatorKind);
-const all = ids.thing("s1", SettingsKind);
-const PI = ids.kind("pi.things.pi");
-const DAY = 86_400_000;
-const now = Date.now() as EpochMs;
-const job = (title: string, fields: Partial<Job>): Job => ({
-	id: title,
-	coordinator: otto,
-	coordinatorName: "Otto",
-	project: shop,
-	projectName: "Shop",
-	bot: ids.thing("b1", BotKind),
-	session: null,
-	asker: sessionOf(fix),
-	title,
-	goal: "Make the cart fast.",
-	doneWhen: "The cart opens within a second.",
-	state: "running",
-	request: null,
-	report: null,
-	why: "none",
-	detail: "",
-	askedAt: now,
-	openedAt: now,
-	changedAt: now,
-	closed: null,
-	canAct: true,
-	hidden: false,
-	...fields,
-});
-const talk = (coordinator: typeof otto, name: string): Talk => ({
-	...{ coordinator, name, place: pi, session: null, sessionName: "" },
-});
-const LOOKS = {
-	next: null,
-	wakes: 2,
-	held: 1,
-	projects: [
-		{ project: shop, name: "Shop", last: now, broken: "gh is not signed in", muted: false },
-		{ project: fix, name: "Docs", last: null, broken: "", muted: true },
-	],
+const HOUR = 3_600_000;
+/** What the page calls Mod. */
+const MOD = /^Mac/.test(navigator.platform) ? "Meta" : "Control";
+const KEY = `{${MOD}>}{Shift>}j{/Shift}{/${MOD}}`;
+const closed = { state: "closed", closed: { outcome: "accepted", by: { kind: "plugin" }, note: "" } } as const;
+
+/** No title bar here: the button shows where it is declared. */
+const doorPage = (options: ComponentPageOptions = {}) =>
+	componentPage({
+		builtIns: ["things", "transcript", "mentions", "preferences", "sessions", "providers", "coding"],
+		components: [componentOf(TitleBarItem, ({ children }: { children: ReactNode }) => children)],
+		...options,
+	});
+/** The door is there by itself, as on every page. */
+const opened = async (at: ComponentPage, name: string) => {
+	at.render(null);
+	const door = await button(at, name);
+	await at.loaded();
+	await at.user.click(door);
+	await at.screen.findByRole("dialog", { name: "Coordinator" });
+	await at.loaded();
 };
-const LOOK = { color: "#e44f67", shape: "cloud", expression: "happy", motion: "calm" };
-/** Every member of the kind must be there, though the door calls `mute` alone. */
-const METHODS = [
-	...["mute", "askPerson", "lookAt", "aboutPerson", "rememberPerson", "openJob", "seeJobs", "closeOwnJob", "propose"],
-	...["memoryChanges", "editProfile", "pause", "changeMemory", "undoMemory", "dreamNow", "takeOn", "letGo"],
-];
-const inboxOf = (asks: boolean): StandIn => ({
-	serve: (host) =>
-		host.serve(
-			RequestInbox,
-			() => {
-				const ask = { request: "q1", description: "Which cart?", place: "Root › Shop", workspace: shop };
-				const rows = asks ? [ask] : [];
-				const actionablePage = async () => ({ rows });
-				return { revision: constant("1"), count: async () => 1, page: actionablePage, actionablePage } as never;
-			},
-			{ admit: () => constant(allow({})) },
-		),
-});
+const button = (at: ComponentPage, name: string | RegExp) => at.screen.findByRole("button", { name });
+const gone = (at: ComponentPage) => waitFor(() => assert.ok(at.screen.queryByRole("dialog") === null));
+const part = async (at: ComponentPage, name: string) => within(await at.screen.findByRole("region", { name }));
 
-let page: PageStandIns | undefined;
-afterEach(() => page?.close(context));
-
-async function opened({
-	talks = [],
-	running = [],
-	done = [],
-	mine = [],
-	inbox = false,
-	jobsFail = false,
-	todayFails = false,
-	ticks = ["read", "edit", "follow"],
-}: {
-	jobsFail?: boolean;
-	todayFails?: boolean;
-	ticks?: string[];
-	talks?: Talk[];
-	running?: Job[];
-	done?: Job[];
-	mine?: Job[];
-	inbox?: boolean;
-}) {
-	const open = { admit: () => constant(allow({})) };
-	page = await pageStandIns(
-		{
-			builtIns: ["things", "transcript", "mentions", "preferences", "sessions", "providers", "coding"],
-			// No title bar here: the button shows where it is declared.
-			components: [componentOf(TitleBarItem, ({ children }: { children: ReactNode }) => children)],
-			facets: [{ name: "beowulf.bots", facet: web }],
-			tree: {
-				workspace: pi,
-				kind: PI,
-				name: "Pi",
-				things: [
-					{ thing: otto, kind: CoordinatorKind.name, name: "Otto", ticks },
-					{ thing: ann, kind: CoordinatorKind.name, name: "Ann", ticks: ["read"] },
-					{ thing: all, kind: SettingsKind.name, name: "Bots", ticks: ["read"] },
-				],
-				children: [{ workspace: shop, kind: Project.name, name: "Shop" }],
-			},
-			serve: [
-				inboxOf(inbox),
-				{
-					serve: (host) => {
-						host.serve(JobsForMe, () => ({ jobs: constant(mine) }) as never, open);
-						host.serve(Talks, () => ({ talks: constant(talks) }) as never, open);
-						host.serve(Today, () => ({ running: constant(running), done: constant(done) }) as never, open);
-					},
-				},
-				standIn(
-					SettingsKind,
-					({ self }) => ({ settings: () => standInValue(FIRST_SETTINGS).watch(self) }) as never,
-				),
-				standIn(
-					CoordinatorKind,
-					({ self, answer }) =>
-						({
-							...Object.fromEntries(
-								METHODS.map((name) => [name, (args: never, ctx: never) => answer(name, args, ctx)]),
-							),
-							looks: () => standInValue(LOOKS).watch(self),
-							profile: () => standInValue({ rev: 0, edited: false, role: "", soul: "", look: LOOK }).watch(self),
-							paused: () => standInValue(false).watch(self),
-							memory: () => standInValue({ rev: 0, entries: [] }).watch(self),
-							dreams: () => standInValue({ open: null, runs: [] }).watch(self),
-							sessions: () => standInValue([]).watch(self),
-							jobs: () => standInValue([]).watch(self),
-							proposal: () => standInValue(null).watch(self),
-						}) as never,
-				),
-			],
-			answers: () => null,
-		} as Parameters<typeof pageStandIns>[0],
-		context,
-	);
-	if (jobsFail) page.behavior.failHolds(JobsForMe, "The jobs can't be read.");
-	if (todayFails) page.behavior.failHolds(Today, "Today can't be read.");
-	// The door is there by itself, as on every page.
-	page.render(null);
-	return page;
+/** Otto with a session, a project Shop with a question waiting in one of its own, and the job `running`. */
+async function asked(at: ComponentPage, running: string) {
+	const asker = await newSession(at.team, "Otto's");
+	const coordinator = await newCoordinator(at.team, "Otto");
+	const shop = await newProject(at.team, "Shop");
+	await ask(await newSession(shop.project, "Fix the cart"), "Which cart?");
+	await newJob({ ...shop, coordinator, coordinatorName: "Otto", asker }, running, { state: "running" });
 }
-const button = (at: PageStandIns, name: string | RegExp) => at.screen.findByRole("button", { name });
 
 it("says how to make a coordinator, and opens and closes by key too", async () => {
-	const at = await opened({});
-	await at.user.click(await button(at, "Coordinator"));
+	const at = await doorPage({ as: "owner" });
+	await opened(at, "Coordinator");
 	const sheet = within(await at.screen.findByRole("dialog", { name: "Coordinator" }));
 	await sheet.findByText(/There is no coordinator yet/);
 	assert.match((await sheet.findByRole("link", { name: "Open Bots" })).getAttribute("href")!, /beowulf\.bots/);
 	await at.user.keyboard("{Escape}");
-	await waitFor(() => assert.equal(at.screen.queryByRole("dialog"), null));
-	await at.user.keyboard("{Control>}{Shift>}j{/Shift}{/Control}");
+	await gone(at);
+	await at.user.keyboard(KEY);
 	await at.screen.findByRole("dialog", { name: "Coordinator" });
-	await at.user.keyboard("{Control>}{Shift>}j{/Shift}{/Control}");
-	await waitFor(() => assert.equal(at.screen.queryByRole("dialog"), null));
-	assert.deepEqual(at.errors, []);
+	await at.user.keyboard(KEY);
+	await gone(at);
 });
 
 it("counts and lists what needs the reader, what runs and what was done today", async () => {
-	const waiting = job("Pay", { state: "waiting" });
-	const closed = { state: "closed", closed: { outcome: "accepted", by: { kind: "plugin" }, note: "" } } as const;
-	const at = await opened({
-		inbox: true,
-		mine: [waiting, job("Ship", { state: "failed", why: "run-failed" })],
-		running: [waiting, ...["A", "B", "C", "D", "E", "F"].map((name) => job(`Run ${name}`, {}))],
-		done: [job("Prices", closed), job("Old", { ...closed, changedAt: (now - DAY - 1) as EpochMs })],
+	const at = await doorPage();
+	const asker = await newSession(at.team, "Otto's");
+	const shop = await newProject(at.team, "Shop");
+	// One coordinator may not have as many open.
+	const by = async (coordinatorName: string) => ({
+		...{ ...shop, asker, coordinatorName },
+		coordinator: await newCoordinator(at.team, coordinatorName),
 	});
-	await at.user.click(await button(at, "Coordinator: 3 waiting for you"));
-	const part = async (name: string) => within(await at.screen.findByRole("region", { name }));
-	const needs = await part("Needs you");
+	const [otto, ann] = [await by("Otto"), await by("Ann")];
+	await ask(await newSession(shop.project, "Fix the cart"), "Which cart?");
+	await newJob(otto, "Pay", { state: "waiting" });
+	await newJob(otto, "Ship", { state: "failed", why: "run-failed" });
+	for (const name of ["F", "E", "D", "C", "B", "A"]) await newJob(ann, `Run ${name}`, { state: "running" });
+	await newJob(otto, "Old", closed, 23.5 * HOUR);
+	await newJob(otto, "Prices", closed);
+	// The server's list began while Old was a day's, and the page has been open since.
+	const { now } = Date;
+	Date.now = () => now() + HOUR;
+	await opened(at, "Coordinator: 3 waiting for you");
+	const needs = await part(at, "Needs you");
 	needs.getByText("Which cart?");
 	needs.getByText("Pay");
 	needs.getByText("Ship");
-	const running = await part("Running");
-	assert.equal(running.queryByText("Pay"), null);
-	assert.equal(running.queryByText("Run F"), null);
+	const running = await part(at, "Running");
+	assert.ok(running.queryByText("Pay") === null);
+	running.getByText("Run E");
+	assert.ok(running.queryByText("Run F") === null);
 	await at.user.click(running.getByRole("button", { name: "1 more" }));
-	running.getByText("Run F");
-	const done = await part("Done today");
+	await running.findByText("Run F");
+	const done = await part(at, "Done today");
 	done.getByText("1");
-	assert.equal(done.queryByText("Prices"), null);
+	assert.ok(done.queryByText("Prices") === null);
 	await at.user.click(done.getByRole("button", { name: "Done today: 1" }));
-	done.getByText("Prices");
-	assert.equal(done.queryByText("Old"), null);
-	assert.deepEqual(at.errors, []);
+	await done.findByText("Prices");
+	assert.ok(done.queryByText("Old") === null);
 });
 
 it("remembers the coordinator the person picked", async () => {
-	const at = await opened({ talks: [talk(ann, "Ann"), talk(otto, "Otto")] });
-	await at.user.click(await button(at, "Coordinator"));
+	const at = await doorPage();
+	for (const name of ["Otto", "Ann"]) await newCoordinator(at.team, name);
+	await opened(at, "Coordinator");
 	await at.screen.findByRole("region", { name: "Conversation with Ann" });
 	await at.user.click(await at.screen.findByRole("combobox", { name: /Talk to/ }));
 	await at.user.click(await at.screen.findByRole("option", { name: "Otto" }));
 	await at.screen.findByRole("region", { name: "Conversation with Otto" });
+	await at.loaded();
 	await at.user.keyboard("{Escape}");
-	await waitFor(() => assert.equal(at.screen.queryByRole("dialog"), null));
+	await gone(at);
 	await at.user.click(await button(at, "Coordinator"));
 	await at.screen.findByRole("region", { name: "Conversation with Otto" });
-	assert.deepEqual(at.errors, []);
 });
 
 it("shows the looks, what is broken in them, and mutes a project", async () => {
-	const at = await opened({ talks: [talk(otto, "Otto")] });
-	await at.user.click(await button(at, "Coordinator"));
+	const at = await doorPage();
+	const otto = await newCoordinator(at.team, "Otto");
+	const [shop, docs] = [await newProject(at.team, "Shop"), await newProject(at.team, "Docs")];
+	const at1 = { project: shop.project, name: "Shop" };
+	await looked(otto, at1, { project: docs.project, name: "Docs" }, "gh is not signed in");
+	await opened(at, "Coordinator");
 	await at.screen.findByText("1 look failed");
 	await at.user.click(await button(at, "Looks at projects"));
 	await at.screen.findByText("Off. An Admin turns looks on in the Bots settings.");
 	await at.screen.findByText(`Woken 2 of at most ${FIRST_SETTINGS.looks.wakesPerDay} times in the last 24 hours.`);
 	await at.screen.findByText("The last look failed: gh is not signed in");
 	await at.user.click(await button(at, "Mute Shop"));
+	await button(at, "Unmute Shop");
 	await at.user.click(await button(at, "Unmute Docs"));
-	const muted = () => at.log.calls.filter(({ method }) => method === "mute").map(({ args }) => args);
-	await waitFor(() =>
-		assert.deepEqual(muted(), [
-			{ project: shop, muted: true },
-			{ project: fix, muted: false },
-		]),
+	await button(at, "Mute Docs");
+	const muted = at.calls.log.filter(({ contract, method }) => contract === CoordinatorKind.name && method === "mute");
+	assert.deepEqual(
+		muted.map(({ args }) => args),
+		[[{ project: shop.project, muted: true }], [{ project: docs.project, muted: false }]],
 	);
-	assert.deepEqual(at.errors, []);
 });
 
 it("keeps the rest for a person who may not follow the coordinator, and when the jobs that wait can't be read", async () => {
-	const at = await opened({
-		...{ talks: [talk(otto, "Otto")], running: [job("Run A", {})] },
-		...{ inbox: true, jobsFail: true, ticks: ["read"] },
-	});
-	await at.user.click(await button(at, "Coordinator: 1 waiting for you"));
-	const needs = within(await at.screen.findByRole("region", { name: "Needs you" }));
+	const at = await doorPage();
+	await asked(at, "Run A");
+	at.calls.refuseHolds(JobsForMe, "The jobs can't be read.");
+	unfollowed(at);
+	await opened(at, "Coordinator: 1 waiting for you");
+	const needs = await part(at, "Needs you");
 	needs.getByText("Which cart?");
 	needs.getByText("The jobs can't be read.");
 	await at.screen.findByText("Run A");
@@ -267,12 +156,13 @@ it("keeps the rest for a person who may not follow the coordinator, and when the
 });
 
 it("keeps what needs the reader and the conversation when today's jobs can't be read", async () => {
-	const at = await opened({ talks: [talk(otto, "Otto")], inbox: true, todayFails: true });
-	await at.user.click(await button(at, "Coordinator: 1 waiting for you"));
+	const at = await doorPage();
+	await asked(at, "Run A");
+	at.calls.refuseHolds(Today, "Today can't be read.");
+	await opened(at, "Coordinator: 1 waiting for you");
 	await at.screen.findByRole("region", { name: "Conversation with Otto" });
-	const part = (name: string) => within(at.screen.getByRole("region", { name }));
-	part("Needs you").getByText("Which cart?");
+	(await part(at, "Needs you")).getByText("Which cart?");
 	await at.user.click(await button(at, "Done today"));
-	for (const name of ["Running", "Done today"]) part(name).getByText("Today can't be read.");
+	for (const name of ["Running", "Done today"]) await (await part(at, name)).findByText("Today can't be read.");
 	await button(at, "Looks at projects");
 });

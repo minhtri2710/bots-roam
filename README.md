@@ -292,5 +292,6 @@ Only a session's main agent can send. The receiver may answer each message once;
 
 ## Develop
 
-`npm ci`, `npm run link`, then `npm run check` and `npm test`. The tests in a real browser are run by themselves; the heads of
-`door/test/browser.test.ts` and `voice/test/browser.test.ts` say how.
+`npm ci`, `npm run link`, then `npm run check` and `npm test`. The page tests need a Chromium (`CHROMIUM_BIN`, an installed
+Chrome or Chromium, or Playwright's) and fail without one. The tests of the whole app in a browser are run by themselves; the
+heads of `door/test/browser.test.ts` and `voice/test/browser.test.ts` say how.

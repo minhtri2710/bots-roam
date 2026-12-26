@@ -1,0 +1,238 @@
+// What the page tests need on their case's server, written there as server code: projects with their bots, sessions,
+// coordinators, jobs and requests, through the plugin's own stores. The loops leave these alone: no session here ran.
+import { mkdir } from "node:fs/promises";
+import { join } from "node:path";
+import {
+	type Ctx,
+	BACKGROUND_CONTEXT as context,
+	epochNow,
+	type FolderPath,
+	idOf,
+	type PiRoamPrincipal,
+	Question,
+	type RequestId,
+	type SessionId,
+	type Static,
+	sessionOf,
+	ThingsList,
+	until,
+	uuidv7,
+	type WorkspaceId,
+	withTicks,
+} from "@earendil-works/pi-roam/v1";
+import { Project } from "@earendil-works/pi-roam/v1/coding";
+import { ThisDevice } from "@earendil-works/pi-roam/v1/environments";
+import { makeThing, makeWorkspace, OneThing, raiseAsServer, Things } from "@earendil-works/pi-roam/v1/server";
+import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
+import { agentAsks, caseServer } from "@earendil-works/pi-roam/v1/testing";
+import {
+	type BotId,
+	BotKind,
+	type CoordinatorId,
+	CoordinatorKind,
+	type DreamRun,
+	JobRequest,
+	type MemoryEdit,
+	type ProfileEdit,
+	type Proposal,
+	type RoleSet,
+	type SettingsEdit,
+	SettingsKind,
+} from "../contract.ts";
+import { DreamStore } from "../dream/store.ts";
+import { CallRequest } from "../gate/contract.ts";
+import { followJob, followProposal } from "../jobs/follow.ts";
+import { JobStore, type Step } from "../jobs/store.ts";
+import { botsPlugin } from "../plugin.ts";
+import { BotsStore } from "../src/store.ts";
+
+type Call = Ctx<PiRoamPrincipal>;
+const BY = { kind: "plugin", plugin: botsPlugin.name } as const;
+const asServer = <A>(act: (ctx: Call) => Promise<A>): Promise<A> => caseServer().host.root(act, context);
+
+/** Runs `act` with this process's clock `agoMs` back: what it stores is that old. */
+async function earlier<A>(agoMs: number, act: () => Promise<A>): Promise<A> {
+	const { now } = Date;
+	if (agoMs > 0) Date.now = () => now() - agoMs;
+	try {
+		return await act();
+	} finally {
+		Date.now = now;
+	}
+}
+
+export type Shop = { project: WorkspaceId; projectName: string; bot: BotId };
+
+/** A project, once it has its bot. */
+export async function newProject(workspace: WorkspaceId, name: string): Promise<Shop> {
+	const folder = join(caseServer().home, `${name}-${workspace}`);
+	await mkdir(folder);
+	return asServer(async (ctx) => {
+		const machine = await until((await ctx.get(OneThing, { kind: ThisDevice.name })).thing, (id) => id !== "", ctx);
+		const input = { machine, folder: folder as FolderPath } as never;
+		const made = await makeWorkspace(await ctx.get(Things, {}), Project, { workspace, name, input, by: BY }, ctx);
+		const bots = await ctx.get(ThingsList, { workspace: made.workspace, kind: BotKind.name, from: "" });
+		const own = ({ from }: { from: unknown }) => from === null;
+		const { rows } = await until(bots.list, (now) => now.rows.some(own), ctx);
+		return { project: made.workspace, projectName: name, bot: idOf(BotKind, rows.find(own)!)! };
+	});
+}
+
+export async function newSession(workspace: WorkspaceId, name: string): Promise<SessionId> {
+	return asServer(async (ctx) => {
+		const args = { workspace, name, input: {}, by: BY };
+		return sessionOf((await makeWorkspace(await ctx.get(Things, {}), SessionWorkspace, args, ctx)).workspace);
+	});
+}
+
+/** A coordinator that `sessions` took on. */
+export async function newCoordinator(workspace: WorkspaceId, name: string, sessions: SessionId[] = []) {
+	return asServer(async (ctx) => {
+		const args = { workspace, name, input: {}, by: BY };
+		const { thing } = await makeThing(await ctx.get(Things, {}), CoordinatorKind, args, ctx);
+		const store = await ctx.get(BotsStore, {});
+		for (const session of sessions) await store.takeOn({ coordinator: thing, session }, ctx);
+		return thing;
+	});
+}
+
+export type JobOf = Shop & { coordinator: CoordinatorId; coordinatorName: string; asker: SessionId };
+
+/** A job in the state `to` says; one that is `asked` waits with its request. `agoMs`: how long ago it came there. */
+export async function newJob({ projectName, project, bot, ...of }: JobOf, title: string, to: Step, agoMs = 0) {
+	return earlier(agoMs, () =>
+		asServer(async (ctx) => {
+			const store = await ctx.get(JobStore, {});
+			const said = { goal: "Make the cart fast.", doneWhen: "The cart opens within a second." };
+			const job = { ...of, bot, project, projectName, title, ...said };
+			const { id } = await store.ask({ job, state: "asked", max: 99 }, ctx);
+			if (to.state === "asked") await followJob(id, caseServer().host, ctx);
+			else await store.step({ id, from: ["asked"], to }, ctx);
+			return id;
+		}),
+	);
+}
+
+export async function stepJob(id: string, to: Step): Promise<void> {
+	await asServer(async (ctx) => {
+		const store = await ctx.get(JobStore, {});
+		const [job] = (await store.jobs.one.page({ id }, 1, ctx)).items;
+		await store.step({ id, from: [job!.state], to }, ctx);
+	});
+}
+
+export async function jobNow(id: string) {
+	return asServer(async (ctx) => (await (await ctx.get(JobStore, {})).jobs.one.page({ id }, 1, ctx)).items[0]!);
+}
+
+/** A question the session's agent asks. */
+export async function ask(session: SessionId, question: string): Promise<RequestId> {
+	return agentAsks(caseServer().host, session, Question, { input: { question }, why: "It has to know." }, context);
+}
+
+/** A call the session's agent wants to make. */
+export async function askCall(session: SessionId, tool: string): Promise<RequestId> {
+	const input = { tool, arguments: "{}" };
+	return agentAsks(caseServer().host, session, CallRequest, { input, why: "It wants to." }, context);
+}
+
+/** A request of the project itself: may this job be opened? */
+export async function askJob({ project, projectName, bot, coordinatorName, asker }: JobOf, title: string) {
+	return asServer(async (ctx) => {
+		const said = { title, goal: "A goal.", doneWhen: "It is met." };
+		const input = {
+			job: title,
+			workspace: project,
+			bot,
+			coordinator: coordinatorName,
+			project: projectName,
+			...said,
+		};
+		const by = { kind: "agent", session: asker } as const;
+		const args = { workspace: project, input, why: "It is needed.", by, key: `${project}:${title}` };
+		return (await raiseAsServer(await ctx.get(Things, {}), JobRequest, args, ctx)).request;
+	});
+}
+
+type Bot = { workspace: WorkspaceId; bot: BotId };
+const botAt = async ({ workspace, bot }: Bot, ctx: Call) =>
+	withTicks(await ctx.get(BotKind.contract, { workspace, thing: bot }), "edit")!;
+
+export async function editBot(of: Bot, edit: Static<typeof ProfileEdit>) {
+	return asServer(async (ctx) => (await botAt(of, ctx)).editProfile(edit, ctx));
+}
+
+const coordinatorAt = async (workspace: WorkspaceId, thing: CoordinatorId, ctx: Call) =>
+	withTicks(await ctx.get(CoordinatorKind.contract, { workspace, thing }), "edit")!;
+
+export async function editCoordinator(workspace: WorkspaceId, thing: CoordinatorId, edit: Static<typeof ProfileEdit>) {
+	return asServer(async (ctx) => (await coordinatorAt(workspace, thing, ctx)).editProfile(edit, ctx));
+}
+
+export async function pauseCoordinator(workspace: WorkspaceId, thing: CoordinatorId): Promise<void> {
+	await asServer(async (ctx) => (await coordinatorAt(workspace, thing, ctx)).pause({ paused: true }, ctx));
+}
+
+export async function setRole(of: Bot, role: Static<typeof RoleSet>) {
+	return asServer(async (ctx) => (await botAt(of, ctx)).setRole(role, ctx));
+}
+
+/** Dreams of the schedule that ended, the last one last: what each read, or why it failed. */
+export async function dreamt(bot: BotId, runs: Pick<DreamRun, "sessions" | "error">[]): Promise<void> {
+	await asServer(async (ctx) => {
+		const store = await ctx.get(DreamStore, {});
+		const thing = bot as never;
+		for (const run of runs) {
+			await store.start({ thing, by: { kind: "plugin" } }, ctx);
+			const { open } = (await store.rows.of.page({ thing }, 1, ctx)).items[0]!;
+			await store.finish({ thing, id: open!.id, tokens: 10, read: [], ...run }, ctx);
+		}
+	});
+}
+
+/** Changes the settings of all of Pi. */
+export async function setSettings(edit: Static<typeof SettingsEdit>): Promise<void> {
+	await asServer(async (ctx) => {
+		const thing = await until((await ctx.get(OneThing, { kind: SettingsKind.name })).thing, (id) => id !== "", ctx);
+		const workspace = await (await ctx.get(Things, {})).pi({}, ctx);
+		const held = await ctx.get(SettingsKind.contract, { workspace, thing: thing as never });
+		await withTicks(held, "edit")!.set(edit, ctx);
+	});
+}
+
+/** An agent of `session` proposes this soul for the bot; answers it once its request is there. */
+export async function propose({ workspace, bot }: Bot, session: SessionId, soul: string) {
+	return asServer(async (ctx) => {
+		const { name, profile } = await botAt({ workspace, bot }, ctx);
+		const { rev, role } = profile.value;
+		const now = { role, soul: profile.value.soul };
+		const store = await ctx.get(JobStore, {});
+		const proposal: Proposal = {
+			...{ id: uuidv7(), session, at: epochNow(), why: "Clearer.", now, next: { role, soul } },
+			...{ request: null, state: "open", by: null, note: "" },
+		};
+		const thing = bot as never;
+		await store.propose({ thing, coordinator: false, name: name.value, rev, proposal }, ctx);
+		const row = async () => (await store.proposals.of.page({ thing }, 1, ctx)).items[0]!;
+		await followProposal(await row(), ctx);
+		return (await row()).proposal;
+	});
+}
+
+/** Says what came of the bot's proposal. */
+export async function settle(bot: BotId, to: Proposal): Promise<void> {
+	await asServer(async (ctx) => (await ctx.get(JobStore, {})).settle({ thing: bot as never, to }, ctx));
+}
+
+/** What the bot remembers, and the changes made, the newest first. */
+export async function memoryOf(of: Bot) {
+	return asServer(async (ctx) => {
+		const held = await botAt(of, ctx);
+		return { entries: held.memory.value.entries, changes: await held.memoryChanges({}, ctx) };
+	});
+}
+
+/** Changes the bot's memory as Dream Mode does. */
+export async function remember(of: Bot, edit: MemoryEdit, agoMs = 0) {
+	return earlier(agoMs, () => asServer(async (ctx) => (await botAt(of, ctx)).changeMemory(edit, ctx)));
+}

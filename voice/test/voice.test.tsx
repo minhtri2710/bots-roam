@@ -1,178 +1,177 @@
-// The voice part on page stand-ins: a stand-in microphone, server and player.
+// The voice part on a page of a real browser with a real server. Recording, decoding and playing are the browser's own; the
+// microphone is a stand-in with a tone, and so are the answers of `Voice`, which would run this machine's speech programs
+// (./speech.test.ts and ./server.test.ts prove those).
 import assert from "node:assert/strict";
-import { afterEach, it } from "node:test";
+import { it } from "node:test";
 import {
-	allow,
-	constant,
 	BACKGROUND_CONTEXT as context,
+	type EpochMs,
 	invalid,
 	memberNames,
-	sessionOf,
+	type SessionId,
+	until,
+	Workspace,
+	type WorkspaceId,
 } from "@earendil-works/pi-roam/v1";
 import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
-import { ids } from "@earendil-works/pi-roam/v1/testing";
-import { type PageStandIns, pageStandIns, type StandIn } from "@earendil-works/pi-roam/v1/testing/page";
-import { fireEvent, waitFor } from "@testing-library/dom";
-import web from "../../web.tsx";
+import { type ComponentPage, componentPage } from "@earendil-works/pi-roam/v1/testing/component";
+import { waitFor } from "@testing-library/dom";
+import { newSession } from "../../test/world.node.ts";
 import { Voice, type VoiceState } from "../contract.ts";
 import { messages } from "../messages.ts";
 import { VoicePart } from "../voice.tsx";
-import { isWav } from "../wav.ts";
+import { isWav, RATE, wavOf } from "../wav.ts";
 
-const pi = ids.workspace("pi");
-const goat = ids.workspace("goat");
-const session = sessionOf(goat);
 const READY: VoiceState = { language: "vi", listen: "ready", speak: "off", detail: "", canDownload: false };
+const ANSWER = wavOf(new Float32Array(RATE * 60));
 
 type Called = { method: string; args: Record<string, unknown> };
-let page: PageStandIns | undefined;
 let calls: Called[];
 let texts: string[];
 let tracks: { stopped: number; opened: number };
 let played: string[];
-let restore: (() => void)[] = [];
-afterEach(async () => {
-	await page?.close(context);
-	page = undefined;
-	for (const back of restore.reverse()) back();
-	restore = [];
-});
+/** What the server says, and whether the browser gives a microphone: a case may change them before it draws again. */
+let now: VoiceState;
+let transcript: string | Error;
+let allowed: boolean;
 
-const put = (target: object, name: string, value: unknown) => {
-	const had = Object.getOwnPropertyDescriptor(target, name);
+const put = (target: object, name: string, value: unknown) =>
 	Object.defineProperty(target, name, { value, configurable: true, writable: true });
-	restore.push(() => {
-		if (had === undefined) delete (target as Record<string, unknown>)[name];
-		else Object.defineProperty(target, name, had);
-	});
-};
 
-/** What a browser has and jsdom hasn't. */
-function browser({ secure, allowed, playable }: { secure: boolean; allowed: boolean; playable: boolean }) {
-	put(globalThis, "isSecureContext", secure);
-	put(navigator, "mediaDevices", {
-		getUserMedia: async () => {
-			if (!allowed) throw new Error("NotAllowedError");
-			tracks.opened++;
-			return { getTracks: () => [{ stop: () => tracks.stopped++ }] };
+function browser({ playable }: { playable: boolean }) {
+	put(navigator.mediaDevices, "getUserMedia", async () => {
+		if (!allowed) throw new DOMException("Permission denied", "NotAllowedError");
+		tracks.opened++;
+		const sound = new AudioContext();
+		const heard = sound.createMediaStreamDestination();
+		const tone = sound.createOscillator();
+		tone.connect(heard);
+		tone.start();
+		const { stream } = heard;
+		for (const track of stream.getTracks()) {
+			const stop = track.stop.bind(track);
+			track.stop = () => {
+				tracks.stopped++;
+				stop();
+			};
+		}
+		return stream;
+	});
+	const { play, pause } = HTMLMediaElement.prototype;
+	put(HTMLMediaElement.prototype, "play", async function (this: HTMLMediaElement) {
+		if (!playable) throw new DOMException("The user didn't interact first", "NotAllowedError");
+		await play.call(this);
+		played.push("play");
+	});
+	put(HTMLMediaElement.prototype, "pause", function (this: HTMLMediaElement) {
+		played.push("pause");
+		pause.call(this);
+	});
+	const revoke = URL.revokeObjectURL.bind(URL);
+	put(URL, "revokeObjectURL", (url: string) => {
+		played.push("released");
+		revoke(url);
+	});
+}
+
+/** `Voice` as the server holds it, its methods answered here. */
+function answered({ host }: ComponentPage) {
+	const logged =
+		<A,>(method: string, answer: () => A) =>
+		async (args: Called["args"]) => {
+			calls.push({ method, args });
+			return answer();
+		};
+	const methods: Readonly<Record<PropertyKey, unknown>> = {
+		check: logged("check", () => now),
+		transcribe: logged("transcribe", () => {
+			if (transcript instanceof Error) throw transcript;
+			return { text: transcript };
+		}),
+		speak: logged("speak", () => ANSWER),
+		download: logged("download", () => {
+			now = { ...now, listen: "downloading" };
+			return null;
+		}),
+	};
+	const hold = host.hold.bind(host) as (...args: unknown[]) => object;
+	Object.assign(host, {
+		hold: (Type: { name: string }, ...more: unknown[]) => {
+			const reference = hold(Type, ...more);
+			return Type.name !== Voice.name
+				? reference
+				: new Proxy(reference, { get: (target, name) => methods[name] ?? Reflect.get(target, name, target) });
 		},
 	});
-	class Recorder extends window.EventTarget {
-		state = "inactive";
-		mimeType = "audio/webm";
-		start() {
-			this.state = "recording";
-		}
-		stop() {
-			this.state = "inactive";
-			queueMicrotask(() => {
-				this.dispatchEvent(Object.assign(new Event("dataavailable"), { data: new Blob(["sound"]) }));
-				this.dispatchEvent(new Event("stop"));
-			});
-		}
-	}
-	put(globalThis, "MediaRecorder", Recorder);
-	class Decoder {
-		decodeAudioData = async () => ({ getChannelData: () => new Float32Array(1_600) });
-	}
-	put(globalThis, "OfflineAudioContext", Decoder);
-	put(URL, "createObjectURL", () => "blob:answer");
-	put(URL, "revokeObjectURL", () => played.push("released"));
-	class Player extends window.EventTarget {
-		src: string;
-		constructor(src: string) {
-			super();
-			this.src = src;
-		}
-		play = async () => {
-			if (!playable) throw new Error("NotAllowedError");
-			played.push("play");
-		};
-		pause = () => played.push("pause");
-	}
-	put(globalThis, "Audio", Player);
 }
 
-const facts = (answeredAt: number, run = "idle") =>
-	({
-		attention: "none",
-		touchedAt: 1,
-		summary: { run, busy: 0, answeredAt, main: "1" },
-	}) as never;
+type Opened = ComponentPage & { session: SessionId; draw: (state?: Partial<VoiceState>) => Promise<void> };
 
-async function opened(
-	state: Partial<VoiceState>,
-	{
-		transcript = "Chào Goat",
-		secure = true,
-		allowed = true,
-		playable = true,
-	}: { transcript?: string | Error; secure?: boolean; allowed?: boolean; playable?: boolean } = {},
-) {
-	calls = [];
-	texts = [];
-	played = [];
-	tracks = { stopped: 0, opened: 0 };
-	let now: VoiceState = { ...READY, ...state };
-	const server: StandIn = {
-		serve: (host) =>
-			host.serve(
-				Voice,
-				() => {
-					const logged =
-						<A,>(method: string, answer: () => A) =>
-						async (args: object) => {
-							calls.push({ method, args: args as Called["args"] });
-							return answer();
-						};
-					return {
-						check: logged("check", () => now),
-						transcribe: logged("transcribe", () => {
-							if (transcript instanceof Error) throw transcript;
-							return { text: transcript };
-						}),
-						speak: logged("speak", () => new Uint8Array([1, 2, 3])),
-						download: logged("download", () => {
-							now = { ...now, listen: "downloading" };
-							return null;
-						}),
-					} as never;
-				},
-				{ admit: () => constant(allow({})) },
-			),
+async function opened(state: Partial<VoiceState>, { playable = true } = {}): Promise<Opened> {
+	[texts, played, tracks] = [[], [], { stopped: 0, opened: 0 }];
+	[transcript, allowed] = ["Chào Goat", true];
+	const page = await componentPage();
+	const session = await newSession(page.team, "Goat");
+	answered(page);
+	browser({ playable });
+	const draw = async (state: Partial<VoiceState> = {}) => {
+		now = { ...READY, ...state };
+		calls = [];
+		page.render(null);
+		await page.loaded();
+		page.render(<VoicePart onText={(text) => texts.push(text)} session={session} />);
+		await waitFor(() => assert.ok(calls.some(({ method }) => method === "check")));
+		await page.loaded();
 	};
-	page = await pageStandIns(
-		{
-			builtIns: ["things", "transcript", "mentions", "preferences", "sessions", "providers", "coding"],
-			facets: [{ name: "beowulf.bots", facet: web }],
-			tree: {
-				workspace: pi,
-				kind: ids.kind("pi.things.pi"),
-				name: "Pi",
-				children: [{ workspace: goat, kind: SessionWorkspace.name, name: "Goat", facts: facts(100) }],
-			},
-			serve: [server],
-		} as Parameters<typeof pageStandIns>[0],
-		context,
-	);
-	browser({ secure, allowed, playable });
-	page.render(<VoicePart onText={(text) => texts.push(text)} session={session} />);
-	await waitFor(() => assert.ok(calls.some(({ method }) => method === "check")));
-	return page;
+	const on = { ...page, session, draw };
+	await answers(on, 100);
+	await draw(state);
+	return on;
+}
+/** The session's last answer is of `answeredAt`, and the page knows. */
+async function answers(on: Pick<Opened, "things" | "host" | "session" | "loaded">, answeredAt: number, run = "idle") {
+	const row = on.session as unknown as WorkspaceId;
+	const summary = { run, busy: 0, answeredAt: answeredAt as EpochMs, main: "1" };
+	await on.things.setFacts({ row, kind: SessionWorkspace.name, attention: "none", summary });
+	const { activity } = await on.host.get(Workspace, { workspace: row }, context);
+	const isIt = (now: { summary?: unknown } | undefined) => {
+		const told = now?.summary as typeof summary | null | undefined;
+		return told?.answeredAt === answeredAt && told.run === run;
+	};
+	await until(activity as never, isIt as never, context);
+	await on.loaded();
 }
 const made = (method: string) => calls.filter((call) => call.method === method);
-const talk = (on: PageStandIns) => on.screen.findByRole("button", { name: "Talk" });
+const talk = (on: ComponentPage) => on.screen.findByRole("button", { name: "Talk" });
+/** Once there is something in the recording: Chromium can't decode one that has just begun. */
+const recorded = (on: ComponentPage) => on.screen.findByText(/^Recording.*0:01/);
+/** A short press, however slow this machine is: a long one is a hold. */
+const tap = async (on: ComponentPage) => {
+	const button = await talk(on);
+	const { now } = Date;
+	const at = now();
+	Date.now = () => at;
+	try {
+		await on.user.click(button);
+	} finally {
+		Date.now = now;
+	}
+};
+const stop = async (on: ComponentPage) => {
+	await recorded(on);
+	return on.screen.findByRole("button", { name: "Stop and write it down" });
+};
 
 it("puts what was said into the message box and does nothing else with it", async () => {
 	const on = await opened({});
-	const button = await talk(on);
+	await talk(on);
 	assert.ok(on.screen.getByText(/is then deleted.*model provider/));
-	await on.user.click(button);
-	await on.user.click(await on.screen.findByRole("button", { name: "Stop and write it down" }));
+	await tap(on);
+	await on.user.click(await stop(on));
 	await waitFor(() => assert.deepEqual(texts, ["Chào Goat"]));
 	await on.screen.findByText(/Nothing is sent until you press Send/);
 	const [{ args }] = made("transcribe") as [Called];
-	assert.equal(args.session, session);
+	assert.equal(args.session, on.session);
 	assert.equal(isWav(args.audio as Uint8Array), true);
 	assert.deepEqual([...new Set(calls.map(({ method }) => method))], ["check", "transcribe"]);
 	assert.deepEqual(tracks, { opened: 1, stopped: 1 });
@@ -182,27 +181,25 @@ it("puts what was said into the message box and does nothing else with it", asyn
 
 it("no longer says that nothing is sent once a run started", async () => {
 	const on = await opened({});
-	await on.user.click(await talk(on));
-	await on.user.click(await on.screen.findByRole("button", { name: "Stop and write it down" }));
+	await tap(on);
+	await on.user.click(await stop(on));
 	await on.screen.findByText(/Nothing is sent until you press Send/);
-	on.behavior.setFacts(goat, facts(100, "busy"));
+	await answers(on, 100, "busy");
 	await on.screen.findByText(/^Hold to talk/);
-	assert.equal(on.screen.queryByText(/Nothing is sent/), null);
+	assert.ok(on.screen.queryByText(/Nothing is sent/) === null);
 });
 
 it("records while it is held, and by the keyboard", async () => {
 	const on = await opened({});
 	const button = await talk(on);
-	fireEvent.pointerDown(button, { button: 0, pointerId: 1 });
-	await on.screen.findByText(/^Recording/);
-	await new Promise((done) => setTimeout(done, 450));
-	fireEvent.pointerUp(button, { button: 0, pointerId: 1 });
-	fireEvent.click(button, { detail: 1 });
+	await on.user.mouse.move(button);
+	await on.user.mouse.down();
+	await recorded(on);
+	await on.user.mouse.up();
 	await waitFor(() => assert.equal(texts.length, 1));
-	await talk(on);
-	button.focus();
+	(await talk(on)).focus();
 	await on.user.keyboard("{Enter}");
-	await on.screen.findByText(/^Recording/);
+	await recorded(on);
 	await on.user.keyboard("{Enter}");
 	await waitFor(() => assert.equal(texts.length, 2));
 	assert.deepEqual(tracks, { opened: 2, stopped: 2 });
@@ -210,50 +207,51 @@ it("records while it is held, and by the keyboard", async () => {
 
 it("sends nothing of a discarded recording, or of one the sheet was closed on", async () => {
 	const on = await opened({});
-	await on.user.click(await talk(on));
+	await tap(on);
 	await on.user.click(await on.screen.findByRole("button", { name: "Discard" }));
-	await on.user.click(await talk(on));
+	await tap(on);
 	await on.screen.findByText(/^Recording/);
 	on.render(null);
 	await waitFor(() => assert.deepEqual(tracks, { opened: 2, stopped: 2 }));
+	await on.loaded();
 	assert.deepEqual(made("transcribe"), []);
 	assert.deepEqual(texts, []);
 });
 
 it("says so when no words were heard, no microphone is allowed or writing down fails", async () => {
-	const said = async (options: Parameters<typeof opened>[1], what: RegExp) => {
-		const on = await opened({}, options);
-		await on.user.click(await talk(on));
-		if (options?.allowed !== false)
-			await on.user.click(await on.screen.findByRole("button", { name: "Stop and write it down" }));
+	const on = await opened({});
+	const said = async (what: RegExp) => {
+		await on.draw();
+		await tap(on);
+		if (allowed) await on.user.click(await stop(on));
 		await on.screen.findByText(what);
 		assert.deepEqual(texts, []);
-		await on.close(context);
-		page = undefined;
 	};
-	await said({ transcript: "" }, /No words were heard/);
-	await said({ allowed: false }, /didn't let this page use a microphone/);
-	const words = { message: messages.message("busy") };
-	await said({ transcript: invalid("args", "bots: busy", words) }, /Too much is being transcribed/);
+	transcript = "";
+	await said(/No words were heard/);
+	allowed = false;
+	await said(/didn't let this page use a microphone/);
+	allowed = true;
+	transcript = invalid("args", "bots: busy", { message: messages.message("busy") });
+	await said(/Too much is being transcribed/);
 });
 
 it("offers no microphone where there is none, and says why", async () => {
-	const why = async (state: Partial<VoiceState>, what: RegExp, secure = true) => {
-		const on = await opened(state, { secure });
+	const on = await opened({});
+	const why = async (state: Partial<VoiceState>, what: RegExp) => {
+		await on.draw(state);
 		await on.screen.findByText(what);
-		assert.equal(on.screen.queryByRole("button", { name: "Talk" }), null);
-		await on.close(context);
-		page = undefined;
+		assert.ok(on.screen.queryByRole("button", { name: "Talk" }) === null);
 	};
-	await why({}, /only over https/, false);
 	await why({ listen: "not-macos", speak: "not-macos" }, /needs macOS on the machine/);
 	await why({ listen: "old-macos" }, /macOS 26/);
 	await why({ listen: "no-tools" }, /Command Line Tools/);
 	await why({ listen: "failed", detail: "no space left" }, /no space left/);
 	await why({ listen: "no-model" }, /An Admin of this Pi/);
-	const off = await opened({ listen: "off" });
-	await new Promise((done) => setTimeout(done, 50));
-	assert.equal(off.screen.queryByRole("region", { name: "Voice" }), null);
+	put(globalThis, "isSecureContext", false);
+	await why({}, /only over https/);
+	await on.draw({ listen: "off" });
+	assert.ok(on.screen.queryByRole("region", { name: "Voice" }) === null);
 });
 
 it("gets a missing model only when an Admin presses Download", async () => {
@@ -268,30 +266,29 @@ it("gets a missing model only when an Admin presses Download", async () => {
 it("speaks an answer that finishes while it is open, and stops", async () => {
 	const on = await opened({ speak: "ready" });
 	await talk(on);
-	await new Promise((done) => setTimeout(done, 50));
 	assert.deepEqual(made("speak"), [], "not the answer that was there");
-	on.behavior.setFacts(goat, facts(200));
+	// A browser plays nothing on a page nobody pressed anything on.
+	await on.user.click(document.body);
+	await answers(on, 200);
 	await on.screen.findByText("Speaking the answer");
 	assert.deepEqual(
 		made("speak").map(({ args }) => args),
-		[{ session, after: 100 }],
+		[{ session: on.session, after: 100 }],
 	);
 	await on.user.click(on.screen.getByRole("button", { name: "Stop" }));
 	assert.deepEqual(played, ["play", "pause", "released"]);
 	// Talking ends it, and no answer speaks into an open microphone.
-	on.behavior.setFacts(goat, facts(300));
+	await answers(on, 300);
 	await on.screen.findByText("Speaking the answer");
-	await on.user.click(await talk(on));
-	await waitFor(() => assert.equal(on.screen.queryByText("Speaking the answer"), null));
-	on.behavior.setFacts(goat, facts(400));
-	await new Promise((done) => setTimeout(done, 100));
+	await tap(on);
+	await waitFor(() => assert.ok(on.screen.queryByText("Speaking the answer") === null));
+	await answers(on, 400);
 	assert.equal(made("speak").length, 2);
 });
 
 it("offers to play an answer the browser wouldn't play by itself", async () => {
 	const on = await opened({ listen: "off", speak: "ready" }, { playable: false });
 	await on.screen.findByRole("region", { name: "Voice" });
-	await new Promise((done) => setTimeout(done, 50));
-	on.behavior.setFacts(goat, facts(200));
+	await answers(on, 200);
 	await on.screen.findByRole("button", { name: "Play the answer" });
 });
