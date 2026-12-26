@@ -1,19 +1,23 @@
 // What waits for one person, by the page's own rule, read as that person: what they may no longer see isn't there.
 import {
+	BACKGROUND_CONTEXT,
 	type Host,
+	isChordError,
 	type PersonId,
-	PI_WORKSPACE,
 	type PiRoamPrincipal,
 	RequestInbox,
 	type RequestView,
+	reportError,
 	type SessionId,
+	Workspace,
 	type WorkspaceId,
+	withAbortSignal,
 } from "@earendil-works/pi-roam/v1";
 import { CodingApp } from "@earendil-works/pi-roam/v1/coding";
 import { SignIns } from "@earendil-works/pi-roam/v1/server/sign-in";
 import { ReadAt } from "@earendil-works/pi-roam/v1/sessions";
 import { BotsApp, type CoordinatorId, type Job, JobRequest, JobsForMe, ProfileRequest } from "../contract.ts";
-import { AllSessions, botsNow, type Call, type Row, rowsOf, sessionsOf } from "../dream/places.ts";
+import { botsNow, type Call, type Row, sessionsOf } from "../dream/places.ts";
 import { CallRequest } from "../gate/contract.ts";
 import { holds } from "../jobs/follow.ts";
 import { allOf } from "../jobs/store.ts";
@@ -45,10 +49,18 @@ export type Matter = {
 };
 
 const LINE_MAX = 160;
-const short = (text: string) => {
+const letters = new Intl.Segmenter(undefined, { granularity: "grapheme" });
+/** On one line, cut between whole characters: an emoji may be many units long. */
+export function short(text: string): string {
 	const all = titled(text);
-	return all.length > LINE_MAX ? `${all.slice(0, LINE_MAX)}…` : all;
-};
+	if (all.length <= LINE_MAX) return all;
+	let end = 0;
+	for (const { index, segment } of letters.segment(all)) {
+		if (index + segment.length > LINE_MAX) break;
+		end = index + segment.length;
+	}
+	return `${all.slice(0, end)}…`;
+}
 const asWorkspace = (session: SessionId) => session as unknown as WorkspaceId;
 const at = (workspace: WorkspaceId, app: string, piece: readonly string[] = []) =>
 	`/at/w/${[workspace, ...(piece.length === 0 ? [] : ["-", ...piece])].map(encodeURIComponent).join("/")}?app=${app}`;
@@ -59,20 +71,44 @@ const OURS: readonly string[] = [JobRequest, ProfileRequest, CallRequest, Person
 const ENDED = { failed: "A job failed", stopped: "A job stopped", reported: "A job is reported" } as const;
 const isEnded = (job: Job): job is Job & { state: keyof typeof ENDED } => Object.hasOwn(ENDED, job.state);
 
+/** What `act` answers, or `otherwise` once its error is reported: one that fails keeps no other back. */
+export async function orElse<A, B>(act: () => Promise<A>, otherwise: B, ctx: Call): Promise<A | B> {
+	try {
+		return await act();
+	} catch (error) {
+		ctx.abortSignal?.throwIfAborted();
+		reportError("bots: looking for what to tell", error, ctx);
+		return otherwise;
+	}
+}
+
+const READ_MS = 10_000;
+const limited = ({ abortSignal }: Call) =>
+	withAbortSignal(
+		AbortSignal.any([AbortSignal.timeout(READ_MS), ...(abortSignal === undefined ? [] : [abortSignal])]),
+		BACKGROUND_CONTEXT,
+	);
+/** A read by the server that ends in time: one that never did would hold every later notice. */
+export const inTime = <A>(host: Server, act: (ctx: Call) => Promise<A>, ctx: Call): Promise<A> =>
+	host.root(act, limited(ctx));
+
 /** The sessions that coordinators work in now. */
-export async function coordinatorSessions(ctx: Call): Promise<Row[]> {
+export async function coordinatorSessions(host: Server, ctx: Call): Promise<Row[]> {
 	const rows = new Map<SessionId, Row>();
-	for (const bot of await botsNow(ctx)) {
+	for (const bot of await orElse(() => inTime(host, botsNow, ctx), [], ctx)) {
 		if (!bot.coordinator) continue;
-		for (const row of await sessionsOf(bot, ctx))
-			if (await holds({ coordinator: bot.thing as unknown as CoordinatorId, asker: row.session }, ctx))
+		const coordinator = bot.thing as unknown as CoordinatorId;
+		for (const row of await orElse(() => inTime(host, (own) => sessionsOf(bot, own), ctx), [], ctx))
+			if (
+				await orElse(() => inTime(host, (own) => holds({ coordinator, asker: row.session }, own), ctx), false, ctx)
+			)
 				rows.set(row.session, row);
 	}
 	return [...rows.values()];
 }
 
 const asPerson = <A>(host: Server, person: PersonId, act: (ctx: Call) => Promise<A>, ctx: Call): Promise<A> =>
-	host.root(act, ctx, { principal: { kind: "person", person, name: "" } });
+	host.root(act, limited(ctx), { principal: { kind: "person", person, name: "" } });
 
 function ofRequest({ request, conversation, workspace, raisedAt, description }: RequestView): Matter {
 	const session = conversation?.session;
@@ -88,25 +124,26 @@ function ofRequest({ request, conversation, workspace, raisedAt, description }: 
 
 /** What waits for `person`: requests of Bots and of the sessions `talks`, and jobs that ended. */
 export async function waitingFor(person: PersonId, talks: readonly Row[], host: Server, ctx: Call): Promise<Matter[]> {
-	const { requests, jobs } = await asPerson(
-		host,
-		person,
-		async (own) => {
-			const inbox = await own.get(RequestInbox, {});
-			const requests = await allOf(async ({ after }) => {
-				const { rows, next } = await inbox.actionablePage(
-					{ limit: 100, ...(after && { after: after as never }) },
-					own,
-				);
-				return next === undefined ? { items: rows } : { items: rows, next };
-			});
-			const held = await (await own.get(JobsForMe, {})).jobs.watch(own);
-			const jobs = [...held.value];
-			await held.stop();
-			return { requests, jobs };
-		},
-		ctx,
-	);
+	const inboxOf = async (own: Call) => {
+		const inbox = await own.get(RequestInbox, {});
+		return allOf(async ({ after }) => {
+			const { rows, next } = await inbox.actionablePage(
+				{ limit: 100, ...(after && { after: after as never }) },
+				own,
+			);
+			return next === undefined ? { items: rows } : { items: rows, next };
+		});
+	};
+	const jobsOf = async (own: Call) => {
+		const held = await (await own.get(JobsForMe, {})).jobs.watch(own);
+		const jobs = [...held.value];
+		await held.stop();
+		return jobs;
+	};
+	const [requests, jobs] = await Promise.all([
+		orElse(() => asPerson(host, person, inboxOf, ctx), [], ctx),
+		orElse(() => asPerson(host, person, jobsOf, ctx), [], ctx),
+	]);
 	const ended = new Map<string, Matter>();
 	for (const job of jobs) {
 		if (!isEnded(job)) continue;
@@ -160,24 +197,50 @@ export const answersOf = (talks: readonly Row[]): (Matter & { session: SessionId
 		};
 	});
 
-/** For everyone with a sign-in, up to when they read each session they see. */
-export async function readBy(host: Server, ctx: Call): Promise<Map<PersonId, Map<SessionId, number>>> {
+/** Everyone with a sign-in. */
+export async function signedInPeople(ctx: Call): Promise<PersonId[]> {
 	const signIns = await ctx.get(SignIns, {});
-	const persons = new Set<PersonId>();
-	for (const { principal } of await allOf((options) => signIns.rows.all.page({}, 100, ctx, options)))
-		if (principal.kind === "person") persons.add(principal.person);
-	const read = new Map<PersonId, Map<SessionId, number>>();
-	for (const person of persons) {
-		const rows = await asPerson(host, person, (own) => rowsOf(AllSessions.name, PI_WORKSPACE, own), ctx);
-		read.set(
+	const rows = await allOf((options) => signIns.rows.all.page({}, 100, ctx, options));
+	return [...new Set(rows.flatMap(({ principal }) => (principal.kind === "person" ? principal.person : [])))];
+}
+
+/**
+ * Up to when `person` read `session`; `undefined`: they may not open it. Read in the workspace around it, which shows
+ * them the way to what they were given and nothing else, also when that is this session alone.
+ */
+export async function readUpTo(
+	person: PersonId,
+	{ session, place }: { readonly session: SessionId; readonly place: WorkspaceId },
+	host: Server,
+	ctx: Call,
+): Promise<number | undefined> {
+	try {
+		return await asPerson(
+			host,
 			person,
-			new Map(
-				rows.map(({ row, marks }) => {
-					const mark = marks[ReadAt.name];
-					return [row as unknown as SessionId, typeof mark === "number" ? mark : 0];
-				}),
-			),
+			async (own) => {
+				const held = await (await own.get(Workspace, { workspace: place })).children.watch(own);
+				const row = held.value.rows.find(({ workspace }) => workspace === asWorkspace(session));
+				await held.stop();
+				if (row?.presence.kind !== "present") return undefined;
+				const mark = row.presence.marks[ReadAt.name];
+				return typeof mark === "number" ? mark : 0;
+			},
+			ctx,
 		);
+	} catch (error) {
+		if (isChordError(error, "forbidden")) return undefined;
+		throw error;
 	}
-	return read;
+}
+
+/** Whether any of `people` read `answer`. Whose mark can't be read counts as not: a notice too many beats none. */
+export async function isReadByAny(
+	people: readonly PersonId[],
+	answer: { readonly session: SessionId; readonly place: WorkspaceId; readonly answeredAt: number },
+	host: Server,
+	ctx: Call,
+): Promise<boolean> {
+	const marks = await Promise.all(people.map((one) => orElse(() => readUpTo(one, answer, host, ctx), undefined, ctx)));
+	return marks.some((mark) => (mark ?? 0) >= answer.answeredAt);
 }

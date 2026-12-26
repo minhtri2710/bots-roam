@@ -69,6 +69,7 @@ export function serveNotices(host: FacetHost<PiRoamPrincipal>): void {
 				saw: async ({ keys }, ctx) => {
 					// Nobody is told anything without a device, so nothing need be kept.
 					if (devices.value.rows.length === 0) return null;
+					await work.seen({ person, keys }, ctx);
 					return store.tell({ person, keys, at: Date.now() as never, sent: false }, ctx);
 				},
 			};

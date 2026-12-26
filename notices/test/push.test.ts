@@ -2,11 +2,12 @@
 // The push protocol against the RFCs' own examples, where the server may push, and until when a notice may arrive.
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
+import { createServer } from "node:net";
 import { it } from "node:test";
 import { FIRST_SETTINGS } from "../../contract.ts";
 import { isPublicAddress, publicLookup, pushAddress } from "../push/address.ts";
 import { encrypt, PAYLOAD_MAX, validKeys } from "../push/encrypt.ts";
-import { type Post, push } from "../push/post.ts";
+import { type Post, post, push } from "../push/post.ts";
 import { newVapidJwk, vapidKey, vapidSigner } from "../push/vapid.ts";
 import { keepFor } from "../work.ts";
 import { checkVapid, decrypt, testBrowser } from "./stand-in.ts";
@@ -110,6 +111,22 @@ it("connects to public addresses only, whatever a name points at", async () => {
 		publicLookup("localhost", {}, (error) => resolve((error as { code?: string } | null)?.code)),
 	);
 	assert.equal(code, "EPRIVATE");
+});
+
+it("opens no connection to a name that points at a private address", async () => {
+	let reached = 0;
+	const near = createServer((socket) => {
+		reached++;
+		socket.destroy();
+	});
+	await new Promise<void>((resolve) => near.listen(0, "localhost", resolve));
+	try {
+		const { port } = near.address() as { port: number };
+		await assert.rejects(post(new URL(`https://localhost:${port}/x`), Buffer.from("x"), {}), { code: "EPRIVATE" });
+		assert.equal(reached, 0);
+	} finally {
+		near.close();
+	}
 });
 
 it("says of a failure its status or code, never the address", async () => {

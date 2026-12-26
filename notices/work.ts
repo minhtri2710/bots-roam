@@ -1,7 +1,9 @@
 // Sends the notices that are due, one step. What a person may see, whether something still waits and whether a device is
-// still signed in is read anew in each. A matter is stored as told once a push service took its notice, so none is lost to
-// a network that is away; one told twice after a crash in between replaces the first on the device.
+// still signed in is read anew in each. A matter is stored as told once a push service took its notice for one device, so
+// none is lost to a network that is away; the devices whose service refused are tried again. One told twice after a crash
+// in between replaces the first on the device. An error of one person, matter or device keeps no other back.
 import {
+	arr,
 	type Ctx,
 	type EpochMs,
 	type FacetHost,
@@ -11,7 +13,6 @@ import {
 	obj,
 	PersonId,
 	type PiRoamPrincipal,
-	reportError,
 	str,
 	until,
 	type WorkspaceId,
@@ -27,7 +28,19 @@ import { DAY_MS, isQuiet } from "../looks/look.ts";
 import { botsPlugin } from "../plugin.ts";
 import { PushTransport } from "./contract.server.ts";
 import { OnScreen, PushResult } from "./contract.ts";
-import { answersOf, coordinatorSessions, LIST_PATH, type Matter, readBy, type Server, waitingFor } from "./matters.ts";
+import {
+	answersOf,
+	coordinatorSessions,
+	inTime,
+	isReadByAny,
+	LIST_PATH,
+	type Matter,
+	orElse,
+	readUpTo,
+	type Server,
+	signedInPeople,
+	waitingFor,
+} from "./matters.ts";
 import { post, push } from "./push/post.ts";
 import { newVapidJwk, vapidKey, vapidSigner } from "./push/vapid.ts";
 import { NoticeStore, type StoredDevice } from "./store.ts";
@@ -38,9 +51,11 @@ type Signer = { readonly publicKey: string; readonly sign: ReturnType<typeof vap
 
 const PAGE = 100;
 const READ_MS = 10_000;
-/** The first wait after a notice no service took; it doubles up to the last. */
+/** The first wait after a device's service refused; it doubles up to the last. */
 const AGAIN_MS = 30_000;
 const AGAIN_MAX_MS = 3_600_000;
+/** So often is one device tried with what another device has: for about an hour. */
+const TRIES_MAX = 8;
 /** How long a push service keeps a notice for a device that is offline, at most. */
 const KEEP_MS = 12 * 3_600_000;
 
@@ -53,6 +68,18 @@ export function keepFor(now: number, { quietFrom, quietTo }: Settings["looks"]):
 	return Math.min(KEEP_MS, next.getTime() - now);
 }
 
+/** One notice for all that is due: only that something waits, or with `details` what. */
+function payloadOf(due: readonly { readonly matter: Matter }[], details: boolean): Payload {
+	const [{ matter: first }] = due as [{ matter: Matter }];
+	const isOne = due.length === 1;
+	return {
+		title: details && isOne ? first.title : "Bots",
+		body: !details ? "Something waits for you." : isOne ? first.body : `${due.length} things wait for you.`,
+		path: isOne ? first.path : LIST_PATH,
+		tag: first.keys[0]!,
+	};
+}
+
 /** This plugin's server code only. */
 export const NoticeWork = botsPlugin.local("notice-work", {
 	version: 1,
@@ -61,6 +88,8 @@ export const NoticeWork = botsPlugin.local("notice-work", {
 		publicKey: method(obj({}), str()),
 		/** Sends what is due at `now`. */
 		step: method(obj({ now: int() })),
+		/** What a person saw goes to none of their devices any more. */
+		seen: method(obj({ person: PersonId, keys: arr(str()) })),
 		test: method(obj({ person: PersonId, device: str() }), PushResult),
 	},
 });
@@ -132,8 +161,15 @@ export function serveNoticeWork(host: FacetHost<PiRoamPrincipal>): void {
 				by: transport.value ?? post,
 				...(ctx.abortSignal && { signal: ctx.abortSignal }),
 			});
-			if (result.kind === "gone") await store.remove({ person: device.person, device: device.device }, ctx);
-			else await store.tried({ device: device.device, problem: result.kind === "failed" ? result.why : "" }, ctx);
+			// What came of it stands, whether or not it can be noted.
+			await orElse(
+				() =>
+					result.kind === "gone"
+						? store.remove({ person: device.person, device: device.device }, ctx)
+						: store.tried({ device: device.device, problem: result.kind === "failed" ? result.why : "" }, ctx),
+				null,
+				ctx,
+			);
 			return result;
 		}
 
@@ -141,7 +177,8 @@ export function serveNoticeWork(host: FacetHost<PiRoamPrincipal>): void {
 		async function signedIn(person: PersonId, devices: readonly StoredDevice[], ctx: Call): Promise<StoredDevice[]> {
 			const rows = await allOf((options) => signIns.rows.ofPersonByLastUse.page({ person }, PAGE, ctx, options));
 			const live = new Set<string>(rows.map(({ signIn }) => signIn));
-			for (const { device, signIn } of devices) if (!live.has(signIn)) await store.remove({ person, device }, ctx);
+			for (const { device, signIn } of devices)
+				if (!live.has(signIn)) await orElse(() => store.remove({ person, device }, ctx), null, ctx);
 			return devices.filter(({ signIn }) => live.has(signIn));
 		}
 
@@ -152,21 +189,21 @@ export function serveNoticeWork(host: FacetHost<PiRoamPrincipal>): void {
 				return shown.includes(one) || (seenAt.get(one) ?? 0) >= at;
 			});
 
-		const waits = new Map<PersonId, { readonly fails: number; readonly until: number }>();
+		type Refused = { person: PersonId; fails: number; until: number; readonly lacks: Map<string, number> };
+		/** The devices whose service refused: until when they rest, and what they lack that another has, by its tries. */
+		const refused = new Map<string, Refused>();
+		const lacks = ({ device }: StoredDevice, { keys }: Matter) =>
+			keys.some((key) => refused.get(device)?.lacks.has(key) === true);
 
-		async function noticeTo(
-			person: PersonId,
-			devices: readonly StoredDevice[],
-			now: number,
-			shared: {
-				readonly host: Server;
-				readonly talks: Awaited<ReturnType<typeof coordinatorSessions>>;
-				read: () => ReturnType<typeof readBy>;
-			},
-			ctx: Call,
-		): Promise<void> {
-			const live = await signedIn(person, devices, ctx);
-			if (live.length === 0 || (waits.get(person)?.until ?? 0) > now) return;
+		type Shared = {
+			readonly host: Server;
+			readonly talks: Awaited<ReturnType<typeof coordinatorSessions>>;
+			readonly people: () => Promise<PersonId[]>;
+		};
+		type Due = { readonly matter: Matter; readonly isNew: boolean; readonly keep: number };
+
+		/** What is due for the person: news, or what one of their devices lacks. `answers`: those a question stands for. */
+		async function dueFor(person: PersonId, live: readonly StoredDevice[], now: number, shared: Shared, ctx: Call) {
 			const since = Math.min(...live.map(({ addedAt }) => addedAt));
 			const rows = await allOf((options) => store.told.of.page({ person }, PAGE, ctx, options));
 			const told = new Set(rows.map(({ key }) => key));
@@ -181,87 +218,124 @@ export function serveNoticeWork(host: FacetHost<PiRoamPrincipal>): void {
 				return false;
 			};
 			const lately = rows.filter(({ sent, at }) => sent && at > now - DAY_MS).length;
-			const looksOf = async (place: WorkspaceId) => {
-				const { looks } = await settingsAt(place, ctx);
-				return isQuiet(now, looks) || lately >= looks.wakesPerDay ? undefined : looks;
-			};
-
-			const waiting = await waitingFor(person, shared.talks, shared.host, ctx);
-			const due: Matter[] = [];
-			let keep = KEEP_MS;
-			const take = async (matter: Matter, isWanted = async () => true) => {
+			const due: Due[] = [];
+			const take = async (matter: Matter, isNew: boolean, isWanted = async () => true) => {
+				if (!isNew && (isOnScreen(person, matter) || !live.some((device) => lacks(device, matter)))) return;
 				if (matter.due > now) return;
-				const looks = await looksOf(matter.place);
-				if (looks === undefined || !(await isWanted())) return;
-				keep = Math.min(keep, keepFor(now, looks));
-				due.push(matter);
+				const { looks } = await inTime(shared.host, (own) => settingsAt(matter.place, own), ctx);
+				if (isQuiet(now, looks) || (isNew && lately >= looks.wakesPerDay) || !(await isWanted())) return;
+				due.push({ matter, isNew, keep: keepFor(now, looks) });
 			};
-			const asking = new Set<WorkspaceId>();
-			for (const matter of waiting) {
-				if (!(await isNews(matter))) continue;
-				asking.add(matter.place);
-				await take(matter);
-			}
-			for (const answer of answersOf(shared.talks)) {
-				if (!(await isNews(answer))) continue;
-				// What its session asks is told, or will be: one notice for both.
-				if (asking.has(answer.session as unknown as WorkspaceId)) {
-					await know(answer.keys);
-					continue;
+			/** By session, the news of what it asks. */
+			const asking = new Map<WorkspaceId, Matter>();
+			for (const matter of await waitingFor(person, shared.talks, shared.host, ctx))
+				await orElse(
+					async () => {
+						const isNew = await isNews(matter);
+						if (isNew) asking.set(matter.place, matter);
+						await take(matter, isNew);
+					},
+					undefined,
+					ctx,
+				);
+			const answers = new Map<Matter, string[]>();
+			for (const answer of answersOf(shared.talks))
+				await orElse(
+					async () => {
+						const isNew = await isNews(answer);
+						// Its question is told, or will be: one notice for both, and the answer's own if that never goes.
+						const question = asking.get(answer.session as unknown as WorkspaceId);
+						if (question !== undefined) {
+							answers.set(question, [...(answers.get(question) ?? []), ...answer.keys]);
+							return;
+						}
+						await take(answer, isNew, async () => {
+							if ((await readUpTo(person, answer, shared.host, ctx)) === undefined) return false;
+							const isSeen = await isReadByAny(await shared.people(), answer, shared.host, ctx);
+							if (isSeen) await know(answer.keys);
+							return !isSeen;
+						});
+					},
+					undefined,
+					ctx,
+				);
+			return { due, answers };
+		}
+
+		async function noticeTo(
+			person: PersonId,
+			devices: readonly StoredDevice[],
+			now: number,
+			shared: Shared,
+			ctx: Call,
+		): Promise<void> {
+			const live = await signedIn(person, devices, ctx);
+			if (live.length === 0 || live.every(({ device }) => (refused.get(device)?.until ?? 0) > now)) return;
+			const { due, answers } = await dueFor(person, live, now, shared, ctx);
+			if (due.length === 0) return;
+			const details = (await store.details.of.page({ person }, 1, ctx)).items[0] ?? false;
+			const tried = await Promise.all(
+				live.map(async (device) => {
+					const its = due.filter(({ matter, isNew }) =>
+						isNew ? matter.at > device.addedAt : lacks(device, matter),
+					);
+					if (its.length === 0 || (refused.get(device.device)?.until ?? 0) > now)
+						return { device, its, kind: "resting" as const };
+					const keep = Math.min(...its.map((one) => one.keep));
+					const failed = { kind: "failed" as const, why: "error" };
+					const { kind } = await orElse(() => send(device, payloadOf(its, details), keep, ctx), failed, ctx);
+					return { device, its, kind };
+				}),
+			);
+			const news = due.filter(({ isNew }) => isNew);
+			const nowTold = news.filter((one) => tried.some(({ its, kind }) => kind === "sent" && its.includes(one)));
+			for (const { device, its, kind } of tried) {
+				if (kind === "sent") {
+					const row = refused.get(device.device);
+					for (const { matter } of its) for (const key of matter.keys) row?.lacks.delete(key);
+					if (row !== undefined) Object.assign(row, { fails: 0, until: 0 });
 				}
-				await take(answer, async () => {
-					const read = await shared.read();
-					if (!read.get(person)?.has(answer.session)) return false;
-					const isSeen = [...read.values()].some((marks) => (marks.get(answer.session) ?? 0) >= answer.answeredAt);
-					if (isSeen) await know(answer.keys);
-					return !isSeen;
+				if (kind === "sent" || kind === "gone") continue;
+				const { fails = 0, until = 0, lacks: lacking = new Map() } = refused.get(device.device) ?? {};
+				const isFailed = kind === "failed";
+				for (const one of its) {
+					// What no device has stays news, and is tried on.
+					if (one.isNew && !nowTold.includes(one)) continue;
+					const [key] = one.matter.keys.filter((each) => lacking.has(each));
+					const tries = (key === undefined ? 0 : lacking.get(key)!) + (isFailed ? 1 : 0);
+					for (const each of one.matter.keys) lacking.delete(each);
+					if (tries < TRIES_MAX) lacking.set(one.matter.keys[0]!, tries);
+				}
+				refused.set(device.device, {
+					person,
+					fails: fails + (isFailed ? 1 : 0),
+					until: isFailed ? now + Math.min(AGAIN_MS * 2 ** fails, AGAIN_MAX_MS) : until,
+					lacks: lacking,
 				});
 			}
-			if (due.length === 0) return;
-
-			const details = (await store.details.of.page({ person }, 1, ctx)).items[0] ?? false;
-			const [first] = due as [Matter];
-			const isOne = due.length === 1;
-			const payload = {
-				title: details && isOne ? first.title : "Bots",
-				body: !details ? "Something waits for you." : isOne ? first.body : `${due.length} things wait for you.`,
-				path: isOne ? first.path : LIST_PATH,
-				tag: first.keys[0]!,
-			};
-			const results = await Promise.all(live.map((device) => send(device, payload, keep, ctx)));
-			if (results.some(({ kind }) => kind === "sent")) {
-				waits.delete(person);
-				await store.tell({ person, keys: due.flatMap(({ keys }) => keys), at: now as EpochMs, sent: true }, ctx);
-				return;
-			}
-			const fails = (waits.get(person)?.fails ?? 0) + 1;
-			waits.set(person, { fails, until: now + Math.min(AGAIN_MS * 2 ** (fails - 1), AGAIN_MAX_MS) });
+			if (nowTold.length === 0) return;
+			const keys = nowTold.flatMap(({ matter }) => [...matter.keys, ...(answers.get(matter) ?? [])]);
+			await store.tell({ person, keys, at: now as EpochMs, sent: true }, ctx);
 		}
 
 		async function step(now: number, ctx: Call): Promise<void> {
 			const byPerson = new Map<PersonId, StoredDevice[]>();
-			for (const device of await allOf((options) => store.devices.all.page({}, PAGE, ctx, options)))
-				byPerson.set(device.person, [...(byPerson.get(device.person) ?? []), device]);
+			const devices = await allOf((options) => store.devices.all.page({}, PAGE, ctx, options));
+			for (const device of devices) byPerson.set(device.person, [...(byPerson.get(device.person) ?? []), device]);
+			for (const id of refused.keys()) if (!devices.some(({ device }) => device === id)) refused.delete(id);
 			if (byPerson.size === 0) return;
 			const { host: server } = runtime.value;
-			let read: ReturnType<typeof readBy> | undefined;
-			const shared = {
+			let people: Promise<PersonId[]> | undefined;
+			const shared: Shared = {
 				host: server,
-				talks: await coordinatorSessions(ctx),
-				read: () => {
-					read ??= readBy(server, ctx);
-					return read;
+				talks: await coordinatorSessions(server, ctx),
+				people: () => {
+					people ??= orElse(() => inTime(server, signedInPeople, ctx), [], ctx);
+					return people;
 				},
 			};
 			await Promise.all(
-				[...byPerson].map(async ([person, devices]) => {
-					try {
-						await noticeTo(person, devices, now, shared, ctx);
-					} catch (error) {
-						ctx.abortSignal?.throwIfAborted();
-						reportError("bots: sending a notice", error, ctx);
-					}
-				}),
+				[...byPerson].map(([person, own]) => orElse(() => noticeTo(person, own, now, shared, ctx), undefined, ctx)),
 			);
 		}
 
@@ -273,6 +347,11 @@ export function serveNoticeWork(host: FacetHost<PiRoamPrincipal>): void {
 				const mine = last.then(() => runtime.value.host.root((root) => step(now, root), ctx));
 				last = mine.catch(() => {});
 				await mine;
+				return null;
+			},
+			seen: async ({ person, keys }) => {
+				for (const one of refused.values())
+					if (one.person === person) for (const key of keys) one.lacks.delete(key);
 				return null;
 			},
 			test: async ({ person, device }, ctx) => {

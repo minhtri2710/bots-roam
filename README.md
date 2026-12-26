@@ -132,11 +132,11 @@ with Pi's page closed, for two things only:
   look at it first.
 - **A coordinator finished an answer nobody has seen**, half a minute after.
 
-One notice for each matter, and several that are due together make one. None for what waited before you turned the device on,
-for what was answered, or for what you had on screen: its session, the Inbox, or a list of Bots that shows it, while you were
-at that page in the last minute. The looks' quiet hours and wakes a day hold for notices too, as set for the place it is
-about, counted apart from the looks: what came in the quiet hours is told after them, if it still waits. Pressing a notice
-opens the place. It never approves or answers anything.
+One notice for each matter, and several that are due together make one. None on a device for what waited before you turned
+it on, and none for what was answered, or for what you had on screen: its session, the Inbox, or a list of Bots that shows
+it, while you were at that page in the last minute. The looks' quiet hours and wakes a day hold for notices too, as set for
+the place it is about, counted apart from the looks: what came in the quiet hours is told after them, if it still waits.
+Pressing a notice opens the place. It never approves or answers anything.
 
 A notice says only that something waits. **Show details** adds what, such as a question or a job's title: whoever sees the lock
 screen can read it. **Send a test** and **Remove** stand at each of your devices. Only you see yours, and signing a
@@ -339,6 +339,10 @@ Only a session's main agent can send. The receiver may answer each message once;
 
 - A dream uses tokens on its own. The limit in the settings is on what it reads; the memory, the instructions and up to
   16,000 tokens of answer come on top. It reads 8 sessions a run at most, the others next time.
+- If a push service refuses a notice that another of your devices got, that device alone is tried again: 8 times in all, 30
+  seconds after the first and then twice as long each time, and only while the matter still waits unseen. A restart of Pi
+  ends these tries. What no device got is tried on, at least once an hour.
+- Where Bots can't tell whether an answer was read, it counts as unread: a notice too many rather than one too few.
 - A notice may come twice after a crash between sending it and noting that; the second replaces the first on the device.
 - A notice on its way isn't taken back: a device that was offline can show one, up to 12 hours later but not in the quiet hours,
   for what was answered meanwhile.
