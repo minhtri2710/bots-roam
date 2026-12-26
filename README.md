@@ -422,9 +422,10 @@ Only a session's main agent can send. The receiver may answer each message once;
   The bots have rows of their own above them.
 - A guest of one project sees that project only.
 - Arranging bots on two devices in the same moment keeps the later change alone.
-- After a return to Bots 0.6.0 or older the star, flower, heart and leaf shapes show as the round one there, and the rail is in its
-  old order, as those versions know neither. Both are kept and are back with the newer Bots, except the shape of a bot whose look
-  was given another shape in between.
+- After a return to Bots 0.6.0 the star, flower, heart and leaf shapes show as the round one there, and the rail is in its old
+  order, as that version knows neither. Both are kept and are back with the newer Bots, except the shape of a bot whose look was
+  given another shape in between. It doesn't know "Stop all work" either: what that paused is no longer paused there. Versions
+  before 0.6.0 can't open the jobs that 0.6.0 or a newer one stored.
 
 **Dream Mode and archiving**
 
