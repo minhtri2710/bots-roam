@@ -17,6 +17,8 @@ import { CallRequest } from "./gate/contract.ts";
 import { AskDescription, AskForm } from "./looks/ask.tsx";
 import { PersonRequest } from "./looks/contract.ts";
 import { messages as looksMessages } from "./looks/messages.ts";
+import { NoticesHold } from "./notices/hold.tsx";
+import { messages as noticesMessages } from "./notices/messages.ts";
 import { botsPlugin } from "./plugin.ts";
 import { messages as railMessages } from "./rail/messages.ts";
 import { BotsRail } from "./rail/rail.tsx";
@@ -40,7 +42,10 @@ import { messages as voiceMessages } from "./voice/messages.ts";
 
 export default defineFacet((_host, self) => {
 	// A plugin adds its translations in one call.
-	const parts = [messages, viewMessages, doorMessages, looksMessages, voiceMessages, sideMessages, railMessages];
+	const parts = [
+		...[messages, viewMessages, doorMessages, looksMessages, voiceMessages, sideMessages, railMessages],
+		noticesMessages,
+	];
 	self.contribute(
 		Translations,
 		parts.flatMap(({ translations }) => translations),
@@ -63,6 +68,7 @@ export default defineFacet((_host, self) => {
 	requestForm(self, PersonRequest, AskForm, { icon: SmartToyIcon, description: AskDescription });
 	requestForm(self, CallRequest, CallForm, { icon: SmartToyIcon, description: CallDescription });
 	pageHold(self, Door);
+	pageHold(self, NoticesHold);
 	command(self, OpenDoor);
 	self.contribute(SessionParts, [
 		{ slot: "header", part: botsPlugin.id("open-side"), component: HeaderButton },

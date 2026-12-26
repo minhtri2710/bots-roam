@@ -9,6 +9,7 @@
 		"gate/**/*",
 		"jobs/**/*",
 		"looks/**/*",
+		"notices/**/*",
 		"rail/**/*",
 		"side/**/*",
 		"test/**/*",

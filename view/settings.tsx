@@ -1,4 +1,5 @@
-// The settings of a place: the pause of every bot, a coordinator's looks and voice, the retry of jobs, Dream Mode and the
+// The settings of a place: the pause of every bot, a coordinator's looks and voice, the
+// reader's own notices, the retry of jobs, Dream Mode and the
 // archiving of idle sessions. What runs by itself, and the microphone, is off at first.
 import type { Context, Static } from "@earendil-works/pi-roam/v1";
 import {
@@ -23,6 +24,7 @@ import {
 	type SettingsEdit,
 	SettingsKind,
 } from "../contract.ts";
+import { NoticeSettings } from "../notices/section.tsx";
 import { messages } from "./messages.ts";
 
 export const SETTINGS_READ = ["settings"] as const;
@@ -96,6 +98,7 @@ export function Settings({ held, readOnly, workspace }: Props) {
 					{...(save && { onPick: (value: string) => save({ looks: { quietTo: Number(value) } }) })}
 				/>
 			</RowList>
+			<NoticeSettings looks={looks} />
 			<RowHeading>{t("jobs")}</RowHeading>
 			<RowList>
 				<SwitchRow

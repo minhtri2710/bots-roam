@@ -60,6 +60,7 @@ import { gateMembers, serveGate } from "./gate/server.ts";
 import { botMembers, coordinatorMembers, jobsGone, serveJobs } from "./jobs/server.ts";
 import { PersonRequest } from "./looks/contract.ts";
 import { looksGone, looksMembers, serveLooks } from "./looks/server.ts";
+import { serveNotices } from "./notices/server.ts";
 import { botsPlugin } from "./plugin.ts";
 import { isPreset } from "./presets.ts";
 import { changeMemory, type Kept, NO_MEMORY, undoMemory } from "./src/memory.ts";
@@ -198,6 +199,7 @@ export default defineFacet((host, self) => {
 	serveAbout(host);
 	serveDoor(host);
 	serveVoice(host);
+	serveNotices(host);
 	thingServer(host, BotKind, {
 		values: [BotWho, BotMemory, BotJobs],
 		implement: ({ thing, caller, self }) => {

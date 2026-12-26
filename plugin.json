@@ -11,7 +11,9 @@
 		"pi.coding",
 		"pi.environments",
 		"pi.harness",
+		"pi.secrets",
 		"pi.sessions",
+		"pi.sign-in",
 		"pi.things",
 		"pi.transcript"
 	]
