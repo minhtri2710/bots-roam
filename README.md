@@ -408,10 +408,9 @@ Only a session's main agent can send. The receiver may answer each message once;
   seen any more.
 - A coordinator's agent reads the report of an accepted job as long as it may read the job's session. After that its list says
   that the report is no longer open to it. The session of an accepted job is archived, and Pi tells no plugin whether an
-  archived session is Private: so the report stays open only while the session stays archived as Bots did it, or as you did it
-  after the job was accepted and before Bots, while Bots saw it open in its project until then. Once you restored it and
-  archived it again, or where 0.6.0 or an older version archived it, it is closed to the agent, though not to people who can
-  open the session.
+  archived session is Private: so the report stays open only while the session stays archived as Bots did it. Where you archived
+  it yourself, before Bots did or again after you restored it, or where 0.6.0 or an older version archived it, it is closed to
+  the agent, though not to people who can open the session.
 - You can go back to 0.6.0 on the same data: it has all jobs, and what came after it is kept for your return, but it knows
   nothing of "Stop all work". While that is on, your coordinators and bots simply run again there, except those you paused
   yourself, and a coordinator is told of its stopped jobs. Stopped jobs stay stopped. To keep the bots still, pause each one

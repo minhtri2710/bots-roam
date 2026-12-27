@@ -43,7 +43,6 @@ import { standingNow } from "../src/place.ts";
 import { BotsStore } from "../src/store.ts";
 import { stopNow } from "../stopall/store.ts";
 import { JobSession } from "./contract.ts";
-import type { LastSeen } from "./last-seen.ts";
 import { allOf, type JobRow, JobStore, type ProposalRow, type Step } from "./store.ts";
 import { goalText, newsText, retryText } from "./text.ts";
 
@@ -155,7 +154,7 @@ export async function answered(request: RequestId, ctx: Call): Promise<void> {
 }
 
 /** Takes job `id` as far as it goes now. */
-export async function followJob(id: string, host: Server, ctx: Call, lastSeen?: LastSeen): Promise<void> {
+export async function followJob(id: string, host: Server, ctx: Call): Promise<void> {
 	const store = await ctx.get(JobStore, {});
 	const now = async () => (await store.jobs.one.page({ id }, 1, ctx)).items[0];
 	let job = await now();
@@ -179,7 +178,7 @@ export async function followJob(id: string, host: Server, ctx: Call, lastSeen?: 
 	if (job?.retrying) await retry(job, ctx);
 	job = await now();
 	if (job !== undefined && job.tell > 0) await tell(job, ctx);
-	if (job !== undefined && job.todo !== "none") await finish(job, host, ctx, lastSeen);
+	if (job !== undefined && job.todo !== "none") await finish(job, host, ctx);
 }
 
 async function followRequest(job: JobRow, ctx: Call): Promise<void> {
@@ -435,7 +434,7 @@ async function tell(job: JobRow, ctx: Call): Promise<void> {
 }
 
 /** Archives an accepted job's session once it rests, its subagents too, with no terminal open. */
-async function finish(job: JobRow, host: Server, ctx: Call, lastSeen?: LastSeen): Promise<void> {
+async function finish(job: JobRow, host: Server, ctx: Call): Promise<void> {
 	const { id, session, project } = job;
 	const store = await ctx.get(JobStore, {});
 	const row = session === null ? undefined : await rowNow(session, ctx);
@@ -444,14 +443,12 @@ async function finish(job: JobRow, host: Server, ctx: Call, lastSeen?: LastSeen)
 		return;
 	}
 	if (row === undefined) {
-		let archivedAt = await lastSeen?.archivedAt(id, ctx);
-		if (archivedAt === undefined) {
-			// Gone before this server started: the last one may have ended right after it archived it.
-			const marked = await store.archivedAt({ id }, ctx);
-			const at = marked === null ? null : await archivedAtOf(session, project, host, ctx);
-			archivedAt = at !== null && at >= marked! && at - marked! <= ARCHIVING_MS ? at : null;
-		}
-		await store.done({ id, archivedAt }, ctx);
+		// The server may have ended right after this plugin archived it. Without its mark a person did, and nobody can ask
+		// whether the session was made Private before that.
+		const marked = await store.archivedAt({ id }, ctx);
+		const at = marked === null ? null : await archivedAtOf(session, project, host, ctx);
+		const isOwn = at !== null && at >= marked! && at - marked! <= ARCHIVING_MS;
+		await store.done({ id, archivedAt: isOwn ? at : null }, ctx);
 		return;
 	}
 	if (row.attention === "working" || (row.summary?.busy ?? 1) > 0) return;
@@ -462,7 +459,13 @@ async function finish(job: JobRow, host: Server, ctx: Call, lastSeen?: LastSeen)
 	if (above === undefined) throw new Error(`the session of a job in ${project} can't be archived`);
 	const wasSeen = await isSeen(job, ctx);
 	await store.archiving({ id, at: wasSeen ? epochNow() : null }, ctx);
-	await above.archiveWorkspace({ workspace: asWorkspace(session), archived: true }, ctx);
+	try {
+		await above.archiveWorkspace({ workspace: asWorkspace(session), archived: true }, ctx);
+	} catch (error) {
+		// Else a person's archiving right after it would count as this plugin's.
+		await store.archiving({ id, at: null }, ctx);
+		throw error;
+	}
 	await store.done({ id, archivedAt: wasSeen ? await archivedAtOf(session, project, host, ctx) : null }, ctx);
 }
 
