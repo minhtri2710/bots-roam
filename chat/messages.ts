@@ -10,6 +10,10 @@ const en = {
 	unread: "What waits for you couldn't be read",
 	giveChat: "Start a chat",
 	noSession: (name: string) => `${name} has no chat you can open yet.`,
+	noCoordinator:
+		"There is no coordinator yet. It hands work to your projects and tells you what came of it. You talk to it here.",
+	makeCoordinator: "Make a coordinator",
+	coordinatorName: "Coordinator",
 	allBots: "All bots and coordinators",
 	allBotsLine: "See them on one page, and make a new coordinator there.",
 
@@ -34,6 +38,10 @@ const vi: CatalogShape<typeof en> = {
 	unread: "Không đọc được những gì đang chờ bạn",
 	giveChat: "Bắt đầu trò chuyện",
 	noSession: (name) => `${name} chưa có cuộc trò chuyện nào bạn mở được.`,
+	noCoordinator:
+		"Chưa có điều phối viên nào. Điều phối viên giao việc cho các dự án của bạn và báo lại kết quả. Bạn trò chuyện với nó ở đây.",
+	makeCoordinator: "Tạo điều phối viên",
+	coordinatorName: "Điều phối viên",
 	allBots: "Mọi bot và điều phối viên",
 	allBotsLine: "Xem tất cả trên một trang và tạo điều phối viên mới ở đó.",
 

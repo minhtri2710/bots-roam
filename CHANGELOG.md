@@ -17,6 +17,8 @@
 - With several coordinators and none picked, the sheet begins with the first that has a chat.
 - When an Admin turns Hex on or off, an open coordinator's sheet says at once who hears you and whether the microphone works.
 - A failed job says why in its row, and each job how long ago it changed; the full date shows when the pointer rests on it.
+- Without a coordinator the sheet has one button, "Make a coordinator", which makes it and starts its chat, for who may make one
+  in Pi. If its chat can't be started, the next press goes on from there.
 - The settings hide how often to look, how often to dream and how long a session is idle while that part is off. What was set
   stays.
 

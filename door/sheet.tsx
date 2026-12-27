@@ -25,7 +25,7 @@ import {
 } from "@earendil-works/pi-roam/v1/web/transcript";
 import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { AboutPart } from "../about/about.tsx";
-import { useMakeChat } from "../chat/make.ts";
+import { useMakeChat, useMakeCoordinator } from "../chat/make.ts";
 import { messages as chatMessages } from "../chat/messages.ts";
 import { InDoor } from "../chat/shown.ts";
 import { BotsApp, type CoordinatorId, type Job } from "../contract.ts";
@@ -84,9 +84,15 @@ export function DoorSheet({
 	const isLoading = told.kind === "loading" || (told.kind === "ready" && !isPickRead && mine.kind === "loading");
 	const talks = told.kind === "ready" && isPickRead ? told.held.data.talks : [];
 	const talk = talkFor(talks, picked, had);
+	// Here, as what stands below changes once the coordinator is there and its session isn't.
+	const first = useMakeCoordinator(told.kind === "ready" && (talk === undefined || talk.session === null));
+	const isFirst = talk !== undefined && talk.coordinator === first.coordinator;
+	/** The coordinator made here was shown with its session: without one later, it was let go. */
+	const hasTalked = useRef(false);
 	useLayoutEffect(() => {
 		if (talk !== undefined) last.current = { picked, talk };
-	}, [picked, talk]);
+		if (isFirst && talk.session !== null) hasTalked.current = true;
+	}, [picked, talk, isFirst]);
 	return (
 		<div className={styles.door} data-door-sheet="">
 			<div className={styles.now} data-waited={hasWaited || undefined}>
@@ -128,12 +134,16 @@ export function DoorSheet({
 						<ErrorLine text={t("pickUnread")} />
 					) : talk === undefined ? (
 						talks.length === 0 ? (
-							<None />
+							<None first={first} isComing={first.isDone === true && had === undefined} />
 						) : (
 							<p className={view.quiet}>{t("pickedGone")}</p>
 						)
 					) : talk.session === null ? (
-						<NoSession talk={talk} />
+						isFirst && !hasTalked.current ? (
+							<Start {...first} name={talk.name} pending={first.pending || first.isDone === true} />
+						) : (
+							<NoSession talk={talk} />
+						)
 					) : (
 						<Conversation key={talk.session} session={talk.session} />
 					)}
@@ -245,14 +255,25 @@ function Jobs({ jobs, none }: { readonly jobs: readonly Job[]; readonly none: st
 	);
 }
 
-function None() {
+type First = ReturnType<typeof useMakeCoordinator>;
+
+/** `isComing`: one was just made and isn't in the list yet. */
+function None({ first, isComing }: { readonly first: First; readonly isComing: boolean }) {
 	const { t } = useMessages(messages);
+	const { t: c } = useMessages(chatMessages);
+	const { start, pending, error } = first;
 	const links = useLinks();
 	const home = useWorkspace(PI_WORKSPACE, INFO);
 	const at = home.kind === "ready" ? home.held.data.info.workspace : undefined;
 	return (
 		<div className={styles.none}>
-			<p>{t("none")}</p>
+			<p>{start === undefined ? t("none") : c("noCoordinator")}</p>
+			{start === undefined ? null : (
+				<Button onClick={start} pending={pending || isComing}>
+					{c("makeCoordinator")}
+				</Button>
+			)}
+			{error === undefined ? null : <ErrorLine text={error} />}
 			{at === undefined ? null : (
 				<a className={view.link} href={links.href({ kind: "workspace", workspace: at }, TO_BOTS)}>
 					{t("openBots")}
@@ -263,11 +284,19 @@ function None() {
 }
 
 function NoSession({ talk }: { readonly talk: Talk }) {
+	return <Start {...useMakeChat(talk.place, talk.coordinator, talk.name, true)} name={talk.name} />;
+}
+
+function Start({
+	name,
+	start,
+	pending,
+	error,
+}: Pick<First, "pending" | "error"> & { readonly name: string; readonly start: (() => unknown) | undefined }) {
 	const { t } = useMessages(chatMessages);
-	const { start, pending, error } = useMakeChat(talk.place, talk.coordinator, talk.name, true);
 	return (
 		<div className={styles.none}>
-			<p>{t("noSession", talk.name)}</p>
+			<p>{t("noSession", name)}</p>
 			{start === undefined ? null : (
 				<Button onClick={() => void start()} pending={pending}>
 					{t("giveChat")}

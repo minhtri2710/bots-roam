@@ -6,7 +6,8 @@ across projects, and a session can have a standing role such as Reviewer that th
 ## Use
 
 **The chat** is where you work with bots: a press on one in the coding rail opens its chat, and what there is to know and change
-about it opens beside that. **The Bots app** has all of them on one page, and is where you make a coordinator. It is in Switch
+about it opens beside that. **The Bots app** has all of them on one page, and is where you make a coordinator; the first one you
+can also make in the Coordinator sheet, with "Make a coordinator", which starts its chat too. The app is in Switch
 app, and opens from "Whole page" in the "..." menu of a bot in the rail, "Bot" in a project's menu and the settings of Bots.
 "Special thread" in a session's menu opens the view beside its chat. In the app, left are the coordinators and the projects with
 their bots, what their sessions do in words, and the sessions; right is the one you picked: who it is, its memory with the

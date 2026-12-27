@@ -6,6 +6,7 @@ import {
 	BACKGROUND_CONTEXT as context,
 	RequestInbox,
 	type SessionId,
+	Workspace,
 	type WorkspaceId,
 	withTicks,
 } from "@earendil-works/pi-roam/v1";
@@ -103,6 +104,57 @@ it("says how to make a coordinator, and opens and closes by key too", async () =
 	await at.screen.findByRole("dialog", { name: "Coordinator" });
 	await at.user.keyboard(KEY);
 	await gone(at);
+});
+
+const made = (at: ComponentPage) =>
+	["makeThing", "makeWorkspace", "takeOn"].map((name) => at.calls.log.filter(({ method }) => method === name).length);
+
+it("makes a coordinator and starts its chat with one press, once also when pressed twice", async () => {
+	const at = await doorPage({ as: "owner" });
+	await opened(at, "Coordinator");
+	const make = await button(at, "Make a coordinator");
+	assert.deepEqual(made(at), [0, 0, 0], "nothing without a press");
+	await at.user.dblClick(make);
+	await waitFor(() => assert.deepEqual(made(at), [1, 1, 1]));
+	await at.loaded();
+	assert.deepEqual(made(at), [1, 1, 1]);
+	assert.equal(at.screen.queryByRole("button", { name: "Make a coordinator" }), null);
+	await talksTo(at, "Coordinator");
+	assert.equal(at.screen.queryByText(/has no chat you can open/), null);
+	const { thing } = at.calls.log.find(({ method }) => method === "takeOn")!.params as { thing: CoordinatorId };
+	const { session } = at.calls.log.find(({ method }) => method === "takeOn")!.args[0] as { session: SessionId };
+	const own = await at.host.get(CoordinatorKind.contract, { workspace: at.pi, thing }, context);
+	await withTicks(own, "edit")!.letGo({ session }, context);
+	const again = await button(at, "Start a chat");
+	await at.loaded();
+	assert.equal((again as HTMLButtonElement).disabled, false, "a new one can be started once it was let go");
+});
+
+it("goes on with the coordinator it made when its chat couldn't be started", async () => {
+	const at = await doorPage({ as: "owner" });
+	at.calls.refuse(Workspace, "makeWorkspace", new Error("no room"));
+	await opened(at, "Coordinator");
+	await at.user.click(await button(at, "Make a coordinator"));
+	const start = await button(at, "Start a chat");
+	await at.loaded();
+	assert.deepEqual(made(at), [1, 1, 0], "it isn't tried again by itself");
+	await at.user.click(start);
+	await waitFor(() => assert.deepEqual(made(at), [1, 2, 1]));
+});
+
+it("offers to make a coordinator only to who may make one", async () => {
+	const at = await doorPage();
+	await opened(at, "Coordinator");
+	await inSheet(at, /There is no coordinator yet/);
+	await at.loaded();
+	assert.equal(at.screen.queryByRole("button", { name: "Make a coordinator" }), null);
+});
+
+it("offers to make a coordinator in Vietnamese too", async () => {
+	const at = await doorPage({ as: "owner", language: "vi", expectErrors: "most texts here have no Vietnamese" });
+	await opened(at, "Coordinator");
+	await button(at, "Tạo điều phối viên");
+	await inSheet(at, /^Chưa có điều phối viên nào/);
 });
 
 it("counts and lists what needs the reader, what runs and what was done today", async () => {
