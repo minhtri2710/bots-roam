@@ -163,7 +163,6 @@ for (const [version, commit] of [
 		const jobs = stored.jobs.map((job) => ({
 			...{ stopAt: null, left: "", approvedBy: null },
 			...(job as object),
-			archivedAt: null,
 		})) as nowJobs.JobRow[];
 		assert.deepEqual(await all({ contract: now, jobs: nowJobs }), { ...stored, jobs });
 		// How a job of before was approved isn't known.

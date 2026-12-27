@@ -34,15 +34,7 @@ type Code = { contract: typeof now; jobs: typeof nowJobs };
 const SECOND = "f3cbfe8";
 const ROOT = fileURLToPath(new URL("../", import.meta.url));
 /** What a job's row has got since. */
-const ADDED = {
-	retries: 0,
-	retrying: false,
-	stoppedBy: null,
-	stopAt: null,
-	left: "",
-	approvedBy: null,
-	archivedAt: null,
-};
+const ADDED = { retries: 0, retrying: false, stoppedBy: null, stopAt: null, left: "", approvedBy: null };
 const SAID = { goal: "Make the total right.", doneWhen: "The cart tests pass." };
 
 let t: TestServer | undefined;
