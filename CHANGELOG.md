@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+- Talk live with a coordinator: press the microphone once and speak. Your words appear while you speak, a pause sends them after
+  a second to cancel, and the answer is read aloud while it is still being written. Press again to end. Speech stays on the Mac
+  Pi runs on. A real room, Safari and an iPhone are untested.
 - When an Admin turns Hex on or off, an open coordinator's sheet says at once who hears you and whether the microphone works.
 
 ## [0.8.0]
