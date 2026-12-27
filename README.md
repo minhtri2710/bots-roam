@@ -334,7 +334,8 @@ the first recording on a device, and again when Hex is turned on or off, it says
 sheet is open, only the sheet has it.
 
 **Answers** that finish while the coordinator is open are read aloud, their first sentences only and without code. Stop
-ends it. A browser that doesn't play sound by itself shows "Play the answer" instead.
+ends it. A browser that doesn't play sound by itself shows "Play the answer" instead. Safari and an iPhone may do so when the
+sound comes some seconds late; that is untested.
 
 **Hex**, if you use that dictation program on the Mac Pi runs on, can turn the speech into text instead: in the settings,
 "Speech to text by". It is one choice for the whole Pi, macOS at first, and only an Admin of this Pi changes it. Bots runs
