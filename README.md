@@ -389,6 +389,8 @@ the description only when it asks for it.
   proposes a role or character. Whatever call it has to ask for, the request says that it read the calendar or words of a session
   that has. What it passes on carries the lighter rule too. A yes to the text allows no push, publish,
   deploy, merge or delete that the job's goal doesn't name.
+- **A proposed role or character you apply carries no rule on.** So the request to apply it says first that its session read the
+  calendar or words of a session that has, or that Bots couldn't read whether it did.
 - **What stays open**: if somebody's event gets into a text and you allow it without noticing, the receiver can act on it with
   `bash`. Your reading is the only lock there. And only words that go through Agent to agent and through jobs carry a rule: what an
   agent leaves in a file, a commit, a board or a session's name carries none, nor does what you allowed into a memory, a role or

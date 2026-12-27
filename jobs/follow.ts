@@ -25,7 +25,7 @@ import {
 import { makeWorkspace, RequestOutcomeOf, raiseAsServer, Things } from "@earendil-works/pi-roam/v1/server";
 import { SessionControl, SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import { markOf, note, noteTold } from "../calendar/mark.ts";
-import { WHY_PASSED_ON } from "../calendar/text.ts";
+import { WHY_PASSED_ON, WHY_PROPOSED, WHY_UNREAD } from "../calendar/text.ts";
 import {
 	type BotId,
 	BotKind,
@@ -513,6 +513,17 @@ export async function archivedAtOf(
 	);
 }
 
+/** What a person should know of the proposing session before they apply its text. */
+async function warningOf(session: SessionId, ctx: Call): Promise<string[]> {
+	try {
+		return (await markOf(session, ctx)) === null ? [] : [WHY_PROPOSED];
+	} catch (error) {
+		ctx.abortSignal?.throwIfAborted();
+		reportError("bots: looking whether a proposal's session read the calendar", error, ctx);
+		return [WHY_UNREAD];
+	}
+}
+
 export async function followProposal({ thing, coordinator, name, rev, proposal }: ProposalRow, ctx: Call) {
 	const store = await ctx.get(JobStore, {});
 	const settle = (to: Partial<Proposal>) => store.settle({ thing, to: { ...proposal, ...to } }, ctx);
@@ -529,7 +540,8 @@ export async function followProposal({ thing, coordinator, name, rev, proposal }
 				{
 					workspace,
 					input: { proposal: id, workspace, thing: of, name, now, next },
-					why: why.slice(0, 500),
+					// First, so that no words of the agent's push it down.
+					why: [...(await warningOf(proposal.session, ctx)), why.slice(0, 500)].join("\n"),
 					by: { kind: "agent", session: proposal.session },
 					key: id,
 				},

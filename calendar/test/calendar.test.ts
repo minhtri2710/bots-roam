@@ -13,6 +13,7 @@ import {
 	AllPeople,
 	type Ctx,
 	BACKGROUND_CONTEXT as context,
+	epochNow,
 	type FolderPath,
 	idOf,
 	type PiRoamPrincipal,
@@ -55,15 +56,15 @@ import {
 import { AboutMe } from "../../about/contract.ts";
 import { isPersonal } from "../../about/server.ts";
 import { BriefWork } from "../../brief/contract.ts";
-import { BotKind, type CoordinatorId, CoordinatorKind } from "../../contract.ts";
+import { BotKind, type CoordinatorId, CoordinatorKind, ProfileRequest } from "../../contract.ts";
 import { lineOf } from "../../dream/text.ts";
 import { CallRequest } from "../../gate/contract.ts";
-import { followJob, noteWords } from "../../jobs/follow.ts";
+import { followJob, followProposal, noteWords } from "../../jobs/follow.ts";
 import { JobStore } from "../../jobs/store.ts";
 import { CalendarLink, CalendarReader } from "../contract.ts";
 import { SIZE_MAX } from "../fetch.ts";
 import { CalendarFile } from "../ical.ts";
-import { markOf as sessionMark } from "../mark.ts";
+import { note, markOf as sessionMark } from "../mark.ts";
 import { calendarGone, eventsOfToday } from "../server.ts";
 import { CalendarStore } from "../store.ts";
 import { event, file, google } from "./google.ts";
@@ -563,6 +564,63 @@ it("holds a proposal and a job's report too once the session read the calendar",
 		});
 		await answered(one, 0, 1);
 		assert.match(await transcript(one), /A person declined this call/);
+	}
+});
+
+it("says on the request to apply a proposed text that its session has the mark, or that this can't be read", async () => {
+	const MARKED =
+		/^The session that proposes this has read the calendar, or words of a session that has.*\nPhiên đề xuất điều này đã đọc lịch/;
+	const UNREAD =
+		/^Bots couldn't read whether the session that proposes this has read the calendar.*\nBots không đọc được/;
+	for (const [mark, warns] of [
+		["light", MARKED],
+		["full", MARKED],
+		[null, undefined],
+		["unread", UNREAD],
+	] as const) {
+		const { coordinator, session } = await boss([]);
+		await asServer(async (ctx) => {
+			if (mark === "unread") {
+				const get = ctx.get.bind(ctx) as (contract: { name: string }, params: object) => unknown;
+				const value = (contract: { name: string }, params: object) => {
+					if (contract.name === CalendarStore.name) throw new Error("broken");
+					return get(contract, params);
+				};
+				Object.defineProperty(ctx, "get", { value });
+			} else await note(session, mark, ctx);
+			const proposal = {
+				...{
+					id: uuidv7(),
+					session,
+					at: epochNow(),
+					why: "It fits.",
+					request: null,
+					state: "open" as const,
+					by: null,
+					note: "",
+				},
+				...{ now: { role: "", soul: "" }, next: { role: "", soul: "Terse." } },
+			} as const;
+			// Not stored, so that the server's own loop leaves it alone.
+			await followProposal(
+				{ thing: coordinator, coordinator: true, name: "Mine", rev: 0, proposal, times: [] },
+				ctx,
+			);
+		});
+		const [asked, ...more] = await asAgent(
+			session,
+			async (ctx) =>
+				(await (await ctx.get(SessionRequests, { session })).page({ closed: false, limit: 50 }, ctx)).rows,
+		);
+		assert.deepEqual([asked?.type, more.length], [ProfileRequest.name, 0], String(mark));
+		const { why } = await asOwner(async (ctx) =>
+			(await ctx.get(Request, { request: asked!.request })).read!({}, ctx),
+		);
+		if (warns === undefined) assert.equal(why, "It fits.");
+		else {
+			assert.match(why, warns, mark!);
+			assert.ok(why.endsWith("\nIt fits."), mark!);
+		}
 	}
 });
 
