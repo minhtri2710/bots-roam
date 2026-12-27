@@ -271,11 +271,11 @@ it(
 		skip: SKIP,
 		timeout: 140_000,
 	},
-	async () => {
+	async (test) => {
 		const { browser: b } = p;
 		await b.size(DESKTOP);
 		// A room in place of the microphone: `speak()` is he, and of what the page plays `echo` comes back, as if nothing removed it.
-		await b.call("Page.addScriptToEvaluateOnNewDocument", {
+		const room = await b.call("Page.addScriptToEvaluateOnNewDocument", {
 			source: `globalThis.echo = 0; const connect = AudioNode.prototype.connect; let room, back;
 		AudioNode.prototype.connect = function (to, ...more) {
 			if (to instanceof AudioDestinationNode && this instanceof AnalyserNode) {
@@ -291,6 +291,7 @@ it(
 			connect.call(source, room); source.start();
 		};`,
 		});
+		test.after(() => b.call("Page.removeScriptToEvaluateOnNewDocument", room as object));
 		await p.open(path);
 		const sound = (await readFile(process.env.SAID!)).toString("base64");
 		const speak = () => b.evaluate(`speak("${sound}")`);
@@ -310,6 +311,8 @@ it(
 		const count = async () => (await answers()).length - before;
 
 		await start(1);
+		// The first case left a text of his there.
+		const draft = await b.evaluate<string>(field);
 		for (const turn of [1, 2]) {
 			await speak();
 			await live("speaking");
@@ -319,7 +322,7 @@ it(
 			assert.equal(await count(), turn, "its own voice sent nothing");
 			assert.match(await panel(), /It doesn't listen while it reads/);
 		}
-		assert.equal(await b.evaluate(field), "");
+		assert.equal(await b.evaluate(field), draft);
 		await b.evaluate(`${button}.click()`);
 
 		await start(0);
