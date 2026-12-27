@@ -248,6 +248,19 @@ const ask = (boss: Boss, matter: string, what = "Look at it?", choices?: string[
 		return work.askPerson({ matter, what, why: "It blocks the release.", ...(choices && { choices }) }, ctx);
 	});
 
+/**
+ * Turns on the looks of a boss made with them off, for this test alone. The server's own loop goes by the real time and
+ * would take what the test holds: a look stored at `now` keeps it waiting, and the restart ends one that began before.
+ */
+async function onlyOurLooks(boss: Boss): Promise<void> {
+	await asServer(async (ctx) => {
+		const round = { at: now as EpochMs, next: null, summary: 0 as EpochMs };
+		await (await ctx.get(LookStore, {})).round({ coordinator: boss.coordinator, round }, ctx);
+	});
+	t = await t.restart(context);
+	await setting(boss, { looks: { on: true } });
+}
+
 /** One look of every coordinator, `later` than the one before. */
 async function looks(later = ROUND_MS): Promise<number> {
 	now += later;
@@ -285,8 +298,9 @@ async function told(session: SessionId, count: number): Promise<string[]> {
 
 it("learns what is there in silence, and says and spends nothing while nothing is new", async () => {
 	await says(REPO, { runs: [run(1, "failure")], reviews: [pull(3)], pulls: [pull(3), pull(2, { state: "MERGED" })] });
-	const boss = await newBoss();
+	const boss = await newBoss({ on: false });
 	const project = await newProject(boss);
+	await onlyOurLooks(boss);
 	const at = await looks();
 	const seen = await lookOf(boss, project);
 	assert.deepEqual([seen!.last, seen!.broken, seen!.muted], [at, "", false]);
@@ -372,8 +386,9 @@ it("tells each time when a pull request asks, stops asking and asks again", asyn
 
 it("wakes no oftener than the settings say; what waits comes with the next wake, unless it is over by then", async () => {
 	await says(REPO, { runs: [], reviews: [], own: [], pulls: [] });
-	const boss = await newBoss({ wakesPerDay: 2 });
+	const boss = await newBoss({ on: false, wakesPerDay: 2 });
 	await newProject(boss);
+	await onlyOurLooks(boss);
 	await looks();
 	const runs: Row[] = [];
 	for (const id of [11, 12, 13, 14]) {
@@ -473,8 +488,9 @@ it("mutes one project until a person takes it back", async () => {
 
 it("neither looks at a Private project nor tells of one, also when it became Private after the look", async () => {
 	await says(REPO, { runs: [], reviews: [], own: [], pulls: [] });
-	const boss = await newBoss();
+	const boss = await newBoss({ on: false });
 	const project = await newProject(boss);
+	await onlyOurLooks(boss);
 	await looks();
 	await setting(boss, {
 		looks: { quietFrom: new Date(now).getHours(), quietTo: (new Date(now).getHours() + 3) % 24 },
@@ -519,10 +535,12 @@ it("neither looks at a Private project nor tells of one, also when it became Pri
 it("tells once when the server stopped between sending and storing, or before sending", async () => {
 	await says(REPO, { runs: [], reviews: [], own: [], pulls: [] });
 	const boss = await newBoss({
+		on: false,
 		quietFrom: new Date(now + ROUND_MS).getHours(),
 		quietTo: new Date(now + ROUND_MS).getHours(),
 	});
 	const project = await newProject(boss);
+	await onlyOurLooks(boss);
 	await looks();
 	const stopped = async (id: number, sent: boolean) => {
 		// Quiet at the look alone, so that only this test takes what it holds.
@@ -762,8 +780,9 @@ it("goes by the pause, the hours, the switch and the mute that hold when it has 
 	];
 	for (const [what, change, back, after] of cases) {
 		await says(REPO, { runs: [], reviews: [], own: [], pulls: [] });
-		const boss = await newBoss();
+		const boss = await newBoss({ on: false });
 		const project = await newProject(boss);
+		await onlyOurLooks(boss);
 		await looks();
 		await says(REPO, { runs: [run(91, "failure")] });
 		await looksDuring(() => change(boss, project));
@@ -778,8 +797,9 @@ it("goes by the pause, the hours, the switch and the mute that hold when it has 
 
 it("tells the session that has the coordinator when it has looked, never one that let it go", async () => {
 	await says(REPO, { runs: [], reviews: [], own: [], pulls: [] });
-	const boss = await newBoss();
+	const boss = await newBoss({ on: false });
 	await newProject(boss);
+	await onlyOurLooks(boss);
 	await looks();
 	await says(REPO, { runs: [run(95, "failure")] });
 	await looksDuring(() => editBoss(boss, (one, ctx) => one.letGo({ session: boss.session }, ctx)));
@@ -796,8 +816,9 @@ it("asks again whether a wake a stopped server left may be told", async () => {
 	const other = "acme/left";
 	await says(REPO, { runs: [], reviews: [], own: [], pulls: [] });
 	await says(other, {});
-	const boss = await newBoss();
+	const boss = await newBoss({ on: false });
 	const [project, loud] = [await newProject(boss), await newProject(boss, `git@github.com:${other}.git`)];
+	await onlyOurLooks(boss);
 	await looks();
 	const left = async (repo: string, id: number) => {
 		const hour = new Date(now + ROUND_MS).getHours();

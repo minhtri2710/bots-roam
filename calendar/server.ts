@@ -220,6 +220,10 @@ async function read({ session, from, to, descriptions = false }: Read, root: Cal
 	if ((await linkOf(coordinator, root))?.token !== link.token) throw refused("the calendar was removed or replaced");
 	const more = found.length - EVENTS_MAX;
 	const notes = [`Read from Google ${ago(Date.now() - at)}.`];
+	if (file.zone === null)
+		notes.push(
+			`The calendar names no time zone known here. That of this Pi is used, ${zone}: say that times and days may be off.`,
+		);
 	if (problem !== null) notes.push(`It may have changed since, and can't be read now: ${PROBLEM[problem]}.`);
 	if (more > 0) notes.push(`${more} later events are left out: ask for fewer days.`);
 	if (missed > 0)

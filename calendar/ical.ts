@@ -136,8 +136,12 @@ function ruleOf(value: string): Rule | "unknown" {
 
 type Property = { name: string; params: Map<string, string>; value: string; cut: boolean };
 
-/** A line without a value counts as cut. */
+/** A line without a value counts as cut, and so does one with another sign than `:` or `;` after its name. */
 function propertyOf(line: string, cut: boolean): Property {
+	// A file may begin with the mark of its encoding.
+	const [start] = /^(?:\xef\xbb\xbf)?[A-Z\d-]*/i.exec(line)!;
+	if (!/^[:;]/.test(line.slice(start.length)))
+		return { name: start.toUpperCase(), params: new Map(), value: line.slice(start.length), cut: true };
 	const marks: number[] = [];
 	let quoted = false;
 	let at = 0;
@@ -309,6 +313,8 @@ export class CalendarFile {
 	zone: string | null = null;
 	#rest = "";
 	#line: { text: string; cut: boolean } | null = null;
+	/** What begins or ends somewhere can't be told. */
+	#broken = false;
 	/** What is open around the line, the event's own lines, and how many of its parts are open that aren't its own. */
 	#open: "nothing" | "calendar" | "event" | "other" | "over" = "nothing";
 	#properties: Property[] = [];
@@ -330,7 +336,7 @@ export class CalendarFile {
 	*end(): Generator<undefined, boolean> {
 		yield* this.#take(this.#rest);
 		yield* this.#take("");
-		return this.#open === "over";
+		return this.#open === "over" && !this.#broken;
 	}
 
 	*#take(line: string): Generator<undefined, void> {
@@ -347,10 +353,10 @@ export class CalendarFile {
 	}
 
 	*#read(property: Property): Generator<undefined, void> {
-		const { name, value } = property;
+		const { name, value, cut } = property;
 		const what = value.trim().toUpperCase();
+		if (cut && (name === "BEGIN" || name === "END") && what.startsWith("=")) this.#broken = true;
 		if (this.#open === "nothing" || this.#open === "over") {
-			// A file may begin with the mark of its encoding.
 			if (name.endsWith("BEGIN") && what === "VCALENDAR") this.#open = "calendar";
 		} else if (this.#open === "calendar") {
 			if (name === "BEGIN") {

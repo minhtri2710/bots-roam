@@ -235,6 +235,8 @@ the description only when it asks for it.
   coordinator, Remove, a handoff, a compaction or a restart change nothing about it. A session let go still asks before every call
   listed under Safe, `bash` among them, and before `edit` and `write`. The request says so. For ordinary work start a new
   session.
+- **Deleting a session** ends the rule for its conversation. What it left in a job, as who asked for it, worked on it or closed
+  it, passes the rule on for as long as the job is kept.
 - **Its words carry the rule on.** A session that reads what such a session answered, by Agent to agent, or a job's last answer in
   place of a report, gets the same rule for good, before it is given the text.
 - **A text you allowed carries a lighter one**: a job's goal, a message to another session, a job's report. The request shows it
@@ -244,7 +246,8 @@ the description only when it asks for it.
   deploy, merge or delete that the job's goal doesn't name.
 - **What stays open**: if somebody's event gets into a text and you allow it without noticing, the receiver can act on it with
   `bash`. Your reading is the only lock there. And only words that go through Agent to agent and through jobs carry a rule: what an
-  agent leaves in a file, a commit, a board or a session's name carries none.
+  agent leaves in a file, a commit, a board or a session's name carries none, nor does what you allowed into a memory, a role or
+  a character.
 - `ask_person` stays free: it only puts a question into your Inbox, and that question may repeat what an event says.
 - **When something is missing** the page and the coordinator are told: that Google can't be reached or refused the link, how old
   what is shown is, and which events couldn't be placed. The coordinator is told never to call such a day free.
@@ -342,6 +345,8 @@ Only a session's main agent can send. The receiver may answer each message once;
 - Events that repeat by the hour or minute, by week numbers or by days of the year aren't placed but named as missing. So are those
   in a time zone not known here, those with a date that can't be read, and a change to "this and all following" written as one
   entry (`RANGE=THISANDFUTURE`).
+- A calendar that names no time zone known here is read in the zone of the machine that runs Pi. The answer says so.
+- A plugin whose hook runs after Bots' own can change a call after your yes.
 - An invitation you declined is shown like any other event if it is in Google's file.
 - It needs Temporal in the Node that runs Pi, as Node 26 has it. Without it the page says so, and the rest of Bots works.
 - That the agent doesn't write an event into a job's text or an answer is an instruction to it. You see a job's text before your yes.

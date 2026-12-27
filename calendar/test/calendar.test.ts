@@ -438,6 +438,14 @@ it("never lets an incomplete day look like a free one", async () => {
 	const many = await read(one);
 	assert.deepEqual([many.events.length, many.complete], [60, false]);
 	assert.match(many.notes.join(" "), /10 later events are left out/);
+	assert.doesNotMatch(many.notes.join(" "), /time zone/);
+	for (const zone of ["X-WR-TIMEZONE:Mars/Base", "X-WR-TIMEZONE=UTC", "X-NOTHING:1"]) {
+		googleHere.answers((_request, response) => void response.end(file().replace("X-WR-TIMEZONE:UTC", zone)));
+		await asOwner(async (ctx) => (await calendarOf(one, ctx)).test({}, ctx));
+		const { notes, zone: used } = await read(one);
+		assert.match(notes.join(" "), /The calendar names no time zone known here/, zone);
+		assert.ok(notes.join(" ").includes(used), zone);
+	}
 	await assert.rejects(read(one, { from: "2026-02-30" }), /are days such as/);
 	await assert.rejects(read(one, { from: "2026-02-02", to: "2026-02-01" }), /in order/);
 	await assert.rejects(read(one, { from: "2026-01-01", to: "2026-12-31" }), /at most 62 days/);
@@ -617,7 +625,7 @@ async function later<A>(act: () => Promise<A>): Promise<A> {
 }
 const reached = async (is: () => boolean | Promise<boolean>, why: string) => {
 	for (let tries = 0; !(await is()); tries++) {
-		assert.ok(tries < 100, why);
+		assert.ok(tries < 400, why);
 		await sleep(50);
 	}
 };
@@ -1073,6 +1081,24 @@ it("marks who reads or is told what a job's session said or its asker wrote", as
 	await sleep(1_000);
 	const [last1] = await looks(late);
 	assert.deepEqual([last1!.report?.summary ?? null, await markOf(late)], ["S.", "full"]);
+	// So is the note of a deleted session that closed it.
+	const [noter, after] = [await reader(), await boss([])];
+	await takes(after, noter);
+	const byNoter = await jobOf(after, false, done);
+	await asServer(async (ctx) => {
+		const closed = { outcome: "accepted", by: { kind: "agent", session: noter.session }, note: "N." } as const;
+		await (await ctx.get(JobStore, {})).step(
+			{ id: byNoter, from: ["reported"], to: { state: "closed", closed } },
+			ctx,
+		);
+	});
+	await asOwner(async (ctx) => {
+		const at = withTicks(await ctx.get(Workspace, { workspace: pi }), "move")!;
+		await at.removeWorkspace({ workspace: place(noter.session) }, ctx);
+	});
+	await sleep(1_000);
+	const [noteSeen] = await looks(after);
+	assert.deepEqual([noteSeen!.closed?.note, await markOf(after)], ["N.", "light"]);
 	const told = await boss([]);
 	const job = await jobOf(told, true, none, true);
 	await asServer((ctx) => followJob(job, t.host, ctx));

@@ -431,7 +431,10 @@ export async function isInJobs(session: SessionId, ctx: Call): Promise<boolean> 
 	const { jobs } = await ctx.get(JobStore, {});
 	const open = await allOf((options) => jobs.open.page({}, PAGE, ctx, options));
 	const closed = await allOf((options) => jobs.closedSince.page({ since: 0 as EpochMs }, PAGE, ctx, options));
-	return [...open, ...closed].some((job) => job.session === session || job.asker === session);
+	return [...open, ...closed].some(
+		({ session: worker, asker, closed: end }) =>
+			worker === session || asker === session || (end?.by.kind === "agent" && end.by.session === session),
+	);
 }
 
 /** Tells the coordinator's session of the job's last change, once: the message has the change's own id. */

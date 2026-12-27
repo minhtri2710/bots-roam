@@ -521,6 +521,42 @@ describe("what it can't place", () => {
 		const weeks = one("DTSTART:20261005T090000Z", "DURATION:P1W");
 		assert.deepEqual([weeks.found.length, weeks.missing], [1, []]);
 	});
+	it("names an event with a line that has another sign where the colon belongs", () => {
+		const start = "DTSTART:20261001T090000Z";
+		for (const line of [
+			"RRULE=FREQ=DAILY",
+			"RRULE=FREQ=DAILY;UNTIL=20261231T000000Z",
+			"rrule =FREQ=DAILY",
+			"DTEND=20261020T100000Z",
+			"DTEND=20261020T10:00",
+			"DURATION=P30D",
+			"RDATE=20261010T090000Z",
+			"EXDATE=20261010T090000Z",
+			"STATUS=CANCELLED",
+		])
+			assert.deepEqual(
+				one(start, line).missing.map(({ why }) => why),
+				["unreadable"],
+				line,
+			);
+		assert.deepEqual(
+			one("DTSTART=20261010T090000Z").missing.map(({ why }) => why),
+			["unreadable"],
+		);
+		// A property this reader has no use for, or a text alone, moves nothing.
+		for (const line of ["X-NOTE=1", "RRULES=1", "DESCRIPTION=x"])
+			assert.equal(one("DTSTART:20261010T090000Z", line).found.length, 1, line);
+	});
+	it("takes a file whose parts can't be told apart for no calendar", () => {
+		const whole = file(event("DTSTART:20261010T100000Z"));
+		for (const line of ["BEGIN:VEVENT", "END:VEVENT"]) {
+			const calendar = new CalendarFile();
+			done(calendar.feed(Buffer.from(whole.replace(line, line.replace(":", "=")))));
+			assert.equal(done(calendar.end()), false, line);
+		}
+		// Words alone, as of a text that was folded wrongly, begin and end nothing.
+		assert.equal(one("DTSTART:20261010T090000Z", "DESCRIPTION:x", "End of the text").found.length, 1);
+	});
 	it("tells a file that ends early, and one that is no calendar", () => {
 		const whole = file(event("DTSTART:20261010T100000Z"));
 		for (const text of [whole.slice(0, -20), "<html>Sorry</html>", ""]) {
