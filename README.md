@@ -100,7 +100,7 @@ places and things, what other sessions answered), what its coordinator's own too
 are refused. Every other call, `bash`, a message to another session, a new subagent, any tool of another plugin and any that
 a plugin wraps among them, waits: a person sees the tool and everything it is called with, in the Inbox and with "Look at it"
 under the call, and allows that one call there or declines it. The card under the call says what it does, or shows the start of
-what it is called with, and says when that is only a part; of a session that has read the calendar, or words of one that has,
+what it is called with, and says when that is only a part, and that there is a warning where the whole call has one; of a session that has read the calendar, or words of one that has,
 it shows neither. For the calls a coordinator makes most, one sentence above that says in English or
 Vietnamese what the call will do and to what: a message to a session or stopping its work; making a session or a project;
 renaming, moving, archiving, restoring or deleting a place or a thing; a session's settings; taking a project out of Pi;

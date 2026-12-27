@@ -66,6 +66,41 @@ it("says in the chat what a held call does, that this is a part, and allows noth
 	assert.ok(page.screen.queryByRole("button", { name: /Allow/ }) === null);
 });
 
+const WARNS = /There is a warning about this call\./;
+
+it("says in the chat that there is a warning about a similar name, without that name, and none before it is looked up", async () => {
+	const { page, shop, draw } = await world();
+	const cart = await newSession(shop.project, "Fix the cart");
+	const answer = page.calls.holdAnswer(Lookalikes, "of");
+	draw(SEND, { session: cart, message: "Hi" }, MESSAGES, IN_CHAT);
+	await answer.made;
+	await waitFor(() => assert.match(start(), /^Looking up what this is about/), { timeout: 10_000 });
+	assert.doesNotMatch(start(), /Sends a message/);
+	answer.refuse(new Error("lost"));
+	await waitFor(() => assert.match(start(), WARNS), { timeout: 10_000 });
+	await newSession(page.team, "Fix the card");
+	draw(SEND, { session: cart, message: "Hello" }, MESSAGES, IN_CHAT);
+	await waitFor(() => assert.match(start(), /^Sends a message to Fix the cart \(.*There is a warning/), {
+		timeout: 10_000,
+	});
+	assert.doesNotMatch(document.body.textContent!, /Fix the card/);
+});
+
+it("says in the chat that there is a warning about a new name with hidden signs, and none about a plain one", async () => {
+	const { page, shop, draw } = await world();
+	const news = await newSession(shop.project, "Write the news");
+	const rename = (name: string) => draw("pi__things__workspace__rename", { workspace: news, name }, PLACES, IN_CHAT);
+	rename("Tin\u200b tức");
+	await waitFor(() => assert.match(start(), /^Renames Write the news \(.*There is a warning/), { timeout: 10_000 });
+	assert.doesNotMatch(document.body.textContent!, /U\+200B/);
+	rename("Tin tức");
+	await waitFor(() => assert.match(start(), /^Renames Write the news \(.*Shop\)\.This is only a part/), {
+		timeout: 10_000,
+	});
+	await page.loaded();
+	assert.doesNotMatch(start(), WARNS);
+});
+
 it("shows in the chat the start of any other call, with hidden characters written out, and says when it is cut", async () => {
 	const { draw } = await world();
 	draw("bash", { command: "git push" }, undefined, IN_CHAT);
