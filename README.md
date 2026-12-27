@@ -384,6 +384,8 @@ Only a session's main agent can send. The receiver may answer each message once;
   yourself, and a coordinator is told of its stopped jobs. Stopped jobs stay stopped. To keep the bots still, pause each one
   there. Back in this version the stop holds again until you press Go on: the bots are paused, and a job opened under
   0.6.0 that is at work by then goes on, and the sheet names it. One that is only just being opened isn't opened.
+- Back under 0.6.0 on data this version has used, a coordinator can make no call that needs a yes: a new one is blocked and
+  nobody is asked, and one that waited can be neither allowed nor declined there. It still waits when you return.
 - When a job may no longer be opened just after its session was made (say, the bot was paused at that moment, or the project
   went back to asking first and a person declined), the empty session stays.
 - An opening that was interrupted three times, for example by restarts, ends as failed.
