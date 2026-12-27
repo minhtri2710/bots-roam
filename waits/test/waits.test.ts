@@ -40,6 +40,7 @@ import {
 	testServer,
 	within,
 } from "@earendil-works/pi-roam/v1/testing";
+import { clearLeft } from "../../calendar/left.ts";
 import { markOf, note } from "../../calendar/mark.ts";
 import {
 	type BotId,
@@ -638,6 +639,74 @@ it("gives whom it wakes the calendar's mark of the session that asked for the wa
 			await told(next, 1);
 			assert.equal(await markNow(next), is, `${is}, deleted: ${gone}`);
 		}
+});
+
+it("clears a deleted session's mark once no wait and no job needs it, and no other's", async () => {
+	const clear = () => asServer(clearLeft);
+	/** Its session has the full mark, waits, and is deleted. */
+	const left = async (wait?: (boss: Boss, project: App) => Promise<Asks>) => {
+		await says({ "pr:12": pull("OPEN") });
+		const boss = await newBoss();
+		const project = await newProject(boss);
+		await mark(boss.session, "full");
+		const asks = (await wait?.(boss, project)) ?? PR;
+		await waitFor(boss, project, asks);
+		const next = await besides(boss);
+		await editBoss(boss, (one, ctx) => one.letGo({ session: boss.session }, ctx));
+		await removed(boss, boss.session);
+		await editBoss(boss, (one, ctx) => one.takeOn({ session: next }, ctx));
+		await clear();
+		assert.equal(await markNow(boss.session), "full", "still needed");
+		return { boss, next };
+	};
+	const met = await left();
+	await says({ "pr:12": pull("MERGED") });
+	await checks();
+	await told(met.next, 1);
+	await clear();
+	assert.deepEqual([await markNow(met.boss.session), await markNow(met.next)], [null, "full"], "told");
+
+	const cancelled = await left();
+	const [wait] = await stored(cancelled.boss);
+	await editBoss(cancelled.boss, (one, ctx) => one.cancelWait({ wait: wait!.id }, ctx));
+	await clear();
+	assert.equal(await markNow(cancelled.boss.session), null, "cancelled");
+
+	let job = "";
+	const named = await left(async (boss, project) => {
+		job = await newJob(boss, project);
+		return { what: "job", ref: job };
+	});
+	await closeJob(job);
+	await checks();
+	await told(named.next, 1);
+	await clear();
+	assert.equal(await markNow(named.boss.session), "full", "its job is kept");
+	await asServer(async (ctx) =>
+		(await ctx.get(JobStore, {})).gone({ what: { coordinator: named.boss.coordinator } }, ctx),
+	);
+	await clear();
+	assert.equal(await markNow(named.boss.session), null, "its job is gone");
+
+	const boss = await newBoss();
+	const archived = await besides(boss);
+	await mark(boss.session, "full");
+	await mark(archived, "light");
+	await asOwner(async (ctx) => {
+		const above = withTicks(await ctx.get(Workspace, { workspace: boss.place }), "move")!;
+		await above.archiveWorkspace({ workspace: archived as unknown as WorkspaceId, archived: true }, ctx);
+	});
+	await clear();
+	assert.deepEqual([await markNow(boss.session), await markNow(archived)], ["full", "light"], "not deleted");
+
+	const last = await left();
+	await editBoss(last.boss, async (one, ctx) => one.cancelWait({ wait: (await stored(last.boss))[0]!.id }, ctx));
+	t = await t.restart(context);
+	for (let tries = 0; (await markNow(last.boss.session)) !== null; tries++) {
+		assert.ok(tries < 200, "the server never cleared it by itself");
+		await sleep(50);
+	}
+	assert.deepEqual([await markNow(boss.session), await markNow(archived)], ["full", "light"], "nor by itself");
 });
 
 it("gives who reads the title of a job the mark of who wrote it, in a wake and in an answer at once", async () => {

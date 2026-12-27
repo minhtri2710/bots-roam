@@ -445,12 +445,12 @@ export const sessionsWith = ({ asker, session, closed }: JobRow): SessionId[] =>
 	...(closed?.by.kind === "agent" ? [closed.by.session] : []),
 ];
 
-/** Whether a job still keeps words of `session`. */
-export async function isInJobs(session: SessionId, ctx: Call): Promise<boolean> {
+/** The sessions whose words a job still keeps. */
+export async function sessionsInJobs(ctx: Call): Promise<SessionId[]> {
 	const { jobs } = await ctx.get(JobStore, {});
 	const open = await allOf((options) => jobs.open.page({}, PAGE, ctx, options));
 	const closed = await allOf((options) => jobs.closedSince.page({ since: 0 as EpochMs }, PAGE, ctx, options));
-	return [...open, ...closed].some((job) => sessionsWith(job).includes(session));
+	return [...open, ...closed].flatMap(sessionsWith);
 }
 
 /** Tells the coordinator's session of the job's last change, once: the message has the change's own id. */

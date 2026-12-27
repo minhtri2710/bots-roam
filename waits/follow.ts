@@ -53,10 +53,10 @@ export async function mayShow({ asker, what, ref }: WaitRow, ctx: Call): Promise
 	}
 }
 
-/** Whether a wait that `session` asked for is still to be told. */
-export async function isInWaits(session: SessionId, ctx: Call): Promise<boolean> {
+/** The sessions that asked for a wait which is still to be told. */
+export async function sessionsInWaits(ctx: Call): Promise<SessionId[]> {
 	const { waits } = await ctx.get(WaitStore, {});
-	return (await allOf((options) => waits.untold.page({}, PAGE, ctx, options))).some(({ asker }) => asker === session);
+	return (await allOf((options) => waits.untold.page({}, PAGE, ctx, options))).map(({ asker }) => asker);
 }
 
 type Ask = Pick<WaitRow, "coordinator" | "project" | "what" | "ref">;

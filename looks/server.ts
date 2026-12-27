@@ -20,6 +20,7 @@ import {
 	withCancel,
 } from "@earendil-works/pi-roam/v1";
 import { ServerRuntime } from "@earendil-works/pi-roam/v1/server";
+import { clearLeft } from "../calendar/left.ts";
 import { BotProjects, type CoordinatorId } from "../contract.ts";
 import { heldBot, rowsOf } from "../dream/places.ts";
 import { answered, holds, isSeen } from "../jobs/follow.ts";
@@ -77,6 +78,7 @@ export function serveLooks(host: FacetHost<PiRoamPrincipal>): void {
 				});
 				await attempt("looking at the projects", (ctx) => look(Date.now(), ctx));
 				await attempt("following what coordinators wait for", (ctx) => followWaits(Date.now(), ctx));
+				await attempt("clearing the marks of deleted sessions", clearLeft);
 				const { context, cancel } = withCancel(live);
 				const answer = (request: RequestId) =>
 					runtime.value.host.root((ctx) => answered(request, ctx), context).catch(() => sleep(TICK_MS, context));

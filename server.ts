@@ -34,6 +34,7 @@ import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import { aboutMembers, serveAbout } from "./about/server.ts";
 import { AboutStore } from "./about/store.ts";
 import { briefGone, serveBriefs } from "./brief/server.ts";
+import { clearLeft } from "./calendar/left.ts";
 import { markOf } from "./calendar/mark.ts";
 import { calendarGone, serveCalendar } from "./calendar/server.ts";
 import { CalendarStore } from "./calendar/store.ts";
@@ -67,7 +68,6 @@ import { CallRequest } from "./gate/contract.ts";
 import { AllNamed, serveLookalikes } from "./gate/lookalikes.ts";
 import { removeMembers } from "./gate/remove.ts";
 import { gateMembers, serveGate } from "./gate/server.ts";
-import { isInJobs } from "./jobs/follow.ts";
 import { botMembers, coordinatorMembers, jobsGone, serveJobs } from "./jobs/server.ts";
 import { PersonRequest } from "./looks/contract.ts";
 import { looksGone, looksMembers, serveLooks } from "./looks/server.ts";
@@ -86,7 +86,6 @@ import { plain, refused, shortId } from "./src/stored.ts";
 import { serveStopAll } from "./stopall/server.ts";
 import { StopStore } from "./stopall/store.ts";
 import { serveVoice } from "./voice/server.ts";
-import { isInWaits } from "./waits/follow.ts";
 import { serveWaits, waitsMembers } from "./waits/server.ts";
 
 type Call = Ctx<PiRoamPrincipal>;
@@ -317,10 +316,9 @@ export default defineFacet((host, self) => {
 			await (await ctx.get(BotsStore, {})).gone({ what: { workspace } }, ctx);
 			const session = workspace as unknown as SessionId;
 			await (await ctx.get(AboutStore, {})).forget({ session }, ctx);
-			// What a job kept of its words is still read, and what it waits for still told.
-			if (!(await isInJobs(session, ctx)) && !(await isInWaits(session, ctx)))
-				await (await ctx.get(CalendarStore, {})).forget({ sessions: [session] }, ctx);
 			await jobsGone({ workspace }, ctx);
+			await (await ctx.get(CalendarStore, {})).leave({ session }, ctx);
+			await clearLeft(ctx);
 		},
 	});
 	thingServer(host, CoordinatorKind, {

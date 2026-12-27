@@ -379,7 +379,8 @@ the description only when it asks for it.
   listed under Safe, `bash` among them, and before `edit` and `write`. The request says so. For ordinary work start a new
   session.
 - **Deleting a session** ends the rule for its conversation. Whoever is given words it left in a job, as who asked for it, worked
-  on it or closed it, still gets the rule, for as long as the job is kept.
+  on it or closed it, still gets the rule, for as long as the job is kept. So does a session woken by a wait it asked for. Once no
+  job and no wait needs it, Bots forgets that the deleted session had the rule.
 - **Its words carry the rule on.** A session that reads what such a session answered, by Agent to agent, or a job's last answer in
   place of a report, gets the same rule for good, before it is given the text.
 - **A text you allowed carries a lighter one**: a job's goal, a message to another session, a job's report. The request shows it

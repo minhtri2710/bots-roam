@@ -29,10 +29,10 @@ const Links = botsPlugin.table("calendar-links", {
 	indexes: { person: ["person"] },
 });
 const Link = obj({ ...LINK, status: Status });
-/** The marked sessions, for as long as they are there: what was read stays in the conversation. */
+/** The marked sessions: what was read stays in the conversation. `gone`: deleted, and kept while a job or a wait needs it. */
 const Reads = botsPlugin.table("calendar-reads", {
 	version: 1,
-	columns: { session: SessionId, full: bool() },
+	columns: { session: SessionId, full: bool(), gone: bool() },
 	key: ["session"],
 });
 
@@ -48,7 +48,11 @@ export const CalendarStore = botsPlugin.local("calendar-store", {
 		/** Never lowers a full mark. */
 		note: method(obj({ session: SessionId, mark: oneOf("full", "light") })),
 		markOf: method(obj({ session: SessionId }), Mark),
-		/** The sessions are gone. Safe to repeat. */
+		/** The session is deleted. Safe to repeat. */
+		leave: method(obj({ session: SessionId })),
+		/** The marked sessions that are deleted. */
+		left: method(obj({}), arr(SessionId)),
+		/** Safe to repeat. */
 		forget: method(obj({ sessions: arr(SessionId) })),
 	},
 });
@@ -85,13 +89,27 @@ export function serveCalendarStore(host: FacetHost<PiRoamPrincipal>): void {
 				}, ctx),
 			note: ({ session, mark }, ctx) =>
 				self.tx(async (tx) => {
-					if (!(await tx.get(reads, { session }))?.full) tx.put(reads, { session, full: mark === "full" });
+					const row = await tx.get(reads, { session });
+					if (!row?.full) tx.put(reads, { session, full: mark === "full", gone: row?.gone ?? false });
 					return null;
 				}, ctx),
 			markOf: ({ session }, ctx) =>
 				self.tx(async (tx) => {
 					const row = await tx.get(reads, { session });
 					return row === undefined ? null : row.full ? "full" : "light";
+				}, ctx),
+			leave: ({ session }, ctx) =>
+				self.tx(async (tx) => {
+					const row = await tx.get(reads, { session });
+					if (row !== undefined) tx.put(reads, { ...row, gone: true });
+					return null;
+				}, ctx),
+			left: (_args, ctx) =>
+				self.tx(async (tx) => {
+					const sessions: SessionId[] = [];
+					const gone = query(Reads).where((row) => eq(row.gone, true));
+					for await (const { session } of tx.rows(reads, gone)) sessions.push(session);
+					return sessions;
 				}, ctx),
 			forget: ({ sessions }, ctx) =>
 				self.tx(async (tx) => {
