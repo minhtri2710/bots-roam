@@ -386,7 +386,9 @@ Only a session's main agent can send. The receiver may answer each message once;
 - "Stop all work" can't see programs an agent left running in the background, and says so. It looks for terminals only in the
   sessions of jobs and coordinators, and only on machines that answer. A bot or coordinator made after it was pressed isn't
   paused, and neither is a session that has nothing to do with a job or a coordinator. A job that waits for approval stays
-  open: approved before Go on, it fails as paused.
+  open: approved before Go on, it fails as paused, but if Go on follows within moments of the approval, it may run.
+- If the server dies between the press and its look at the jobs, they are told apart by time: a job opened up to 60 seconds
+  after the press is stopped too, also one opened under an older version.
 - A job closed because its session was made Private or moved is not stopped: its agents go on there, and the job says so. Whoever
   took the session away can stop them in it. "Stop all work" names such a session while an agent works there.
 - A page shows all open and at most 20 closed jobs.
