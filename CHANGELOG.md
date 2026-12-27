@@ -1,5 +1,9 @@
 # Changelog
 
+## [Unreleased]
+
+- When an Admin turns Hex on or off, an open coordinator's sheet says at once who hears you and whether the microphone works.
+
 ## [0.7.0]
 
 - Daily brief: once a day, at a time you pick, a coordinator tells its owner what needs him, what finished, what is still at

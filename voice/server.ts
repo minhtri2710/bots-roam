@@ -70,6 +70,7 @@ export function serveVoice(host: FacetHost<PiRoamPrincipal>): void {
 			const runtime = self.registry(ServerRuntime);
 			const speech = () => speechIn(runtime.value.cacheDir);
 			const hearing = self.get(HearingStore, {});
+			const chosen = self.liveQuery(hearing.chosen.now, {}, { first: 1 });
 			const asServer = <A>(ctx: Call, act: (root: Call) => Promise<A>) => runtime.value.host.root(act, ctx);
 			/** Runs as the server, once the caller may read the session's conversation. */
 			const at = <A>(session: SessionId, ctx: Call, act: (voice: Settings["voice"], root: Call) => Promise<A>) =>
@@ -79,6 +80,7 @@ export function serveVoice(host: FacetHost<PiRoamPrincipal>): void {
 					return act((await settingsAt(session as unknown as WorkspaceId, root)).voice, root);
 				}, ctx);
 			return {
+				hex: self.derive([chosen], ([{ rows }]) => rows[0] ?? false),
 				check: ({ session }, ctx) =>
 					at(session, ctx, async ({ listen, speak, language }, root) => {
 						const off = { state: "off", detail: "" } as const;

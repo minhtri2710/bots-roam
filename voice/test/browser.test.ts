@@ -136,7 +136,8 @@ it("writes down what is said into the draft, unsent, and speaks the answer", { s
 			b.call("Input.dispatchMouseEvent", { type, ...at, button: "left", buttons: 1, clickCount: 1 });
 		await mouse("mousePressed");
 		await b.wait("document.querySelector('[data-talk]').dataset.talk === 'recording'");
-		await b.wait("/0:03/.test(document.querySelector('[role=timer]')?.textContent)");
+		// From the third second on: a busy page can skip one.
+		await b.wait("Number(/0:(\\d\\d)/.exec(document.querySelector('[role=timer]')?.textContent)?.[1]) >= 3");
 		await b.screenshot(join(SHOTS, "voice-recording.png"));
 		await mouse("mouseReleased");
 		await b.wait(`${draft} !== ""`);

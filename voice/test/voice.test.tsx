@@ -25,7 +25,7 @@ import type { ComposerButtonProps } from "@earendil-works/pi-roam/v1/web/transcr
 import { waitFor } from "@testing-library/dom";
 import { Picked } from "../../door/contract.ts";
 import { ComposerVoice } from "../../side/side.tsx";
-import { newCoordinator, newSession, setSettings } from "../../test/world.node.ts";
+import { newCoordinator, newSession, setHex, setSettings } from "../../test/world.node.ts";
 import { Voice, type VoiceState } from "../contract.ts";
 import { HearingRow } from "../hearing.tsx";
 import { messages } from "../messages.ts";
@@ -280,6 +280,19 @@ it("says that Hex hears, and when macOS had to do it instead", async () => {
 	assert.equal(instead(), null, "the next recording is not that one");
 	await on.draw({ hex: false });
 	assert.equal(on.screen.queryByText(/Hex/), null);
+});
+
+it("tells who hears, and whether the microphone works, once Hex is turned on or off elsewhere", async () => {
+	const on = await opened({ listen: "no-model" });
+	assert.equal(phase(), undefined);
+	now = { ...READY, hex: true };
+	await setHex(true);
+	await on.screen.findByText(/there by Hex, or by macOS if Hex can't/, {}, { timeout: 15_000 });
+	await talk(on);
+	now = { ...READY, listen: "no-model" };
+	await setHex(false);
+	await waitFor(() => assert.equal(phase(), undefined), { timeout: 15_000 });
+	assert.equal(on.screen.queryByText(/by Hex/), null);
 });
 
 it("doesn't say of a refused microphone that Hex failed before", async () => {
