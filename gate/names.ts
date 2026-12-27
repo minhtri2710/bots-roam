@@ -50,6 +50,12 @@ const LOOKS = Object.entries({
 	...{ o: "0оοσ", p: "рρ", s: "ѕ", t: "тτ", u: "υս", v: "ѵν", w: "ԝω", x: "хχ", y: "уү", j: "ј" },
 }).flatMap(([latin, others]) => [...others].map((other) => [other, latin] as const));
 const LATIN: ReadonlyMap<string, string> = new Map(LOOKS);
+/** Greek capitals look like other letters than their small ones do. */
+const GREEK: ReadonlyMap<string, string> = new Map(
+	[..."ΑΒΕΖΗΙΚΜΝΟΡΤΥΧ"].map((sign, i) => [sign, "ABEZHIKMNOPTYX"[i]!]),
+);
+const asCapitals = (name: string) =>
+	name.normalize("NFKD").replace(/\p{Script=Greek}/gu, (sign) => GREEK.get(sign) ?? sign);
 
 /** What is left of a name for the eye: no case, marks, spaces or signs, and each letter as the Latin one it looks like. */
 const seenAs = (name: string): string[] =>
@@ -72,6 +78,10 @@ const NEAR = 4;
 
 export function areAlike(one: string, two: string): boolean {
 	if (shownName(one) === shownName(two)) return true;
+	return isSeenAlike(one, two) || isSeenAlike(asCapitals(one), asCapitals(two));
+}
+
+function isSeenAlike(one: string, two: string): boolean {
 	const [a, b] = [seenAs(one), seenAs(two)];
 	if (a.length === 0 || b.length === 0) return false;
 	return a.join("") === b.join("") || (Math.min(a.length, b.length) >= NEAR && isNear(a, b));

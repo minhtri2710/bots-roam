@@ -102,8 +102,9 @@ and allows that one call or declines it. For the calls a coordinator makes most,
 Vietnamese what the call will do and to what: a message to a session or stopping its work; making a session or a project;
 renaming, moving, archiving, restoring or deleting a place or a thing; a session's settings; taking a project out of Pi;
 turning plugins on or off. Pi looks the names up from the ids as the card is shown, and shows only what that person may see:
-an id it can't name is said to be so. When something else of the same kind has a similar name, both are shown with their
-place, their last change and their id. A name the call will give stands on lines of its own, with every sign that doesn't
+an id it can't name is said to be so. When it finds something else of the same kind with a similar name, both are shown with
+their place, their last change and their id. It catches only common lookalikes, so no warning doesn't mean there is none: the
+place and the id on the card tell which one it is. A name the call will give stands on lines of its own, with every sign that doesn't
 plainly show written out by its number. Who can see a session or a project after the call is said where the call sets it; a
 model, a folder, a machine, a thinking level or a view is only named, and its value is in the full call below. Of any other
 call the card says nothing more, nor of settings that a subagent or a branch of the conversation changes, because those may
