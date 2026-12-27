@@ -313,8 +313,7 @@ it("neither repeats nor loses one that a server stopped in the middle of", async
 it("cuts a title after 120 characters, never inside one", async () => {
 	const boss = await newBoss(true);
 	const shop = await asServer((ctx) => projectIn(boss.place, "Shop", ctx));
-	const fits = "a".repeat(120);
-	const titles = [fits, `${fits}b`, "😀".repeat(121)];
+	const titles = ["a", "😀"].flatMap((one) => [61, 120, 121].map((length) => one.repeat(length)));
 	await saw(
 		boss,
 		shop,
@@ -324,7 +323,7 @@ it("cuts a title after 120 characters, never inside one", async () => {
 	await give(FIRST);
 	assert.deepEqual(
 		(await briefs(boss.session))[0]!.held.map(({ title }) => title).sort(),
-		[fits, `${fits}…`, `${"😀".repeat(120)}…`].sort(),
+		titles.map((title) => ([...title].length > 120 ? `${[...title].slice(0, 120).join("")}…` : title)).sort(),
 	);
 });
 

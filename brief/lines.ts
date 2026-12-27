@@ -14,7 +14,7 @@ const REFS_NAMED = 3;
 /** Somebody else's words on one line, short, and unable to end the quotes they are shown in. */
 export function shown(text: string): string {
 	const all = titled(unquoted(text)).replace(/["\u201c\u201d]/g, "'");
-	return all.length > TITLE_MAX ? `${[...all].slice(0, TITLE_MAX).join("")}…` : all;
+	return [...all].length > TITLE_MAX ? `${[...all].slice(0, TITLE_MAX).join("")}…` : all;
 }
 
 const NONE = { number: 0, title: "", about: "", url: "", more: 0 };
