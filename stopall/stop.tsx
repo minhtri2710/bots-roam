@@ -12,6 +12,7 @@ import {
 	useMessages,
 	useSheet,
 } from "@earendil-works/pi-roam/v1/web";
+import type { ReactNode } from "react";
 import door from "../door/door.module.css";
 import { Few } from "../door/fold.tsx";
 import view from "../view/view.module.css";
@@ -35,19 +36,25 @@ export function StopPart() {
 			className={now === null ? door.block : `${door.block} ${door.stopped}`}
 			data-stop-all=""
 		>
-			{now === null ? null : <Stopped now={now} />}
-			<div className={view.jobActs}>
-				{now === null || now.lifted ? (
+			{now === null ? null : (
+				<Stopped now={now}>
+					{now.lifted ? null : (
+						<div className={view.jobActs}>
+							<Button disabled={action.pending} onClick={() => void action.run((ctx) => held.plain.goOn(ctx))}>
+								{t("goOn")}
+							</Button>
+						</div>
+					)}
+					{action.error === undefined ? null : <ErrorLine text={action.error} />}
+				</Stopped>
+			)}
+			{now === null || now.lifted ? (
+				<div className={view.jobActs}>
 					<Button hierarchy="secondary" onClick={() => sheet.open("stop")}>
 						{t("stopAll")}
 					</Button>
-				) : (
-					<Button disabled={action.pending} onClick={() => void action.run((ctx) => held.plain.goOn(ctx))}>
-						{t("goOn")}
-					</Button>
-				)}
-			</div>
-			{action.error === undefined ? null : <ErrorLine text={action.error} />}
+				</div>
+			) : null}
 			{sheet.isOpen("stop") ? (
 				<ConfirmSheet
 					act={t("stopAll")}
@@ -61,12 +68,14 @@ export function StopPart() {
 	);
 }
 
-function Stopped({ now }: { readonly now: StopShown }) {
+/** `children`, Go on, come before the lists: below them a phone would cut it off. */
+function Stopped({ now, children }: { readonly now: StopShown; readonly children: ReactNode }) {
 	const { t } = useMessages(messages);
 	const { ending, others, atWork, terminals } = now;
 	return (
 		<>
 			<h3 className={view.sideTitle}>{t("stopped", now.at)}</h3>
+			{children}
 			<p className={view.quiet}>{now.lifted ? t("lifted") : t("paused", now.paused)}</p>
 			{now.ended ? <p>{t("ended")}</p> : null}
 			{!now.ended && ending.length + now.uses.length === 0 ? <p>{t("looking")}</p> : null}
