@@ -14,7 +14,7 @@ import { BriefEntry } from "./brief/contract.ts";
 import { BriefEntryView } from "./brief/view.tsx";
 import { BotKind, BotsApp, CoordinatorKind, JobRequest, messages, ProfileRequest, SettingsKind } from "./contract.ts";
 import { Door, OpenDoor } from "./door/door.tsx";
-import { messages as doorMessages } from "./door/messages.ts";
+import { messages as doorMessages, vietnamese as doorVietnamese } from "./door/messages.ts";
 import { CallRequest } from "./gate/contract.ts";
 import { messages as gateMessages } from "./gate/messages.ts";
 import { AskDescription, AskForm } from "./looks/ask.tsx";
@@ -51,7 +51,7 @@ export default defineFacet((_host, self) => {
 		...[messages, viewMessages, doorMessages, looksMessages, voiceMessages, sideMessages, railMessages],
 		...[noticesMessages, stopMessages, gateMessages],
 	];
-	self.contribute(Translations, [...parts.flatMap(({ translations }) => translations), vietnamese]);
+	self.contribute(Translations, [...parts.flatMap(({ translations }) => translations), vietnamese, doorVietnamese]);
 	appView(self, {
 		id: BotsApp,
 		title: viewMessages.message("bots"),

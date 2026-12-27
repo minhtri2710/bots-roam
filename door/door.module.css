@@ -113,6 +113,11 @@
 	text-align: center;
 }
 
+/* The "?" takes the padding's room: the button stays as wide. */
+.badge[data-unread] {
+	padding-inline: 0;
+}
+
 /* From here the sheet is a modal, below it fills a phone's screen. */
 @media (width >= 48rem) {
 	.now {

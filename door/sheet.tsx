@@ -1,5 +1,6 @@
 // What the door's sheet holds.
 import { type Context, PI_WORKSPACE, type SessionId } from "@earendil-works/pi-roam/v1";
+import { MyPreferences } from "@earendil-works/pi-roam/v1/preferences";
 import { AgentConversation } from "@earendil-works/pi-roam/v1/sessions";
 import {
 	ErrorLine,
@@ -21,7 +22,7 @@ import {
 	TranscriptDock,
 	useMarkRead,
 } from "@earendil-works/pi-roam/v1/web/transcript";
-import { type ReactNode, useLayoutEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { AboutPart } from "../about/about.tsx";
 import { BotsApp, type CoordinatorId, type Job } from "../contract.ts";
 import { StopPart } from "../stopall/stop.tsx";
@@ -31,7 +32,7 @@ import { NeedsList, useNeeds } from "../view/needs.tsx";
 import { type Unready, Waiting } from "../view/parts.tsx";
 import view from "../view/view.module.css";
 import { VoicePart } from "../voice/voice.tsx";
-import { type Talk, Talks, Today, talkKey } from "./contract.ts";
+import { Picked, type Talk, Talks, Today, talkKey } from "./contract.ts";
 import { useDoneToday } from "./done.ts";
 import styles from "./door.module.css";
 import { Few, Fold } from "./fold.tsx";
@@ -40,11 +41,13 @@ import { messages } from "./messages.ts";
 import { DoorShown } from "./shown.ts";
 
 const TALKS = ["talks"] as const;
+const PICK = ["current"] as const;
 const TODAY = ["running", "done"] as const;
 const TO_BOTS = { kind: "app", app: BotsApp } as const;
 const INFO = ["info"] as const;
 const NO_READ = [] as const;
 const NO_JOBS: readonly Job[] = [];
+const SLOW_MS = 10_000;
 
 export function DoorSheet({
 	picked,
@@ -55,16 +58,20 @@ export function DoorSheet({
 }) {
 	const { t } = useMessages(messages);
 	const told = useHeld(Talks, {}, TALKS);
+	const mine = useHeld(MyPreferences, { key: Picked.name }, PICK);
+	/** What the sheet showed last, and for which pick: it goes to another coordinator only when the person says so. */
+	const last = useRef<{ readonly picked: string; readonly talk: Talk }>(undefined);
+	const had = last.current?.picked === picked ? last.current.talk : undefined;
+	/** Nobody is shown before the pick is read: the words could go to another one. Who is shown stays when it can't be read. */
+	const isPickRead = picked !== "" || mine.kind === "ready" || had !== undefined;
 	const [, setShown] = usePageSlot(DoorShown);
 	useLayoutEffect(() => {
 		setShown(true);
 		return () => setShown(false);
 	}, [setShown]);
 	const action = useAction();
-	const talks = told.kind === "ready" ? told.held.data.talks : [];
-	/** What the sheet showed last, and for which pick: it goes to another coordinator only when the person says so. */
-	const last = useRef<{ readonly picked: string; readonly talk: Talk }>(undefined);
-	const had = last.current?.picked === picked ? last.current.talk : undefined;
+	const isLoading = told.kind === "loading" || (told.kind === "ready" && !isPickRead && mine.kind === "loading");
+	const talks = told.kind === "ready" && isPickRead ? told.held.data.talks : [];
 	const talk = talkFor(talks, picked, had);
 	useLayoutEffect(() => {
 		if (talk !== undefined) last.current = { picked, talk };
@@ -101,8 +108,12 @@ export function DoorSheet({
 					aria-label={talk === undefined ? t("conversation") : t("conversationWith", talk.name)}
 					className={styles.talk}
 				>
-					{told.kind !== "ready" ? (
+					{isLoading ? (
+						<Loading />
+					) : told.kind !== "ready" ? (
 						<Waiting hold={told} />
+					) : !isPickRead ? (
+						<ErrorLine text={t("pickUnread")} />
 					) : talk === undefined ? (
 						talks.length === 0 ? (
 							<None />
@@ -120,16 +131,28 @@ export function DoorSheet({
 	);
 }
 
+function Loading() {
+	const { t } = useMessages(messages);
+	const [isSlow, setSlow] = useState(false);
+	useEffect(() => {
+		const timer = setTimeout(() => setSlow(true), SLOW_MS);
+		return () => clearTimeout(timer);
+	}, []);
+	return (
+		<>
+			<Waiting hold={{ kind: "loading" }} />
+			{isSlow ? <p className={view.quiet}>{t("slow")}</p> : null}
+		</>
+	);
+}
+
 /** The picked one, else the one shown for that pick, also by its coordinator alone: its sessions come and go. */
 function talkFor(talks: readonly Talk[], picked: string, had: Talk | undefined): Talk | undefined {
 	const found =
 		talks.find((one) => talkKey(one) === picked) ??
 		talks.find((one) => had !== undefined && talkKey(one) === talkKey(had)) ??
 		talks.find(({ coordinator }) => coordinator === picked || coordinator === had?.coordinator);
-	if (found !== undefined) return found;
-	if (had !== undefined) return undefined;
-	const isOnly = talks.every(({ coordinator }) => coordinator === talks[0]!.coordinator);
-	return isOnly || picked === "" ? talks[0] : undefined;
+	return found ?? (had === undefined && picked === "" ? talks[0] : undefined);
 }
 
 /** What needs the reader, what runs and what was done today; the last two of `coordinator` alone where one is given. */

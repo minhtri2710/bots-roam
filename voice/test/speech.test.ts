@@ -90,7 +90,12 @@ it("transcribes a recording in the setting's language, from a file only this use
 	assert.equal(await mac.transcribe("en", SOUND), "Xin chào Goat.");
 	const said = ran.filter(({ args }) => args[0] === "transcribe").map(({ args }) => args[1]);
 	assert.deepEqual(said, ["vi-VN", "en-US"]);
-	assert.equal(ran.filter(({ file }) => file === "/usr/bin/xcrun").length, 1, "compiled once");
+	const compilers = ran.filter(({ file }) => file === "/usr/bin/xcrun");
+	assert.deepEqual(
+		compilers.map(({ options }) => options.family),
+		[true],
+		"compiled once, by a program that ends with those it starts",
+	);
 	assert.equal(await speech().transcribe("vi", SOUND), "Xin chào Goat.");
 	assert.equal(ran.filter(({ file }) => file === "/usr/bin/xcrun").length, 1, "and kept for the next server");
 });
@@ -451,6 +456,42 @@ it(
 		await assert.rejects(stopped.say("en", text, stop.signal), quiet);
 	},
 );
+
+it("ends what a program started when it is stopped or takes too long", async () => {
+	for (const how of ["stopped", "too long"]) {
+		const stop = new AbortController();
+		const began = Date.now();
+		const file = join(dirname(folder), "child");
+		// With job control the child gets a process group of its own, as the Swift compiler's do.
+		const args = ["-c", 'set -m; sleep 60 & echo $! > "$0"; wait', file];
+		const running = runHere("/bin/bash", args, {
+			timeoutMs: how === "stopped" ? 60_000 : 1_500,
+			signal: stop.signal,
+			family: true,
+		});
+		const ended = assert.rejects(running);
+		let child = 0;
+		while (child === 0) {
+			assert.ok(Date.now() - began < 20_000);
+			await sleep(20);
+			child = existsSync(file) ? Number(await readFile(file, "utf8")) : 0;
+		}
+		if (how === "stopped") stop.abort();
+		await ended;
+		const lives = () => {
+			try {
+				return process.kill(child, 0);
+			} catch {
+				return false;
+			}
+		};
+		for (let tries = 0; lives() && tries < 50; tries++) await sleep(20);
+		const left = lives();
+		if (left) process.kill(child, "SIGKILL");
+		assert.equal(left, false, how);
+		await rm(file);
+	}
+});
 
 it("takes time in step with an answer's length, whatever the answer repeats", () => {
 	// Patterns that look ahead from every mark took a minute for one of these.

@@ -13,11 +13,17 @@ import {
 	Workspace,
 	type WorkspaceId,
 } from "@earendil-works/pi-roam/v1";
+import { MyPreferences } from "@earendil-works/pi-roam/v1/preferences";
 import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
-import { type ComponentPage, componentPage } from "@earendil-works/pi-roam/v1/testing/component";
+import {
+	type ComponentPage,
+	type ComponentPageOptions,
+	componentPage,
+} from "@earendil-works/pi-roam/v1/testing/component";
 import { SessionFrame } from "@earendil-works/pi-roam/v1/web/coding";
 import type { ComposerButtonProps } from "@earendil-works/pi-roam/v1/web/transcript";
 import { waitFor } from "@testing-library/dom";
+import { Picked } from "../../door/contract.ts";
 import { ComposerVoice } from "../../side/side.tsx";
 import { newCoordinator, newSession, setSettings } from "../../test/world.node.ts";
 import { Voice, type VoiceState } from "../contract.ts";
@@ -457,6 +463,26 @@ it("turns off a microphone that is allowed after its press was cancelled, and st
 	await allOff(2);
 });
 
+it("goes on recording when the one discarded before tells late that it has stopped", async () => {
+	const on = await opened({});
+	const late = Promise.withResolvers<void>();
+	const { addEventListener } = MediaRecorder.prototype;
+	put(MediaRecorder.prototype, "addEventListener", function (this: MediaRecorder, type: string, heard: () => void) {
+		const isFirst = type === "stop" && given.length === 1;
+		addEventListener.call(this, type, isFirst ? () => void late.promise.then(heard) : heard);
+	});
+	await tap(on);
+	await recorded(on);
+	await on.user.click(await on.screen.findByRole("button", { name: "Discard" }));
+	await inPhase("idle");
+	await tap(on);
+	await recorded(on);
+	late.resolve();
+	await sleep(500);
+	assert.equal(phase(), "recording");
+	assert.deepEqual(made("transcribe"), []);
+});
+
 it("turns off a microphone that is allowed after its press was cancelled, with no other press", async () => {
 	const on = await opened({});
 	asks = [];
@@ -649,13 +675,19 @@ it("offers to play an answer the browser wouldn't play by itself", async () => {
 });
 
 /** The coding app's own view of a session, whose composer has the voice where a coordinator has the session. */
-async function composer(state: Partial<VoiceState>, taken: boolean) {
+async function composer(
+	state: Partial<VoiceState>,
+	taken: boolean,
+	prepare: (page: ComponentPage, session: SessionId) => unknown = () => {},
+	options: ComponentPageOptions = {},
+) {
 	[texts, played, tracks, calls] = [[], [], { stopped: 0, opened: 0 }, []];
 	[transcript, sound, allowed, now] = ["Chào Goat", ANSWER, true, { ...READY, ...state }];
-	const page = await componentPage();
+	const page = await componentPage(options);
 	const session = await newSession(page.team, "Goat");
 	await newCoordinator(page.team, "Goat", taken ? [session] : []);
 	answered(page);
+	await prepare(page, session);
 	browser({ playable: true });
 	page.render(<SessionFrame session={session} />);
 	await waitFor(() => assert.ok(document.querySelector("[data-composer-field] [contenteditable=true]") !== null));
@@ -778,4 +810,123 @@ it("records and reads aloud in one place while the door's sheet is open too", as
 	await talk(on);
 	assert.equal(voices(), 1, "the composer's again");
 	assert.deepEqual(made("transcribe"), []);
+});
+
+/** Lets a case say that what the page holds of the reader's preferences has failed by `cause`, and that it is back. */
+function awayPreferences({ host }: ComponentPage, cause: "transient" | "broken"): (away: boolean) => void {
+	type Tell = (call: unknown, ctx: unknown) => Promise<void>;
+	type State = { value: unknown; watch(ctx: unknown): Promise<{ value: unknown; start(tell: Tell): void }> };
+	const failed = { kind: "failed", cause: { kind: cause, error: new Error("away") } };
+	let isAway = false;
+	const rings = new Set<() => void>();
+	const hold = host.hold.bind(host) as (...args: unknown[]) => { state: State };
+	const stateOf = (real: State) => ({
+		get value() {
+			return isAway ? failed : real.value;
+		},
+		watch: async (ctx: unknown) => {
+			const inner = await real.watch(ctx);
+			const start = (tell: Tell) => {
+				rings.add(() => void tell({ kind: "value", value: isAway ? failed : real.value }, ctx));
+				inner.start(tell);
+			};
+			return new Proxy(inner, {
+				get: (target, name) => {
+					if (name === "start") return start;
+					if (name === "value") return isAway ? failed : target.value;
+					const own: unknown = Reflect.get(target, name, target);
+					return typeof own === "function" ? own.bind(target) : own;
+				},
+			});
+		},
+	});
+	Object.assign(host, {
+		hold: (Type: { name: string }, ...more: unknown[]) => {
+			const reference = hold(Type, ...more);
+			if (Type.name !== MyPreferences.name) return reference;
+			const state = stateOf(reference.state);
+			return new Proxy(reference, {
+				get: (target, name) => (name === "state" ? state : Reflect.get(target, name, target)),
+			});
+		},
+	});
+	return (away) => {
+		isAway = away;
+		for (const ring of rings) ring();
+	};
+}
+
+for (const cause of ["transient", "broken"] as const)
+	for (const isPicked of [false, true])
+		it(`keeps a recording and a draft in the sheet while the pick is away: ${cause}, ${isPicked ? "" : "never "}picked`, async () => {
+			let away!: (away: boolean) => void;
+			const prepare = async (page: ComponentPage, session: SessionId) => {
+				await newCoordinator(page.team, "Ann", isPicked ? [await newSession(page.team, "Ann's")] : []);
+				if (isPicked) {
+					const mine = await page.host.get(MyPreferences, { key: Picked.name }, context);
+					await mine.set({ version: Picked.version, value: session }, context);
+				} else {
+					await newCoordinator(page.team, "Aaron", [session]);
+				}
+				away = awayPreferences(page, cause);
+			};
+			const on = await composer({}, true, prepare, { expectErrors: "the preferences are broken on purpose" });
+			await on.user.keyboard(DOOR);
+			const sheet = await on.screen.findByRole("dialog", { name: "Coordinator" });
+			await waitFor(() => assert.ok(sheet.querySelector("[data-talk]") !== null));
+			await on.loaded();
+			const shown = () => sheet.querySelector('[aria-label^="Conversation with"]')?.getAttribute("aria-label");
+			const field = () => sheet.querySelector("[data-composer-field] [contenteditable=true]")?.textContent ?? "";
+			const before = shown();
+			await on.user.click(sheet.querySelector("[data-composer-field] [contenteditable=true]")!);
+			await on.user.keyboard("Is it right?");
+			await tap(on);
+			await recorded(on);
+			for (const now of [true, false]) {
+				away(now);
+				await sleep(500);
+				assert.deepEqual([shown(), phase(), live()], [before, "recording", 1]);
+				assert.match(field(), /Is it right/);
+			}
+			await on.user.click(await on.screen.findByRole("button", { name: "Stop and write it down" }));
+			await waitFor(() => assert.match(field(), /Is it right.*Chào Goat/s));
+			assert.deepEqual(
+				made("transcribe").map(({ args }) => args.session),
+				[on.session],
+			);
+		});
+
+it("stops the answer it reads when speaking is turned off, and doesn't begin it again", async () => {
+	const on = await opened({ speak: "ready" });
+	await setSettings({ voice: { listen: true, speak: true } });
+	await on.loaded();
+	await on.user.click(document.body);
+	await answers(on, 200);
+	await on.screen.findByText("Speaking the answer");
+	now = { ...now, speak: "off" };
+	await setSettings({ voice: { speak: false } });
+	await waitFor(() => assert.deepEqual(played, ["play", "pause", "released"]), { timeout: 10_000 });
+	now = { ...now, speak: "ready" };
+	await setSettings({ voice: { speak: true } });
+	await sleep(1_500);
+	assert.equal(made("speak").length, 1);
+});
+
+it("plays no sound that comes after speaking was turned off", async () => {
+	const on = await opened({ speak: "ready" });
+	await setSettings({ voice: { listen: true, speak: true } });
+	await on.loaded();
+	await on.user.click(document.body);
+	const late = Promise.withResolvers<Uint8Array>();
+	sound = late.promise;
+	await answers(on, 200);
+	await waitFor(() => assert.equal(made("speak").length, 1));
+	const had = made("check").length;
+	now = { ...now, speak: "off" };
+	await setSettings({ voice: { speak: false } });
+	await waitFor(() => assert.ok(made("check").length > had));
+	await sleep(500);
+	late.resolve(ANSWER);
+	await sleep(1_000);
+	assert.deepEqual(played, []);
 });
