@@ -319,6 +319,8 @@ sentence while it is still being written. Press the button again to end.
 - It listens while it reads only after a whole answer was read without the microphone hearing it. Until then, and where it hears
   itself, it doesn't listen while it reads, and "Stop reading" lets you speak. The page says which of the two holds.
 - Words that may be its own voice are never sent. What is in doubt goes into the message box.
+- The first start takes some seconds longer, as a small program is compiled then. Until the page says "Microphone on", it
+  doesn't hear you and says so.
 - The microphone is on only while the page says "Microphone on". It also ends when the page is hidden, the session changes, the
   connection is lost, after two minutes of silence, or when you start it on another page: one at a time for each person.
 - With Hex chosen, macOS writes the words while you speak, and Hex's text is sent if it comes within that second.

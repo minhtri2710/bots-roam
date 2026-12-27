@@ -37,7 +37,8 @@ export function piecesOf(rate: number, onPiece: (sound: Float32Array) => void): 
 /** To be called in a press: browsers let a page sound only from there. */
 export function liveSound(): LiveSound {
 	const context = new AudioContext();
-	void context.resume();
+	// Closed before the browser let it sound, it refuses.
+	context.resume().catch(() => {});
 	const meter = context.createAnalyser();
 	meter.fftSize = 2_048;
 	meter.connect(context.destination);

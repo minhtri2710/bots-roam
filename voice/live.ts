@@ -155,6 +155,8 @@ export function useLive({ session, language, speaks, hex, onText, onLive }: Live
 		if (isOver()) return;
 		if (begun.kind === "failed") return end("failed");
 		let underWay = 0;
+		/** Nothing says that the microphone is on before it is. */
+		let isOpen = false;
 		const mode = new LiveMode(
 			{
 				hear: (piece) => {
@@ -181,7 +183,7 @@ export function useLive({ session, language, speaks, hex, onText, onLive }: Live
 				},
 				box: (text) => onText(text),
 				changed: () => {
-					if (!isOver()) setShown((had) => (same(had, mode.shown) ? had : mode.shown));
+					if (isOpen && !isOver()) setShown((had) => (same(had, mode.shown) ? had : mode.shown));
 				},
 				ended: (why) => end(why),
 			},
@@ -198,6 +200,7 @@ export function useLive({ session, language, speaks, hex, onText, onLive }: Live
 			if (!isOver()) end((error as Error).name === "NotAllowedError" ? "noMicrophone" : "failed");
 			return;
 		}
+		isOpen = true;
 		if (!isOver()) setShown(mode.shown);
 	};
 

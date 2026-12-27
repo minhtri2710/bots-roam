@@ -68,6 +68,10 @@ let words: ReturnType<typeof cell<{ turn: number; text: string }>>;
 let ended: ReturnType<typeof cell<string | null>>;
 let view: ReturnType<typeof cell<unknown>>;
 let refuses: string | undefined;
+/** While set, the helper isn't ready. */
+let readying: Promise<null> | undefined;
+/** While set, the browser asks whether the page may listen. */
+let asking: Promise<void> | undefined;
 
 const made = (method: string) => calls.filter((call) => call.method === method).map(({ args }) => args);
 
@@ -90,7 +94,7 @@ function answered({ host }: ComponentPage) {
 				return ended;
 			},
 			can: async () => true,
-			begin: nothing("begin"),
+			begin: logged("begin", () => readying ?? null),
 			hear: nothing("hear"),
 			close: logged("close", () => {
 				const closed = words.value;
@@ -129,6 +133,7 @@ function microphone(allowed: boolean) {
 	Object.defineProperty(navigator.mediaDevices, "getUserMedia", {
 		configurable: true,
 		value: async () => {
+			await asking;
 			if (!allowed) throw new DOMException("Permission denied", "NotAllowedError");
 			const sound = new AudioContext();
 			const heard = sound.createMediaStreamDestination();
@@ -170,7 +175,7 @@ async function opened({
 	allowed = true,
 	options = {} as ComponentPageOptions,
 } = {}): Promise<Opened> {
-	[calls, texts, refuses] = [[], [], undefined];
+	[calls, texts, refuses, readying, asking] = [[], [], undefined, undefined, undefined];
 	[words, ended, view] = [cell({ turn: 0, text: "" }), cell<string | null>(null), cell<unknown>(conversation())];
 	const page = await componentPage(options);
 	const on = { ...page, session: await newSession(page.team, "Goat") };
@@ -236,6 +241,48 @@ it("says first that a pause sends, and opens the microphone only after Start tal
 	await inState(undefined);
 	assert.deepEqual([open(), made("begin").length, made("end").length], [0, 1, 1]);
 	await start(on);
+});
+
+it("says that the microphone is still off until the helper is ready, and can be ended meanwhile", async () => {
+	const on = await opened();
+	const { promise, resolve } = Promise.withResolvers<null>();
+	readying = promise;
+	await press(on, "Talk live");
+	await inState("starting");
+	assert.match(panel(), /Getting ready.*The microphone is still off/);
+	assert.doesNotMatch(panel(), /^Microphone on/);
+	assert.equal(given.length, 0);
+	resolve(null);
+	await inState("listening");
+	assert.match(panel(), /^Microphone on/);
+	assert.doesNotMatch(panel(), /still off/);
+	await press(on, "End talking");
+	await inState(undefined);
+	const late = Promise.withResolvers<null>();
+	readying = late.promise;
+	await press(on, "Talk live");
+	await inState("starting");
+	await press(on, "End talking");
+	await inState(undefined);
+	late.resolve(null);
+	await on.loaded();
+	assert.deepEqual([state(), open(), given.length], [undefined, 0, 1]);
+});
+
+it("doesn't say that the microphone is on while the browser still asks", async () => {
+	const on = await opened();
+	const { promise, resolve } = Promise.withResolvers<void>();
+	asking = promise;
+	await press(on, "Talk live");
+	await waitFor(() => assert.equal(made("begin").length, 1));
+	await on.loaded();
+	view.set(conversation([], "The build"));
+	await on.loaded();
+	assert.equal(state(), "starting");
+	assert.match(panel(), /The microphone is still off/);
+	resolve();
+	await waitFor(() => assert.match(panel(), /^Microphone on/));
+	assert.equal(open(), 1);
 });
 
 it("shows the words, sends them after a pause, and Cancel puts them into the message box", async () => {

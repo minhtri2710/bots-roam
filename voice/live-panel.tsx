@@ -40,7 +40,11 @@ export function LivePanel({ shown: { live, words, over, note }, speaks, onCancel
 				</p>
 			)}
 			{note === undefined ? null : <output>{t(note)}</output>}
-			{speaks && live !== "starting" ? <p className={styles.quiet}>{t(over ? "over" : "notOver")}</p> : null}
+			{live === "starting" ? (
+				<p className={styles.quiet}>{t("notYet")}</p>
+			) : speaks ? (
+				<p className={styles.quiet}>{t(over ? "over" : "notOver")}</p>
+			) : null}
 		</div>
 	);
 }
