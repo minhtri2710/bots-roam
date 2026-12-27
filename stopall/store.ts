@@ -33,8 +33,6 @@ const JOBS = {
 	left: arr(obj({ job: JobId, left: str() })),
 	/** What else still runs, by name (`endUses`); null: not looked up yet. */
 	uses: union([arr(str()), nul()]),
-	/** Jobs its person may not stop. */
-	others: arr(JobId),
 	/** Whose terminals and agents are looked at: those of its jobs, of the coordinators, and of closed jobs. */
 	sessions: arr(SessionId),
 	/** Those of `sessions` with a program in a terminal; null: a machine can't tell. */
@@ -60,23 +58,23 @@ export const StopStore = botsPlugin.local("stop-store", {
 		stops: queries(Stop, { now: obj({}) }),
 		/** Pressed again, it holds what it held and stops anew. */
 		begin: method(obj({ by: PersonId, held: arr(ThingId) })),
-		/** Changes the one of `at`; gone or pressed anew, nothing. */
+		/** What the one of `at` is about, looked up while it holds. Said once: later looks change nothing. */
+		found: method(obj({ at: EpochMs, jobs: arr(JobId), sessions: JOBS.sessions })),
+		/** Changes the one of `at`; gone or pressed anew, nothing. `ended`: those of its jobs that have. */
 		look: method(
 			obj({
 				at: EpochMs,
+				ended: opt(arr(JobId)),
 				to: obj({
-					jobs: opt(JOBS.jobs),
 					left: opt(JOBS.left),
 					uses: opt(JOBS.uses),
-					others: opt(JOBS.others),
-					sessions: opt(JOBS.sessions),
 					programs: opt(JOBS.programs),
 					programsAt: opt(JOBS.programsAt),
 				}),
 			}),
 		),
-		/** Its pauses go; what it stopped is still ended. */
-		lift: method(obj({})),
+		/** Its pauses go; what it stopped is still ended, and so are the jobs `opened` while it held. */
+		lift: method(obj({ opened: arr(JobId) })),
 	},
 });
 
@@ -118,7 +116,6 @@ export function serveStopStore(host: FacetHost<PiRoamPrincipal>): void {
 							jobs: null,
 							left: [],
 							uses: null,
-							others: [],
 							sessions: [],
 							programs: [],
 							programsAt: 0 as EpochMs,
@@ -127,8 +124,22 @@ export function serveStopStore(host: FacetHost<PiRoamPrincipal>): void {
 					tx.put(stops, { ...ONE, row });
 					return null;
 				}, ctx),
-			look: ({ at, to }, ctx) => change((now) => (now.at === at ? { ...now, ...to } : now), ctx),
-			lift: (_args, ctx) => change((now) => ({ ...now, held: [], lifted: true }), ctx),
+			found: ({ at, ...found }, ctx) =>
+				change((now) => (now.at === at && now.jobs === null ? { ...now, ...found } : now), ctx),
+			look: ({ at, ended = [], to }, ctx) =>
+				change((now) => {
+					if (now.at !== at) return now;
+					return {
+						...now,
+						...to,
+						jobs: now.jobs === null ? null : now.jobs.filter((job) => !ended.includes(job)),
+					};
+				}, ctx),
+			lift: ({ opened }, ctx) =>
+				change(
+					(now) => ({ ...now, held: [], lifted: true, jobs: [...new Set([...(now.jobs ?? []), ...opened])] }),
+					ctx,
+				),
 		};
 	});
 }

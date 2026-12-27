@@ -53,7 +53,7 @@ export function StopPart() {
 					act={t("stopAll")}
 					onClose={sheet.close}
 					onConfirm={(ctx) => held.plain.stop(ctx)}
-					text={t("text")}
+					text={`${t("text")} ${t("apart")}`}
 					title={t("title")}
 				/>
 			) : null}
@@ -81,6 +81,7 @@ function Stopped({ now }: { readonly now: StopShown }) {
 					<Sessions sessions={atWork} title={t("atWork")} />
 					<Sessions sessions={terminals} title={t("terminals")} />
 					{now.terminalsAre === "unknown" ? <p>{t("unknownTerminals")}</p> : null}
+					<p className={view.quiet}>{t("apart")}</p>
 					<p className={view.quiet}>{t("background")}</p>
 				</>
 			)}
