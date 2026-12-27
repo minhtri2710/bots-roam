@@ -146,13 +146,17 @@ CI run has finished, or a job of its own is closed. It gives a number or a job, 
 write a condition or a script. The server checks every 5 minutes with fixed commands that only read, without a model, whether
 looks are on or not. When it happens, or the deadline passes, the coordinator is woken once and told which.
 
+It can take longer when GitHub doesn't answer: each such check gives up after 20 seconds and can hold up the other waits, also
+those of other coordinators, and so can looks that take long. A wait whose check failed is tried again after 10 minutes, then
+less and less often, at least about once an hour.
+
 - **You see them** on the coordinator's page, under "Waits for", and can cancel each. A cancelled one wakes nobody.
 - **At most** 10 are open for a coordinator, and it makes at most 30 in 24 hours.
 - **Not your word**: a job it opens after such a wake waits for your yes, also where jobs may start by themselves. Titles
   from GitHub reach it in quotes.
 - **Held back** in the quiet hours and above the wakes a day, which waits and looks share. While the coordinator or the
   project's bot is paused, or all work is stopped, nothing is checked or told. After Resume or **Go on** each wait that is due
-  is checked within half a minute: what happened meanwhile is told, else a deadline that passed meanwhile. A deadline isn't moved.
+  is checked within half a minute, or later for the reasons above: what happened meanwhile is told, else a deadline that passed meanwhile. A deadline isn't moved.
 - **Rights** are read at each check and again before it is told: of a project made Private since, the coordinator reads only
   that a wait ended.
 
