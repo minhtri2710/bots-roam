@@ -519,6 +519,79 @@ it("says the same as the page of jobs that 0.6.0 opened while Stop all work held
 	]);
 });
 
+it("names as stopped by Stop all work only what its person stopped with it, and nothing after Go on", async () => {
+	const boss = await newBoss();
+	const shop = await asServer((ctx) => projectIn(boss.place, "Shop", ctx));
+	const other = await person(t, { name: "Olga" }, context);
+	const later = (Date.now() + 5 * 60_000) as EpochMs;
+	const stopped = { state: "stopped", why: "run-stopped", stoppedBy: owner.person, stopAt: later } as const;
+	await newJob(boss, shop, "With it", stopped);
+	await newJob(boss, shop, "By another", { ...stopped, stoppedBy: other.person });
+	await newJob(boss, shop, "Before it", { ...stopped, stopAt: (Date.now() - 60_000) as EpochMs });
+	const now = () =>
+		asServer(async (ctx) => {
+			const about = { person: owner.person, zone: ZONE, language: "en", session: boss.session } as const;
+			const times = { since: Date.now() - DAY, until: Date.now() };
+			const { brief } = await briefOf(
+				(await coordinatorAt(boss.coordinator, ctx))!,
+				{ ...about, ...times },
+				t.host,
+				ctx,
+			);
+			return { brief: brief as Brief, stop: await stopNow(ctx) };
+		});
+	const titles = (rows: readonly { title: string }[] | undefined) => rows?.map(({ title }) => title).sort();
+	const ending = async (title: string, to: Step) => {
+		// Asked for before the press.
+		const { now } = Date;
+		Date.now = () => now() - 60 * 60_000;
+		try {
+			return await newJob(boss, shop, title, { ...stopped, state: "stopping", ...to });
+		} finally {
+			Date.now = now;
+		}
+	};
+	const isStopping = async (id: string) =>
+		(await asServer(async (ctx) => (await (await ctx.get(JobStore, {})).jobs.one.page({ id }, 1, ctx)).items[0]!))
+			.state === "stopping";
+	await stopAll();
+	try {
+		const { brief } = await now();
+		assert.deepEqual(titles(brief.stopped?.jobs), ["With it"]);
+		assert.deepEqual(titles(brief.needs), ["Before it", "By another"]);
+		// The server's own loop may end one at any time: then another one is made.
+		for (let tries = 0; ; tries++) {
+			assert.ok(tries < 20, "never seen while it was dropped");
+			const drop = { outcome: "dropped", by: { kind: "plugin" }, note: "" } as const;
+			const id = await ending("Dropped since", { closed: drop });
+			const { brief } = await now();
+			if (!(await isStopping(id))) continue;
+			assert.deepEqual(titles(brief.stopped?.jobs), ["With it"]);
+			assert.deepEqual(titles(brief.working), ["Dropped since"]);
+			break;
+		}
+	} finally {
+		await pressed("goOn");
+	}
+	for (let tries = 0; ; tries++) {
+		assert.ok(tries < 20, "never seen lifted while something of it still ended");
+		const ends = await ending("Still ending", {});
+		await asServer(async (ctx) => {
+			const store = await ctx.get(StopStore, {});
+			await store.begin({ by: owner.person, held: [] }, ctx);
+			const { at } = (await stopNow(ctx))!;
+			await store.found({ at, jobs: [ends], sessions: [] }, ctx);
+			await store.lift({ opened: [] }, ctx);
+		});
+		const { brief } = await now();
+		const { stop } = await now();
+		if (stop?.lifted !== true) continue;
+		assert.equal(brief.stopped, undefined);
+		assert.ok(titles(brief.needs)!.includes("With it"));
+		break;
+	}
+});
+
 it("stays silent for a pause of a person's own beside Stop all work, and after Go on", async () => {
 	const [own, all] = [await newBoss(), await newBoss()];
 	for (const boss of [own, all]) {
