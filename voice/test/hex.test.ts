@@ -73,8 +73,12 @@ before(async () => {
 		"release: release()",
 		`get release() { return existsSync(${JSON.stringify(join(folder, "old"))}) ? "24.6.0" : release(); }`,
 	);
-	const eager = (await readFile(speech, "utf8")).replace(/FOUND_KEEP_MS = [\d_]+/, "FOUND_KEEP_MS = 0");
-	assert.ok(aged.includes("get release()") && eager.includes("FOUND_KEEP_MS = 0"));
+	// It has no place for another recording while the file "full" is there.
+	const places = `AT_ONCE = { valueOf: () => (existsSync(${JSON.stringify(join(folder, "full"))}) ? 0 : 2) }`;
+	const eager = (await readFile(speech, "utf8"))
+		.replace(/FOUND_KEEP_MS = [\d_]+/, "FOUND_KEEP_MS = 0")
+		.replace(/AT_ONCE = \d+/, () => places);
+	assert.ok(aged.includes("get release()") && eager.includes("FOUND_KEEP_MS = 0") && eager.includes(places));
 	await writeFile(server, `import { existsSync } from "node:fs";\n${aged}`);
 	await writeFile(speech, eager);
 	t = await testServer({ plugins: [plugin] }, context);
@@ -189,6 +193,28 @@ it("hears by Hex alone where macOS can't, and says that neither could when Hex f
 		await rm(old, { force: true });
 	}
 });
+
+it(
+	"says that too much is transcribed, not that neither could, when macOS has no place after Hex failed",
+	MAC,
+	async () => {
+		const full = join(folder, "full");
+		await standIn(`touch '${full}'; exit 3`);
+		try {
+			await voice(async (one, ctx) => {
+				await one.setHearing({ hex: true }, ctx);
+				await assert.rejects(one.transcribe({ session, audio: SILENCE }, ctx), (error) => {
+					const { key } = (error as { details: { message: { key: string } } }).details.message;
+					assert.match(key, /busy$/);
+					return true;
+				});
+			});
+			assert.ok((await given()).at(-1)?.startsWith("transcribe "), "Hex was asked first");
+		} finally {
+			await rm(full, { force: true });
+		}
+	},
+);
 
 it("falls back to macOS and says so when Hex fails, is slow or is gone", MAC, async (test) => {
 	await standIn("exit 3");
