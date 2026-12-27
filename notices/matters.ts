@@ -40,8 +40,8 @@ type From = {
 	readonly job?: string;
 	/** What a coordinator asks about: a job's id, or anything else. */
 	readonly matter?: string;
-	/** The bot or coordinator a new text is proposed for. */
-	readonly thing?: ThingId;
+	/** The proposal a person is asked to apply, and the bot or coordinator it is for. */
+	readonly proposal?: { readonly id: string; readonly thing: ThingId };
 };
 
 export type Matter = {
@@ -136,7 +136,10 @@ function fromOf({ type, conversation, workspace, input }: RequestView): From {
 	const sessions = [workspace as unknown as SessionId, ...(conversation === undefined ? [] : [conversation.session])];
 	if (type === JobRequest.name) return { sessions, job: (input as { job: string }).job };
 	if (type === PersonRequest.name) return { sessions, matter: (input as { matter: string }).matter };
-	if (type === ProfileRequest.name) return { sessions, thing: (input as { thing: { id: ThingId } }).thing.id };
+	if (type === ProfileRequest.name) {
+		const { proposal, thing } = input as { proposal: string; thing: { id: ThingId } };
+		return { sessions, proposal: { id: proposal, thing: thing.id } };
+	}
 	return { sessions };
 }
 
@@ -240,14 +243,17 @@ export const mayTell = ({ from }: Pick<Matter, "from">, host: Server, ctx: Call)
 				host,
 				async (own) => {
 					const { jobs, proposals } = await own.get(JobStore, {});
-					const { job, matter, thing } = from;
+					const { job, matter, proposal } = from;
 					const about = job ?? matter;
 					const rows = about === undefined ? [] : (await jobs.one.page({ id: about }, 1, own)).items;
 					if (job !== undefined && rows.length === 0) return false;
 					const sessions = new Set(from.sessions);
-					if (thing !== undefined)
-						for (const { proposal } of (await proposals.of.page({ thing }, 1, own)).items)
-							sessions.add(proposal.session);
+					if (proposal !== undefined) {
+						// Only a bot's newest is kept: whose a replaced one was, nobody can tell.
+						const [kept] = (await proposals.of.page({ thing: proposal.thing }, 1, own)).items;
+						if (kept?.proposal.id !== proposal.id) return false;
+						sessions.add(kept.proposal.session);
+					}
 					for (const session of from.sessions)
 						rows.push(...(await jobs.ofSession.page({ session }, 1, own)).items);
 					for (const row of rows) for (const session of sessionsWith(row)) sessions.add(session);

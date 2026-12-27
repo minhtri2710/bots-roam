@@ -11,6 +11,7 @@ import {
 	type Ctx,
 	BACKGROUND_CONTEXT as context,
 	type EpochMs,
+	epochNow,
 	type FolderPath,
 	idOf,
 	MyMarks,
@@ -23,6 +24,7 @@ import {
 	sessionOf,
 	ThingsList,
 	until,
+	uuidv7,
 	Workspace,
 	type WorkspaceId,
 	withTicks,
@@ -60,8 +62,9 @@ import {
 	SettingsKind,
 } from "../../contract.ts";
 import { rowNow } from "../../dream/places.ts";
-import { followJob } from "../../jobs/follow.ts";
+import { followJob, followProposal } from "../../jobs/follow.ts";
 import { JobStore, type Step } from "../../jobs/store.ts";
+import { inboxOf } from "../../remind/remind.ts";
 import { StopAll } from "../../stopall/contract.ts";
 import { hasEnded, StopStore, stopNow } from "../../stopall/store.ts";
 import { answerKey, jobKey, MyNotices, OnScreen, requestKey } from "../contract.ts";
@@ -70,6 +73,7 @@ import {
 	coordinatorSessions,
 	eachApart,
 	isReadByAny,
+	mayName,
 	mayTell,
 	readUpTo,
 	type Server,
@@ -759,6 +763,54 @@ it("leaves the details out when it can't be read whether there is a mark", async
 		};
 		assert.equal(await mayTell(matter!, broken, ctx), false);
 	});
+});
+
+it("names no request to apply a text that was replaced since, whoever proposed the one in its place", async () => {
+	const { coordinator } = await newTalk();
+	const [marked, clean] = [await newSession(), await newSession()];
+	await asServer((ctx) => note(marked, "full", ctx));
+	/** Has `session` propose, and gives the request a person gets. */
+	const propose = (session: SessionId) =>
+		asServer(async (ctx) => {
+			const proposal = {
+				...{
+					id: uuidv7(),
+					session,
+					at: epochNow(),
+					why: "W.",
+					request: null,
+					state: "open" as const,
+					by: null,
+					note: "",
+				},
+				...{ now: { role: "", soul: "" }, next: { role: "", soul: "Dentist at nine." } },
+			} as const;
+			const store = await ctx.get(JobStore, {});
+			await store.propose({ thing: coordinator, coordinator: true, name: "Goat", rev: 0, proposal }, ctx);
+			const now = async () => (await store.proposals.of.page({ thing: coordinator }, 1, ctx)).items[0]!;
+			await followProposal(await now(), ctx);
+			return (await now()).proposal.request!;
+		});
+	const named = (request: RequestId) =>
+		asServer(async (ctx) => {
+			const view = (await inboxOf(owner.person, t.host, ctx)).find((one) => one.request === request);
+			assert.ok(view, "it is still open");
+			return mayName(view, t.host, ctx);
+		});
+	const first = await propose(marked);
+	assert.equal(await named(first), false, "a marked session's");
+	const second = await propose(clean);
+	assert.deepEqual(
+		[await named(first), await named(second)],
+		[false, true],
+		"replaced by one of a session without a mark",
+	);
+	const third = await propose(marked);
+	assert.deepEqual(
+		[await named(second), await named(third)],
+		[false, false],
+		"whose a replaced one was can't be told",
+	);
 });
 
 it("cuts a long question between whole characters", async () => {
