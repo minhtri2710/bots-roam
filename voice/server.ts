@@ -26,6 +26,7 @@ import { settingsAt } from "../dream/places.ts";
 import { botsPlugin } from "../plugin.ts";
 import { peopleOnly } from "../src/people.ts";
 import { Voice } from "./contract.ts";
+import { serveLiveVoice } from "./live-server.ts";
 import { messages } from "./messages.ts";
 import { runHere, Speech, VoiceError } from "./speech.ts";
 import { HearingStore, serveHearingStore } from "./store.ts";
@@ -57,6 +58,7 @@ export function serveVoice(host: FacetHost<PiRoamPrincipal>): void {
 		);
 		return made;
 	};
+	serveLiveVoice(host, speechIn);
 	contribute(host, botsPlugin.id("voice-files"), (self) => {
 		const runtime = self.registry(ServerRuntime);
 		self.onLive((live) => speechIn(runtime.value.cacheDir).open(live.abortSignal));

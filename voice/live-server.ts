@@ -1,0 +1,120 @@
+// The live mode on the server: who may use it, and one helper for each person at a time.
+import {
+	callerKeyOf,
+	type FacetHost,
+	invalid,
+	type PiRoamPrincipal,
+	untilAborted,
+	type WorkspaceId,
+} from "@earendil-works/pi-roam/v1";
+import { callerOfPrincipal, ServerRuntime, SessionAccess } from "@earendil-works/pi-roam/v1/server";
+import { settingsAt } from "../dream/places.ts";
+import { peopleOnly } from "../src/people.ts";
+import { type LIVE_ENDS, LiveVoice, LOST_MS } from "./live-contract.ts";
+import { LiveHelper } from "./live-helper.ts";
+import { messages } from "./messages.ts";
+import { type Speech, VoiceError } from "./speech.ts";
+
+type End = (typeof LIVE_ENDS)[number];
+
+const isOver = () => invalid("args", "bots: the live mode is over", { message: messages.message("notWritten") });
+
+export function serveLiveVoice(host: FacetHost<PiRoamPrincipal>, speechIn: (cache: string) => Speech): void {
+	/** Ends the mode a person has on now, by who they are. */
+	const running = new Map<string, () => void>();
+	host.serve(
+		LiveVoice,
+		({ session }, principal, _admitted, self) => {
+			const key = callerKeyOf(callerOfPrincipal(principal));
+			const runtime = self.registry(ServerRuntime);
+			const words = self.writable("");
+			const ended = self.writable<End | null>(null);
+			let helper: LiveHelper | undefined;
+			let begun: symbol | undefined;
+			let gone = false;
+			let lost: ReturnType<typeof setTimeout> | undefined;
+			const end = (why: End | null) => {
+				begun = undefined;
+				clearTimeout(lost);
+				helper?.end();
+				helper = undefined;
+				if (running.get(key) === taken) running.delete(key);
+				if (gone) return;
+				words.set("");
+				if (why !== null) ended.set(why);
+			};
+			const taken = () => end("taken");
+			const alive = () => {
+				clearTimeout(lost);
+				lost = setTimeout(() => end("lost"), LOST_MS);
+			};
+			const now = () => {
+				if (helper === undefined) throw isOver();
+				alive();
+				return helper;
+			};
+			self.onLive(async (ctx) => {
+				try {
+					await untilAborted(ctx);
+				} finally {
+					gone = true;
+					end(null);
+				}
+			});
+			return {
+				words: self.derive([words], ([now]) => now),
+				ended: self.derive([ended], ([now]) => now),
+				begin: ({ names }, ctx) =>
+					runtime.value.host.root(async (root) => {
+						const { answer } = await root.get(SessionAccess, { session, callerKey: key });
+						if (!answer.value?.ticks.includes("read"))
+							throw invalid("args", "bots: there is no such session here");
+						const { listen, language } = (await settingsAt(session as unknown as WorkspaceId, root)).voice;
+						if (!listen) throw invalid("args", "bots: voice is off", { message: messages.message("voiceOff") });
+						if (gone) throw isOver();
+						end(null);
+						running.get(key)?.();
+						running.set(key, taken);
+						ended.set(null);
+						const mine = Symbol();
+						begun = mine;
+						try {
+							const file = await speechIn(runtime.value.cacheDir).liveHelper(language);
+							if (begun !== mine) throw isOver();
+							helper = new LiveHelper(
+								file,
+								language,
+								(text) => words.set(text),
+								() => end("failed"),
+							);
+							alive();
+							await helper.started();
+							if (begun !== mine) throw isOver();
+							if (names.length > 0) helper.names(names);
+							return null;
+						} catch (error) {
+							if (begun === mine) end("failed");
+							if (error instanceof VoiceError)
+								throw invalid("args", `bots: ${error.message}`, { message: error.words });
+							throw isOver();
+						}
+					}, ctx),
+				hear: async ({ audio }) => {
+					now().hear(audio);
+					return null;
+				},
+				close: async () => ({ text: await now().close() }),
+				say: ({ text }) => now().say(text),
+				quiet: async () => {
+					now().quiet();
+					return null;
+				},
+				end: async () => {
+					end(null);
+					return null;
+				},
+			};
+		},
+		peopleOnly,
+	);
+}
