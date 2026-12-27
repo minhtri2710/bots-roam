@@ -12,6 +12,7 @@ import { CodingRailActions, CodingRailSections } from "@earendil-works/pi-roam/v
 import { composerPart, entryRenderer, SessionParts, sidePart } from "@earendil-works/pi-roam/v1/web/transcript";
 import { BriefEntry } from "./brief/contract.ts";
 import { BriefEntryView } from "./brief/view.tsx";
+import { messages as chatMessages } from "./chat/messages.ts";
 import { BotKind, BotsApp, CoordinatorKind, JobRequest, messages, ProfileRequest, SettingsKind } from "./contract.ts";
 import { Door, OpenDoor } from "./door/door.tsx";
 import { messages as doorMessages, vietnamese as doorVietnamese } from "./door/messages.ts";
@@ -34,7 +35,7 @@ import { BotsAppView, botsRoute } from "./view/app.tsx";
 import { BotPage, CoordinatorPage } from "./view/bot.tsx";
 import { BOT_READ, COORDINATOR_READ } from "./view/data.ts";
 import { vietnamese, messages as viewMessages } from "./view/messages.ts";
-import { BotsButton, RAIL_ACTIONS } from "./view/rail.tsx";
+import { RAIL_ACTIONS } from "./view/rail.tsx";
 import {
 	CallDescription,
 	CallForm,
@@ -51,7 +52,7 @@ export default defineFacet((_host, self) => {
 	// A plugin adds its translations in one call.
 	const parts = [
 		...[messages, viewMessages, doorMessages, looksMessages, voiceMessages, sideMessages, railMessages],
-		...[noticesMessages, stopMessages, gateMessages, waitsMessages, remindMessages],
+		...[noticesMessages, stopMessages, gateMessages, waitsMessages, remindMessages, chatMessages],
 	];
 	self.contribute(Translations, [...parts.flatMap(({ translations }) => translations), vietnamese, doorVietnamese]);
 	appView(self, {
@@ -62,7 +63,6 @@ export default defineFacet((_host, self) => {
 		route: botsRoute,
 	});
 	self.contribute(CodingRailSections, [
-		{ slot: "header", part: botsPlugin.id("open"), order: 3, component: BotsButton },
 		// Below the pins, above the places.
 		{ slot: "body", part: botsPlugin.id("rail"), order: 20, component: BotsRail },
 	]);
@@ -92,7 +92,7 @@ export default defineFacet((_host, self) => {
 			commands: TitleButton,
 		}),
 	]);
-	composerPart(self, { slot: "below", part: botsPlugin.id("voice"), component: ComposerVoice });
+	composerPart(self, { slot: "controls", part: botsPlugin.id("voice"), component: ComposerVoice });
 	thingPage(self, BotKind, {
 		title: messages.message("bot"),
 		icon: SmartToyIcon,

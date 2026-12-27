@@ -1,27 +1,65 @@
-.voice {
-	display: grid;
-	gap: var(--semantic-dimension-space-gap-small);
-	color: var(--semantic-color-text-primary);
-	font: var(--semantic-typography-ui-primary);
-}
-
-.voice p {
-	margin: 0;
-}
-
-.row {
+/* In the message box's row of buttons: as high as they are, whatever it says. */
+.voice,
+.speaking {
 	display: flex;
-	flex-wrap: wrap;
+	flex: 0 1 auto;
 	align-items: center;
-	gap: var(--semantic-dimension-space-gap-small);
+	gap: var(--semantic-dimension-space-gap-x-small);
+	min-inline-size: 0;
 }
 
 /* A finger held on it talks: no scrolling, selecting or menu from there. */
 .talk {
+	flex: none;
 	touch-action: none;
 	user-select: none;
 	-webkit-user-select: none;
 	-webkit-touch-callout: none;
+}
+
+.off {
+	flex: none;
+	opacity: 0.6;
+}
+
+.line,
+.time {
+	min-inline-size: 0;
+	overflow: hidden;
+	color: var(--semantic-color-text-secondary);
+	font: var(--semantic-typography-ui-secondary);
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.line {
+	padding: 0;
+	border: 0;
+	background: none;
+	cursor: pointer;
+}
+
+.line:focus-visible {
+	outline: var(--semantic-dimension-border-width-focus-ring) solid var(--semantic-color-focus-ring);
+}
+
+.time {
+	font-variant-numeric: tabular-nums;
+}
+
+.details {
+	display: grid;
+	justify-items: start;
+	gap: var(--semantic-dimension-space-gap-small);
+	box-sizing: border-box;
+	inline-size: min(22rem, calc(100vw - 2rem));
+	padding: var(--semantic-dimension-space-padding-medium);
+	color: var(--semantic-color-text-primary);
+	font: var(--semantic-typography-ui-primary);
+}
+
+.details p {
+	margin: 0;
 }
 
 .quiet {

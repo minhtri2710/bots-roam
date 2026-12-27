@@ -1,3 +1,8 @@
+/* No box where there is no bot: it would take a gap. */
+.bots:not(:has(li)) {
+	display: contents;
+}
+
 /* On the rail's own grid where it gives one: a face starts where the rows' icons do. */
 .list,
 .jobs {
@@ -36,6 +41,30 @@
 .row[data-large] .chat {
 	min-block-size: 3.5rem;
 	font: var(--semantic-typography-ui-primary);
+}
+
+button.chat {
+	border: 0;
+	background: none;
+	text-align: start;
+	cursor: pointer;
+}
+
+button.chat[aria-disabled="true"] {
+	cursor: default;
+}
+
+/* What waits for the reader. */
+.badge {
+	flex: none;
+	box-sizing: border-box;
+	min-inline-size: 1.25rem;
+	padding-inline: var(--semantic-dimension-space-padding-x-small);
+	border-radius: 1em;
+	background: var(--semantic-color-background-fill-primary-information);
+	color: var(--semantic-color-text-on-primary-fill);
+	font: var(--semantic-typography-ui-secondary);
+	text-align: center;
 }
 
 .words {
@@ -79,26 +108,9 @@
 	background: var(--semantic-color-background-fill-ghost-neutral-active);
 }
 
-.page {
-	display: inline-flex;
-	flex: none;
-	align-items: center;
-	justify-content: center;
-	inline-size: var(--semantic-dimension-size-medium);
-	block-size: var(--semantic-dimension-size-medium);
-	border-radius: var(--semantic-dimension-radius-small);
-	color: var(--semantic-color-icon-secondary);
-}
-
-.page > svg {
-	inline-size: var(--semantic-dimension-size-icon);
-	block-size: var(--semantic-dimension-size-icon);
-}
-
 .chat:focus-visible,
 .headFold:focus-visible,
-.job:focus-visible,
-.page:focus-visible {
+.job:focus-visible {
 	outline: var(--semantic-dimension-border-width-focus-ring) solid var(--semantic-color-focus-ring);
 	outline-offset: -2px;
 }
@@ -195,7 +207,7 @@
 	color: var(--semantic-color-text-negative);
 }
 
-/* A mouse finds the way to the page where the time stands, as the rail's own rows show their menu; a finger always sees it. */
+/* A mouse finds the menu where the time stands, as in the rail's own rows; a finger always sees it. */
 @media (hover: hover) {
 	.ends {
 		position: absolute;
@@ -209,7 +221,7 @@
 	}
 
 	:is(.row, .head):is(:hover, :has(.ends :focus-visible, .ends [data-popup-open])) :is(.chat, .headFold) {
-		padding-inline-end: calc(2 * var(--semantic-dimension-size-medium));
+		padding-inline-end: var(--semantic-dimension-size-medium);
 	}
 
 	.row:is(:hover, :has(.ends :focus-visible, .ends [data-popup-open])) .time {

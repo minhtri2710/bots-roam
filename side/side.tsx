@@ -7,12 +7,10 @@ import {
 	plugin,
 	type RouteShape,
 	useHeld,
-	useLinks,
 	useLocate,
 	useMessages,
 	usePageSlot,
 	useThing,
-	useWorkspace,
 } from "@earendil-works/pi-roam/v1/web";
 import { TitleBarItem } from "@earendil-works/pi-roam/v1/web/chrome";
 import {
@@ -23,21 +21,22 @@ import {
 	type SideTabNameProps,
 	useSessionSide,
 } from "@earendil-works/pi-roam/v1/web/transcript";
-import { useEffect, useMemo } from "react";
+import { useContext, useEffect, useMemo } from "react";
 import { AboutPart } from "../about/about.tsx";
-import { BotKind, BotsApp, CoordinatorKind, type Profile } from "../contract.ts";
+import { InDoor } from "../chat/shown.ts";
+import { BotKind, CoordinatorKind, type Profile } from "../contract.ts";
 import { type Talk, Talks } from "../door/contract.ts";
 import { Beside, Fold } from "../door/fold.tsx";
 import { LooksPart } from "../door/looks.tsx";
-import { messages as doorMessages } from "../door/messages.ts";
 import { Now } from "../door/sheet.tsx";
 import { DoorShown } from "../door/shown.ts";
 import { botsPlugin } from "../plugin.ts";
+import { ReminderPart } from "../remind/remind.tsx";
+import { StopPart } from "../stopall/stop.tsx";
 import { ProjectShown, ThingShown, useBotIn } from "../view/app.tsx";
 import { Avatar } from "../view/avatar.tsx";
 import { lookOf } from "../view/data.ts";
 import { type Unready, Waiting } from "../view/parts.tsx";
-import view from "../view/view.module.css";
 import { WaitingSessions } from "../view/waiting.tsx";
 import { useSummary } from "../voice/summary.ts";
 import { VoicePart } from "../voice/voice.tsx";
@@ -46,6 +45,8 @@ import styles from "./side.module.css";
 
 const botsWeb = plugin(botsPlugin.name);
 export const BotSide = botsWeb.sidePart<undefined>("side");
+/** In the address of a session: the chat with this view beside it. */
+export const SIDE_PIECE = ["~side", BotSide.part] as const;
 /** It has one place; a shape is what lets its tab take the bot's name. */
 export const sideRoute: RouteShape<undefined> = {
 	parse: (segments) => (segments.length === 0 ? { value: undefined, inner: [] } : undefined),
@@ -55,7 +56,6 @@ export const sideRoute: RouteShape<undefined> = {
 const InHeader = botsWeb.pageSlot<boolean>("side-in-header", { initial: false });
 
 const TALKS = ["talks"] as const;
-const INFO = ["info"] as const;
 const FACE = ["name", "profile"] as const;
 
 /** The coordinator the session took on, as the reader sees it. */
@@ -100,8 +100,10 @@ export function BotSideView({ session }: Pick<SidePartProps<undefined>, "session
 					<Beside value="open">{bot ?? <Nobody />}</Beside>
 				) : (
 					<Beside value="folded">
+						<StopPart />
 						<Now coordinator={talk.coordinator} />
 						<LooksPart key={talk.coordinator} talk={talk} />
+						<ReminderPart />
 						<AboutPart />
 						<ThingShown focus={{ workspace: talk.place, thing: talk.coordinator }} />
 						{bot === null ? null : (
@@ -119,23 +121,7 @@ export function BotSideView({ session }: Pick<SidePartProps<undefined>, "session
 /** Only where the view was open already as its coordinator let the session go: nothing offers it there. */
 function Nobody() {
 	const { t } = useMessages(messages);
-	const { t: d } = useMessages(doorMessages);
-	const links = useLinks();
-	const home = useWorkspace(PI_WORKSPACE, INFO);
-	const at = home.kind === "ready" ? home.held.data.info.workspace : undefined;
-	return (
-		<p>
-			{t("nobody")}{" "}
-			{at === undefined ? null : (
-				<a
-					className={view.link}
-					href={links.href({ kind: "workspace", workspace: at }, { kind: "app", app: BotsApp })}
-				>
-					{d("openBots")}
-				</a>
-			)}
-		</p>
-	);
+	return <p>{t("nobody")}</p>;
 }
 
 type Face = { readonly id: string; readonly name: string; readonly profile: Profile };
@@ -199,11 +185,12 @@ export function SideName({ session, onName }: SideTabNameProps<undefined>) {
 	return null;
 }
 
-/** Voice at the composer of a session that a coordinator has: quiet while the door's sheet, which has its own, is open. */
+/** Voice in the message box of a session that a coordinator has: while the door's sheet is open, only in the sheet's. */
 export function ComposerVoice({ where: { session, conversation }, insert }: ComposerButtonProps) {
 	const [doorShown] = usePageSlot(DoorShown);
+	const inDoor = useContext(InDoor);
 	const { talk } = useTalk(session);
-	if (doorShown || session === undefined || talk === undefined) return null;
+	if (doorShown !== inDoor || session === undefined || talk === undefined) return null;
 	return <MainVoice conversation={conversation} insert={insert} session={session} />;
 }
 
@@ -217,9 +204,5 @@ function MainVoice({
 	readonly conversation: ComposerButtonProps["where"]["conversation"];
 }) {
 	const main = useSummary(session)?.main;
-	return main === undefined || main !== conversation ? null : (
-		<div className={styles.voice}>
-			<VoicePart onText={insert} session={session} />
-		</div>
-	);
+	return main === undefined || main !== conversation ? null : <VoicePart onText={insert} session={session} />;
 }

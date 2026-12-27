@@ -13,7 +13,7 @@ import {
 	useThing,
 } from "@earendil-works/pi-roam/v1/web";
 import { useState } from "react";
-import { BotKind, BotsApp, JOB_MODES, JOBS_MAX, type Job } from "../contract.ts";
+import { BotKind, JOB_MODES, JOBS_MAX, type Job } from "../contract.ts";
 import { Few } from "../door/fold.tsx";
 import { type BotHeld, isStopping } from "./data.ts";
 import { messages, type Words } from "./messages.ts";
@@ -151,18 +151,20 @@ export function JobRow({ job, name, linked = false }: { job: Job; name: string; 
 			? undefined
 			: t(WHY[job.why]);
 	const unproven = state === "failed" || state === "stopped";
-	const openSession = session !== null && !job.hidden && (
-		<a
-			className={unproven ? styles.framed : styles.link}
-			href={links.href({ kind: "workspace", workspace: session }, { kind: "app", app: CodingApp })}
-		>
+	const toSession =
+		session === null || job.hidden
+			? undefined
+			: links.href({ kind: "workspace", workspace: session }, { kind: "app", app: CodingApp });
+	const openSession = toSession !== undefined && (
+		<a className={unproven ? styles.framed : styles.link} href={toSession}>
 			{t("openSession")}
 		</a>
 	);
-	const toBot = links.href({ kind: "workspace", workspace: job.project }, { kind: "app", app: BotsApp });
 	return (
 		<li className={styles.job} data-bot-job={job.id}>
-			<p className={styles.text}>{linked ? <a href={toBot}>{job.title}</a> : job.title}</p>
+			<p className={styles.text}>
+				{linked && toSession !== undefined ? <a href={toSession}>{job.title}</a> : job.title}
+			</p>
 			<p className={styles.quiet}>{[stateOfJob(job, t), name, t("when", job.changedAt)].join(" · ")}</p>
 			{why === undefined ? null : <p className={styles.quiet}>{why}</p>}
 			{job.hidden ? <p className={styles.quiet}>{t("jobHidden")}</p> : null}

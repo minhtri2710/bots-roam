@@ -1,8 +1,21 @@
-// The microphone and the voice in the door's sheet. What was said goes into the message box, never further.
-import { Button } from "@earendil-works/elanor-react";
-import type { SessionId, WorkspaceId } from "@earendil-works/pi-roam/v1";
-import { ErrorLine, StopCircleIcon, useAction, useMessages } from "@earendil-works/pi-roam/v1/web";
-import { useCallback, useEffect, useRef, useState } from "react";
+// The microphone and the voice in the message box. What was said goes into its text, never further.
+import { Button, IconButton } from "@earendil-works/elanor-react";
+import { type SessionId, str, type WorkspaceId } from "@earendil-works/pi-roam/v1";
+import {
+	CloseIcon,
+	ErrorLine,
+	Popover,
+	type Popup,
+	plugin,
+	StopCircleIcon,
+	useAction,
+	useMessages,
+	usePageSlot,
+	usePopup,
+} from "@earendil-works/pi-roam/v1/web";
+import { type ReactNode, type RefObject, useCallback, useEffect, useRef, useState } from "react";
+import { messages as chatMessages } from "../chat/messages.ts";
+import { botsPlugin } from "../plugin.ts";
 import { useSettings } from "../view/data.ts";
 import { useAnswers } from "./answers.ts";
 import type { VoiceState } from "./contract.ts";
@@ -16,17 +29,20 @@ import styles from "./voice.module.css";
 export type VoiceProps = { readonly session: SessionId; readonly onText: (text: string) => void };
 
 const AGAIN_MS = 3_000;
+/** Who hears the reader, as they were last told on this device. */
+const Told = plugin(botsPlugin.name).pageSlot<string>("voice-told", {
+	initial: "",
+	stored: { version: 1, schema: str({ max: 20 }) },
+});
 
 export function VoicePart(props: VoiceProps) {
 	return <SessionVoice key={props.session} {...props} />;
 }
 
 function SessionVoice({ session, onText }: VoiceProps) {
-	const { t } = useMessages(messages);
 	const held = useVoice();
 	const { overlap } = useAction(held);
 	const [state, setState] = useState<VoiceState>();
-	const [talking, setTalking] = useState(false);
 	const looks = useRef(0);
 	const look = useCallback(async () => {
 		const mine = ++looks.current;
@@ -46,26 +62,102 @@ function SessionVoice({ session, onText }: VoiceProps) {
 		return () => clearTimeout(timer);
 	}, [state, look]);
 	if (held === undefined || state === undefined || (state.listen === "off" && state.speak === "off")) return null;
-	const { listen, speak } = state;
+	return <Shown held={held} onChange={look} onText={onText} session={session} state={state} />;
+}
+
+type ShownProps = VoiceProps & {
+	readonly held: VoiceHeld;
+	readonly state: VoiceState;
+	readonly onChange: () => Promise<void>;
+};
+
+/** One line high in the message box: what happens now in a few words, and the button. The rest is in its details. */
+function Shown({ held, state, session, onText, onChange }: ShownProps) {
+	const { t } = useMessages(messages);
+	const { t: c } = useMessages(chatMessages);
+	const [talking, setTalking] = useState(false);
+	const { listen, speak, hex } = state;
+	const popup = usePopup();
+	const row = useRef<HTMLElement>(null);
+	const open = () => popup.onOpenChange(true);
+	const line = (text: string) => <Line onOpen={open}>{text}</Line>;
+	const noVoice =
+		speak === "ready" || speak === "off" || speak === listen ? null : <p className={styles.quiet}>{t(speak)}</p>;
 	return (
-		<section aria-label={t("voice")} className={styles.voice} data-voice={listen}>
-			{listen === "off" ? null : listen !== "ready" ? (
-				<NoMicrophone held={held} onChange={look} session={session} state={state} />
-			) : hasMicrophone() ? (
-				<Talk held={held} hex={state.hex} onTalking={setTalking} onText={onText} session={session} />
-			) : (
-				<p>{t("insecure")}</p>
-			)}
+		<section aria-label={t("voice")} className={styles.voice} data-voice={listen} ref={row}>
 			{speak === "ready" ? (
-				<Answers held={held} quiet={talking} session={session} />
-			) : speak === "off" || speak === listen ? null : (
-				<p className={styles.quiet}>{t(speak)}</p>
+				<Answers held={held} line={line} quiet={talking} session={session} />
+			) : listen === "off" ? (
+				line(c("notSpoken"))
+			) : null}
+			{listen === "ready" && hasMicrophone() ? (
+				<Talk
+					held={held}
+					hex={hex}
+					line={line}
+					noVoice={noVoice}
+					onTalking={setTalking}
+					onText={onText}
+					popup={popup}
+					row={row}
+					session={session}
+				/>
+			) : (
+				<>
+					{listen === "off" ? null : (
+						<IconButton
+							aria-haspopup="dialog"
+							aria-label={t("talk")}
+							className={styles.off}
+							data-talk="off"
+							hierarchy="tertiary"
+							onClick={open}
+							title={t("talk")}
+						>
+							<MicrophoneIcon />
+						</IconButton>
+					)}
+					<Details popup={popup} row={row}>
+						{listen === "off" ? null : listen === "ready" ? (
+							<p>{t("insecure")}</p>
+						) : (
+							<NoMicrophone held={held} onChange={onChange} session={session} state={state} />
+						)}
+						{noVoice}
+					</Details>
+				</>
 			)}
 		</section>
 	);
 }
 
 type Part = { readonly held: VoiceHeld; readonly session: SessionId };
+type Drawn = { readonly line: (text: string) => ReactNode };
+type Place = { readonly popup: Popup; readonly row: RefObject<HTMLElement | null> };
+
+/** The few words beside the button; a press shows all there is to say. */
+function Line({ onOpen, children }: { readonly onOpen: () => void; readonly children: ReactNode }) {
+	return (
+		<button aria-haspopup="dialog" className={styles.line} onClick={onOpen} type="button">
+			<output>{children}</output>
+		</button>
+	);
+}
+
+function Details({ popup, row, children }: Place & { readonly children: ReactNode }) {
+	const { t } = useMessages(chatMessages);
+	return (
+		<Popover.Root popup={popup}>
+			<Popover.Portal>
+				<Popover.Positioner align="end" anchor={row} side="top" sideOffset={8}>
+					<Popover.Popup aria-label={t("details")} className={styles.details} data-voice-details="">
+						{children}
+					</Popover.Popup>
+				</Popover.Positioner>
+			</Popover.Portal>
+		</Popover.Root>
+	);
+}
 
 function NoMicrophone({ held, session, state, onChange }: Part & { state: VoiceState; onChange: () => Promise<void> }) {
 	const { t } = useMessages(messages);
@@ -78,12 +170,12 @@ function NoMicrophone({ held, session, state, onChange }: Part & { state: VoiceS
 		<>
 			<output>{listen === "off" ? t("voiceOff") : listen === "ready" ? null : t(listen)}</output>
 			{listen !== "no-model" ? null : canDownload ? (
-				<div className={styles.row}>
+				<>
+					<p className={styles.quiet}>{t("downloadLine")}</p>
 					<Button hierarchy="secondary" onClick={() => void download()} pending={action.pending}>
 						{t("download")}
 					</Button>
-					<span className={styles.quiet}>{t("downloadLine")}</span>
-				</div>
+				</>
 			) : (
 				<p className={styles.quiet}>{t("askAdmin")}</p>
 			)}
@@ -93,71 +185,109 @@ function NoMicrophone({ held, session, state, onChange }: Part & { state: VoiceS
 	);
 }
 
-function Talk({
-	held,
-	session,
-	onText,
-	onTalking,
-	hex,
-}: Part & Pick<VoiceProps, "onText"> & { readonly onTalking: (talking: boolean) => void; readonly hex: boolean }) {
+type TalkProps = Part &
+	Drawn &
+	Place & {
+		readonly hex: boolean;
+		readonly noVoice: ReactNode;
+		readonly onText: VoiceProps["onText"];
+		readonly onTalking: (talking: boolean) => void;
+	};
+
+function Talk({ held, session, onText, onTalking, hex, line, noVoice, popup, row }: TalkProps) {
 	const { t } = useMessages(messages);
+	const { t: c } = useMessages(chatMessages);
 	const { phase, seconds, note, hexFailed, error, button, discard } = useTalking({ held, session, onText, onTalking });
+	const [told, setTold] = usePageSlot(Told);
+	const hears = hex ? "hex" : "macos";
+	/** Nothing is recorded before the reader was told where it goes, and again when another program hears them. */
+	const isFirst = told !== hears;
+	const name = t(phase === "recording" ? "stopTalking" : "talk");
+	const openDetails = () => popup.onOpenChange(true);
+	const said = () => {
+		if (phase === "starting" || phase === "writing") return t(phase);
+		if (error !== undefined) return c("failed");
+		return note === undefined ? undefined : c(hexFailed ? "hexFailed" : note);
+	};
+	const words = said();
 	return (
 		<>
-			<div className={styles.row}>
-				<Button
-					className={styles.talk}
-					data-talk={phase}
-					hierarchy={phase === "recording" ? "primary" : "secondary"}
-					iconStart={phase === "recording" ? <StopCircleIcon /> : <MicrophoneIcon />}
-					{...button}
-					pending={phase === "starting" || phase === "writing"}
-				>
-					{t(phase === "recording" ? "stopTalking" : "talk")}
-				</Button>
-				{phase === "recording" ? (
+			{phase === "recording" ? (
+				<>
+					<span className={styles.time} role="timer">
+						{t("recording", seconds)}
+					</span>
+					<IconButton aria-label={t("discard")} hierarchy="tertiary" onClick={discard} title={t("discard")}>
+						<CloseIcon />
+					</IconButton>
+				</>
+			) : words === undefined ? null : (
+				line(words)
+			)}
+			<IconButton
+				aria-label={name}
+				className={styles.talk}
+				data-talk={phase}
+				hierarchy={phase === "recording" ? "primary" : "tertiary"}
+				title={name}
+				{...(isFirst ? { "aria-haspopup": "dialog", onClick: openDetails } : button)}
+				onContextMenu={(event) => {
+					event.preventDefault();
+					// A finger held on it talks.
+					if (phase === "idle") openDetails();
+				}}
+				aria-busy={phase === "starting" || phase === "writing"}
+			>
+				{phase === "recording" ? <StopCircleIcon /> : <MicrophoneIcon />}
+			</IconButton>
+			<Details popup={popup} row={row}>
+				{isFirst ? (
 					<>
-						<Button hierarchy="tertiary" onClick={discard}>
-							{t("discard")}
+						<p>{c("first")}</p>
+						<Button
+							onClick={(event) => {
+								setTold(hears);
+								popup.onOpenChange(false);
+								button.onClick(event);
+							}}
+						>
+							{c("start")}
 						</Button>
-						<span className={styles.quiet} role="timer">
-							{t("recording", seconds)}
-						</span>
 					</>
-				) : null}
-				<output className={styles.quiet}>
-					{phase === "starting" || phase === "writing"
-						? t(phase)
-						: phase === "idle"
-							? t(note ?? "talkHint")
-							: null}
-				</output>
-			</div>
-			{error === undefined || phase !== "idle" ? null : <ErrorLine text={error} />}
-			{hexFailed && note !== undefined ? <output className={styles.quiet}>{t("hexFailed")}</output> : null}
-			<p className={styles.quiet}>{t(hex ? "privacyHex" : "privacy")}</p>
+				) : (
+					<>
+						{error === undefined || phase !== "idle" ? null : <ErrorLine text={error} />}
+						{note === undefined ? null : <p>{t(note)}</p>}
+						{hexFailed && note !== undefined ? <p>{t("hexFailed")}</p> : null}
+						<p>{t("talkHint")}</p>
+						<p className={styles.quiet}>{t(hex ? "privacyHex" : "privacy")}</p>
+					</>
+				)}
+				{noVoice}
+			</Details>
 		</>
 	);
 }
 
-/** Speaks each answer that finishes while the sheet is open, but not into an open microphone. */
-function Answers({ held, session, quiet }: Part & { readonly quiet: boolean }) {
+/** Speaks each answer that finishes while the chat is open, but not into an open microphone. */
+function Answers({ held, session, quiet, line }: Part & Drawn & { readonly quiet: boolean }) {
 	const { t } = useMessages(messages);
+	const { t: c } = useMessages(chatMessages);
 	const { playing, error, play, stop } = useAnswers({ held, session, quiet });
-	if (playing === undefined) return error === undefined ? null : <ErrorLine text={error} />;
+	if (playing === undefined) return error === undefined ? null : line(c("notSpoken"));
 	return (
-		<div className={styles.row} data-speaking={playing}>
+		<span className={styles.speaking} data-speaking={playing}>
 			{playing === "playing" ? (
-				<output className={styles.quiet}>{t("speaking")}</output>
+				<output className={styles.time}>{t("speaking")}</output>
 			) : (
-				<Button hierarchy="secondary" onClick={play}>
+				<Button density="compact" hierarchy="secondary" onClick={play}>
 					{t("play")}
 				</Button>
 			)}
-			<Button hierarchy="secondary" iconStart={<StopCircleIcon />} onClick={stop}>
-				{t("stopSpeaking")}
-			</Button>
-		</div>
+			<IconButton aria-label={t("stopSpeaking")} hierarchy="tertiary" onClick={stop} title={t("stopSpeaking")}>
+				<StopCircleIcon />
+			</IconButton>
+		</span>
 	);
 }
 

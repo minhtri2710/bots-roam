@@ -130,11 +130,6 @@
 	}
 }
 
-/* The microphone takes its room from the lists, so that the answer it reads aloud can be read too. */
-.door:has([data-voice]) .now {
-	max-block-size: 30%;
-}
-
 /* Room for the lists beside the conversation, each with the whole height. */
 @media (width >= 64rem) {
 	.door {
@@ -142,8 +137,7 @@
 		gap: var(--semantic-dimension-space-gap-large);
 	}
 
-	.now,
-	.door:has([data-voice]) .now {
+	.now {
 		flex: 0 0 20rem;
 		max-block-size: none;
 		padding-block-end: 0;
@@ -160,15 +154,5 @@
 @media (width < 48rem) {
 	.door {
 		block-size: 100%;
-	}
-
-	/* While an answer is read aloud, the conversation gets the lists' room too. */
-	.door:has([data-speaking]) .now {
-		display: none;
-	}
-
-	/* The title bar has no room for it; the button keeps its name. */
-	.label {
-		display: none;
 	}
 }

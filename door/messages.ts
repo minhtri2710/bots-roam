@@ -28,9 +28,6 @@ const en = {
 	pickedGone: "The conversation you picked is no longer there. Choose whom to talk to.",
 	none: "There is no coordinator yet. Make one in the Bots app with New coordinator, then give it a session on its page. You talk to it here.",
 	openBots: "Open Bots",
-	noSession: (name: string) =>
-		`${name} has no session you can open. Open its page and choose Give it a session, then talk to it here.`,
-	openPage: (name: string) => `Open the page of ${name}`,
 	looks: "Looks at projects",
 	looksBroken: (n: number) => (n === 1 ? "1 look failed" : `${n} looks failed`),
 	looksOff: "Off. An Admin turns looks on in the Bots settings.",
