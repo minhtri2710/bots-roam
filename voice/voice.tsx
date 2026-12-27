@@ -190,7 +190,9 @@ function Talk({
 				setNote(result.value.text === "" ? "nothingHeard" : "written");
 				setHexFailed(result.value.hexFailed);
 			}
-		} catch {
+		} catch (error) {
+			const { name, message } = error as Error;
+			console.error(`bots: reading the recording: ${name}: ${message}`);
 			setNote("notWritten");
 		}
 		go("idle");

@@ -37,6 +37,8 @@ let tracks: { stopped: number; opened: number };
 let given: MediaStreamTrack[];
 /** While set, the browser asks: each request waits here for its answer. */
 let asks: { allow: () => void; refuse: () => void }[] | undefined;
+/** Seconds of sound the microphone given last has made: by the sound itself, not by the page's clock. */
+let soundOf: () => number;
 let played: string[];
 /** What the server says, and whether the browser gives a microphone: a case may change them before it draws again. */
 let now: VoiceState;
@@ -53,7 +55,7 @@ const put = (target: object, name: string, value: unknown) =>
 	Object.defineProperty(target, name, { value, configurable: true, writable: true });
 
 function browser({ playable }: { playable: boolean }) {
-	[given, asks] = [[], undefined];
+	[given, asks, soundOf] = [[], undefined, () => 0];
 	put(navigator.mediaDevices, "getUserMedia", async () => {
 		if (asks !== undefined) {
 			const { promise, resolve, reject } = Promise.withResolvers<void>();
@@ -67,6 +69,10 @@ function browser({ playable }: { playable: boolean }) {
 		const tone = sound.createOscillator();
 		tone.connect(heard);
 		tone.start();
+		// Under load it may start late: until it runs, a recording has nothing in it.
+		await sound.resume();
+		const from = sound.currentTime;
+		soundOf = () => sound.currentTime - from;
 		const { stream } = heard;
 		given.push(...stream.getTracks());
 		for (const track of stream.getTracks()) {
@@ -175,7 +181,10 @@ async function answers(on: Pick<Opened, "things" | "host" | "session" | "loaded"
 const made = (method: string) => calls.filter((call) => call.method === method);
 const talk = (on: ComponentPage) => on.screen.findByRole("button", { name: "Talk" });
 /** Once there is something in the recording: Chromium can't decode one that has just begun. */
-const recorded = (on: ComponentPage) => on.screen.findByText(/^Recording.*0:01/);
+const recorded = async (on: ComponentPage) => {
+	await on.screen.findByText(/^Recording.*0:01/);
+	await waitFor(() => assert.ok(soundOf() >= 1, `${soundOf()} s of sound`));
+};
 /** A short press, however slow this machine is: a long one is a hold. */
 const tap = async (on: ComponentPage) => {
 	const button = await talk(on);
@@ -223,6 +232,27 @@ it("puts what was said into the message box and does nothing else with it", asyn
 	assert.deepEqual([...memberNames(Voice).methods].sort(), [
 		...["check", "download", "hearing", "setHearing", "speak", "transcribe"],
 	]);
+});
+
+it("logs why a recording couldn't be read, by the error's name and message alone", async () => {
+	const on = await opened({});
+	const { error } = console;
+	const { decodeAudioData } = OfflineAudioContext.prototype;
+	const logged: unknown[][] = [];
+	console.error = (...words: unknown[]) => void logged.push(words);
+	put(OfflineAudioContext.prototype, "decodeAudioData", async () => {
+		throw new DOMException("Unable to decode audio data", "EncodingError");
+	});
+	try {
+		await tap(on);
+		await on.user.click(await stop(on));
+		await on.screen.findByText("The recording couldn't be turned into text.");
+	} finally {
+		console.error = error;
+		put(OfflineAudioContext.prototype, "decodeAudioData", decodeAudioData);
+	}
+	assert.deepEqual(logged, [["bots: reading the recording: EncodingError: Unable to decode audio data"]]);
+	assert.deepEqual([texts, made("transcribe")], [[], []]);
 });
 
 it("says that Hex hears, and when macOS had to do it instead", async () => {
