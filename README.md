@@ -143,12 +143,13 @@ is sent and no model is called.
 
 A coordinator can wait for one of three things (`beowulf__bots__coordinator__wait_for`): a pull request is merged or closed, a
 CI run has finished, or a job of its own is closed. It gives a number or a job, and a deadline of 1 hour to 14 days; it can't
-write a condition or a script. The server checks every 5 minutes with fixed commands that only read, without a model, whether
+write a condition or a script. The server checks about every 5 minutes with fixed commands that only read, without a model, whether
 looks are on or not. When it happens, or the deadline passes, the coordinator is woken once and told which.
 
-It can take longer when GitHub doesn't answer: each such check gives up after 20 seconds and can hold up the other waits, also
-those of other coordinators, and so can looks that take long. A wait whose check failed is tried again after 10 minutes, then
-less and less often, at least about once an hour.
+It can take longer when GitHub doesn't answer. Such a check gives up after 20 seconds, and 4 run at a time, so the waits of one
+coordinator take up to about a minute. Coordinators are checked one after another, after the looks that are due (up to 90
+seconds for each 4 projects of a coordinator). All of that adds up and holds up every other wait, also one for a job. A wait
+whose check failed is tried again after 10 minutes, then less and less often, at least about once an hour.
 
 - **You see them** on the coordinator's page, under "Waits for", and can cancel each. A cancelled one wakes nobody.
 - **At most** 10 are open for a coordinator, and it makes at most 30 in 24 hours.
@@ -156,7 +157,8 @@ less and less often, at least about once an hour.
   from GitHub reach it in quotes.
 - **Held back** in the quiet hours and above the wakes a day, which waits and looks share. While the coordinator or the
   project's bot is paused, or all work is stopped, nothing is checked or told. After Resume or **Go on** each wait that is due
-  is checked within half a minute, or later for the reasons above: what happened meanwhile is told, else a deadline that passed meanwhile. A deadline isn't moved.
+  is normally checked within half a minute, later for the reasons above: what happened meanwhile is told, else a deadline that
+  passed meanwhile. A deadline isn't moved.
 - **Rights** are read at each check and again before it is told: of a project made Private since, the coordinator reads only
   that a wait ended.
 
@@ -473,8 +475,8 @@ Only a session's main agent can send. The receiver may answer each message once;
 **Waits and the reminder**
 
 - Only github.com, asked of `gh` as whoever is signed in there on the project's machine. A check that fails shows on the page
-  with the reason and is tried less often, at least once an hour. If it still fails at the deadline, the coordinator is told so.
-- What happens is told up to 5 minutes later, more after failed checks. A pull request that was closed and opened again
+  with the reason and is tried less often, at least about once an hour. If it still fails at the deadline, the coordinator is told so.
+- What happens is normally told within about 5 minutes, later after failed checks or while slow ones hold it up. A pull request that was closed and opened again
   between two checks is missed. A run that is started again after it finished counts as finished.
 - A project's bot that is paused holds back a message put together before with news of other projects too.
 - The reminder shows where Pi is open. It sends nothing to a phone or a closed browser.
