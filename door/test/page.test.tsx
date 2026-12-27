@@ -489,9 +489,18 @@ it("neither sends nor loses a draft when the one it was written to is gone", asy
 	);
 });
 
-it("asks whom to talk to, and takes no other coordinator, when the one picked can't be told", async () => {
+it("shows the first coordinator with a chat before anyone was picked", async () => {
 	const at = await doorPage();
 	await newCoordinator(at.team, "Ann");
+	await newCoordinator(at.team, "Otto", [await newSession(at.team, "Otto's")]);
+	await opened(at, "Coordinator");
+	await talksTo(at, "Otto");
+	assert.deepEqual(saved(at), []);
+});
+
+it("asks whom to talk to, and takes no other coordinator, when the one picked can't be told", async () => {
+	const at = await doorPage();
+	await newCoordinator(at.team, "Ann", [await newSession(at.team, "Ann's")]);
 	const session = await newSession(at.team, "Otto's");
 	const otto = await newCoordinator(at.team, "Otto", [session]);
 	await opened(at, "Coordinator");
@@ -646,7 +655,7 @@ for (const viewport of [
 			for (const [i, top] of early.entries())
 				assert.ok(top === undefined || top === late[i], `${early} then ${late}`);
 			const first = document.querySelector("[data-door-sheet]")!.firstElementChild!.firstElementChild!;
-			assert.equal(first.getAttribute("aria-label"), as === "owner" ? "Stop all work" : "Needs you", "no gap stays");
+			assert.equal(first.getAttribute("aria-label"), isStopped ? "Stop all work" : "Needs you", "no gap stays");
 			assert.equal(at.screen.queryByRole("button", { name: "Go on" }) !== null, isStopped === true);
 			for (const one of [today, talks, stop]) one?.release();
 		});
@@ -690,21 +699,23 @@ it("stops all work after one confirmation, says what ends and what goes on, and 
 	const at = await doorPage({ as: "owner" });
 	await asked(at, "Speed up the cart");
 	await opened(at, "Coordinator: 1 waiting for you");
-	const own = await part(at, "Stop all work");
-	await at.user.click(own.getByRole("button", { name: "Stop all work" }));
+	assert.ok(at.screen.queryByRole("region", { name: "Stop all work" }) === null);
+	await at.user.click(await (await part(at, "Running")).findByRole("button", { name: "Stop all work" }));
 	const confirm = within(await at.screen.findByRole("dialog", { name: "Stop all work?" }));
 	assert.equal(await stopNowIs(), false, "not before it is confirmed");
 	const apart =
 		/Sessions without a job or a coordinator go on, a bot made later isn't paused, and a job that waits for/;
 	confirm.getByText(apart);
 	await at.user.click(confirm.getByRole("button", { name: "Stop all work" }));
+	const own = await part(at, "Stop all work");
 	await own.findByText(/^Stop all work was pressed/);
 	await own.findByText(apart);
 	await own.findByText("Paused by this: 2. Pauses set before are kept.");
 	await own.findByText(/left running in the background/);
 	await at.user.click(await own.findByRole("button", { name: "Go on" }));
-	await waitFor(() => assert.ok(own.queryByRole("button", { name: "Go on" }) === null));
+	await waitFor(() => assert.ok(at.screen.queryByRole("button", { name: "Go on" }) === null));
 	assert.equal(await isLifted(), true);
+	await (await part(at, "Running")).findByRole("button", { name: "Stop all work" });
 });
 
 it("has no Stop all work for a person who doesn't own this Pi", async () => {

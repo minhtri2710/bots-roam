@@ -36,7 +36,7 @@ import { messages as viewMessages } from "../view/messages.ts";
 import { NeedsList, useNeeds } from "../view/needs.tsx";
 import { type Unready, Waiting } from "../view/parts.tsx";
 import view from "../view/view.module.css";
-import { Picked, type Talk, Talks, Today, talkKey } from "./contract.ts";
+import { firstOf, Picked, type Talk, Talks, Today, talkKey } from "./contract.ts";
 import { useDoneToday } from "./done.ts";
 import styles from "./door.module.css";
 import { Few, Fold, Late } from "./fold.tsx";
@@ -164,7 +164,7 @@ function talkFor(talks: readonly Talk[], picked: string, had: Talk | undefined):
 		talks.find((one) => talkKey(one) === picked) ??
 		talks.find((one) => had !== undefined && talkKey(one) === talkKey(had)) ??
 		talks.find(({ coordinator }) => coordinator === picked || coordinator === had?.coordinator);
-	return found ?? (had === undefined && picked === "" ? talks[0] : undefined);
+	return found ?? (had === undefined && picked === "" ? firstOf(talks) : undefined);
 }
 
 /** What needs the reader, what runs and what was done today; the last two of `coordinator` alone where one is given. */

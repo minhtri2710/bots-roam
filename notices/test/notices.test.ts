@@ -268,7 +268,7 @@ it("tells of a job that ended after its coordinator had time to look at it", asy
 	await step(now + 11 * MINUTE);
 	assert.deepEqual(
 		phone.notices().map(({ path }) => path),
-		[`/at/w/${shop.project}?app=${BotsApp}`],
+		[`/at/w/${shop.project}?app=${CodingApp}`],
 	);
 });
 
