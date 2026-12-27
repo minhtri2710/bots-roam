@@ -13,6 +13,7 @@ import {
 	type FolderPath,
 	idOf,
 	type PiRoamPrincipal,
+	type Reference,
 	Request,
 	type RequestId,
 	RequestInbox,
@@ -512,7 +513,50 @@ const archiveIn = (project: WorkspaceId, session: SessionId, archived = true) =>
 			ctx,
 		),
 	);
-/** An accepted job whose agent still works, so Bots hasn't archived its session yet. */
+/** `of`, but for what `own` has instead. */
+const over = <T extends object>(of: T, own: Partial<T>): T =>
+	new Proxy({} as T, {
+		get: (_, key) => {
+			const value = Reflect.get(key in own ? own : of, key);
+			// Its private fields are the real one's.
+			return typeof value === "function" ? value.bind(of) : value;
+		},
+	});
+/**
+ * From now on looks whether Bots watches `session`: what it answers waits until it does. Seen at the server's own hold, as
+ * Bots stores nothing of it; archived before that, the session was never seen open.
+ */
+function watchOf(session: SessionId): () => Promise<void> {
+	const { host } = t;
+	const { hold } = host;
+	let isWatched = false;
+	const holding = (...args: Parameters<typeof hold>) => {
+		const ref = Reflect.apply(hold, host, args) as unknown as Reference<typeof Workspace>;
+		if ((args[1] as { workspace?: string } | undefined)?.workspace !== session) return ref;
+		return over(ref, {
+			get info() {
+				const { info } = ref;
+				return over(info, {
+					watch: async (live) => {
+						const watch = await info.watch(live);
+						const start: typeof watch.start = (...told) => {
+							isWatched = true;
+							return watch.start(...told);
+						};
+						return over(watch, { start });
+					},
+				});
+			},
+		});
+	};
+	Object.assign(host, { hold: holding });
+	return async () => {
+		for (let tries = 0; tries < 400 && !isWatched; tries++) await sleep(50);
+		Reflect.deleteProperty(host, "hold");
+		assert.ok(isWatched, "Bots watches the session of the accepted job");
+	};
+}
+/** An accepted job whose agent still works, so Bots hasn't archived its session yet, but watches it. */
 async function acceptedAtWork(seconds: number) {
 	const project = await newProject(
 		[REPORTS[0]!, callAnswer("bash", { command: `sleep ${seconds}` }), "All done."],
@@ -521,8 +565,10 @@ async function acceptedAtWork(seconds: number) {
 	const boss = await newCoordinator();
 	const { job } = await openJob(boss, project);
 	const session = (await becomes(job, "reported")).session!;
+	const watched = watchOf(session);
 	await closeOwn(boss, job, "accepted");
 	await sleep(500);
+	await watched();
 	assert.equal((await rowOf(job))!.todo, "archive", "its agent still works");
 	return { project, boss, job, session };
 }
