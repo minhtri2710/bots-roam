@@ -2,7 +2,7 @@
 // and the mouse, what a folded section still shows, and that an arrangement tells nothing its reader can't open.
 import assert from "node:assert/strict";
 import { it } from "node:test";
-import { BACKGROUND_CONTEXT as context, type WorkspaceId } from "@earendil-works/pi-roam/v1";
+import { BACKGROUND_CONTEXT as context, NAME_MAX, type WorkspaceId } from "@earendil-works/pi-roam/v1";
 import { MyPreferences } from "@earendil-works/pi-roam/v1/preferences";
 import { PHONE } from "@earendil-works/pi-roam/v1/testing";
 import {
@@ -119,6 +119,43 @@ it("makes a section with a bot, moves others there, renames and removes it, and 
 	await at.user.click(question.getByRole("button", { name: "Remove section" }));
 	await has(FIRST);
 	assert.deepEqual(await stored(at), RailArrangement.default);
+});
+
+it("cuts a section's name that is too long to be kept, where the field let it through", async () => {
+	const { at } = await world();
+	draw(at);
+	await has(FIRST);
+	await newSectionOf(at, "Bob", "Work");
+	await pick(at, "Work", "Rename");
+	const field = (await at.screen.findByRole("textbox", { name: "Work" })) as HTMLInputElement;
+	await waitFor(() => assert.equal(document.activeElement, field));
+	// Past the field's own limit, which holds for typing alone.
+	Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(field, "x".repeat(NAME_MAX + 1));
+	field.dispatchEvent(new Event("input", { bubbles: true }));
+	await at.user.keyboard("{Enter}");
+	const kept = "x".repeat(NAME_MAX);
+	await has({ [kept]: "Bob", [COORDINATORS]: "Ann Otto", [BOTS]: "Ada Cid Dot" });
+	await waitFor(async () => assert.equal((await stored(at)).sections[0]!.name, kept));
+});
+
+it("says to a screen reader where a moved bot is now", async () => {
+	const { at, dot } = await world();
+	const work = { id: "one", name: "Work", folded: true, bots: [{ bot: dot.bot, project: dot.project }] };
+	await store(at, { pinned: [], sections: [work], rest: [] });
+	draw(at);
+	await has({ Work: "", [COORDINATORS]: "Ann Otto", [BOTS]: "Ada Bob Cid" });
+	const said = (text: string) =>
+		waitFor(() => assert.equal(document.querySelector('[role="status"][aria-live="polite"]')?.textContent, text));
+	linkOf("Cid").focus();
+	await at.user.keyboard("{Alt>}{ArrowUp}{/Alt}");
+	await said("Cid: Other bots, 2 of 3");
+	await pick(at, "Cid", "Pin");
+	await said("Cid: Pinned, 1 of 1");
+	await pick(at, "Otto", "Pin");
+	await said("Otto: Pinned, 2 of 2");
+	// Folded, it shows no row to count.
+	await pick(at, "Cid", "Move to Work");
+	await said("Cid: Work");
 });
 
 it("moves the focused bot with the keys inside its list, and keeps the focus on it", async () => {
@@ -413,6 +450,7 @@ it("moves a bot by drag and drop: beside another, onto a section's name, and hom
 	await drag("Ann", line("Ada"), 0.5);
 	await has({ Work: "Cid Bob Dot", [COORDINATORS]: "Ann Otto", [BOTS]: "Ada" });
 	assert.equal(await drag("Ann", line("Ada"), 0.5), false, "it is there already");
+	assert.equal(await drag("Ann", at.screen.getByText("Other bots"), 0.5), false, "so its name doesn't take it either");
 	await drag("Dot", at.screen.getByText("Other bots"), 0.5);
 	await has({ Work: "Cid Bob", [COORDINATORS]: "Ann Otto", [BOTS]: "Ada Dot" });
 });
