@@ -30,6 +30,7 @@ import * as now from "../contract.ts";
 import * as nowJobs from "../jobs/store.ts";
 import { goalText, retryText } from "../jobs/text.ts";
 import { NoticeStore } from "../notices/store.ts";
+import { RemindMe } from "../remind/contract.ts";
 import { stopNow } from "../stopall/store.ts";
 import { HearingStore } from "../voice/store.ts";
 
@@ -178,6 +179,12 @@ for (const [version, commit] of [
 			};
 		});
 		assert.deepEqual(news, { stop: undefined, brief: undefined, hex: false, devices: [] });
+		// What came since starts empty, and off.
+		await asOwner(async (ctx) => {
+			const goat = withTicks(await ctx.get(now.CoordinatorKind.contract, atGoat), "follow")!;
+			const mine = await ctx.get(RemindMe, {});
+			assert.deepEqual([goat.waits.value, mine.hours.value, mine.requests.value], [[], 0, []]);
+		});
 		// The rail's list finds the bot of before.
 		const rows = await asOwner(async (ctx) => {
 			const at = { selection: now.RailBots.name, workspace: pi, screen: "test" };

@@ -5,6 +5,7 @@ import { type Command, GroupIcon, SheetFrame, useCommand, useMessages, useSheet 
 import { TitleBarItem } from "@earendil-works/pi-roam/v1/web/chrome";
 import { usePreference } from "@earendil-works/pi-roam/v1/web/preferences";
 import { botsPlugin } from "../plugin.ts";
+import { ReminderNotice } from "../remind/remind.tsx";
 import { useNeeds } from "../view/needs.tsx";
 import { WaitingSessions } from "../view/waiting.tsx";
 import { Picked } from "./contract.ts";
@@ -64,7 +65,9 @@ function DoorButton() {
 				<SheetFrame onClose={sheet.close} title={t("coordinator")}>
 					<DoorSheet pick={pick} picked={picked} />
 				</SheetFrame>
-			) : null}
+			) : (
+				<ReminderNotice />
+			)}
 		</>
 	);
 }

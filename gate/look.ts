@@ -5,7 +5,7 @@ import type { LOOK_AT } from "./contract.ts";
 const GIT_REF = /^[\p{L}\p{N}_@][\p{L}\p{N}_@./^~{}+=:#-]*$/u;
 /** A branch, or a number; no address, which would name another repository. */
 const GH_REF = /^[\p{L}\p{N}_][\p{L}\p{N}_@./+=#-]*$/u;
-const NUMBER = /^[1-9]\d{0,18}$/;
+export const NUMBER = /^[1-9]\d{0,18}$/;
 
 const PATCH = ["--no-ext-diff", "--no-textconv", "--ignore-submodules=all", "--stat", "--patch"];
 const PULLS = "number,title,author,headRefName,baseRefName,isDraft,state,reviewDecision,updatedAt,url";

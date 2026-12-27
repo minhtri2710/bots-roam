@@ -74,6 +74,7 @@ import { looksGone, looksMembers, serveLooks } from "./looks/server.ts";
 import { serveNotices } from "./notices/server.ts";
 import { botsPlugin } from "./plugin.ts";
 import { isPreset } from "./presets.ts";
+import { serveRemind } from "./remind/server.ts";
 import { changeMemory, type Kept, NO_MEMORY, undoMemory } from "./src/memory.ts";
 import { inspect, overview } from "./src/overview.ts";
 import { OwnPause } from "./src/pause.ts";
@@ -85,6 +86,8 @@ import { plain, refused, shortId } from "./src/stored.ts";
 import { serveStopAll } from "./stopall/server.ts";
 import { StopStore } from "./stopall/store.ts";
 import { serveVoice } from "./voice/server.ts";
+import { isInWaits } from "./waits/follow.ts";
+import { serveWaits, waitsMembers } from "./waits/server.ts";
 
 type Call = Ctx<PiRoamPrincipal>;
 
@@ -245,6 +248,8 @@ export default defineFacet((host, self) => {
 	// A plugin adds its request types in one call.
 	serveRequestTypes(self, [JobRequest, ProfileRequest, CallRequest, PersonRequest]);
 	serveLooks(host);
+	serveWaits(host);
+	serveRemind(host);
 	serveAbout(host);
 	serveCalendar(host);
 	serveBriefs(host);
@@ -312,8 +317,8 @@ export default defineFacet((host, self) => {
 			await (await ctx.get(BotsStore, {})).gone({ what: { workspace } }, ctx);
 			const session = workspace as unknown as SessionId;
 			await (await ctx.get(AboutStore, {})).forget({ session }, ctx);
-			// What a job kept of its words is still read.
-			if (!(await isInJobs(session, ctx)))
+			// What a job kept of its words is still read, and what it waits for still told.
+			if (!(await isInJobs(session, ctx)) && !(await isInWaits(session, ctx)))
 				await (await ctx.get(CalendarStore, {})).forget({ sessions: [session] }, ctx);
 			await jobsGone({ workspace }, ctx);
 		},
@@ -348,6 +353,7 @@ export default defineFacet((host, self) => {
 				...gateMembers(self, { thing, reader: () => reader() }),
 				...removeMembers(self, { thing, reader: () => reader() }),
 				...looksMembers(self, { thing, caller, reader: () => reader() }),
+				...waitsMembers(self, { thing, caller, reader: () => reader() }),
 				...aboutMembers(self, { reader: () => reader() }),
 				sessions: () => self.derive([taken], ([{ rows }]) => rows.map(({ session }) => session)),
 				changeMemory: (edit, ctx) => {

@@ -81,7 +81,7 @@ const FREE: ReadonlyMap<string, readonly string[]> = new Map([
 		CoordinatorKind.name,
 		of(CoordinatorKind.name, [
 			...["remember", "memory", "propose_profile", "list", "inspect", "open_job", "jobs", "close_job"],
-			...["look_at", "ask_person", "remember_person", "pause_bot", "check_removal", "calendar"],
+			...["look_at", "ask_person", "remember_person", "pause_bot", "check_removal", "calendar", "wait_for"],
 		]),
 	],
 ]);

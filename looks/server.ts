@@ -25,9 +25,12 @@ import { heldBot, rowsOf } from "../dream/places.ts";
 import { answered, holds, isSeen } from "../jobs/follow.ts";
 import { botsPlugin } from "../plugin.ts";
 import { attachHeld, givenAt } from "../src/roles.ts";
+import { followWaits } from "../waits/follow.ts";
+import { WaitStore } from "../waits/store.ts";
 import type { Looks, Mute } from "./contract.ts";
-import { DAY_MS, look } from "./look.ts";
+import { look } from "./look.ts";
 import { askPerson, followMatters } from "./matters.ts";
+import { spentOf } from "./spent.ts";
 import { LookStore, serveLookStore } from "./store.ts";
 import { serveLookWork } from "./work.ts";
 
@@ -73,6 +76,7 @@ export function serveLooks(host: FacetHost<PiRoamPrincipal>): void {
 					waiting = await followMatters(ctx);
 				});
 				await attempt("looking at the projects", (ctx) => look(Date.now(), ctx));
+				await attempt("following what coordinators wait for", (ctx) => followWaits(Date.now(), ctx));
 				const { context, cancel } = withCancel(live);
 				const answer = (request: RequestId) =>
 					runtime.value.host.root((ctx) => answered(request, ctx), context).catch(() => sleep(TICK_MS, context));
@@ -89,6 +93,7 @@ export function looksMembers(
 	{ thing, caller, reader }: { thing: CoordinatorId; caller: Caller; reader: () => SessionId },
 ) {
 	const store = self.get(LookStore, {});
+	const waiting = self.get(WaitStore, {});
 	const runtime = self.registry(ServerRuntime) as unknown as Runtime;
 	const whose = { coordinator: thing };
 	return {
@@ -98,14 +103,19 @@ export function looksMembers(
 					self.liveQuery(store.looks.of, whose, { first: SHOWN }),
 					self.liveQuery(store.rounds.of, whose, { first: 1 }),
 					self.liveQuery(store.wakes.of, whose, { first: SHOWN }),
+					self.liveQuery(waiting.waits.of, whose, { first: SHOWN }),
 				],
-				([looks, rounds, wakes]) => ({ looks: looks.rows, next: rounds.rows[0]?.next ?? null, wakes: wakes.rows }),
+				([looks, rounds, wakes, waits]) => ({
+					looks: looks.rows,
+					next: rounds.rows[0]?.next ?? null,
+					spent: { wakes: wakes.rows, waits: waits.rows },
+				}),
 			);
 			return self.follow(
 				attachHeld<typeof all.value, Looks>(
 					() => runtime.value.host,
 					all,
-					async ({ looks, next, wakes }, held, server, live) => {
+					async ({ looks, next, spent }, held, server, live) => {
 						const seen: typeof looks = [];
 						for (const row of looks) {
 							const at = await givenAt(held, server, row.project, caller, live);
@@ -113,7 +123,7 @@ export function looksMembers(
 						}
 						return {
 							next,
-							wakes: wakes.filter(({ at }) => at > Date.now() - DAY_MS).length,
+							wakes: spentOf(spent, Date.now()),
 							held: seen.reduce((sum, row) => sum + (row.muted ? 0 : row.held.length), 0),
 							projects: seen
 								.map(({ project, name, last, broken, muted }) => ({ project, name, last, broken, muted }))
@@ -151,4 +161,5 @@ export function looksMembers(
 /** Forgets what is stored of a deleted coordinator. Safe to repeat. */
 export async function looksGone(coordinator: CoordinatorId, ctx: Call): Promise<void> {
 	await (await ctx.get(LookStore, {})).gone({ coordinator }, ctx);
+	await (await ctx.get(WaitStore, {})).gone({ coordinator }, ctx);
 }

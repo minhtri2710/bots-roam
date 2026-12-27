@@ -12,7 +12,19 @@
   be in it.
 - A notice about such a session, or about a job it asked for, worked on or closed, says only that something waits, also with "Show
   details" on.
+- A wake after a wait carries the same rule on to the session it wakes. The reminder and the list of waits name nothing of such a
+  session or its jobs.
 - The request to open a job writes out hidden characters in its text.
+
+## [0.8.0]
+
+- A coordinator can wait for a pull request to be merged or closed, a CI run to finish or one of its jobs to be closed. The
+  server checks it without a model and wakes the coordinator once, when it happens or when the deadline passes. Its page lists
+  the waits, each with Cancel. A job that such a wake leads to waits for your yes.
+- A reminder, off at first: under Coordinator each person picks how long a request may wait for them. Then a notice on any page
+  of Pi names it, once for each request.
+- Under Coordinator, the lists no longer move when Stop all work, what runs or the looks are read after them: what stands
+  below such a part comes once it is read, at the latest 3 seconds after opening.
 
 ## [0.7.0]
 

@@ -3,7 +3,7 @@
 import type { ComponentPage } from "@earendil-works/pi-roam/v1/testing/component";
 import { BotKind, CoordinatorKind } from "../contract.ts";
 
-const FOLLOWED: readonly PropertyKey[] = ["jobs", "proposal", "looks"];
+const FOLLOWED: readonly PropertyKey[] = ["jobs", "proposal", "looks", "waits"];
 
 /** Before the page draws anything. */
 export function unfollowed({ host }: Pick<ComponentPage, "host">): void {

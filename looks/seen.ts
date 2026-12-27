@@ -75,7 +75,7 @@ export function refsSeen(text: string): Seen[] {
 }
 
 /** Somebody else's words, on one line, short, and unable to end the quotes they are put in. */
-const title = (text: unknown): string => {
+export const title = (text: unknown): string => {
 	const all = line(String(text ?? "")).replaceAll('"', "'");
 	return all.length > TITLE_MAX ? `${all.slice(0, TITLE_MAX)}…` : all;
 };

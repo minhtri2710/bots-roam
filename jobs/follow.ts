@@ -438,15 +438,19 @@ export async function noteWords(reader: SessionId, job: JobRow, ctx: Call): Prom
 	else await note(reader, await markOf(session, ctx), ctx);
 }
 
+/** The sessions that had to do with a job: the one that asked, the one that worked on it and the one that closed it. */
+export const sessionsWith = ({ asker, session, closed }: JobRow): SessionId[] => [
+	asker,
+	...(session === null ? [] : [session]),
+	...(closed?.by.kind === "agent" ? [closed.by.session] : []),
+];
+
 /** Whether a job still keeps words of `session`. */
 export async function isInJobs(session: SessionId, ctx: Call): Promise<boolean> {
 	const { jobs } = await ctx.get(JobStore, {});
 	const open = await allOf((options) => jobs.open.page({}, PAGE, ctx, options));
 	const closed = await allOf((options) => jobs.closedSince.page({ since: 0 as EpochMs }, PAGE, ctx, options));
-	return [...open, ...closed].some(
-		({ session: worker, asker, closed: end }) =>
-			worker === session || asker === session || (end?.by.kind === "agent" && end.by.session === session),
-	);
+	return [...open, ...closed].some((job) => sessionsWith(job).includes(session));
 }
 
 /** Tells the coordinator's session of the job's last change, once: the message has the change's own id. */

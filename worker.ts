@@ -59,6 +59,7 @@ import { ROLE_PRESETS } from "./presets.ts";
 import { type Bot, botMemoryText, botText, coordinatorText, memoryText, rolesText } from "./src/prompt.ts";
 import { editOf, Remember } from "./src/remember.ts";
 import { quotedAll } from "./src/words.ts";
+import { waitForTool } from "./waits/worker.ts";
 
 type Held = HeldThing<typeof BotKind> | HeldThing<typeof CoordinatorKind>;
 
@@ -128,6 +129,7 @@ export default defineFacet((host) => {
 					lookAtTool(held),
 					rememberPersonTool(held, session),
 					calendarTool(),
+					waitForTool(held),
 					...looksTools(held),
 				],
 				hooks: [aboutHook(held, (id) => live.isMain(id))],
