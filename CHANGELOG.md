@@ -4,6 +4,7 @@
 
 - The looks' summary names the newest branches and tags when it can't name all. Before, it named the newest or the oldest,
   depending on how many looks had gone by, and of more than 100 changes held back it could lose the newest.
+- A coordinator that asks about many matters at once is held to 20 in 24 hours too.
 
 ## [0.6.0]
 

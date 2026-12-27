@@ -683,6 +683,16 @@ it("asks its person once for each matter, brings the answer back, and drops a di
 	await assert.rejects(ask({ ...boss, session: stranger.session }, "theirs"));
 });
 
+it("holds a coordinator to its matters a day also when it asks about many at once", async () => {
+	const boss = await newBoss();
+	const asked = await Promise.allSettled(
+		Array.from({ length: ASKS_A_DAY + 10 }, (_one, at) => ask(boss, `at once ${at}`)),
+	);
+	assert.equal(asked.filter(({ status }) => status === "fulfilled").length, ASKS_A_DAY);
+	for (const one of asked) if (one.status === "rejected") assert.match(String(one.reason), /20 matters at most/);
+	await assert.rejects(ask(boss, "one more"), /20 matters at most/);
+});
+
 it("shows a project's looks only to those who see the project", async () => {
 	await says(REPO, { runs: [], reviews: [], own: [], pulls: [] });
 	const boss = await newBoss();

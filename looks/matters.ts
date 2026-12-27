@@ -55,6 +55,14 @@ export async function followMatters(ctx: Call): Promise<RequestId[]> {
 	return waiting;
 }
 
+let turn: Promise<unknown> = Promise.resolve();
+/** One after the other: of many at once, each would find room below the limit. */
+function inTurn<A>(act: () => Promise<A>): Promise<A> {
+	const mine = turn.then(act);
+	turn = mine.catch(() => {});
+	return mine;
+}
+
 export async function askPerson(
 	{ coordinator, name, asker }: { coordinator: CoordinatorId; name: string; asker: SessionId },
 	{ matter: said, what, why, choices }: Ask,
@@ -71,25 +79,27 @@ export async function askPerson(
 		// Not by the words: those an agent finds anew each time.
 		if (state === "dismissed" && about <= before.about) return { state };
 	}
-	const last = (await store.matters.of.page({ coordinator }, ASKS_A_DAY, ctx)).items;
-	if (last.length === ASKS_A_DAY && last.at(-1)!.askedAt > epochNow() - DAY_MS)
-		throw invalid("args", `bots: a coordinator asks about ${ASKS_A_DAY} matters at most in 24 hours`);
-	const times = (before?.times ?? 0) + 1;
-	const { request } = await raiseAsServer(
-		await ctx.get(Things, {}),
-		PersonRequest,
-		{
-			// Whoever can answer in the session that asks.
-			workspace: asker as unknown as WorkspaceId,
-			input: { coordinator: name, matter, what, why, ...(choices && { choices }) },
-			why: why.slice(0, 500),
-			by: { kind: "agent", session: asker },
-			// Asked again after a crash, it is the same request.
-			key: `${coordinator}:${times}:${matter}`,
-		},
-		ctx,
-	);
-	const askedAt = epochNow() as EpochMs;
-	await store.asked({ coordinator, matter, times, about, state: "open", asker, askedAt, what, request }, ctx);
-	return { state: "asked" };
+	return inTurn(async () => {
+		const last = (await store.matters.of.page({ coordinator }, ASKS_A_DAY, ctx)).items;
+		if (last.length === ASKS_A_DAY && last.at(-1)!.askedAt > epochNow() - DAY_MS)
+			throw invalid("args", `bots: a coordinator asks about ${ASKS_A_DAY} matters at most in 24 hours`);
+		const times = (before?.times ?? 0) + 1;
+		const { request } = await raiseAsServer(
+			await ctx.get(Things, {}),
+			PersonRequest,
+			{
+				// Whoever can answer in the session that asks.
+				workspace: asker as unknown as WorkspaceId,
+				input: { coordinator: name, matter, what, why, ...(choices && { choices }) },
+				why: why.slice(0, 500),
+				by: { kind: "agent", session: asker },
+				// Asked again after a crash, it is the same request.
+				key: `${coordinator}:${times}:${matter}`,
+			},
+			ctx,
+		);
+		const askedAt = epochNow() as EpochMs;
+		await store.asked({ coordinator, matter, times, about, state: "open", asker, askedAt, what, request }, ctx);
+		return { state: "asked" };
+	});
 }
