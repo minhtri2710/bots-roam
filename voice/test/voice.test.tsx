@@ -325,6 +325,26 @@ it("turns off a microphone that is allowed after its press was cancelled, and st
 	await allOff(2);
 });
 
+it("goes on recording when the one discarded before tells late that it has stopped", async () => {
+	const on = await opened({});
+	const late = Promise.withResolvers<void>();
+	const { addEventListener } = MediaRecorder.prototype;
+	put(MediaRecorder.prototype, "addEventListener", function (this: MediaRecorder, type: string, heard: () => void) {
+		const isFirst = type === "stop" && given.length === 1;
+		addEventListener.call(this, type, isFirst ? () => void late.promise.then(heard) : heard);
+	});
+	await tap(on);
+	await recorded(on);
+	await on.user.click(await on.screen.findByRole("button", { name: "Discard" }));
+	await inPhase("idle");
+	await tap(on);
+	await recorded(on);
+	late.resolve();
+	await sleep(500);
+	assert.equal(phase(), "recording");
+	assert.deepEqual(made("transcribe"), []);
+});
+
 it("turns off a microphone that is allowed after its press was cancelled, with no other press", async () => {
 	const on = await opened({});
 	asks = [];
@@ -646,4 +666,39 @@ it("records and reads aloud in one place while the door's sheet is open too", as
 	await talk(on);
 	assert.equal(voices(), 1, "the composer's again");
 	assert.deepEqual(made("transcribe"), []);
+});
+
+it("stops the answer it reads when speaking is turned off, and doesn't begin it again", async () => {
+	const on = await opened({ speak: "ready" });
+	await setSettings({ voice: { listen: true, speak: true } });
+	await on.loaded();
+	await on.user.click(document.body);
+	await answers(on, 200);
+	await on.screen.findByText("Speaking the answer");
+	now = { ...now, speak: "off" };
+	await setSettings({ voice: { speak: false } });
+	await waitFor(() => assert.deepEqual(played, ["play", "pause", "released"]), { timeout: 10_000 });
+	now = { ...now, speak: "ready" };
+	await setSettings({ voice: { speak: true } });
+	await sleep(1_500);
+	assert.equal(made("speak").length, 1);
+});
+
+it("plays no sound that comes after speaking was turned off", async () => {
+	const on = await opened({ speak: "ready" });
+	await setSettings({ voice: { listen: true, speak: true } });
+	await on.loaded();
+	await on.user.click(document.body);
+	const late = Promise.withResolvers<Uint8Array>();
+	sound = late.promise;
+	await answers(on, 200);
+	await waitFor(() => assert.equal(made("speak").length, 1));
+	const had = made("check").length;
+	now = { ...now, speak: "off" };
+	await setSettings({ voice: { speak: false } });
+	await waitFor(() => assert.ok(made("check").length > had));
+	await sleep(500);
+	late.resolve(ANSWER);
+	await sleep(1_000);
+	assert.deepEqual(played, []);
 });

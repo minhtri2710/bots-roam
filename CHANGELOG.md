@@ -6,7 +6,9 @@
   afterwards, also into an open microphone.
 - The coordinator's sheet stays with the coordinator it shows when that one gets or loses a session, or another one is made.
   When the one you picked is gone, it asks whom to talk to; before, it went to the first one, and so could your next message.
-- When the Inbox can't be read, the sheet and its button say so. Before, they said that nothing waits for you.
+- When the sheet can't read which coordinator you picked, it says so and shows none. Before, it showed the first one.
+- When the Inbox can't be read, the sheet and its button say so, also beside the number of what waits. Before, they said that
+  nothing waits for you, or only how much of the rest does.
 - A very long answer no longer holds up the server while its first sentences are found for reading aloud.
 - A recording ends, and what there is of it is written down, when the microphone is taken away. Before, the page went on
   saying "Recording".

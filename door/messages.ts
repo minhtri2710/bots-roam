@@ -9,6 +9,8 @@ const en = {
 	coordinator: "Coordinator",
 	open: "Open the coordinator",
 	buttonNeeds: (count: string) => `Coordinator: ${count} waiting for you`,
+	buttonNeedsUnread: (count: string) =>
+		`Coordinator: ${count} waiting for you, and some of what waits couldn't be read`,
 	buttonUnread: "Coordinator: what waits for you couldn't be read",
 	nothingNeeds: "Nothing waits for you.",
 	running: "Running",
@@ -21,6 +23,7 @@ const en = {
 	conversationWith: (name: string) => `Conversation with ${name}`,
 	talkTo: "Talk to",
 	choose: "Choose a coordinator",
+	pickUnread: "Which coordinator you picked couldn't be read, so none is shown. Reload the page to try again.",
 	pickedGone: "The conversation you picked is no longer there. Choose whom to talk to.",
 	none: "There is no coordinator yet. Make one in the Bots app with New coordinator, then give it a session on its page. You talk to it here.",
 	openBots: "Open Bots",
