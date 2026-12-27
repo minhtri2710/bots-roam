@@ -371,7 +371,10 @@ export class LiveMode {
 	#whose(words: string): "mine" | "echo" | "unsure" {
 		if (this.#aloud === "") return "mine";
 		const said = whose(words, this.#aloud);
-		return said === "mine" && follows(this.#pairs) ? "unsure" : said;
+		const comesBack = follows(this.#pairs);
+		if (said === "mine") return comesBack ? "unsure" : said;
+		// Where nothing came back of what was read, he may have used its words.
+		return said === "echo" && this.#clear && !comesBack ? "unsure" : said;
 	}
 }
 

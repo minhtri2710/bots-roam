@@ -3,7 +3,7 @@
 // PI_ROAM_BROWSER_TESTS=1 CHROMIUM=<chromium> CHROMIUM_BIN=voice/test/chromium.sh node --test voice/test/live-browser.test.ts
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdir, mkdtemp, realpath, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, it } from "node:test";
@@ -40,7 +40,7 @@ const FAKE = process.env.CHROMIUM_BIN?.endsWith("voice/test/chromium.sh") && pro
 const SKIP =
 	BROWSER_SKIP ||
 	(process.platform !== "darwin" ? "needs macOS" : FAKE ? false : "CHROMIUM_BIN isn't voice/test/chromium.sh");
-const ANSWER = "The build of the shop is green. Two jobs are still at work. Nothing else needs you today.";
+const ANSWER = "Everything there is green. Two jobs are still at work. Nothing else needs you today.";
 
 let folder: string;
 let p: OpenedPage;
@@ -83,7 +83,7 @@ before(async () => {
 	const pi = await asServer(async (ctx) => (await ctx.get(Things, {})).pi({}, ctx));
 	const provider = await testModelProvider(
 		p.server,
-		{ workspace: pi, by: p.as, script: [ANSWER, ANSWER, ANSWER] },
+		{ workspace: pi, by: p.as, script: Array.from({ length: 8 }, () => ANSWER) },
 		context,
 	);
 	const goat = await asServer(async (ctx) => {
@@ -257,6 +257,85 @@ it("ends, with the microphone off and no helper left, whatever ends it", { skip:
 	assert.equal((await answers()).length, before, "nothing was sent by an end");
 	assert.deepEqual(b.errors, []);
 });
+
+it(
+	"never answers its own voice, and lets him talk over it only where it doesn't hear itself",
+	{
+		skip: SKIP,
+		timeout: 140_000,
+	},
+	async () => {
+		const { browser: b } = p;
+		await b.size(DESKTOP);
+		// A room in place of the microphone: `speak()` is he, and of what the page plays `echo` comes back, as if nothing removed it.
+		await b.call("Page.addScriptToEvaluateOnNewDocument", {
+			source: `globalThis.echo = 0; const connect = AudioNode.prototype.connect; let room, back;
+		AudioNode.prototype.connect = function (to, ...more) {
+			if (to instanceof AudioDestinationNode && this instanceof AnalyserNode) {
+				room = this.context.createMediaStreamDestination(); back = this.context.createGain(); back.gain.value = echo;
+				connect.call(this, back); connect.call(back, room);
+			}
+			return connect.call(this, to, ...more);
+		};
+		MediaDevices.prototype.getUserMedia = async () => room.stream;
+		globalThis.speak = async (sound) => {
+			const source = room.context.createBufferSource();
+			source.buffer = await room.context.decodeAudioData(Uint8Array.from(atob(sound), (one) => one.charCodeAt(0)).buffer);
+			connect.call(source, room); source.start();
+		};`,
+		});
+		await p.open(path);
+		const sound = (await readFile(process.env.SAID!)).toString("base64");
+		const speak = () => b.evaluate(`speak("${sound}")`);
+		const button = "document.querySelector('[data-talk]')";
+		const live = (state: string) => b.wait(`document.querySelector('[data-live="${state}"]') !== null`);
+		const panel = () => b.evaluate<string>("document.querySelector('[data-live]').textContent");
+		const field = "document.querySelector('[data-composer-field] [contenteditable=true]').innerText.trim()";
+		const start = async (echo: number) => {
+			await b.wait(`${button}?.ariaLabel === "Talk live"`);
+			await b.evaluate(`echo = ${echo}; ${button}.click()`);
+			const box = "document.querySelector('[data-voice-details] button')";
+			await b.wait(`document.querySelector('[data-live]') !== null || ${box} !== null`);
+			await b.evaluate(`${box}?.click()`);
+			await live("listening");
+		};
+		const before = (await answers()).length;
+		const count = async () => (await answers()).length - before;
+
+		await start(1);
+		for (const turn of [1, 2]) {
+			await speak();
+			await live("speaking");
+			await live("listening");
+			// Longer than a pause and the second after it.
+			await b.evaluate("new Promise((resolve) => setTimeout(resolve, 4000))");
+			assert.equal(await count(), turn, "its own voice sent nothing");
+			assert.match(await panel(), /It doesn't listen while it reads/);
+		}
+		assert.equal(await b.evaluate(field), "");
+		await b.evaluate(`${button}.click()`);
+
+		await start(0);
+		assert.match(await panel(), /It doesn't listen while it reads/, "not before it is shown");
+		await speak();
+		await live("speaking");
+		await live("listening");
+		assert.match(await panel(), /You can talk over the answer/);
+		await speak();
+		await live("speaking");
+		await b.screenshot(join(SHOTS, "live-over-1280.png"));
+		assert.equal(await count(), 4);
+		await speak();
+		await b.wait(
+			"/check/i.test(document.querySelector('[data-live=listening] [data-live-words]')?.textContent ?? '')",
+		);
+		await live("speaking");
+		assert.equal(await count(), 5, "what he said over it was sent");
+		await b.evaluate(`${button}.click()`);
+		await gone(() => helpers().length === 0);
+		assert.deepEqual(b.errors, []);
+	},
+);
 
 const helperPid = () =>
 	Number(

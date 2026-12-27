@@ -259,16 +259,27 @@ it("lets him talk over it once a whole reading left the microphone quiet, and go
 	assert.deepEqual([sent, box], [["Stop and open a new ticket"], []]);
 });
 
+/** The microphone hears what is played, as loud and as quiet as it is. */
+const echo = async () => {
+	const levels = [0.1, 0.3, 0.02, 0.2, 0.01, 0.25, 0.15, 0.01, 0.3, 0.05];
+	for (const level of [...levels, ...levels]) {
+		playedLevel = level;
+		await pieces(1, level * 0.3 + 0.001);
+	}
+};
+
 it("never sends its own voice: what matches is dropped, what is in doubt stays in the box", async () => {
 	await quiet(10);
 	await readOut(ANSWER, 0.0015);
 	assert.equal(mode.shown.over, true);
 	mode.answer({ id: ++answers, partial: undefined, done: ANSWER, busy: false });
 	await quiet(1);
-	await loud(10);
+	await echo();
 	hears("the build is green");
+	playedLevel = 0;
 	await quiet(PAUSE + CANCEL + 5);
 	assert.deepEqual([sent, box, mode.shown.over], [[], [], false], "and it stops listening while it reads");
+	playedLevel = 0.1;
 	mode = make();
 	await quiet(10);
 	await readOut(ANSWER, 0.0015);
@@ -286,11 +297,7 @@ it("takes misheard words for its own when the microphone follows what is played"
 	await readOut(ANSWER, 0.0015);
 	mode.answer({ id: ++answers, partial: undefined, done: ANSWER, busy: false });
 	await quiet(1);
-	const levels = [0.1, 0.3, 0.02, 0.2, 0.01, 0.25, 0.15, 0.01, 0.3, 0.05];
-	for (const level of [...levels, ...levels]) {
-		playedLevel = level;
-		await pieces(1, level * 0.3 + 0.001);
-	}
+	await echo();
 	hears("zoo and high high and high");
 	await quiet(1);
 	assert.equal(stopped, 0, "it isn't him");
@@ -355,4 +362,16 @@ it("doesn't read an answer that was there before it started", async () => {
 	mode.answer({ id: 9, partial: undefined, done: "Yes.", busy: false });
 	await quiet(3);
 	assert.deepEqual(spoken, ["Yes."]);
+});
+
+it("keeps what he says in the answer's own words, where nothing came back of what was read", async () => {
+	await quiet(10);
+	await readOut(ANSWER, 0.0015);
+	assert.equal(mode.shown.over, true);
+	mode.answer({ id: ++answers, partial: undefined, done: ANSWER, busy: false });
+	await quiet(1);
+	await loud(10);
+	hears("the build is green");
+	await quiet(PAUSE + CANCEL + 5);
+	assert.deepEqual([sent, box, mode.shown.note], [[], ["the build is green"], "unsure"]);
 });
