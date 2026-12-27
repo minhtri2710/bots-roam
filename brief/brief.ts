@@ -24,7 +24,7 @@ import { isOn } from "../looks/look.ts";
 import { LookStore } from "../looks/store.ts";
 import { OwnPause } from "../src/pause.ts";
 import { standingNow } from "../src/place.ts";
-import { stopNow } from "../stopall/store.ts";
+import { isOf, stopNow } from "../stopall/store.ts";
 import { type Brief, type BriefRow, BriefWork } from "./contract.ts";
 import { heldLines, LISTED, listed, shown } from "./lines.ts";
 import { BriefStore, isOwner, type Stored, storedOf, type Told } from "./store.ts";
@@ -108,17 +108,22 @@ export async function briefOf(bot: Bot, about: About, host: Server, ctx: Call) {
 	const stop = await stopNow(ctx);
 	const hold = stop?.lifted === false ? stop : undefined;
 	/**
-	 * Whether "Stop all work" stopped it; one that was dropped since is only still ending. One asked for later was opened by
-	 * 0.6.0, which knows no hold, and stopped by hand.
+	 * Whether "Stop all work" stopped it; one that was dropped since is only still ending. One asked for or opened later is
+	 * of 0.6.0, which knows no hold, and was stopped by hand.
 	 */
-	const isHeldBack = ({ state, closed, stoppedBy, stopAt, askedAt }: JobRow) =>
-		hold !== undefined &&
-		(state === "stopping" || state === "stopped" || state === "failed") &&
-		closed === null &&
-		askedAt <= hold.at &&
-		stoppedBy === hold.by &&
-		stopAt !== null &&
-		stopAt >= hold.at;
+	const isHeldBack = (job: JobRow) => {
+		const { state, closed, stoppedBy, stopAt, askedAt } = job;
+		return (
+			hold !== undefined &&
+			(state === "stopping" || state === "stopped" || state === "failed") &&
+			closed === null &&
+			askedAt <= hold.at &&
+			isOf(job, hold.at) &&
+			stoppedBy === hold.by &&
+			stopAt !== null &&
+			stopAt >= hold.at
+		);
+	};
 	const cut: JobRow[] = [];
 	for (const job of all) if (await isShown(job.project)) (isHeldBack(job) ? cut : open).push(job);
 	const done: Brief["done"] = [];

@@ -352,6 +352,10 @@ it("lets 0.6.0 go on after a return, and has its own again after that", { timeou
 		],
 	);
 	assert.deepEqual(next.working, [{ title: "Works there", project: "App" }]);
+	const page = await asOwner(async (ctx) =>
+		until((await ctx.get(StopAll, {})).now, (one) => one !== null, within("the stop", ctx)),
+	);
+	assert.deepEqual([page!.others.map(({ title }) => title), page!.ending], [["Works there"], []]);
 	const waits = await asServer(async (ctx) =>
 		waitingFor(owner.person, await coordinatorSessions(t.host, ctx), t.host, ctx),
 	);

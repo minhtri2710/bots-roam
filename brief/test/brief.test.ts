@@ -37,6 +37,7 @@ import {
 	type TestServer,
 	testModelProvider,
 	testServer,
+	within,
 } from "@earendil-works/pi-roam/v1/testing";
 import { BotKind, type CoordinatorId, CoordinatorKind, FIRST_SETTINGS, SettingsKind } from "../../contract.ts";
 import { rowNow } from "../../dream/places.ts";
@@ -46,7 +47,7 @@ import { look } from "../../looks/look.ts";
 import type { Change } from "../../looks/seen.ts";
 import { LookStore } from "../../looks/store.ts";
 import { StopAll } from "../../stopall/contract.ts";
-import { hasEnded, stopNow } from "../../stopall/store.ts";
+import { hasEnded, StopStore, stopNow } from "../../stopall/store.ts";
 import { briefOf, coordinatorAt, giveBriefs, targetOf } from "../brief.ts";
 import { type Brief, BriefEntry, Briefs, BriefWork } from "../contract.ts";
 import { BriefStore, type Stored, storedOf, summaryFrom } from "../store.ts";
@@ -441,6 +442,80 @@ it("comes while only Stop all work holds the coordinator, names what that stoppe
 		["Being opened", "failed"],
 		["Cut short", "stopped"],
 		["Failed before", "failed"],
+	]);
+});
+
+it("says the same as the page of jobs that 0.6.0 opened while Stop all work held, and of one opened after Go on", async () => {
+	const boss = await newBoss();
+	const { shop, at, there, by_hand } = await asServer(async (ctx) => {
+		const shop = await projectIn(boss.place, "Shop", ctx);
+		const session = (name: string) => sessionIn(shop, name, boss.provider, ctx);
+		return { shop, at: await session("Cut"), there: await session("There"), by_hand: await session("By hand") };
+	});
+	const cut = await newJob(boss, shop, "Cut short", { state: "running" }, at);
+	// Asked for before the press, approved and opened only under 0.6.0.
+	const works = await newJob(boss, shop, "Works there", { state: "asked" });
+	const halted = await newJob(boss, shop, "Halted there", { state: "asked" });
+	await turnOn(boss);
+	await stopAll();
+	const openedAt = (Date.now() + 5 * 60_000) as EpochMs;
+	const stop = { state: "stopped", why: "run-stopped", stoppedBy: owner.person, stopAt: openedAt } as const;
+	await asServer(async (ctx) => {
+		const store = await ctx.get(JobStore, {});
+		await store.step({ id: works, from: ["asked"], to: { state: "running", session: there, openedAt } }, ctx);
+		await store.step({ id: halted, from: ["asked"], to: { ...stop, session: by_hand, openedAt } }, ctx);
+	});
+	// Other tests leave jobs at work.
+	const own = [cut, works, halted];
+	const page = (job: string) =>
+		asOwner(async (ctx) => {
+			const { now } = await ctx.get(StopAll, {});
+			const shown = await until(
+				now,
+				(one) => one?.others.some((other) => other.job === job) === true,
+				within("the page", ctx),
+			);
+			const mine = (rows: { job: string; title: string }[]) =>
+				rows.filter((row) => own.includes(row.job)).map(({ title }) => title);
+			return { others: mine(shown!.others), ending: mine(shown!.ending) };
+		});
+	assert.deepEqual(await page(works), { others: ["Works there"], ending: [] });
+	await give(FIRST);
+	const [held] = await briefs(boss.session);
+	assert.deepEqual(
+		held!.stopped?.jobs.map(({ title }) => title),
+		["Cut short"],
+	);
+	assert.deepEqual(
+		held!.needs.map(({ title, state }) => [title, state]),
+		[["Halted there", "stopped"]],
+	);
+	assert.deepEqual(
+		held!.working.map(({ title }) => title),
+		["Works there"],
+	);
+
+	// Go on, while something of the press still ends.
+	await pressed("goOn");
+	const ends = await newJob(boss, shop, "Still ending", { state: "stopping", stoppedBy: owner.person });
+	await asServer(async (ctx) => {
+		const store = await ctx.get(StopStore, {});
+		await store.begin({ by: owner.person, held: [] }, ctx);
+		const { at } = (await stopNow(ctx))!;
+		await store.found({ at, jobs: [ends], sessions: [] }, ctx);
+		await store.lift({ opened: [] }, ctx);
+	});
+	const later = await newJob(boss, shop, "Opened after", { state: "running", openedAt: Date.now() as EpochMs });
+	own.push(ends, later);
+	const { others, ending } = await page(later);
+	assert.deepEqual([others.sort(), ending], [["Opened after", "Works there"], ["Still ending"]]);
+	await give(FIRST + DAY);
+	const after = (await briefs(boss.session)).at(-1)!;
+	assert.equal(after.stopped, undefined);
+	assert.deepEqual(after.working.map(({ title, stopping }) => [title, stopping === true]).sort(), [
+		["Opened after", false],
+		["Still ending", true],
+		["Works there", false],
 	]);
 });
 

@@ -24,7 +24,11 @@ import {
 	union,
 } from "@earendil-works/pi-roam/v1";
 import { JobId } from "../contract.ts";
+import type { JobRow } from "../jobs/store.ts";
 import { botsPlugin } from "../plugin.ts";
+
+/** One that was being opened at the press is open by then. */
+const OPENS_MS = 60_000;
 
 const JOBS = {
 	/** The jobs still to end; null: not looked up yet. */
@@ -77,6 +81,13 @@ export const StopStore = botsPlugin.local("stop-store", {
 		lift: method(obj({ opened: arr(JobId) })),
 	},
 });
+
+/**
+ * Whether a job may have been open while the stop of `at` held. Here none is opened then, but one that was being opened as
+ * it was pressed gets there within moments. One opened later is of 0.6.0, which knows no stop, and goes on.
+ */
+export const isOf = ({ state, changedAt, openedAt }: JobRow, at: EpochMs): boolean =>
+	((state === "opening" ? changedAt : openedAt) ?? 0) < at + OPENS_MS;
 
 /** Whether nothing it stops is at work any more. */
 export const hasEnded = ({ jobs, uses }: Stop): boolean => jobs?.length === 0 && uses?.length === 0;
