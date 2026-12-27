@@ -218,6 +218,14 @@ button.chat[aria-disabled="true"] {
 	color: var(--semantic-color-text-negative);
 }
 
+/* As large as the rail's own beside it. */
+@media (hover: none) {
+	.ends button {
+		inline-size: 3rem;
+		block-size: 2.5rem;
+	}
+}
+
 /* A mouse finds the menu where the time stands, as in the rail's own rows; a finger always sees it. */
 @media (hover: hover) {
 	.ends {

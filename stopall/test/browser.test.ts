@@ -66,6 +66,8 @@ const WORDS = {
 } as const;
 const SHEET = "[data-door-sheet]";
 const PART = "[data-stop-all]";
+/** What it did, and Go on: once it was pressed. */
+const STOPPED = "[data-stopped]";
 
 /** Holds a stopped command's result back until the file `let-go` is there. */
 const heldBack = (folder: string) => `
@@ -178,7 +180,7 @@ it(
 				await p.open("/");
 				await b.wait("document.querySelector('[data-door-badge]') !== null");
 				await b.click("[data-door]");
-				await b.wait(`document.querySelector("${PART} button") !== null`);
+				await b.wait(`document.querySelector("${PART} button, ${STOPPED} button") !== null`);
 				await b.settled("[data-sheet-frame]");
 			};
 			const fits = async () => {
@@ -191,7 +193,7 @@ it(
 				await b.wait(`${all}.length > 0`);
 				await b.evaluate(`${all}.at(-1).click()`);
 			};
-			const says = (text: string) => b.wait(`document.querySelector("${PART}")?.textContent.includes("${text}")`);
+			const says = (text: string) => b.wait(`document.querySelector("${STOPPED}")?.textContent.includes("${text}")`);
 			const errors: unknown[] = [];
 			const each = async (act: (words: (typeof WORDS)[keyof typeof WORDS], name: string) => Promise<void>) => {
 				for (const [size, viewport] of VIEWPORTS)
@@ -239,7 +241,7 @@ it(
 			/** Whether nothing that scrolls or clips cuts the button off. */
 			const inView = (text: string) =>
 				b.evaluate(`(() => {
-					const button = [...document.querySelectorAll("${PART} button")].find((e) => e.textContent.trim() === "${text}");
+					const button = [...document.querySelectorAll("${STOPPED} button")].find((e) => e.textContent.trim() === "${text}");
 					const { top, bottom } = button.getBoundingClientRect();
 					if (top < 0 || bottom > innerHeight) return false;
 					for (let at = button.parentElement; at !== null; at = at.parentElement) {
@@ -251,7 +253,7 @@ it(
 				})()`);
 			await each(async (words, name) => {
 				await says(words.ending);
-				await b.wait(`document.querySelectorAll('${PART} section li').length === 3`);
+				await b.wait(`document.querySelectorAll('${STOPPED} section li').length === 3`);
 				await shot(`ending-${name}`);
 				assert.ok(await inView(words.goOn), `Go on is cut off: ${name}`);
 				await b.evaluate(`document.querySelector('[data-bot-job="${job}"]').scrollIntoView({ block: "center" })`);
@@ -265,7 +267,7 @@ it(
 				await shot(`ended-${name}`);
 			});
 			await opened();
-			await press(PART, "Go on");
+			await press(STOPPED, "Go on");
 			await b.wait(`document.querySelector("${PART}").textContent.trim() === "${stop}"`);
 			assert.equal((await becomes("stopped")).stoppedBy, p.as.person);
 			assert.deepEqual(errors, []);

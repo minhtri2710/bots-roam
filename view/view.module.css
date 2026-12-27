@@ -231,6 +231,18 @@
 	text-decoration: none;
 }
 
+/* A finger needs more room than a mouse. */
+@media (hover: none) {
+	.jobActs :is(a, button) {
+		box-sizing: border-box;
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		min-inline-size: 3rem;
+		min-block-size: 2.75rem;
+	}
+}
+
 .jobActs a:hover {
 	text-decoration: underline;
 }
