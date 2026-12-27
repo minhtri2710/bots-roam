@@ -31,27 +31,31 @@ export function Door() {
 function DoorButton() {
 	const { t } = useMessages(messages);
 	const sheet = useSheet();
-	const { jobs, requests } = useNeeds();
+	const { error, jobs, requests } = useNeeds();
 	// Read for the page's life, so that the sheet never opens on another coordinator first.
 	const [picked, pick] = usePreference(Picked);
 	const isOpen = sheet.isOpen("door");
 	useCommand(OpenDoor, () => (isOpen ? sheet.close() : sheet.open("door")));
 	const count = jobs.length + requests.length;
+	const isUnread = error !== undefined;
 	const shown = count > MOST ? `${MOST}+` : String(count);
+	const needs = isUnread ? t("buttonNeedsUnread", shown) : t("buttonNeeds", shown);
+	const none = isUnread ? t("buttonUnread") : t("coordinator");
 	return (
 		<>
 			<TitleBarItem id={botsPlugin.id("door")}>
 				<Button
-					aria-label={count === 0 ? t("coordinator") : t("buttonNeeds", shown)}
+					aria-label={count === 0 ? none : needs}
 					data-door=""
 					hierarchy="tertiary"
 					iconStart={<GroupIcon />}
 					onClick={() => sheet.open("door")}
 				>
 					<span className={styles.label}>{t("coordinator")}</span>
-					{count === 0 ? null : (
-						<span className={styles.badge} data-door-badge="">
-							{shown}
+					{count === 0 && !isUnread ? null : (
+						<span className={styles.badge} data-door-badge="" data-unread={isUnread ? "" : undefined}>
+							{count === 0 ? "" : shown}
+							{isUnread ? "?" : ""}
 						</span>
 					)}
 				</Button>

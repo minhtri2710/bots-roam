@@ -9,6 +9,7 @@ import {
 import { caseServer } from "@earendil-works/pi-roam/v1/testing";
 import type { CoordinatorId } from "../../contract.ts";
 import { LookStore } from "../../looks/store.ts";
+import { stopNow } from "../../stopall/store.ts";
 
 /** Two wakes by changes in `project`, and then a look that failed; `muted` was never looked at. */
 export async function looked(
@@ -36,4 +37,12 @@ export async function looked(
 		await saw("third", broken);
 		await store.mute({ coordinator, ...muted, muted: true }, ctx);
 	}, context);
+}
+
+/** Whether all work is stopped, also while only its jobs still end. */
+export async function stopNowIs(): Promise<boolean> {
+	return caseServer().host.root(async (ctx) => (await stopNow(ctx)) !== undefined, context);
+}
+export async function isLifted(): Promise<boolean> {
+	return caseServer().host.root(async (ctx) => (await stopNow(ctx))?.lifted !== false, context);
 }

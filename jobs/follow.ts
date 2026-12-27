@@ -1,6 +1,7 @@
 // Takes each job and each proposal one step further from what is stored, so a server that stops anywhere goes on where it
 // was. Whether a job may be opened, and whether its coordinator may still hear of it, is looked up anew at each step.
 import {
+	ArchivedList,
 	callerKeyOf,
 	type EpochMs,
 	epochNow,
@@ -16,6 +17,7 @@ import {
 	ThingPlace,
 	ThingsList,
 	until,
+	uuidv7,
 	Workspace,
 	type WorkspaceId,
 	withTicks,
@@ -41,6 +43,7 @@ import { SessionPrograms } from "../dream/programs.ts";
 import { botsPlugin } from "../plugin.ts";
 import { standingNow } from "../src/place.ts";
 import { BotsStore } from "../src/store.ts";
+import { stopNow } from "../stopall/store.ts";
 import { JobSession } from "./contract.ts";
 import { allOf, type JobRow, JobStore, type ProposalRow, type Step } from "./store.ts";
 import { goalText, newsText, retryText } from "./text.ts";
@@ -175,7 +178,7 @@ export async function followJob(id: string, host: Server, ctx: Call): Promise<vo
 	if (job?.retrying) await retry(job, ctx);
 	job = await now();
 	if (job !== undefined && job.tell > 0) await tell(job, ctx);
-	if (job !== undefined && job.todo !== "none") await finish(job, ctx);
+	if (job !== undefined && job.todo !== "none") await finish(job, host, ctx);
 }
 
 async function followRequest(job: JobRow, ctx: Call): Promise<void> {
@@ -237,7 +240,11 @@ async function hinder(job: JobRow, ctx: Call): Promise<boolean> {
 	const why = await hindrance(job, ctx);
 	if (why === null) return false;
 	const over = why === "let-go" || why === "gone";
-	const to: Step = over ? dropped(why) : { state: "failed", why };
+	// One that was being opened when all work was stopped was stopped by whoever pressed that.
+	const stop = why === "paused" && job.state === "opening" ? await stopNow(ctx) : undefined;
+	const isHeld = stop?.held.some((thing) => thing === job.bot || thing === job.coordinator) === true;
+	const by = isHeld ? { stoppedBy: stop.by, stopAt: epochNow() } : {};
+	const to: Step = over ? dropped(why) : { state: "failed", why, ...by };
 	await (await ctx.get(JobStore, {})).step({ id: job.id, from: [job.state], to, tell: !over }, ctx);
 	return true;
 }
@@ -338,8 +345,13 @@ async function mayRetry(job: JobRow, ctx: Call): Promise<boolean> {
 	return job.retries < (await settingsAt(job.project, ctx)).retries && (await hindrance(job, ctx)) === null;
 }
 
+/** Has a job at work stopped; `endStopped` ends what is at work there. */
+export const stopStep = (stoppedBy: PersonId | null): Step => ({
+	...{ state: "stopping", why: "run-stopped", stoppedBy, stopAt: epochNow(), left: "" },
+});
+
 /** What of the job, stopped at `at`, is still at work in its session; empty: nothing. */
-async function endWork(session: SessionId, at: number, ctx: Call): Promise<string> {
+export async function endWork(session: SessionId, at: number, ctx: Call): Promise<string> {
 	if ((await rowNow(session, ctx)) === undefined) return "";
 	try {
 		const { left } = await (await ctx.get(JobSession, { session })).stop({ at }, ctx);
@@ -451,11 +463,12 @@ async function tell(job: JobRow, ctx: Call): Promise<void> {
 }
 
 /** Archives an accepted job's session once it rests, its subagents too, with no terminal open. */
-async function finish({ id, session, project }: JobRow, ctx: Call): Promise<void> {
+async function finish(job: JobRow, host: Server, ctx: Call): Promise<void> {
+	const { id, session, project } = job;
 	const store = await ctx.get(JobStore, {});
 	const row = session === null ? undefined : await rowNow(session, ctx);
 	if (session === null || row === undefined) {
-		await store.done({ id }, ctx);
+		await store.done({ id, archivedAt: null }, ctx);
 		return;
 	}
 	if (row.attention === "working" || (row.summary?.busy ?? 1) > 0) return;
@@ -464,8 +477,36 @@ async function finish({ id, session, project }: JobRow, ctx: Call): Promise<void
 	if (!(await (await ctx.get(DreamWork, { session })).idle({}, ctx))) return;
 	const above = withTicks(await ctx.get(Workspace, { workspace: row.parent }), "move");
 	if (above === undefined) throw new Error(`the session of a job in ${project} can't be archived`);
+	const wasSeen = await isSeen(job, ctx);
 	await above.archiveWorkspace({ workspace: asWorkspace(session), archived: true }, ctx);
-	await store.done({ id }, ctx);
+	await store.done({ id, archivedAt: wasSeen ? await archivedAtOf(session, project, host, ctx) : null }, ctx);
+}
+
+/** When `session` was archived in `project`; null: it isn't. An archive list is a person's: read as the machine's owner. */
+export async function archivedAtOf(
+	session: SessionId,
+	project: WorkspaceId,
+	host: Server,
+	ctx: Call,
+): Promise<EpochMs | null> {
+	const person = await (await ctx.get(Things, {})).owner({}, ctx);
+	return host.root(
+		async (own) => {
+			const held = await own.get(ArchivedList, { workspace: project, screen: uuidv7() });
+			const open = await held.list.watch(own);
+			try {
+				for (let now = open.value; ; now = await until(held.list, (next) => next !== now, own)) {
+					const row = now.rows.find(({ workspace }) => workspace === asWorkspace(session));
+					if (row !== undefined || !now.moreAfter) return row?.archivedAt ?? null;
+					await held.more(own);
+				}
+			} finally {
+				await open.stop();
+			}
+		},
+		ctx,
+		{ principal: { kind: "person", person, name: "" } },
+	);
 }
 
 export async function followProposal({ thing, coordinator, name, rev, proposal }: ProposalRow, ctx: Call) {

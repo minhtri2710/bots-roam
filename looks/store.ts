@@ -86,7 +86,7 @@ export const Matter = obj({
 export type Matter = Static<typeof Matter>;
 
 export const LookStore = botsPlugin.local("look-store", {
-	version: 1,
+	version: 2,
 	params: {},
 	members: {
 		looks: queries(LookNow, { of: obj(WHOSE) }),
@@ -109,6 +109,8 @@ export const LookStore = botsPlugin.local("look-store", {
 			union([Wake, nul()]),
 		),
 		told: method(obj({ ...WHOSE, rev: int() })),
+		/** A brief told these changes: they aren't held for a summary any more. */
+		briefed: method(obj({ ...WHOSE, changes: arr(obj({ project: WorkspaceId, item: str(), text: str() })) })),
 		/** When what a matter is about last changed: 0 when no look saw it. */
 		changedAt: method(obj({ ...WHOSE, matter: str() }), int()),
 		asked: method(Matter),
@@ -252,6 +254,17 @@ export function serveLookStore(host: FacetHost<PiRoamPrincipal>): void {
 					const row = { coordinator, rev, at, session, told: false, news };
 					tx.put(wakes, { coordinator, rev, row });
 					return row;
+				}, ctx),
+			briefed: ({ coordinator, changes }, ctx) =>
+				self.tx(async (tx) => {
+					for (const { project, muted, row } of await rowsOf(tx, { coordinator })) {
+						const its = changes.filter((one) => one.project === project);
+						if (its.length === 0) continue;
+						const isTold = ({ item, text }: Change) => its.some((one) => one.item === item && one.text === text);
+						const parts = row.parts.map((part) => ({ ...part, held: part.held.filter((one) => !isTold(one)) }));
+						tx.put(looks, { coordinator, project, muted, row: { ...row, parts } });
+					}
+					return null;
 				}, ctx),
 			told: ({ coordinator, rev }, ctx) =>
 				self.tx(async (tx) => {

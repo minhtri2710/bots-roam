@@ -50,6 +50,7 @@ import { titled } from "../src/words.ts";
 import { JobRun } from "./contract.ts";
 import {
 	answered,
+	archivedAtOf,
 	botOf,
 	endStopped,
 	followJob,
@@ -65,6 +66,7 @@ import {
 	noteWords,
 	openRequest,
 	STOPPED_IN_SESSION,
+	stopStep,
 } from "./follow.ts";
 import { allOf, type JobRow, JobStore, serveJobStore } from "./store.ts";
 
@@ -268,7 +270,7 @@ export function botMembers(
 			const by = personOnly(caller);
 			const { session } = await ofThis(id, ctx);
 			const stoppedBy = by.kind === "person" ? by.person : null;
-			const to = { state: "stopping", why: "run-stopped", stoppedBy, stopAt: epochNow(), left: "" } as const;
+			const to = stopStep(stoppedBy);
 			const job = session === null ? null : await store.step({ id, from: ["running", "waiting"], to }, ctx);
 			if (job === null) throw refused("the job isn't running");
 			// At once, not when the loop comes to it, which goes on with what hasn't ended.
@@ -374,14 +376,22 @@ export function coordinatorMembers(
 				const jobs: JobSeen[] = [];
 				for (const row of rows) {
 					if (project !== undefined && row.project !== project) continue;
-					const gone = row.why === "gone" || !(await isSeen(await withoutArchived(row, root), root));
+					const gone = row.why === "gone" || !(await isOpenTo(row, runtime.value.host, root));
 					await noteWords(reader, gone ? { ...row, report: null, detail: "", left: "" } : row, root);
 					const { id: job, title, closed, changedAt } = row;
 					const { state, why, detail } = shownOf(row);
 					const base = { job, project: row.project, title, gone, changedAt };
 					jobs.push(
 						gone
-							? { ...base, state: "closed", session: null, report: null, why: "gone", detail: "", closed: null }
+							? {
+									...base,
+									state: "closed",
+									session: null,
+									report: null,
+									why: "gone",
+									detail: NOT_OPEN,
+									closed: null,
+								}
 							: {
 									...base,
 									...{ state, session: row.session, report: row.report, why, detail },
@@ -429,11 +439,19 @@ export function coordinatorMembers(
 	};
 }
 
-/** A closed job stays seen when its session is archived, as an accepted one's is. */
-const withoutArchived = async (row: JobRow, root: Call): Promise<JobRow> =>
-	row.state === "closed" && row.session !== null && (await rowNow(row.session, root)) === undefined
-		? { ...row, session: null }
-		: row;
+const NOT_OPEN = "Nothing shows that you may still read its session, so its report is no longer open to you.";
+
+/**
+ * Whether the coordinator may read of the job's session. An accepted job's stays open to it while it is archived as this
+ * plugin did it: restored and archived anew, it may have been made Private in between.
+ */
+async function isOpenTo(row: JobRow, host: Runtime["value"]["host"], root: Call): Promise<boolean> {
+	const { id, state, session, project } = row;
+	if (state !== "closed" || session === null || (await rowNow(session, root)) !== undefined) return isSeen(row, root);
+	const archivedAt = await (await storeOf(root)).archivedAt({ id }, root);
+	if (archivedAt === null || !(await isSeen({ ...row, session: null }, root))) return false;
+	return (await archivedAtOf(session, project, host, root)) === archivedAt;
+}
 
 export async function jobsGone(
 	what: { workspace: WorkspaceId } | { bot: BotId } | { coordinator: CoordinatorId },

@@ -3,6 +3,7 @@
 // tells one twice.
 import { type EpochMs, reportError, type SessionId, type WorkspaceId } from "@earendil-works/pi-roam/v1";
 import { SessionControl } from "@earendil-works/pi-roam/v1/sessions";
+import { summaryFrom } from "../brief/store.ts";
 import { type BotId, BotProjects, type CoordinatorId, type Settings } from "../contract.ts";
 import { isPaused } from "../dream/dream.ts";
 import { type Bot, botsNow, type Call, rowsOf, sessionsOf, settingsAt } from "../dream/places.ts";
@@ -43,7 +44,7 @@ async function projectsOf(coordinator: CoordinatorId, home: WorkspaceId, ctx: Ca
 }
 
 /** Whether neither the project's own settings nor its bot's pause keeps it from being looked at. */
-async function isOn(project: WorkspaceId, ctx: Call): Promise<boolean> {
+export async function isOn(project: WorkspaceId, ctx: Call): Promise<boolean> {
 	const { looks, paused } = await settingsAt(project, ctx);
 	if (!looks.on || paused) return false;
 	const bot = await botOf(project, ctx);
@@ -111,7 +112,8 @@ async function lookFor(bot: Bot, now: EpochMs, clock: () => number, ctx: Call): 
 	// One that a server stopped before it was known to be sent.
 	for (const wake of wakes) if (!wake.told && (await tell(wake, session, ctx))) return;
 	if (wakes.filter(({ at }) => at > now - DAY_MS).length >= looks.wakesPerDay) return;
-	const all = now >= round.summary + DAY_MS;
+	// A brief takes the place of the daily summary.
+	const all = now >= Math.max(round.summary, await summaryFrom(coordinator, ctx)) + DAY_MS;
 	if (all) await put({ ...round, summary: now });
 	const projects: WorkspaceId[] = [];
 	for (const { project, muted, held } of await rowsNow())

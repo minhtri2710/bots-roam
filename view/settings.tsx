@@ -1,5 +1,5 @@
-// The settings of a place: the pause of every bot, a coordinator's looks and voice, the retry of jobs, Dream Mode and the
-// archiving of idle sessions. What runs by itself, and the microphone, is off at first.
+// The settings of a place: the pause of every bot, a coordinator's looks and voice, the reader's own notices, the
+// retry of jobs, Dream Mode and the archiving of idle sessions. What runs by itself, and the microphone, is off at first.
 import type { Context, Static } from "@earendil-works/pi-roam/v1";
 import {
 	ErrorLine,
@@ -16,6 +16,7 @@ import {
 	useOverriddenStart,
 } from "@earendil-works/pi-roam/v1/web";
 import { ModelPicker, useSessionModels } from "@earendil-works/pi-roam/v1/web/providers";
+import { BriefSettings } from "../brief/settings.tsx";
 import {
 	FIRST_SETTINGS,
 	LANGUAGES,
@@ -23,6 +24,8 @@ import {
 	type SettingsEdit,
 	SettingsKind,
 } from "../contract.ts";
+import { NoticeSettings } from "../notices/section.tsx";
+import { HearingRow } from "../voice/hearing.tsx";
 import { messages } from "./messages.ts";
 
 export const SETTINGS_READ = ["settings"] as const;
@@ -96,6 +99,8 @@ export function Settings({ held, readOnly, workspace }: Props) {
 					{...(save && { onPick: (value: string) => save({ looks: { quietTo: Number(value) } }) })}
 				/>
 			</RowList>
+			<BriefSettings workspace={workspace} />
+			<NoticeSettings looks={looks} />
 			<RowHeading>{t("jobs")}</RowHeading>
 			<RowList>
 				<SwitchRow
@@ -130,6 +135,7 @@ export function Settings({ held, readOnly, workspace }: Props) {
 						onPick: (language: SettingsData["voice"]["language"]) => save({ voice: { language } }),
 					})}
 				/>
+				<HearingRow />
 			</RowList>
 			<RowHeading>{t("dreamMode")}</RowHeading>
 			<RowList>

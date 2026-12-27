@@ -1,17 +1,21 @@
 // What waits for the reader across all projects: open requests, which are answered in their session or the Inbox, and jobs.
 import { ErrorLine, useHeld, useMessages } from "@earendil-works/pi-roam/v1/web";
 import { JobsForMe, ProfileRequest } from "../contract.ts";
+import { jobKey, requestKey } from "../notices/contract.ts";
+import { useSaw } from "../notices/hold.tsx";
 import { JobRow } from "./jobs.tsx";
 import { messages } from "./messages.ts";
 import { InboxLink } from "./parts.tsx";
 import styles from "./view.module.css";
-import { useRequests } from "./waiting.tsx";
+import { useInboxUnread, useRequests } from "./waiting.tsx";
 
 const JOBS = ["jobs"] as const;
 const FEW = 5;
 
 /** Inside `WaitingSessions`. */
 export function useNeeds() {
+	const { t } = useMessages(messages);
+	const unread = useInboxUnread();
 	const hold = useHeld(JobsForMe, {}, JOBS);
 	const jobs = hold.kind === "ready" ? hold.held.data.jobs : [];
 	const all = useRequests();
@@ -22,7 +26,16 @@ export function useNeeds() {
 			all.findLast(({ type, conversation }) => conversation?.session === session && type !== ProfileRequest.name),
 		);
 	const requests = all.filter((one) => !own.includes(one));
-	return { error: hold.kind === "failed" ? hold.error : undefined, jobs, requests };
+	const seen = [...requests.slice(0, FEW), ...own].flatMap((one) =>
+		one === undefined ? [] : requestKey(one.request),
+	);
+	const errors = [...(hold.kind === "failed" ? [hold.error] : []), ...(unread ? [t("inboxUnread")] : [])];
+	return {
+		error: errors.length === 0 ? undefined : errors.join(" "),
+		jobs,
+		requests,
+		seen: [...seen, ...jobs.map(jobKey)],
+	};
 }
 
 export function NeedsYou() {
@@ -38,8 +51,15 @@ export function NeedsYou() {
 }
 
 /** `none`: what it says when nothing waits. */
-export function NeedsList({ error, jobs, requests, none }: ReturnType<typeof useNeeds> & { readonly none?: string }) {
+export function NeedsList({
+	error,
+	jobs,
+	requests,
+	seen,
+	none,
+}: ReturnType<typeof useNeeds> & { readonly none?: string }) {
 	const { t } = useMessages(messages);
+	useSaw(seen);
 	if (error === undefined && jobs.length === 0 && requests.length === 0) return <p className={styles.quiet}>{none}</p>;
 	return (
 		<>

@@ -3,6 +3,15 @@
 import assert from "node:assert/strict";
 import { it } from "node:test";
 import {
+	BACKGROUND_CONTEXT as context,
+	RequestInbox,
+	type SessionId,
+	type WorkspaceId,
+	withTicks,
+} from "@earendil-works/pi-roam/v1";
+import { MyPreferences } from "@earendil-works/pi-roam/v1/preferences";
+import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
+import {
 	type ComponentPage,
 	type ComponentPageOptions,
 	componentPage,
@@ -11,12 +20,17 @@ import { componentOf } from "@earendil-works/pi-roam/v1/web";
 import { TitleBarItem } from "@earendil-works/pi-roam/v1/web/chrome";
 import { waitFor, within } from "@testing-library/dom";
 import type { ReactNode } from "react";
-import { CoordinatorKind, FIRST_SETTINGS, JobsForMe } from "../../contract.ts";
+import { BriefSettings } from "../../brief/settings.tsx";
+import { wordsIn } from "../../brief/text.ts";
+import { type CoordinatorId, CoordinatorKind, FIRST_SETTINGS, JobsForMe } from "../../contract.ts";
+import type { Step } from "../../jobs/store.ts";
+import { BotsRail } from "../../rail/rail.tsx";
 import { clockOfPage } from "../../test/clock.ts";
 import { unfollowed } from "../../test/unfollowed.ts";
-import { ask, newCoordinator, newJob, newProject, newSession } from "../../test/world.node.ts";
-import { Today } from "../contract.ts";
-import { looked } from "./page.node.ts";
+import { ask, newCoordinator, newJob, newProject, newSession, stepJob } from "../../test/world.node.ts";
+import { BotsAppView } from "../../view/app.tsx";
+import { Picked, Talks, Today } from "../contract.ts";
+import { isLifted, looked, stopNowIs } from "./page.node.ts";
 
 const HOUR = 3_600_000;
 /** What the page calls Mod. */
@@ -120,6 +134,44 @@ it("shows a job as done for 24 hours, also on a page that stays open", async () 
 	await waitFor(() => assert.equal(done.queryByRole("button", { name: "Done today: 1" }), null));
 });
 
+it("says Stopping of the same job in the rail, the project list, the brief and the door", async () => {
+	const at = await doorPage({ as: "owner" });
+	const chat = await newSession(at.team, "Otto's");
+	const coordinator = await newCoordinator(at.team, "Otto", [chat]);
+	const shop = await newProject(at.team, "Shop");
+	const session = await newSession(shop.project, "Fix the total");
+	const row = session as unknown as WorkspaceId;
+	await at.things.setFacts({ row, kind: SessionWorkspace.name, attention: "working" });
+	const by = { ...shop, asker: chat, coordinator, coordinatorName: "Otto" };
+	const job = await newJob(by, "Fix the total", { state: "running", session });
+	await stepJob(job, { state: "stopping", why: "run-stopped", stopAt: Date.now() } as Step);
+	const model = {
+		rootPath: [],
+		state: { useSelected: () => false },
+		source: { useLevel: () => ({ kind: "loading" }) },
+	};
+	const nav = { value: "bot", inner: [], go: () => {}, replace: () => {} };
+	const path = [{ workspace: at.team, kind: "pi.testing.places.place", name: "Team", present: true, opensWith: null }];
+	at.render(
+		<>
+			<BotsRail model={model as never} root={at.team} />
+			<BotsAppView focus={null} path={path as never} root={null} route={nav as never} />
+			<BriefSettings workspace={at.team} />
+		</>,
+	);
+	const rail = () => document.querySelector("[data-rail-job] [data-rail-line]")?.textContent;
+	await waitFor(() => assert.equal(rail(), "Stopping Fix the total"));
+	await at.screen.findByText(/Shop · 1 stopping|^1 stopping$/);
+	await at.user.click(await button(at, wordsIn("en").show));
+	await at.screen.findByText(/“Fix the total”: stopping/);
+	await at.loaded();
+	await at.user.click(await button(at, "Coordinator"));
+	const running = await part(at, "Running");
+	running.getByText("Fix the total");
+	running.getByText(/^Stopping/);
+	assert.equal(running.queryByText(/^Working/), null);
+});
+
 it("remembers the coordinator the person picked", async () => {
 	const at = await doorPage();
 	for (const name of ["Otto", "Ann"]) await newCoordinator(at.team, name);
@@ -133,6 +185,324 @@ it("remembers the coordinator the person picked", async () => {
 	await gone(at);
 	await at.user.click(await button(at, "Coordinator"));
 	await at.screen.findByRole("region", { name: "Conversation with Otto" });
+});
+
+const talksTo = (at: ComponentPage, name: string) =>
+	at.screen.findByRole("region", { name: `Conversation with ${name}` });
+const picks = async (at: ComponentPage, name: string) => {
+	await at.user.click(await at.screen.findByRole("combobox", { name: /Talk to/ }));
+	await at.user.click(await at.screen.findByRole("option", { name }));
+	await talksTo(at, name);
+	await at.loaded();
+};
+/** How often the page saved a pick. */
+const saved = (at: ComponentPage) =>
+	at.calls.log.filter(({ method, args }) => method === "set" && "value" in Object(args[0]));
+const held = async (at: ComponentPage, thing: CoordinatorId) =>
+	withTicks(await at.host.get(CoordinatorKind.contract, { workspace: at.team, thing }, context), "edit")!;
+const inSheet = (at: ComponentPage, text: string | RegExp) =>
+	waitFor(() => within(at.screen.getByRole("dialog", { name: "Coordinator" })).getByText(text));
+
+it("stays with the picked coordinator when it is given a session, and when that is let go", async () => {
+	const at = await doorPage();
+	await newCoordinator(at.team, "Ann", [await newSession(at.team, "Ann's")]);
+	const otto = await newCoordinator(at.team, "Otto");
+	const session: SessionId = await newSession(at.team, "Otto's");
+	await opened(at, "Coordinator");
+	await picks(at, "Otto");
+	await inSheet(at, /Otto has no session you can open/);
+	await (await held(at, otto)).takeOn({ session }, context);
+	await waitFor(() => assert.ok(at.screen.queryByText(/has no session you can open/) === null));
+	await at.loaded();
+	await talksTo(at, "Otto");
+	await (await held(at, otto)).letGo({ session }, context);
+	await inSheet(at, /Otto has no session you can open/);
+	assert.equal(saved(at).length, 1, "only the person picks");
+});
+
+it("stays with the coordinator it shows when one is made that comes before it", async () => {
+	const at = await doorPage();
+	await newCoordinator(at.team, "Otto");
+	await opened(at, "Coordinator");
+	await talksTo(at, "Otto");
+	await newCoordinator(at.team, "Ann");
+	await at.screen.findByRole("combobox", { name: /Talk to/ });
+	await at.loaded();
+	await talksTo(at, "Otto");
+	assert.equal(saved(at).length, 0);
+});
+
+it("asks before it goes to the only coordinator left when the one it shows is gone", async () => {
+	const at = await doorPage();
+	await newCoordinator(at.team, "Otto");
+	const session = await newSession(at.team, "Ann's");
+	const ann = await newCoordinator(at.team, "Ann", [session]);
+	await opened(at, "Coordinator");
+	await talksTo(at, "Ann");
+	await at.things.remove({ workspace: at.team, thing: ann } as never);
+	await inSheet(at, /The conversation you picked is no longer there/);
+	await picks(at, "Otto");
+});
+
+it("stays with the picked one when its session is let go and it comes after another", async () => {
+	const at = await doorPage();
+	await newCoordinator(at.team, "Ann");
+	const session = await newSession(at.team, "Otto's");
+	const otto = await newCoordinator(at.team, "Otto", [session]);
+	await opened(at, "Coordinator");
+	await picks(at, "Otto");
+	await (await held(at, otto)).letGo({ session }, context);
+	await inSheet(at, /has no session you can open/);
+	await at.loaded();
+	await talksTo(at, "Otto");
+});
+
+it("goes to the picked one that was given a session while the sheet was closed", async () => {
+	const at = await doorPage();
+	await newCoordinator(at.team, "Ann");
+	const otto = await newCoordinator(at.team, "Otto");
+	const session = await newSession(at.team, "Otto's");
+	await opened(at, "Coordinator");
+	await picks(at, "Otto");
+	await at.user.keyboard("{Escape}");
+	await gone(at);
+	await (await held(at, otto)).takeOn({ session }, context);
+	await at.loaded();
+	await at.user.click(await button(at, "Coordinator"));
+	await at.loaded();
+	await talksTo(at, "Otto");
+});
+
+it("stays with the session it went to when the coordinator gets its first one back", async () => {
+	const at = await doorPage();
+	const [one, two] = [await newSession(at.team, "One"), await newSession(at.team, "Two")];
+	const otto = await newCoordinator(at.team, "Otto", [one, two]);
+	await opened(at, "Coordinator");
+	const chosen = async () => (await at.screen.findByRole("combobox", { name: /Talk to/ })).textContent!;
+	const [mine, other] = (await chosen()).includes("One") ? [one, "Two"] : [two, "One"];
+	await (await held(at, otto)).letGo({ session: mine }, context);
+	await waitFor(() => assert.equal(at.screen.queryByRole("combobox", { name: /Talk to/ }), null));
+	await at.loaded();
+	await (await held(at, otto)).takeOn({ session: mine }, context);
+	const now = await chosen();
+	await at.loaded();
+	assert.match(now, new RegExp(other));
+	assert.match(await chosen(), new RegExp(other));
+});
+
+/** The sheet asks: nobody is shown, and there is nothing to write or speak to. */
+const asks = async (at: ComponentPage) => {
+	await inSheet(at, /The conversation you picked is no longer there/);
+	await at.loaded();
+	assert.equal(at.screen.queryByRole("region", { name: /^Conversation with/ }), null);
+	const sheet = document.querySelector("[data-door-sheet]")!;
+	assert.equal(sheet.querySelector("[data-composer-send], [data-voice], [contenteditable], textarea"), null);
+};
+const reopened = async (at: ComponentPage) => {
+	await at.user.keyboard("{Escape}");
+	await gone(at);
+	await at.user.click(await button(at, "Coordinator"));
+	await at.screen.findByRole("dialog", { name: "Coordinator" });
+	await at.loaded();
+};
+
+for (const viewport of [
+	{ width: 1280, height: 900, phone: false },
+	{ width: 390, height: 844, phone: true },
+])
+	it(`asks once, by keyboard too, when the picked one is gone and one other is left, at ${viewport.width}`, async () => {
+		const at = await doorPage({ viewport });
+		await newCoordinator(at.team, "Ann", [await newSession(at.team, "Chat one")]);
+		const otto = await newCoordinator(at.team, "Otto", [await newSession(at.team, "Chat two")]);
+		await opened(at, "Coordinator");
+		await picks(at, "Otto");
+		await at.user.keyboard("{Escape}");
+		await gone(at);
+		await at.things.remove({ workspace: at.team, thing: otto } as never);
+		await at.loaded();
+		await at.user.click(await button(at, "Coordinator"));
+		await asks(at);
+		const sheet = document.querySelector("[data-door-sheet]")!;
+		assert.ok(sheet.scrollWidth <= sheet.clientWidth);
+		(await at.screen.findByRole("combobox", { name: /Talk to/ })).focus();
+		await at.user.keyboard("{Enter}");
+		const isAt = (name: string) =>
+			waitFor(() => assert.equal(document.activeElement, at.screen.getByRole("option", { name })));
+		await isAt("Choose a coordinator");
+		await at.user.keyboard("{ArrowDown}");
+		await isAt("Ann");
+		await at.user.keyboard("{Enter}");
+		await talksTo(at, "Ann");
+		await at.loaded();
+		assert.equal(saved(at).length, 2);
+		await reopened(at);
+		await talksTo(at, "Ann");
+	});
+
+it("asks for the only coordinator again when it lost the picked session, and goes on with it", async () => {
+	const at = await doorPage();
+	const [one, two] = [await newSession(at.team, "One"), await newSession(at.team, "Two")];
+	const otto = await newCoordinator(at.team, "Otto", [one, two]);
+	await opened(at, "Coordinator");
+	await at.user.click(await at.screen.findByRole("combobox", { name: /Talk to/ }));
+	await at.user.click(await at.screen.findByRole("option", { name: /Two/ }));
+	await at.loaded();
+	await at.user.keyboard("{Escape}");
+	await gone(at);
+	await (await held(at, otto)).letGo({ session: two }, context);
+	await at.loaded();
+	await at.user.click(await button(at, "Coordinator"));
+	await asks(at);
+	await picks(at, "Otto");
+	await reopened(at);
+	await talksTo(at, "Otto");
+});
+
+it("goes to nobody, says so and keeps the lists, when the pick can't be read", async () => {
+	const at = await doorPage();
+	for (const name of ["Ann", "Otto"]) await newCoordinator(at.team, name, [await newSession(at.team, name)]);
+	await ask(await newSession(at.team, "Fix the cart"), "Which cart?");
+	at.calls.refuseHolds(MyPreferences, "No preferences here.");
+	await opened(at, "Coordinator: 1 waiting for you");
+	await inSheet(at, /couldn't be read, so none is shown. Reload the page to try again/);
+	(await part(at, "Needs you")).getByRole("link", { name: /Which cart/ });
+	const sheet = document.querySelector("[data-door-sheet]")!;
+	assert.equal(at.screen.queryByRole("region", { name: /^Conversation with/ }), null);
+	assert.doesNotMatch(sheet.textContent!, /no longer there/);
+});
+
+it("shows no other name and no question while the pick is read, then the picked one", async () => {
+	const at = await doorPage();
+	await newCoordinator(at.team, "Ann", [await newSession(at.team, "Chat one")]);
+	const session = await newSession(at.team, "Chat two");
+	await newCoordinator(at.team, "Otto", [session]);
+	const mine = await at.host.get(MyPreferences, { key: Picked.name }, context);
+	await mine.set({ version: Picked.version, value: session }, context);
+	mine.release();
+	// The list is there first.
+	const list = await at.host.get(Talks, {}, context);
+	await waitFor(() => assert.equal(list.talks.value.length, 2));
+	const seen = new Set<string>();
+	const look = () => {
+		const text = document.querySelector("[data-door-sheet]")?.textContent ?? "";
+		if (/no longer there/.test(text)) seen.add("question");
+		for (const one of document.querySelectorAll('[aria-label^="Conversation with"]'))
+			seen.add(one.getAttribute("aria-label")!);
+	};
+	new MutationObserver(look).observe(document.body, { attributes: true, childList: true, subtree: true });
+	at.frames.gate(Picked.name);
+	at.render(null);
+	await at.user.click(await button(at, "Coordinator"));
+	const conversation = await part(at, "Conversation");
+	await conversation.findByText("Loading…");
+	const slow = /takes longer than usual. Reload the page to try again/;
+	assert.equal(conversation.queryByText(slow), null);
+	await conversation.findByText(slow, {}, { timeout: 15_000 });
+	at.frames.release();
+	await talksTo(at, "Otto");
+	await at.loaded();
+	assert.deepEqual([...seen], ["Conversation with Otto"]);
+	list.release();
+});
+
+it("says in Vietnamese too that the conversation takes long to load, and goes on by itself", async () => {
+	const at = await doorPage({ language: "vi", expectErrors: "most texts here have no Vietnamese, and each is told" });
+	await newCoordinator(at.team, "Otto", [await newSession(at.team, "Otto's")]);
+	at.frames.gate(Picked.name);
+	at.render(null);
+	await at.user.click(await button(at, "Coordinator"));
+	const conversation = await part(at, "Conversation");
+	await conversation.findByText(/lâu hơn bình thường. Hãy tải lại trang/, {}, { timeout: 15_000 });
+	assert.equal(at.screen.queryByRole("region", { name: /^Conversation with/ }), null);
+	at.frames.release();
+	await talksTo(at, "Otto");
+	assert.equal(at.screen.queryByText(/lâu hơn bình thường/), null);
+});
+
+it("goes to the only coordinator without a question when none was ever picked", async () => {
+	const at = await doorPage();
+	await newCoordinator(at.team, "Otto", [await newSession(at.team, "Otto's")]);
+	await opened(at, "Coordinator");
+	await talksTo(at, "Otto");
+	assert.equal(at.screen.queryByRole("combobox", { name: /Talk to/ }), null);
+	assert.equal(saved(at).length, 0);
+});
+
+it("asks when the pick changes elsewhere to one that is gone", async () => {
+	const at = await doorPage();
+	for (const name of ["Ann", "Otto"]) await newCoordinator(at.team, name, [await newSession(at.team, name)]);
+	await opened(at, "Coordinator");
+	await picks(at, "Otto");
+	const mine = await at.host.get(MyPreferences, { key: Picked.name }, context);
+	await mine.set({ version: Picked.version, value: "gone" }, context);
+	await asks(at);
+});
+
+it("stays with the picked one when the link drops", async () => {
+	const sockets: WebSocket[] = [];
+	const Real = WebSocket;
+	globalThis.WebSocket = class extends Real {
+		constructor(...args: ConstructorParameters<typeof Real>) {
+			super(...args);
+			sockets.push(this);
+		}
+	};
+	const at = await doorPage();
+	for (const name of ["Ann", "Otto"]) await newCoordinator(at.team, name, [await newSession(at.team, name)]);
+	await opened(at, "Coordinator");
+	await picks(at, "Otto");
+	const closed = sockets.map((socket) => new Promise((resolve) => socket.addEventListener("close", resolve)));
+	for (const socket of sockets) socket.close();
+	assert.ok((await Promise.all(closed)).length > 0);
+	await new Promise((resolve) => setTimeout(resolve, 500));
+	await talksTo(at, "Otto");
+	await at.user.keyboard("{Escape}");
+	await gone(at);
+	await at.user.click(await button(at, "Coordinator"));
+	await talksTo(at, "Otto");
+	assert.doesNotMatch(document.querySelector("[data-door-sheet]")!.textContent!, /no longer there/);
+});
+
+it("neither sends nor loses a draft when the one it was written to is gone", async () => {
+	const at = await doorPage();
+	await newCoordinator(at.team, "Ann", [await newSession(at.team, "Chat one")]);
+	const session = await newSession(at.team, "Chat two");
+	const otto = await newCoordinator(at.team, "Otto", [session]);
+	await opened(at, "Coordinator");
+	await picks(at, "Otto");
+	const field = () => document.querySelector("[data-door-sheet] [data-composer-field]");
+	await at.user.click(await at.screen.findByLabelText("Message"));
+	await at.user.type(await at.screen.findByLabelText("Message"), "Is the cart right?");
+	await waitFor(() => assert.match(field()!.textContent!, /Is the cart right/));
+	await at.things.remove({ workspace: at.team, thing: otto } as never);
+	await asks(at);
+	await picks(at, "Ann");
+	assert.doesNotMatch(field()!.textContent!, /cart/);
+	await newCoordinator(at.team, "Otto the second", [session]);
+	await picks(at, "Otto the second");
+	await waitFor(() => assert.match(field()!.textContent!, /Is the cart right/));
+	assert.deepEqual(
+		at.calls.log.filter(({ method }) => /^(send|submit|prompt)/.test(method)),
+		[],
+	);
+});
+
+it("asks whom to talk to, and takes no other coordinator, when the one picked can't be told", async () => {
+	const at = await doorPage();
+	await newCoordinator(at.team, "Ann");
+	const session = await newSession(at.team, "Otto's");
+	const otto = await newCoordinator(at.team, "Otto", [session]);
+	await opened(at, "Coordinator");
+	await picks(at, "Otto");
+	await at.user.keyboard("{Escape}");
+	await gone(at);
+	await (await held(at, otto)).letGo({ session }, context);
+	await at.loaded();
+	await at.user.click(await button(at, "Coordinator"));
+	await inSheet(at, /The conversation you picked is no longer there/);
+	assert.equal(at.screen.queryByRole("region", { name: /^Conversation with/ }), null);
+	assert.equal(saved(at).length, 1);
+	await picks(at, "Ann");
 });
 
 it("shows the looks, what is broken in them, and mutes a project", async () => {
@@ -163,12 +533,56 @@ it("keeps the rest for a person who may not follow the coordinator, and when the
 	await asked(at, "Run A");
 	at.calls.refuseHolds(JobsForMe, "The jobs can't be read.");
 	unfollowed(at);
-	await opened(at, "Coordinator: 1 waiting for you");
+	await opened(at, "Coordinator: 1 waiting for you, and some of what waits couldn't be read");
 	const needs = await part(at, "Needs you");
 	needs.getByText("Which cart?");
 	needs.getByText("The jobs can't be read.");
 	await at.screen.findByText("Run A");
 	await at.screen.findByRole("region", { name: "Conversation with Otto" });
+});
+
+it("says that the Inbox couldn't be read, never that nothing waits, until it is read again", async () => {
+	const at = await doorPage();
+	at.calls.refuse(RequestInbox, "actionablePage", new Error("no Inbox"));
+	const shop = await newProject(at.team, "Shop");
+	await opened(at, "Coordinator: what waits for you couldn't be read");
+	const needs = await part(at, "Needs you");
+	needs.getByText(/^The Inbox couldn't be read/);
+	assert.equal(needs.queryByText("Nothing waits for you."), null);
+	await ask(await newSession(shop.project, "Fix the cart"), "Which cart?");
+	await needs.findByText("Which cart?");
+	assert.equal(needs.queryByText(/^The Inbox couldn't be read/), null);
+});
+
+for (const viewport of [
+	{ width: 1280, height: 900, phone: false },
+	{ width: 390, height: 844, phone: true },
+])
+	it(`says so too when the Inbox itself is refused, and fits, at ${viewport.width}`, async () => {
+		const at = await doorPage({ viewport });
+		at.calls.refuseHolds(RequestInbox, "No Inbox here.");
+		await opened(at, "Coordinator: what waits for you couldn't be read");
+		(await part(at, "Needs you")).getByText(/^The Inbox couldn't be read/);
+		const sheet = document.querySelector("[data-door-sheet]")!;
+		assert.equal(innerWidth, viewport.width);
+		assert.ok(sheet.scrollWidth <= sheet.clientWidth);
+	});
+
+it("says on the button that the Inbox couldn't be read, also while a job waits, and stays as wide at 390", async () => {
+	const at = await doorPage({ viewport: { width: 390, height: 844, phone: true } });
+	at.calls.refuse(RequestInbox, "actionablePage", new Error("no Inbox"));
+	const asker = await newSession(at.team, "Otto's");
+	const coordinator = await newCoordinator(at.team, "Otto");
+	const shop = await newProject(at.team, "Shop");
+	const job = { ...shop, coordinator, coordinatorName: "Otto", asker };
+	await newJob(job, "Ship", { state: "failed", why: "run-failed" });
+	at.render(null);
+	const unread = await button(at, "Coordinator: 1 waiting for you, and some of what waits couldn't be read");
+	assert.equal(document.querySelector("[data-door-badge]")!.textContent, "1?");
+	const wide = unread.getBoundingClientRect().width;
+	await ask(await newSession(shop.project, "Fix the cart"), "Which cart?");
+	const read = await button(at, "Coordinator: 2 waiting for you");
+	assert.equal(read.getBoundingClientRect().width, wide);
 });
 
 it("keeps what needs the reader and the conversation when today's jobs can't be read", async () => {
@@ -181,4 +595,35 @@ it("keeps what needs the reader and the conversation when today's jobs can't be 
 	await at.user.click(await button(at, "Done today"));
 	for (const name of ["Running", "Done today"]) await (await part(at, name)).findByText("Today can't be read.");
 	await button(at, "Looks at projects");
+});
+
+it("stops all work after one confirmation, says what ends and what goes on, and goes on again", async () => {
+	const at = await doorPage({ as: "owner" });
+	await asked(at, "Speed up the cart");
+	await opened(at, "Coordinator: 1 waiting for you");
+	const own = await part(at, "Stop all work");
+	await at.user.click(own.getByRole("button", { name: "Stop all work" }));
+	const confirm = within(await at.screen.findByRole("dialog", { name: "Stop all work?" }));
+	assert.equal(await stopNowIs(), false, "not before it is confirmed");
+	const apart =
+		/Sessions without a job or a coordinator go on, a bot made later isn't paused, and a job that waits for/;
+	confirm.getByText(apart);
+	await at.user.click(confirm.getByRole("button", { name: "Stop all work" }));
+	await own.findByText(/^Stop all work was pressed/);
+	await own.findByText(apart);
+	await own.findByText("Paused by this: 2. Pauses set before are kept.");
+	await own.findByText(/left running in the background/);
+	await at.user.click(await own.findByRole("button", { name: "Go on" }));
+	await waitFor(() => assert.ok(own.queryByRole("button", { name: "Go on" }) === null));
+	assert.equal(await isLifted(), true);
+});
+
+it("has no Stop all work for a person who doesn't own this Pi", async () => {
+	const at = await doorPage();
+	await newCoordinator(at.team, "Otto");
+	await opened(at, "Coordinator");
+	await at.screen.findByRole("region", { name: "Running" });
+	const sheet = document.querySelector("[data-door-sheet]")!;
+	assert.ok(sheet.querySelector("[data-stop-all], [role=alert]") === null);
+	assert.doesNotMatch(sheet.textContent!, /Stop all work|owner/);
 });

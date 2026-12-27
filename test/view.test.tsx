@@ -158,6 +158,23 @@ it("lists coordinators and projects with what their sessions do, in words", asyn
 	assert.match(hrefOf(sessions[1]!), /pi\.coding\.app/);
 });
 
+it("lists a session as stopping, not as working, while its job was stopped and hasn't ended", async () => {
+	const at = await world();
+	const session = await at.session("Fix the total");
+	await at.things.setFacts({ row: asPlace(session), kind: SessionWorkspace.name, attention: "working" });
+	const job = await newJob(await at.otto(), "Fix the total", { state: "running", session });
+	await opened(at);
+	await (await rowOf(at, "Mara")).findByText("Shop · 1 working");
+	await at.user.click(await button(at, "Sessions of Mara"));
+	const state = async () => (await rowOf(at, "Mara")).getAllByRole("link")[1]!.textContent;
+	assert.match((await state())!, /Working/);
+	await stepJob(job, { state: "stopping", why: "run-stopped", stopAt: Date.now() } as Step);
+	await (await rowOf(at, "Mara")).findByText("Shop · 1 stopping");
+	assert.match((await state())!, /Stopping/);
+	await ask(session, "Which total?");
+	await (await rowOf(at, "Mara")).findByText("Shop · 1 waiting for you");
+});
+
 it("edits a bot at the revision read, and pauses it", async () => {
 	const at = await world();
 	await opened(at, at.inShop);
@@ -292,6 +309,28 @@ it("adds, confirms, removes and clears memory, and takes a change back", async (
 	await waitFor(() => assert.ok(at.screen.queryByText("Nothing remembered yet.") === null));
 	assert.deepEqual(calls(at, "undoMemory"), [{ change: cleared!.id }]);
 	assert.deepEqual((await now()).map(({ text }) => text).sort(), left.map(({ text }) => text).sort());
+});
+
+it("says why an undo is refused that would make the memory too large, and what to do", async () => {
+	const at = await world();
+	const long = { ...FRESH, text: "x".repeat(2_000) };
+	const { memory } = await remember(bot(at.shop), { add: Array.from({ length: 12 }, () => long) });
+	await remember(bot(at.shop), { remove: memory.entries.map(({ id, rev }) => ({ id, rev })) });
+	await remember(bot(at.shop), { add: [FRESH] });
+	await opened(at, at.inShop);
+	await at.user.click(await button(at, "Changes"));
+	await at.screen.findAllByRole("button", { name: "Undo" });
+	await at.loaded();
+	await at.user.click(at.screen.getAllByRole("button", { name: "Undo" })[1]!);
+	await at.screen.findByText(
+		"Not undone: the memory would be larger than 24,000 characters. Shorten or remove entries first, then undo this.",
+	);
+	const { entries, changes } = await memoryOf(bot(at.shop));
+	assert.deepEqual(
+		entries.map(({ text }) => text),
+		[FRESH.text],
+	);
+	assert.deepEqual([changes.length, changes[1]!.removed.length, changes[1]!.undone], [3, 12, false]);
 });
 
 const run = (id: string, at: number): DreamRun => ({
@@ -612,6 +651,17 @@ it("frames Open session, not Accept, for a job that nothing proves", async () =>
 	assert.ok(jobs.queryByRole("link", { name: "Answer" }) === null, "its request was answered");
 	const unproven = ["Open session", "Accept"];
 	assert.deepEqual(order, [unproven, unproven, ["Accept", "Open session"]]);
+});
+
+it("says of a job closed because its session was taken away that nothing was stopped there", async () => {
+	const at = await world();
+	const session = await at.session("Landing");
+	await newJob(await at.otto(), "Job gone", { ...dropped("dropped"), why: "gone", session });
+	await opened(at, at.inShop);
+	await at.user.click(await button(at, "1 closed job"));
+	await at.screen.findByText(
+		/made private\. Its agents were not stopped: where the session is still there, they may go on\./,
+	);
 });
 
 it("asks whether a coordinator may open a job, with its goal and when it is done", async () => {

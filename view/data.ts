@@ -1,17 +1,19 @@
 // What the app reads of a bot, a coordinator, their sessions and the settings, and how each state is said.
 import type { SelectionRow, WorkspaceId } from "@earendil-works/pi-roam/v1";
-import { type ThingViewProps, useThing, useThings } from "@earendil-works/pi-roam/v1/web";
+import { type ThingViewProps, useHeld, useThing, useThings } from "@earendil-works/pi-roam/v1/web";
 import { markOf, type RowStatus, reasonOf } from "@earendil-works/pi-roam/v1/web/sessions";
 import {
 	type BotKind,
 	type CoordinatorKind,
 	type DreamRun,
+	type Job,
 	type Look,
 	type MemoryChange,
 	type Profile,
 	type Settings,
 	SettingsKind,
 } from "../contract.ts";
+import { Today } from "../door/contract.ts";
 import { COLORS, lookFrom } from "./look.ts";
 import type { Words } from "./messages.ts";
 
@@ -47,6 +49,18 @@ export function useSettings(workspace: WorkspaceId): Settings | undefined {
 /** Whether the settings nearest to `workspace` pause every bot there. */
 export const useAllPaused = (workspace: WorkspaceId): boolean => useSettings(workspace)?.paused === true;
 
+/** Whether it was stopped or dropped, but something of it hasn't ended yet. */
+export const isStopping = ({ state, why }: Job): boolean => state === "running" && why === "run-stopped";
+
+const RUNNING = ["running"] as const;
+
+/** The sessions of the jobs that are stopping, of those the reader may see. */
+export function useStopping(): ReadonlySet<string> {
+	const hold = useHeld(Today, {}, RUNNING);
+	const jobs = hold.kind === "ready" ? hold.held.data.running.filter(isStopping) : [];
+	return new Set(jobs.flatMap(({ session }) => session ?? []));
+}
+
 /** The number of dreams without a change after which the page says so. */
 export const IDLE_DREAMS = 5;
 
@@ -79,16 +93,20 @@ export function stateOf(row: RowStatus, t: Words): string {
 export function summaryOf(
 	rows: readonly Pick<SelectionRow, "row" | "attention">[],
 	waiting: ReadonlySet<string>,
+	stopping: ReadonlySet<string>,
 	t: Words,
 ): string {
 	if (rows.length === 0) return t("noSessions");
 	const others = rows.filter(({ row }) => !waiting.has(row));
 	const waits = rows.length - others.length;
-	const working = others.filter(({ attention }) => attention === "working").length;
-	const failed = others.filter(({ attention }) => attention === "failed").length;
+	const rest = others.filter(({ row }) => !stopping.has(row));
+	const stops = others.length - rest.length;
+	const working = rest.filter(({ attention }) => attention === "working").length;
+	const failed = rest.filter(({ attention }) => attention === "failed").length;
 	const parts = [
 		waits > 0 && t("sumWaiting", waits),
 		failed > 0 && t("sumFailed", failed),
+		stops > 0 && t("sumStopping", stops),
 		working > 0 && t("sumWorking", working),
 	].filter((part) => part !== false);
 	return parts.length > 0 ? parts.join(", ") : t("quiet");

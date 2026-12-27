@@ -7,7 +7,9 @@ import {
 	defineFacet,
 	epochNow,
 	type Host,
+	nul,
 	obj,
+	oneOf,
 	type PiRoamPrincipal,
 	type Reference,
 	type Self,
@@ -15,6 +17,7 @@ import {
 	type Static,
 	type ThingId,
 	ThingPlace,
+	union,
 	uuidv7,
 	type Watchable,
 	type WorkspaceId,
@@ -30,6 +33,7 @@ import {
 import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import { aboutMembers, serveAbout } from "./about/server.ts";
 import { AboutStore } from "./about/store.ts";
+import { briefGone, serveBriefs } from "./brief/server.ts";
 import { markOf } from "./calendar/mark.ts";
 import { calendarGone, serveCalendar } from "./calendar/server.ts";
 import { CalendarStore } from "./calendar/store.ts";
@@ -39,6 +43,7 @@ import {
 	BotSessions,
 	type By,
 	CoordinatorKind,
+	DRAWN,
 	FIRST_JOB_SETTINGS,
 	FIRST_SETTINGS,
 	JobRequest,
@@ -47,8 +52,9 @@ import {
 	Memory,
 	MemoryChange,
 	type MemoryEdit,
-	Profile,
+	type Profile,
 	ProfileRequest,
+	ProfileV1,
 	RailBots,
 	type RoleSet,
 	Settings,
@@ -58,33 +64,53 @@ import {
 import { serveDoor } from "./door/server.ts";
 import { dreamGone, dreamMembers, serveDreams } from "./dream/server.ts";
 import { CallRequest } from "./gate/contract.ts";
+import { AllNamed, serveLookalikes } from "./gate/lookalikes.ts";
 import { removeMembers } from "./gate/remove.ts";
 import { gateMembers, serveGate } from "./gate/server.ts";
 import { isInJobs } from "./jobs/follow.ts";
 import { botMembers, coordinatorMembers, jobsGone, serveJobs } from "./jobs/server.ts";
 import { PersonRequest } from "./looks/contract.ts";
 import { looksGone, looksMembers, serveLooks } from "./looks/server.ts";
+import { serveNotices } from "./notices/server.ts";
 import { botsPlugin } from "./plugin.ts";
 import { isPreset } from "./presets.ts";
 import { changeMemory, type Kept, NO_MEMORY, undoMemory } from "./src/memory.ts";
 import { inspect, overview } from "./src/overview.ts";
+import { OwnPause } from "./src/pause.ts";
 import { standingNow } from "./src/place.ts";
 import { serveProjectBots } from "./src/projects.ts";
 import { attachRoles } from "./src/roles.ts";
 import { BotsStore, EVERY, serveStore } from "./src/store.ts";
 import { plain, refused, shortId } from "./src/stored.ts";
+import { serveStopAll } from "./stopall/server.ts";
+import { StopStore } from "./stopall/store.ts";
 import { serveVoice } from "./voice/server.ts";
 
 type Call = Ctx<PiRoamPrincipal>;
 
-const FIRST_LOOK: Look = { color: "#6366f1", shape: "round", expression: "curious", motion: "calm" };
-const Who = obj({ profile: Profile, paused: bool() });
+type KeptLook = Static<typeof ProfileV1>["look"];
+const FIRST_LOOK: KeptLook = { color: "#6366f1", shape: "round", expression: "curious", motion: "calm" };
+const Who = obj({ profile: ProfileV1, paused: bool() });
 type Who = Static<typeof Who>;
 const NOBODY: Who = { profile: { rev: 0, edited: false, role: "", soul: "", look: FIRST_LOOK }, paused: false };
 const who = { version: 1, schema: Who, empty: NOBODY } as const;
+/**
+ * A shape of `DRAWN` is stored apart, where an older Bots doesn't look: that one shows `STAND_IN`, the stored look's shape
+ * then. It counts as long as the stored shape is still its stand-in.
+ */
+const Drawn = union([oneOf(...DRAWN), nul()]);
+type Drawn = Static<typeof Drawn>;
+const drawn = { version: 1, schema: Drawn, empty: null } as const;
+const STAND_IN = "round";
+const drawnOf = ({ shape }: Look): Drawn => DRAWN.find((one) => one === shape) ?? null;
+const keptLook = (look: Look): KeptLook =>
+	({ ...look, shape: drawnOf(look) === null ? look.shape : STAND_IN }) as KeptLook;
+const shownProfile = (profile: Static<typeof ProfileV1>, shape: Drawn): Profile =>
+	shape === null || profile.look.shape !== STAND_IN ? profile : { ...profile, look: { ...profile.look, shape } };
 const memory = { version: 1, schema: obj({ memory: Memory, changes: arr(MemoryChange) }), empty: NO_MEMORY } as const;
 
 const BotWho = botsPlugin.thingValue(BotKind, "bot-who", who);
+const BotDrawn = botsPlugin.thingValue(BotKind, "bot-drawn", drawn);
 const BotMemory = botsPlugin.thingValue(BotKind, "bot-memory", memory);
 const BotJobs = botsPlugin.thingValue(BotKind, "bot-jobs", {
 	version: 1,
@@ -92,6 +118,7 @@ const BotJobs = botsPlugin.thingValue(BotKind, "bot-jobs", {
 	empty: FIRST_JOB_SETTINGS,
 });
 const CoordinatorWho = botsPlugin.thingValue(CoordinatorKind, "coordinator-who", who);
+const CoordinatorDrawn = botsPlugin.thingValue(CoordinatorKind, "coordinator-drawn", drawn);
 const CoordinatorMemory = botsPlugin.thingValue(CoordinatorKind, "coordinator-memory", memory);
 const SettingsValue = botsPlugin.thingValue(SettingsKind, "choices", {
 	version: 2,
@@ -103,6 +130,11 @@ const SettingsValue = botsPlugin.thingValue(SettingsKind, "choices", {
 	},
 });
 
+const firstWho = ({ look = FIRST_LOOK, ...input }: Partial<Pick<Profile, "role" | "soul" | "look">>): Who => ({
+	...NOBODY,
+	profile: { ...NOBODY.profile, ...input, look: keptLook(look) },
+});
+
 const byOf = (caller: Caller): By => (caller.kind === "server" ? { kind: "plugin" } : caller);
 
 type Value<T> = { readonly value: Watchable<T>; update(fn: (now: T) => T, ctx: Call): Promise<null> };
@@ -111,10 +143,13 @@ type Value<T> = { readonly value: Watchable<T>; update(fn: (now: T) => T, ctx: C
 function shared(
 	self: Self<PiRoamPrincipal>,
 	thing: { id: string; caller: Caller },
-	stored: { who: Value<Who>; kept: Value<Kept> },
+	stored: { who: Value<Who>; drawn: Value<Drawn>; kept: Value<Kept> },
 ) {
 	const things = self.get(Things, {});
 	const by = byOf(thing.caller);
+	const stops = self.liveQuery(self.get(StopStore, {}).stops.now, {}, { first: 1 });
+	/** Paused by "Stop all work", beside the pause of its own. */
+	const isHeld = ({ rows }: typeof stops.value = stops.value) => rows[0]?.held.includes(thing.id as ThingId) === true;
 	const change = async <A>(move: (now: Kept) => { kept: Kept; answer: A }, ctx: Call) => {
 		let result: { kept: Kept; answer: A } | undefined;
 		await stored.kept.update((now) => {
@@ -128,25 +163,35 @@ function shared(
 		return { change: result!.answer, memory: result!.kept.memory };
 	};
 	return {
-		profile: () => self.derive([stored.who.value], ([{ profile }]) => profile),
-		paused: () => self.derive([stored.who.value], ([{ paused }]) => paused),
+		profile: () =>
+			self.derive([stored.who.value, stored.drawn.value], ([{ profile }, shape]) => shownProfile(profile, shape)),
+		paused: () => self.derive([stored.who.value, stops], ([{ paused }, now]) => paused || isHeld(now)),
 		memory: () => self.derive([stored.kept.value], ([kept]) => kept.memory),
 		...dreamMembers(self, {
 			thing: thing.id,
 			by,
-			paused: () => stored.who.value.value.paused,
+			paused: () => stored.who.value.value.paused || isHeld(),
 		}),
-		editProfile: async ({ rev, name, ...fields }: Static<typeof import("./contract.ts").ProfileEdit>, ctx: Call) => {
+		editProfile: async (
+			{ rev, name, look, ...fields }: Static<typeof import("./contract.ts").ProfileEdit>,
+			ctx: Call,
+		) => {
 			let next = NOBODY.profile;
 			await stored.who.update((now) => {
 				if (now.profile.rev !== rev) throw refused(new Error("the bot changed since you read it: read it again"));
 				next = { ...plain(now.profile), ...fields, rev: rev + 1, edited: true };
+				if (look !== undefined) next.look = keptLook(look);
 				return { ...now, profile: next };
 			}, ctx);
+			if (look !== undefined) await stored.drawn.update(() => drawnOf(look), ctx);
 			if (name !== undefined) await things.rename({ thing: thing.id as never, name }, ctx);
-			return next;
+			return shownProfile(next, stored.drawn.value.value);
 		},
-		pause: ({ paused }: { paused: boolean }, ctx: Call) => stored.who.update((now) => ({ ...now, paused }), ctx),
+		pause: async ({ paused }: { paused: boolean }, ctx: Call) => {
+			if (!paused && isHeld())
+				throw refused(new Error("all work was stopped: an owner of this Pi presses Go on under Coordinator first"));
+			return stored.who.update((now) => ({ ...now, paused }), ctx);
+		},
 		changeMemory: (edit: MemoryEdit, ctx: Call) =>
 			change((now) => {
 				const made = { change: edit.id ?? uuidv7(), by, at: epochNow(), newId: shortId };
@@ -191,24 +236,36 @@ async function checkSession(
 
 export default defineFacet((host, self) => {
 	serveStore(host);
-	serveSelections(host, [BotProjects, BotSessions, RailBots]);
+	serveSelections(host, [BotProjects, BotSessions, RailBots, AllNamed]);
 	serveProjectBots(host);
 	serveDreams(host);
 	serveJobs(host);
 	serveGate(host);
+	serveLookalikes(host);
 	// A plugin adds its request types in one call.
 	serveRequestTypes(self, [JobRequest, ProfileRequest, CallRequest, PersonRequest]);
 	serveLooks(host);
 	serveAbout(host);
 	serveCalendar(host);
+	serveBriefs(host);
 	serveDoor(host);
+	serveStopAll(host);
+	host.serve(OwnPause, ({ coordinator }, self) => {
+		const { value } = CoordinatorWho.at(self, coordinator);
+		return { paused: async () => value.value.paused };
+	});
 	serveVoice(host);
+	serveNotices(host);
 	thingServer(host, BotKind, {
-		values: [BotWho, BotMemory, BotJobs],
+		values: [BotWho, BotDrawn, BotMemory, BotJobs],
 		implement: ({ thing, caller, self }) => {
 			const store = self.get(BotsStore, {});
 			const things = self.get(Things, {});
-			const stored = { who: BotWho.at(self, thing), kept: BotMemory.at(self, thing) };
+			const stored = {
+				who: BotWho.at(self, thing),
+				drawn: BotDrawn.at(self, thing),
+				kept: BotMemory.at(self, thing),
+			};
 			const runtime = self.registry(ServerRuntime);
 			const roles = self.liveQuery(store.roles.ofBot, { bot: thing }, { first: EVERY });
 			const counts = async (session: SessionId, ctx: Call) => {
@@ -243,7 +300,8 @@ export default defineFacet((host, self) => {
 			};
 		},
 		making: async ({ thing, input }, ctx) => {
-			await BotWho.start(thing, { ...NOBODY, profile: { ...NOBODY.profile, ...input } }, ctx);
+			await BotWho.start(thing, firstWho(input), ctx);
+			if (input.look) await BotDrawn.start(thing, drawnOf(input.look), ctx);
 		},
 		deleted: async (bot, ctx) => {
 			await (await ctx.get(BotsStore, {})).gone({ what: { bot } }, ctx);
@@ -261,11 +319,15 @@ export default defineFacet((host, self) => {
 		},
 	});
 	thingServer(host, CoordinatorKind, {
-		values: [CoordinatorWho, CoordinatorMemory],
+		values: [CoordinatorWho, CoordinatorDrawn, CoordinatorMemory],
 		implement: ({ thing, caller, self }) => {
 			const store = self.get(BotsStore, {});
 			const things = self.get(Things, {});
-			const stored = { who: CoordinatorWho.at(self, thing), kept: CoordinatorMemory.at(self, thing) };
+			const stored = {
+				who: CoordinatorWho.at(self, thing),
+				drawn: CoordinatorDrawn.at(self, thing),
+				kept: CoordinatorMemory.at(self, thing),
+			};
 			const members = shared(self, { id: thing, caller }, stored);
 			const runtime = self.registry(ServerRuntime);
 			const reader = () => {
@@ -309,7 +371,8 @@ export default defineFacet((host, self) => {
 			};
 		},
 		making: async ({ thing, input }, ctx) => {
-			await CoordinatorWho.start(thing, { ...NOBODY, profile: { ...NOBODY.profile, ...input } }, ctx);
+			await CoordinatorWho.start(thing, firstWho(input), ctx);
+			if (input.look) await CoordinatorDrawn.start(thing, drawnOf(input.look), ctx);
 		},
 		deleted: async (coordinator, ctx) => {
 			await (await ctx.get(BotsStore, {})).gone({ what: { coordinator } }, ctx);
@@ -317,6 +380,7 @@ export default defineFacet((host, self) => {
 			await jobsGone({ coordinator }, ctx);
 			await looksGone(coordinator, ctx);
 			await calendarGone(coordinator, ctx);
+			await briefGone(coordinator, ctx);
 		},
 	});
 	thingServer(host, SettingsKind, {

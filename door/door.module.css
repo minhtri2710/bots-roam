@@ -64,6 +64,13 @@
 	min-block-size: 12rem;
 }
 
+/* All work is stopped: apart from the lists below it. */
+.stopped {
+	gap: var(--semantic-dimension-space-gap-small);
+	padding-block-end: var(--semantic-dimension-space-padding-small);
+	border-block-end: var(--semantic-dimension-border-width-small) solid var(--semantic-color-border-secondary);
+}
+
 .fold {
 	display: flex;
 	flex-wrap: wrap;
@@ -104,6 +111,11 @@
 	color: var(--semantic-color-text-on-primary-fill);
 	font: var(--semantic-typography-ui-secondary);
 	text-align: center;
+}
+
+/* The "?" takes the padding's room: the button stays as wide. */
+.badge[data-unread] {
+	padding-inline: 0;
 }
 
 /* From here the sheet is a modal, below it fills a phone's screen. */

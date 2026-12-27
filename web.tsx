@@ -9,24 +9,31 @@ import {
 	thingPage,
 } from "@earendil-works/pi-roam/v1/web";
 import { CodingRailActions, CodingRailSections } from "@earendil-works/pi-roam/v1/web/coding";
-import { composerPart, SessionParts, sidePart } from "@earendil-works/pi-roam/v1/web/transcript";
+import { composerPart, entryRenderer, SessionParts, sidePart } from "@earendil-works/pi-roam/v1/web/transcript";
+import { BriefEntry } from "./brief/contract.ts";
+import { BriefEntryView } from "./brief/view.tsx";
 import { messages as calendarMessages } from "./calendar/messages.ts";
 import { BotKind, BotsApp, CoordinatorKind, JobRequest, messages, ProfileRequest, SettingsKind } from "./contract.ts";
 import { Door, OpenDoor } from "./door/door.tsx";
-import { messages as doorMessages } from "./door/messages.ts";
+import { messages as doorMessages, vietnamese as doorVietnamese } from "./door/messages.ts";
 import { CallRequest } from "./gate/contract.ts";
+import { messages as gateMessages } from "./gate/messages.ts";
 import { AskDescription, AskForm } from "./looks/ask.tsx";
 import { PersonRequest } from "./looks/contract.ts";
 import { messages as looksMessages } from "./looks/messages.ts";
+import { NoticesHold } from "./notices/hold.tsx";
+import { messages as noticesMessages } from "./notices/messages.ts";
 import { botsPlugin } from "./plugin.ts";
+import { MoveDown, MoveUp } from "./rail/arranging.tsx";
 import { messages as railMessages } from "./rail/messages.ts";
 import { BotsRail } from "./rail/rail.tsx";
 import { messages as sideMessages } from "./side/messages.ts";
 import { BotSide, BotSideView, ComposerVoice, HeaderButton, SideName, sideRoute, TitleButton } from "./side/side.tsx";
+import { messages as stopMessages } from "./stopall/messages.ts";
 import { BotsAppView, botsRoute } from "./view/app.tsx";
 import { BotPage, CoordinatorPage } from "./view/bot.tsx";
 import { BOT_READ, COORDINATOR_READ } from "./view/data.ts";
-import { messages as viewMessages } from "./view/messages.ts";
+import { vietnamese, messages as viewMessages } from "./view/messages.ts";
 import { BotsButton, RAIL_ACTIONS } from "./view/rail.tsx";
 import {
 	CallDescription,
@@ -42,19 +49,10 @@ import { messages as voiceMessages } from "./voice/messages.ts";
 export default defineFacet((_host, self) => {
 	// A plugin adds its translations in one call.
 	const parts = [
-		messages,
-		calendarMessages,
-		viewMessages,
-		doorMessages,
-		looksMessages,
-		voiceMessages,
-		sideMessages,
-		railMessages,
+		...[messages, viewMessages, doorMessages, looksMessages, voiceMessages, sideMessages, railMessages],
+		...[calendarMessages, noticesMessages, stopMessages, gateMessages],
 	];
-	self.contribute(
-		Translations,
-		parts.flatMap(({ translations }) => translations),
-	);
+	self.contribute(Translations, [...parts.flatMap(({ translations }) => translations), vietnamese, doorVietnamese]);
 	appView(self, {
 		id: BotsApp,
 		title: viewMessages.message("bots"),
@@ -68,11 +66,16 @@ export default defineFacet((_host, self) => {
 		{ slot: "body", part: botsPlugin.id("rail"), order: 20, component: BotsRail },
 	]);
 	self.contribute(CodingRailActions, RAIL_ACTIONS);
+	// A row listens for them itself: they mean the bot that has the focus.
+	command(self, MoveUp);
+	command(self, MoveDown);
 	requestForm(self, JobRequest, JobForm, { icon: SmartToyIcon, description: JobDescription });
 	requestForm(self, ProfileRequest, ProfileForm, { icon: SmartToyIcon, description: ProfileDescription });
 	requestForm(self, PersonRequest, AskForm, { icon: SmartToyIcon, description: AskDescription });
 	requestForm(self, CallRequest, CallForm, { icon: SmartToyIcon, description: CallDescription });
+	entryRenderer(self, BriefEntry, BriefEntryView);
 	pageHold(self, Door);
+	pageHold(self, NoticesHold);
 	command(self, OpenDoor);
 	self.contribute(SessionParts, [
 		{ slot: "header", part: botsPlugin.id("open-side"), component: HeaderButton },

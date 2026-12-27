@@ -1,15 +1,19 @@
 // The door's lists on the server, each as its reader may see it: the coordinators to talk to, and the jobs of all projects.
 import {
 	type Caller,
+	type Context,
 	constant,
 	contribute,
 	type EpochMs,
 	epochNow,
 	type FacetHost,
 	idOf,
+	type ListOf,
 	PI_WORKSPACE,
 	type PiRoamPrincipal,
 	SelectionList,
+	type SelectionRow,
+	until,
 	type Watchable,
 	Workspace,
 	type WorkspaceId,
@@ -21,6 +25,7 @@ import { CoordinatorKind } from "../contract.ts";
 import { attachJobs } from "../jobs/server.ts";
 import { type JobRow, JobStore } from "../jobs/store.ts";
 import { botsPlugin } from "../plugin.ts";
+import { RailArrangement } from "../rail/contract.ts";
 import { peopleOnly } from "../src/people.ts";
 import { attachHeld, givenAt, type Server } from "../src/roles.ts";
 import { EVERY } from "../src/store.ts";
@@ -37,13 +42,21 @@ const Coordinators = botsPlugin.selection("all-coordinators", {
 	sort: [{ by: "name", dir: "asc" }],
 });
 
-const attachTalks = (host: () => Server, caller: Caller) =>
-	attachHeld<null, Talk[]>(host, constant(null), async (_none, held, server, live) => {
-		const list = await held.read("coordinators", () => {
+const attachTalks = (host: () => Server, caller: Caller) => {
+	/** The next page of the list held now. */
+	let more: (live: Context) => Promise<ListOf<SelectionRow>>;
+	return attachHeld<null, Talk[]>(host, constant(null), async (_none, held, server, live) => {
+		let list = await held.read("coordinators", () => {
 			const params = { screen: botsPlugin.id("door"), selection: Coordinators.name, workspace: PI_WORKSPACE };
 			const ref = server.hold(SelectionList, params, live);
+			more = async (ctx) => {
+				const had = ref.list.value.rows.length;
+				await ref.more(ctx);
+				return until(ref.list, ({ rows, moreAfter }) => rows.length > had || !moreAfter, ctx);
+			};
 			return { ref, member: () => ref.list };
 		});
+		while (list?.moreAfter) list = await more!(live);
 		const talks: Talk[] = [];
 		for (const row of list?.rows ?? []) {
 			const coordinator = idOf(CoordinatorKind, { kind: row.kind, thing: row.row as never })!;
@@ -74,10 +87,13 @@ const attachTalks = (host: () => Server, caller: Caller) =>
 		}
 		return talks;
 	});
+};
 
 export function serveDoor(host: FacetHost<PiRoamPrincipal>): void {
 	serveSelections(host, [Coordinators]);
-	contribute(host, botsPlugin.id("door-preference"), (self) => self.contribute(Preferences, [Picked]));
+	contribute(host, botsPlugin.id("door-preference"), (self) =>
+		self.contribute(Preferences, [Picked, RailArrangement]),
+	);
 	host.serve(
 		Talks,
 		(_params, principal, _admitted, own) => {

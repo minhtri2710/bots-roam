@@ -15,7 +15,7 @@ import {
 import { useState } from "react";
 import { BotKind, BotsApp, JOB_MODES, JOBS_MAX, type Job } from "../contract.ts";
 import { Few } from "../door/fold.tsx";
-import type { BotHeld } from "./data.ts";
+import { type BotHeld, isStopping } from "./data.ts";
 import { messages, type Words } from "./messages.ts";
 import { InboxLink, Part, type Unready, Waiting } from "./parts.tsx";
 import styles from "./view.module.css";
@@ -42,9 +42,6 @@ const WHY = {
 	full: "whyFull",
 	"not-made": "whyNotMade",
 } as const;
-
-/** Whether it was stopped or dropped, but something of it hasn't ended yet. */
-const isStopping = ({ state, why }: Job) => state === "running" && why === "run-stopped";
 
 function stateOfJob(job: Job, t: Words): string {
 	const { state, report, closed } = job;

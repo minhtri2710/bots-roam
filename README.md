@@ -28,8 +28,8 @@ reported, failed, stopped or declined, at once: the looks' quiet hours and wakes
 looks at it (`jobs`) and closes it (`close_job`). Reported is not accepted.
 Accepting, by the coordinator or a person, archives the session once it is idle with no terminal open, its subagents too;
 it stops nothing. Stop and Drop end the job's agents, its subagents and theirs among them, and the session stays. Until all
-have ended the job shows as "Stopping" with the names of those still at work; the coordinator is told so, and again once
-they have ended. It is tried again until then, also after a restart of Pi. What you start yourself in the session after a
+have ended the job shows as "Stopping" with the names of those still at work, and its session in the project list as "Stopping"
+too; the coordinator is told so, and again once they have ended. It is tried again until then, also after a restart of Pi. What you start yourself in the session after a
 Stop goes on. On a project's bot page people with Editor say whether coordinators may open jobs (ask first, on, off)
 and how many at once (1 to 3; ask first and 1 at the start), and stop or close a job.
 
@@ -74,7 +74,7 @@ projects in it. The call is refused when these changed since, while a session or
 inside it, and in a run your own message didn't start: there the request still comes, and your yes does nothing. To take it back,
 press Restore in Pi's Archive.
 
-**The settings** are the thing "Bots" in Pi; what runs by itself, and the microphone, is off at first, but for the one retry of
+**The settings** are the thing "Bots" in Pi; what runs by itself, the notices and the microphone are off at first, but for the one retry of
 a job that failed, which is on. Changing them needs Admin. A project may have its own, which then apply there instead.
 
 **Dream Mode** reads, at an interval or on "Dream now", what was said in a bot's sessions since the last time, asks a model
@@ -99,7 +99,18 @@ A session that took a coordinator on, its subagents too, does by itself only wha
 places and things, what other sessions answered), what its coordinator's own tools do, and asking a person. `edit` and `write`
 are refused. Every other call, `bash`, a message to another session, a new subagent, any tool of another plugin and any that
 a plugin wraps among them, waits: a person sees the tool and everything it is called with, under the call and in the Inbox,
-and allows that one call or declines it. There is no "always". A call nobody answers doesn't run, and one too long to show
+and allows that one call or declines it. For the calls a coordinator makes most, one sentence above that says in English or
+Vietnamese what the call will do and to what: a message to a session or stopping its work; making a session or a project;
+renaming, moving, archiving, restoring or deleting a place or a thing; a session's settings; taking a project out of Pi;
+turning plugins on or off. Pi looks the names up from the ids as the card is shown, and shows only what that person may see:
+an id it can't name is said to be so. When it finds something else of the same kind with a similar name, both are shown with
+their place, their last change and their id. It catches only common lookalikes, so no warning doesn't mean there is none: the
+place and the id on the card tell which one it is. A name the call will give stands on lines of its own, with every sign that doesn't
+plainly show written out by its number. Who can see a session or a project after the call is said where the call sets it; a
+model, a folder, a machine, a thinking level or a view is only named, and its value is in the full call below. Of any other
+call the card says nothing more, nor of settings that a subagent or a branch of the conversation changes, because those may
+be its own alone. A call that differs from the one shown when it comes to run is refused; what this can't notice is under
+[Limits](#limits). There is no "always". A call nobody answers doesn't run, and one too long to show
 whole (20,000 characters) is refused. A session that read the calendar asks for more: see Google Calendar.
 
 To check evidence without `bash` its agent has `look_at`: a project's status, log, diff, a commit or file, pull requests,
@@ -117,7 +128,7 @@ is sent and no model is called.
 - **Worth a wake**: a run that failed on the default branch or on the newest commit of your own open pull request; a pull
   request that asks for your review by name; changes requested on your own. What is found in one round, in all projects, is
   one message to the session with the coordinator that was last active. The rest, such as moved branches, others' pull
-  requests and runs that failed elsewhere, waits for a summary, at most once a day.
+  requests and runs that failed elsewhere, waits for a summary, at most once a day, or for the daily brief where that is on.
 - **Held back** in the quiet hours (22 to 7 at first, by the clock of the machine Pi runs on), above the wakes a day (6 at
   first, the summary among them), and while the coordinator or the project's bot is paused or looks are off there. It comes
   with the next wake, unless it is over by then. A wake put together but not sent yet waits whole: when one of its projects
@@ -129,24 +140,98 @@ is sent and no model is called.
   to the session. There is one open request for each matter, and one you dismissed comes back only when the pull request, run
   or job it is about changed. A coordinator asks about 20 matters in 24 hours at most.
 
+### Daily brief
+
+Off until an owner of this Pi turns it on, for each coordinator, beside the looks in the settings. Then the coordinator gives
+that owner one short message a day, at the time picked there (08:00 at first), in Vietnamese or English: what needs him, what
+finished since the last one, what is still at work or stopping, and what the looks held back. It is put together from
+what is stored, without a model, and starts no run. With nothing to say, no message comes. What agents and repositories
+wrote is plain text: titles in quotes, the name of the project or session after the dot without them.
+
+- **It takes the place of the looks' daily summary.** Whoever gets that summary now keeps it until an owner turns the brief on.
+  While the brief is on, the summary stays away, also on days when the brief can't come. Turned off, the summary is back a day
+  after the last brief. What is worth a wake still wakes the coordinator at once, and may show in the brief too.
+- **Asleep at that time**, the machine gives it once after it wakes, on the same day. Days missed are dropped; what finished in
+  them is in the next one. The time is that of the device it was turned on or last timed at, daylight saving included. A
+  restart neither repeats nor loses one, nor does a server that is killed while it sends one: the session knows by the brief's
+  day whether it has it. Should that session be archived before the server is back, the brief comes in another one of the
+  coordinator: rather twice than not at all.
+- **Where**: the coordinator's session that this owner alone can open. Without one, while the coordinator or every bot is paused,
+  or once he is no longer an owner, none comes, and the settings say why.
+- **Stop all work** doesn't keep it back: while that holds, the brief says at the top when it was pressed, and names the jobs of
+  this coordinator that it stopped or is still stopping. With nothing else to say it says that once, not every day. A pause that a person set keeps it back as always.
+- **Only what he may see**: what is Private, or inside a Private place, is left out.
+- **Show me one now** shows on the page how one would look. It sends nothing, and the next brief still has it all.
+
+### Notices on your devices
+
+Off until you press **Notify this device** in the settings of Bots, on each device by itself. Then a notice comes, also
+with Pi's page closed, for two things only:
+
+- **Something new waits for you**: a request of Bots, a request of a coordinator's session or of a job's, half a minute after
+  it came; or a job that is reported, failed or stopped and still not closed after 10 minutes, which its coordinator has to
+  look at it first. A job that is still stopping brings none, and one you stopped yourself on the Bots page none to you. A
+  run stopped in its session doesn't say by whom, so that one does.
+- **A coordinator finished an answer nobody has seen**, half a minute after.
+
+One notice for each matter, and several that are due together make one. None on a device for what waited before you turned
+it on, and none for what was answered, or for what you had on screen: its session, the Inbox, or a list of Bots that shows
+it, while you were at that page in the last minute. The looks' quiet hours and wakes a day hold for notices too, as set for
+the place it is about, counted apart from the looks: what came in the quiet hours is told after them, if it still waits.
+Pressing a notice opens the place. It never approves or answers anything.
+
+A notice says only that something waits. **Show details** adds what, such as a question or a job's title: whoever sees the lock
+screen can read it. It adds nothing where [a calendar](#google-calendar) may be behind it. **Send a test** and **Remove** stand at each of your devices. Only you see yours, and signing a
+device out, removing its person, or the browser ending its subscription ends its notices. What you may no longer see in Pi you are no longer
+told of.
+
+**What leaves the machine.** Each notice goes to the push service of the browser's maker: Apple (Safari, iPhone), Google
+(Chrome), Mozilla (Firefox) or Microsoft (Edge), encrypted for that one device. The service can't read it. It sees when it is sent,
+its size, the device's push address, this machine's internet address, and the https address you opened Pi at. Bots contacts
+those services' hosts only, over https. The key that signs the notices stays in Pi's vault.
+
+**On an iPhone** (iOS 16.4 or later) you do this yourself; Bots does none of it. It is **untested on a real iPhone**, as is a push
+through any real push service: the tests use a stand-in for the services and a real Chromium for the rest.
+
+1. Pi needs an https address the phone reaches. With Tailscale on this machine and on the phone, and https certificates on in the
+   tailnet: `tailscale serve --bg --https=8443 http://127.0.0.1:8799` (8799 is Pi's port; take another than 8443 if it is
+   used). Everyone in your tailnet can then open Pi's sign-in page. `tailscale serve --https=8443 off` ends it.
+2. In Pi, open **Settings → Public address** and add the name with its port, such as `my-mac.my-tailnet.ts.net:8443`.
+3. On the phone, with Tailscale on, open `https://my-mac.my-tailnet.ts.net:8443` in Safari, then **Share → Add to Home Screen**.
+4. Open Pi from the new icon: only there does an iPhone allow notices. It probably asks you to sign in again. **Sign in another
+   device** on the Mac makes a one-time link; whether the app on the Home Screen takes it is untested too.
+5. In the settings of Bots press **Notify this device**, allow it, and press **Send a test**.
+
+Tailscale has to be on to open Pi from a notice, not to get one. While this machine sleeps, nothing is sent; what still waits is told
+when it wakes.
+
 ### The door
 
 **Coordinator**, a button in the title bar of every page, opens a sheet; so does Cmd+Shift+J (Ctrl+Shift+J elsewhere), which
 you can change in Pi's keys. On a phone the sheet fills the screen. The number on the button counts what needs you. The sheet
 shows over all projects you may see what needs you, the jobs at work, and those closed in the last 24 hours. Below is the
 coordinator's own session: what you write there is your message, as in the session itself, and a call that waits for a yes
-can be allowed or declined there. With several coordinators you pick one, and Pi remembers it on all your devices. "Looks at
-projects" has the last and the next look, what failed, how often the coordinator was woken, and Mute for a project; under it
-is "What it knows about you".
+can be allowed or declined there. With several coordinators you pick one, and Pi remembers it on all your devices; when it is
+gone, the sheet asks whom to talk to. "Looks at projects" has the last and the next look, what failed, how often the
+coordinator was woken, and Mute for a project; under it is "What it knows about you".
+
+**Stop all work**, at the top of that sheet, is for the owners of this Pi alone; no agent can press or lift it. After one
+confirmation it pauses every coordinator and bot you may pause and stops every open job you may stop, its subagents too. The
+sheet shows the jobs that still end, and what it leaves alone: jobs it didn't stop, sessions where an agent still works, such
+as a coordinator's own, and sessions with a program in a terminal. **Go on** lifts these pauses and no other: a bot you had
+paused before stays paused, and a stopped job stays stopped. Until then nobody can resume a single bot. It holds after a restart.
+The daily brief still comes meanwhile, as no agent works for it. A job that was just being opened isn't opened, and counts as
+stopped by whoever pressed the button, also where its bot was paused before.
+This part, a job's row and the request to open a job are also in Vietnamese, where the browser or Pi's settings ask for it.
 
 ### In the coding rail
 
-Below the pins the rail has the bots: the coordinators with a larger face, then the projects' bots by name. Without a bot
-nothing is there.
+Below the pins the rail has the bots: the coordinators with a larger face, then the projects' bots by name, until you arrange
+them. Without a bot nothing is there.
 
 - **The line** below a name says the first of these that is true: needs you, and for what; what it works on, a job with the
-  time since, or of a coordinator how many of its jobs are at work; paused; the last job of the last 24 hours that was
-  accepted; its role. If none is, there is no line.
+  time since ("Stopping" until a stopped one has ended), or of a coordinator how many of its jobs are at work and how
+  many stopping; paused; the last job of the last 24 hours that was accepted; its role. If none is, there is no line.
 - **A press** opens the chat. A coordinator's is the session you picked for it in the door, else its first. A project's bot
   opens the session its line is about, else the last active one. For a job without a session you can open it opens the
   bot's page, which has the job. If one of them waits for your answer, it opens where you
@@ -155,6 +240,19 @@ nothing is there.
 - **Working together**: under a coordinator is who works for it now, on which job and since when.
 - More than 3 coordinators, 5 bots or 3 jobs of a coordinator are folded. A bot or coordinator that needs you or has a job
   at work isn't. The rail reads 50 bots at a time; such a bot further down the list is below those shown.
+- **Arrange them** with "..." at the end of a row, by hover or Tab, and always there on a phone, where it opens a sheet: Pin,
+  Move up and Move down, New section, Move to a section and Take out of it. With a mouse, drag a bot beside another or onto the
+  name of a section. With the focus on a bot, Alt+Up and Alt+Down move it inside its list; both keys can be changed in Pi.
+- **A section** has a name of yours, and "..." beside it to rename or remove it. Removing one deletes no bot: they go back to the
+  others. A press on its name folds it; a bot in it that needs you or has a job at work stays there to see until that
+  is over.
+- Outside pins and sections the coordinators and the projects' bots stay two lists. Those you moved there come first, in your
+  order, the others follow by name. With more than 50 bots, one you moved there that isn't among those read yet comes to its place
+  once "Show more bots" has read as far as it; pins and sections always have theirs.
+
+The arrangement is yours alone, on all your devices; nobody else's rail changes. It keeps only which bot is where, by id, and the
+names of your sections: a bot you may no longer open, or that is archived, is not shown, and is back at its place once you can
+open it again.
 
 You see there what you may open, no more: a job in a project you aren't in isn't there, nor in the count. The collapsed rail
 shows no bots, as it shows no pins and projects.
@@ -184,7 +282,13 @@ only the sheet has it.
 **Answers** that finish while the coordinator is open are read aloud, their first sentences only and without code. Stop
 ends it. A browser that doesn't play sound by itself shows "Play the answer" instead.
 
-The recording goes to the Mac Pi runs on, is turned into text there by macOS and is then deleted. One exception: if
+**Hex**, if you use that dictation program on the Mac Pi runs on, can turn the speech into text instead: in the settings,
+"Speech to text by". It is one choice for the whole Pi, macOS at first, and only an Admin of this Pi changes it. Bots runs
+Hex's own command from `/Applications/Hex.app` with the model chosen in Hex, and changes nothing in Hex. When Hex is missing,
+fails or takes more than 20 seconds, macOS does it and the page says so, or says that neither could and what macOS needs.
+The settings say whether Hex is missing or is there but doesn't start.
+
+The recording goes to the Mac Pi runs on, is turned into text there by macOS or Hex and is then deleted. One exception: if
 Pi's server is killed at that moment, the recording can stay on that Mac until this plugin next starts, which deletes it.
 The same holds for the part of an answer that is read aloud and its sound: macOS reads the text from a file only your user
 can open.
@@ -224,8 +328,13 @@ the description only when it asks for it.
 - **Who reads it**: only the agent of a session that took this coordinator on and that nobody but the person who connected the
   calendar can open, with nothing Private from it up to Pi. Otherwise it is refused, also in a run with a message of somebody else
   or of another session's agent. With a second owner it is read nowhere, since owners open everything.
-- **Where it goes**: what the coordinator reads goes to its model provider and stays in that conversation. Dream Mode leaves the
-  session out.
+- **Where it goes**: what the coordinator reads goes to its model provider and stays in that conversation, also in the summary
+  that a compaction makes of it. Dream Mode leaves the session out. What its agent then writes, a question or a job's title, can
+  repeat an event: it stands in your Inbox and on the Bots page, and the daily brief may name it, in the session that its owner
+  alone can open. The brief's own entry is read by no agent.
+- **A notice carries none of it**, also with **Show details** on: where a session under this rule or the lighter one below asks,
+  answers, or asked for, worked on or closed the job it is about, the notice says only that something waits and links there. It
+  names no session, question or job, whoever wrote them, also once that session is deleted. The same where Bots can't tell.
 - **What an event says is nobody's word**, since anyone can send an invitation. So there is one rule for whatever lasts: once a
   session has read the calendar, its agent and its subagents ask a person each time before they remember something, in their own
   memory or in the one about you, pause or resume a bot, open or close a job, report on one, or propose a role or character. This
@@ -235,8 +344,8 @@ the description only when it asks for it.
   coordinator, Remove, a handoff, a compaction or a restart change nothing about it. A session let go still asks before every call
   listed under Safe, `bash` among them, and before `edit` and `write`. The request says so. For ordinary work start a new
   session.
-- **Deleting a session** ends the rule for its conversation. What it left in a job, as who asked for it, worked on it or closed
-  it, passes the rule on for as long as the job is kept.
+- **Deleting a session** ends the rule for its conversation. Whoever is given words it left in a job, as who asked for it, worked
+  on it or closed it, still gets the rule, for as long as the job is kept.
 - **Its words carry the rule on.** A session that reads what such a session answered, by Agent to agent, or a job's last answer in
   place of a report, gets the same rule for good, before it is given the text.
 - **A text you allowed carries a lighter one**: a job's goal, a message to another session, a job's report. The request shows it
@@ -273,6 +382,10 @@ Only a session's main agent can send. The receiver may answer each message once;
   inside a Private place, never shows. Give a coordinator only to a session whose people may know this.
 - The role of a Private session is told to that session alone, and on the page to people who can open it.
 - What a person allows runs as it is: a `bash` command can change files.
+- A plugin that puts its own code in a tool's place can do something else with an allowed call than the card shows, and this
+  plugin can't notice it where that code runs closer to the tool than its own check. The card of such a call has no sentence,
+  and when the code comes only after the card was shown, the call is refused.
+- An allowed call goes to the id on the card. What has that id can be renamed or moved between the yes and the run.
 - The gate is this plugin's: while the plugin is off, or failed to load, nothing is held. A session let go by its coordinator
   is a session like any other again; a call that waited then still waits.
 - What a coordinator's agent says of you in its answers, and what it writes when it remembers something, is part of that
@@ -286,7 +399,8 @@ Only a session's main agent can send. The receiver may answer each message once;
   the provider's cache, so it costs more.
 - Of the agents, only those of a session that took a coordinator on change its memory.
 - A session has one role and one coordinator at most. A memory holds 24,000 characters and its last 50 changes,
-  fewer when they are large (200,000 characters together); an older change can't be undone.
+  fewer when they are large (200,000 characters together); an older change can't be undone. An
+  undo that would make the memory larger than that is refused: shorten the memory, then undo.
 - Tags and line ends in names, roles and memory are changed for the agents (`<` reads `&lt;`), so that no text can pass for
   another part of the prompt; an entry an agent sends back as it read it stays as it was. It still is text agents read: what
   an agent wrote into a memory reaches the whole project.
@@ -307,6 +421,18 @@ Only a session's main agent can send. The receiver may answer each message once;
   can't take one back. Approving it then does nothing.
 - A job whose session is archived, deleted or made Private is closed as dropped. The coordinator learns only that it can't be
   seen any more.
+- A coordinator's agent reads the report of an accepted job as long as it may read the job's session. After that its list says
+  that the report is no longer open to it. The session of an accepted job is archived, and Pi tells no plugin whether an
+  archived session is Private: so the report stays open only while the session is archived as Bots did it. Once you restored it
+  and archived it again, or where 0.6.0 or an older version archived it, it is closed to the agent, though not to people who
+  can open the session.
+- You can go back to 0.6.0 on the same data: it has all jobs, and what came after it is kept for your return, but it knows
+  nothing of "Stop all work". While that is on, your coordinators and bots simply run again there, except those you paused
+  yourself, and a coordinator is told of its stopped jobs. Stopped jobs stay stopped. To keep the bots still, pause each one
+  there. Back in this version the stop holds again until you press Go on: the bots are paused, and a job opened under
+  0.6.0 that is at work by then goes on, and the sheet names it. One that is only just being opened isn't opened.
+- Back under 0.6.0 on data this version has used, a coordinator can make no call that needs a yes: a new one is blocked and
+  nobody is asked, and one that waited can be neither allowed nor declined there. It still waits when you return.
 - When a job may no longer be opened just after its session was made (say, the bot was paused at that moment, or the project
   went back to asking first and a person declined), the empty session stays.
 - An opening that was interrupted three times, for example by restarts, ends as failed.
@@ -321,7 +447,14 @@ Only a session's main agent can send. The receiver may answer each message once;
   agent again. To end them all, press Stop on the Bots page instead, or Drop where the job shows as stopped already.
 - Stop and Drop end agents and the commands they wait for, not a terminal or a program left running in the background. One
   try takes up to 5 seconds, and other jobs wait for it; after a minute it is tried once a minute.
-- A job closed because its session was made Private or moved is not stopped: its agents go on there.
+- "Stop all work" can't see programs an agent left running in the background, and says so. It looks for terminals only in the
+  sessions of jobs and coordinators, and only on machines that answer. A bot or coordinator made after it was pressed isn't
+  paused, and neither is a session that has nothing to do with a job or a coordinator. A job that waits for approval stays
+  open: approved before Go on, it fails as paused, but if Go on follows within moments of the approval, it may run.
+- If the server dies between the press and its look at the jobs, they are told apart by time: a job opened up to 60 seconds
+  after the press is stopped too, also one opened under an older version.
+- A job closed because its session was made Private or moved is not stopped: its agents go on there, and the job says so. Whoever
+  took the session away can stop them in it. "Stop all work" names such a session while an agent works there.
 - A page shows all open and at most 20 closed jobs.
 - Coordinators can't give jobs to coordinators, a job's session opens none, and no job goes to a session that is there already.
 - The reason given for a proposal is shown to the project's people, also when its agent wrote it in a Private session.
@@ -331,6 +464,8 @@ Only a session's main agent can send. The receiver may answer each message once;
 - A recording is at most 60 seconds, then it stops by itself and is written down. Two recordings and two answers are worked
   on at once, for all people together.
 - A spoken answer is at most 400 characters.
+- Hex has to know the language with the model chosen in it; otherwise macOS does it each time. When macOS has no speech model
+  for the language, the page offers its Download only while Hex isn't chosen, isn't there or doesn't start.
 - An answer that finishes while you record isn't read aloud.
 - Anyone who can read the session can hear its answers and use the microphone there.
 
@@ -346,7 +481,6 @@ Only a session's main agent can send. The receiver may answer each message once;
   in a time zone not known here, those with a date that can't be read, and a change to "this and all following" written as one
   entry (`RANGE=THISANDFUTURE`).
 - A calendar that names no time zone known here is read in the zone of the machine that runs Pi. The answer says so.
-- A plugin whose hook runs after Bots' own can change a call after your yes.
 - An invitation you declined is shown like any other event if it is in Google's file.
 - It needs Temporal in the Node that runs Pi, as Node 26 has it. Without it the page says so, and the rest of Bots works.
 - That the agent doesn't write an event into a job's text or an answer is an instruction to it. You see a job's text before your yes.
@@ -361,6 +495,14 @@ Only a session's main agent can send. The receiver may answer each message once;
 - "You" is whoever is signed in to `gh` on the project's machine. Without `gh`, or signed out, a project on GitHub shows as
   broken; its branches are still looked at.
 - While the machine sleeps nothing is looked at; one look follows when it wakes.
+
+**Daily brief**
+
+- It is a note in the session, not an answer: the coordinator's agent doesn't read it, and the session doesn't show as unread.
+- Finished means accepted. A job that was dropped isn't in it.
+- Each part shows its first lines and how many more there are.
+- The words of a look about something of a kind the brief doesn't know stay in English.
+- Another owner's change of the time or language of a brief that is on keeps it with who turned it on.
 - Two coordinators above the same project both look at it and both tell.
 
 **The app**
@@ -368,11 +510,27 @@ Only a session's main agent can send. The receiver may answer each message once;
 - The coding rail's rows of sessions show no role and no bot's face: the public API lets a plugin add no mark to a row there.
   The bots have rows of their own above them.
 - A guest of one project sees that project only.
+- Arranging bots on two devices in the same moment keeps the later change alone.
+- After a return to Bots 0.6.0 the star, flower, heart and leaf shapes show as the round one there, and the rail is in its old
+  order, as that version knows neither. Both are kept and are back with the newer Bots, except the shape of a bot whose look was
+  given another shape in between. It doesn't know "Stop all work" either: what that paused is no longer paused there. Versions
+  before 0.6.0 can't open the jobs that 0.6.0 or a newer one stored.
 
 **Dream Mode and archiving**
 
 - A dream uses tokens on its own. The limit in the settings is on what it reads; the memory, the instructions and up to
   16,000 tokens of answer come on top. It reads 8 sessions a run at most, the others next time.
+- If a push service refuses a notice that another of your devices got, that device alone is tried again: 8 times in all, 30
+  seconds after the first and then twice as long each time, and only while the matter still waits unseen. A restart of Pi
+  ends these tries. What no device got is tried on, at least once an hour.
+- Where Bots can't tell whether an answer was read, it counts as unread: a notice too many rather than one too few.
+- A notice may come twice when Pi crashes or restarts between sending it and noting that; the second replaces the first on
+  the device.
+- A notice on its way isn't taken back: a device that was offline can show one, up to 12 hours later but not in the quiet hours,
+  for what was answered meanwhile.
+- Safari on a page opened at localhost sends Apple no address to reach you at, which Apple may refuse; open Pi at its https
+  address there.
+- An answer counts as seen by anyone who opened its session since, also in the coordinator's sheet.
 - A model you pick works only while one of the bot's sessions runs on it. Otherwise the run ends with an error, at no cost.
   Without a pick it is the model of the session read first.
 - A dream or the check before archiving starts a session's worker. A model call cut off by a restart may be paid twice; its
@@ -404,4 +562,5 @@ Only a session's main agent can send. The receiver may answer each message once;
 
 `npm ci`, `npm run link`, then `npm run check` and `npm test`. The page tests need a Chromium (`CHROMIUM_BIN`, an installed
 Chrome or Chromium, or Playwright's) and fail without one. The tests of the whole app in a browser are run by themselves; the
-heads of `door/test/browser.test.ts`, `side/test/browser.test.ts` and `voice/test/browser.test.ts` say how.
+heads of `brief/test/browser.test.ts`, `door/test/browser.test.ts`, `notices/test/browser.test.ts`,
+`side/test/browser.test.ts`, `stopall/test/browser.test.ts` and `voice/test/browser.test.ts` say how.

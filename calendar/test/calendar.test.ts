@@ -54,7 +54,9 @@ import {
 } from "@earendil-works/pi-roam/v1/testing";
 import { AboutMe } from "../../about/contract.ts";
 import { isPersonal } from "../../about/server.ts";
+import { BriefWork } from "../../brief/contract.ts";
 import { BotKind, type CoordinatorId, CoordinatorKind } from "../../contract.ts";
+import { lineOf } from "../../dream/text.ts";
 import { CallRequest } from "../../gate/contract.ts";
 import { followJob, noteWords } from "../../jobs/follow.ts";
 import { JobStore } from "../../jobs/store.ts";
@@ -891,6 +893,96 @@ it("lets a session with a light mark write files by itself", async () => {
 	assert.deepEqual([await markOf(to), existsSync(file)], ["light", true]);
 });
 
+it("refuses edit and write to a coordinator that read the calendar, and lets one that was let go write with a yes", async () => {
+	for (const isHeld of [true, false]) {
+		const file = join(folder, `written-${isHeld}`);
+		const calls = [
+			`tools.write({ path: ${JSON.stringify(file)}, content: "old" })`,
+			`tools.edit({ path: ${JSON.stringify(file)}, edits: [{ oldText: "old", newText: "new" }] })`,
+		];
+		const one = await reader(calls.map((call) => code(`await ${call};`)));
+		if (!isHeld) await letGo(one);
+		await say(one);
+		if (!isHeld) {
+			let last = "";
+			for (const tool of ["write", "edit"]) {
+				await reached(async () => {
+					const [call] = await heldCalls(one, 1);
+					return call!.request !== last && call!.tool === tool;
+				}, `${tool} doesn't wait`);
+				const [call] = await heldCalls(one, 1);
+				last = call!.request;
+				await settle(last as RequestId, true);
+			}
+		}
+		await answered(one, 0, 1);
+		if (isHeld) assert.match(await transcript(one), /This session is a coordinator: message a session/);
+		assert.equal(existsSync(file) ? await readFile(file, "utf8") : null, isHeld ? null : "new");
+	}
+});
+
+it("shows the daily brief to its reader alone: no agent finds a word of it", async () => {
+	const [WORD, CONTROL] = ["Zahnarzttermin", "Kontrollwort"];
+	const X = "tools.pi__context__tools__";
+	const spawn = 'await tools.pi__subagents__tools__spawn({ name: "helper", task: "Go.", context: "fork" });';
+	const looks = code(`for (const act of [
+		() => ${X}read({ mode: "range", from: 1, limit: 50 }),
+		() => ${X}read({ mode: "tail", count: 20 }),
+		() => ${X}search({ query: "${WORD.slice(0, 4)}*" }),
+		() => ${X}search({ query: "${CONTROL.slice(0, 4)}*" }),
+	]) text("LOOKED " + JSON.stringify(await act()));`);
+	const one = await boss(["First.", looks, code(spawn), looks]);
+	const firsts = async (count: number) => {
+		await reached(async () => (await transcript(one).catch(() => "")).split("First.").length > count, "no answer");
+	};
+	await say(one, `${CONTROL}.`);
+	await firsts(1);
+	const brief = {
+		...{ at: Date.now() as never, zone: "UTC", language: "en" as const },
+		needs: [{ title: WORD, project: "Shop", state: "request" as const, place: pi, session: null, request: null }],
+		...{ done: [], working: [], held: [], more: { needs: 0, done: 0, working: 0, held: 0 } },
+	};
+	await asServer(async (ctx) => (await ctx.get(BriefWork, { session: one.session })).give({ id: "b", brief }, ctx));
+	assert.ok((await transcript(one)).includes(WORD), "a person's page has it");
+	const lines = (JSON.parse(await transcript(one)) as Parameters<typeof lineOf>[0][]).map((entry) => lineOf(entry));
+	assert.deepEqual(
+		[CONTROL, WORD].map((word) => lines.some((line) => line?.includes(word))),
+		[true, false],
+		"Dream Mode",
+	);
+	await say(one);
+	const [asked] = await heldCalls(one, 1);
+	assert.equal(asked!.tool, "pi__subagents__tools__spawn");
+	await settle(asked!.request, true);
+	await answered(one, 0, 1);
+	await reached(async () => (await transcript(one)).includes('"subagent"'), "the fork doesn't report");
+	const listens = await plain([code(answerOf(one).replace('" })', '", entries: 20 })'))]);
+	assert.match((await go(listens)).at(-1)!, /First\./);
+
+	await asOwner(async (ctx) => {
+		const { list } = await ctx.get(ThingsList, { workspace: place(one.session), kind: AgentKind.name, from: "" });
+		const thing = idOf(AgentKind, (await until(list, ({ rows }) => rows.length > 0, ctx)).rows[0]!)!;
+		const agent = await ctx.get(AgentKind.contract, { workspace: place(one.session), thing });
+		const conversation = (await until(agent.main, (key) => key !== null, ctx))!;
+		await withTicks(agent, "configure")!.setCompaction({ conversation, compaction: { keepRecentTokens: 1 } }, ctx);
+		await withTicks(await mainOf(one.session, ctx), "configure")!.compact({}, ctx);
+	});
+	assert.match(await transcript(one), /"pi\.compaction"/);
+	const before = (await requests(one)).length;
+	const said = (await transcript(one)).split("First.").length;
+	await say(one);
+	await firsts(said);
+	await say(one);
+	await heldCalls(one, 1);
+	const after = (await requests(one)).slice(before).at(-1)!;
+	const found = after.split("LOOKED {").slice(1);
+	assert.equal(found.length, 4, after.slice(-2_000));
+	// What the same tools find of a message, in the range, the tail and the search.
+	for (const at of [0, 1, 3]) assert.ok(found[at]!.includes(CONTROL), `${at}: ${found[at]}`);
+	assert.ok(!(await readFile(log, "utf8")).includes(WORD), "a model was sent it");
+	await stop(one);
+});
+
 it("sends no message that is too long to show a person whole", async () => {
 	const to = await plain([]);
 	const from = await reader([code(`await ${A2A}send({ session: "${to.session}", message: "x".repeat(20_001) });`)]);
@@ -1067,7 +1159,7 @@ it("marks who reads or is told what a job's session said or its asker wrote", as
 	const [seen] = await looks(blind);
 	assert.deepEqual([seen!.gone, seen!.report, await markOf(blind)], [true, null, null]);
 	await over(gone).catch(() => {});
-	// Deleted, its words are still in the job.
+	// Of a deleted one nobody is given the report any more, but the job keeps it, and so the mark is kept.
 	const late = await boss([]);
 	const kept = await jobOf(late, true, none);
 	const { session: deleted } = await asServer(
@@ -1080,7 +1172,8 @@ it("marks who reads or is told what a job's session said or its asker wrote", as
 	});
 	await sleep(1_000);
 	const [last1] = await looks(late);
-	assert.deepEqual([last1!.report?.summary ?? null, await markOf(late)], ["S.", "full"]);
+	assert.deepEqual([last1!.gone, last1!.report, await markOf(late)], [true, null, null]);
+	assert.equal(await asServer((ctx) => sessionMark(deleted!, ctx)), "full");
 	// So is the note of a deleted session that closed it.
 	const [noter, after] = [await reader(), await boss([])];
 	await takes(after, noter);

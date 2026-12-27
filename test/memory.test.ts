@@ -87,6 +87,25 @@ it("refuses to grow past the limit, not to shrink", () => {
 	assert.equal(edit(kept, "b", { remove: [kept.memory.entries[0]!] }).memory.entries.length, full.length - 1);
 });
 
+it("refuses an undo that grows past the limit and keeps the change for later, not one that shrinks", () => {
+	const long = (count: number) => Array.from({ length: count }, () => fact("x".repeat(2_000)));
+	const full = MEMORY_MAX / 2_000;
+	const first = edit(NO_MEMORY, "a", { add: long(full) });
+	const cleared = edit(first, "clear", { remove: first.memory.entries });
+	assert.equal(undoMemory(cleared, "clear").memory.entries.length, full, "just as large as allowed");
+	const again = edit(cleared, "b", { add: [fact("new"), fact("newer")] });
+	assert.throws(() => undoMemory(again, "clear"), /24008 characters of at most 24000.*then undo/);
+	const shorter = edit(again, "c", { remove: again.memory.entries });
+	assert.equal(undoMemory(shorter, "clear").memory.entries.length, full);
+	// One already too long, from when an undo had no limit: 13 more entries than the 12 the undo takes away.
+	const more = [
+		...edit(NO_MEMORY, "o", { add: long(full) }).memory.entries,
+		...edit(NO_MEMORY, "p", { add: long(1) }).memory.entries,
+	];
+	const over = { ...first, memory: { ...first.memory, entries: [...first.memory.entries, ...more] } };
+	assert.equal(undoMemory(over, "a").memory.entries.length, full + 1);
+});
+
 it("keeps the newest changes that fit, by number and by size", () => {
 	const full = Array.from({ length: MEMORY_MAX / 1_000 }, () => fact("x".repeat(1_000)));
 	let large = edit(NO_MEMORY, "first", { add: full });

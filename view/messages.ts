@@ -32,9 +32,11 @@ const en = {
 	noSessions: "No sessions",
 	quiet: "Quiet",
 	sumWaiting: (n: number) => `${n} waiting for you`,
+	sumStopping: (n: number) => `${n} stopping`,
 	sumWorking: (n: number) => `${n} working`,
 	sumFailed: (n: number) => `${n} failed`,
 	waiting: "Waiting for you",
+	stopping: "Stopping",
 	working: "Working",
 	failed: "Failed",
 	failedWhy: (why: string) => `Failed: ${why}`,
@@ -77,6 +79,10 @@ const en = {
 	hexagon: "Hexagon",
 	cloud: "Cloud",
 	droplet: "Droplet",
+	star: "Star",
+	flower: "Flower",
+	heart: "Heart",
+	leaf: "Leaf",
 	curious: "Curious",
 	happy: "Happy",
 	focused: "Focused",
@@ -197,6 +203,7 @@ const en = {
 	dreamFailed: (why: string) => `Failed: ${why}`,
 
 	needsYou: "Needs you",
+	inboxUnread: "The Inbox couldn't be read, so more may wait for you there. Reload the page to try again.",
 	requestIn: (place: string) => `A question in ${place}`,
 	moreRequests: (n: number) => `${n} more in the Inbox`,
 	jobs: "Jobs",
@@ -226,7 +233,8 @@ const en = {
 	whyRunFailed: "Its run failed.",
 	whyDeclined: "A person declined it.",
 	whyExpired: "Nobody answered in time.",
-	whyGone: "Its session or project was archived, deleted, moved or made private.",
+	whyGone:
+		"Its session or project was archived, deleted, moved or made private. Its agents were not stopped: where the session is still there, they may go on.",
 	whyLetGo: "The session that asked for it no longer has the coordinator.",
 	whyPaused: "The bot or the coordinator was paused.",
 	whyOff: "Jobs are off in this project.",
@@ -262,10 +270,6 @@ const en = {
 	jobStale: "This job no longer waits for an answer. Approving it would open nothing.",
 	approve: "Approve",
 	callRequest: (tool: string) => `Its coordinator wants to use ${tool}`,
-	callRequestLine: "It waits, and doesn't run unless you allow it. A yes counts for this one call.",
-	callTool: "Tool",
-	callArguments: "With",
-	allowOnce: "Allow this call",
 	approveAlways: "Always allow in this project",
 	decline: "Decline",
 	lookAtIt: "Look at it",
@@ -317,4 +321,43 @@ const en = {
 };
 
 export const messages = botsPlugin.messages<typeof en, "view">({ en }, "view");
+
+/** What a job's row and the request to open one say, where a person allows and stops work; the rest is English alone. */
+const vi: Partial<typeof en> = {
+	jobAsked: "Đang chờ đồng ý",
+	jobOpening: "Đang mở",
+	jobRunning: "Đang làm",
+	jobWaiting: "Đang chờ một người",
+	jobReported: "Đã báo xong, chưa được nhận",
+	jobBlocked: "Đã báo là bị vướng",
+	jobFailed: "Thất bại",
+	jobStopped: "Đã dừng",
+	jobStopping: "Đang dừng",
+	jobAccepted: "Đã nhận",
+	jobDropped: "Đã bỏ",
+	whyRunStopped: "Có người đã dừng nó.",
+	whyGone:
+		"Phiên hoặc dự án của nó đã được lưu trữ, xóa, chuyển đi hoặc đặt thành riêng tư. Các agent ở đó không bị dừng: nếu phiên vẫn còn, chúng có thể đang làm tiếp.",
+	whyStillWorks: (left) =>
+		`Chưa kết thúc: ${left.replace("the main agent", "agent chính")}. Bots thử dừng lại cho đến khi kết thúc.`,
+	answerRequest: "Trả lời",
+	accept: "Nhận",
+	drop: "Bỏ",
+	stop: "Dừng",
+	openSession: "Mở phiên",
+	details: "Chi tiết",
+	lessDetails: "Ít chi tiết hơn",
+	goal: "Mục tiêu",
+	doneWhen: "Xong khi",
+	jobRequest: (coordinator, project, title) => `${coordinator} muốn mở một việc trong ${project}: ${title}`,
+	jobRequestLine: (project) =>
+		`Khi bạn đồng ý, một phiên mới trong ${project} bắt đầu làm ngay. Sau đó bạn nhận hoặc bỏ kết quả.`,
+	jobAllowsLine:
+		"Đồng ý cũng là cho phép push, phát hành, triển khai, merge hoặc xóa nếu mục tiêu yêu cầu. Việc sau này tự bắt đầu mà không hỏi thì không được làm những điều đó.",
+	jobStale: "Việc này không còn chờ trả lời. Đồng ý cũng không mở gì.",
+	approve: "Đồng ý",
+	approveAlways: "Luôn cho phép trong dự án này",
+	decline: "Từ chối",
+};
+export const vietnamese = { namespace: messages.namespace, locale: "vi", messages: vi };
 export type Words = Translator<"beowulf.bots.view", CatalogShape<typeof en>>;

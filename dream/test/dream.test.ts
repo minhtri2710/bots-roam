@@ -45,12 +45,14 @@ import {
 	type BotId,
 	BotKind,
 	CoordinatorKind,
+	DREAMS_KEPT,
 	type DreamRun,
 	FIRST_SETTINGS,
 	PERSONAL,
 	type Settings,
 	SettingsKind,
 } from "../../contract.ts";
+import { StopAll } from "../../stopall/contract.ts";
 import { archiveIdle } from "../archive.ts";
 import { dream, startDue } from "../dream.ts";
 import { rowNow } from "../places.ts";
@@ -212,6 +214,11 @@ it("dreams on schedule only where it is on, due, and not paused", async () => {
 	assert.equal(await isOpen(), false, "never a paused bot");
 	await assert.rejects(dreamNow(app), /paused/);
 	await pause(false);
+	await asOwner(async (ctx) => (await ctx.get(StopAll, {})).stop(ctx));
+	await startAt(Date.now());
+	assert.equal(await isOpen(), false, "never one that Stop all work holds");
+	await assert.rejects(dreamNow(app), /paused/);
+	await asOwner(async (ctx) => (await ctx.get(StopAll, {})).goOn(ctx));
 	await setSettings({ paused: true });
 	await startAt(Date.now());
 	assert.equal(await isOpen(), false, "never where all are paused");
@@ -572,6 +579,33 @@ it("reads no session that was told what is known about a person, or may be, in a
 	await say(other, "Remember the database.");
 	await dreamNow(app);
 	assert.deepEqual((await settled(app, 3)).runs[0]!.sessions, [other]);
+});
+
+it("keeps the last real runs, however many since read nothing for a person's sake", async () => {
+	const app = await newProject();
+	const last = await asServer(async (ctx) => {
+		const { thing } = await botIn(app, ctx);
+		const store = await ctx.get(DreamStore, {});
+		const now = async () => (await store.rows.of.page({ thing }, 1, ctx)).items[0]!;
+		const runs = async (count: number, error: string) => {
+			for (let at = 0; at < count; at++) {
+				await store.start({ thing, by: { kind: "plugin" } }, ctx);
+				const { id } = (await now()).open!;
+				const sessions = error === "" ? ["s1" as SessionId] : [];
+				await store.finish({ thing, id, sessions, tokens: 0, error, read: [] }, ctx);
+			}
+			return (await now()).runs;
+		};
+		const real = (all: readonly DreamRun[]) => all.filter(({ error }) => error !== PERSONAL).map(({ id }) => id);
+		const before = real(await runs(DREAMS_KEPT + 1, ""));
+		assert.equal(before.length, DREAMS_KEPT);
+		const after = await runs(DREAMS_KEPT + 5, PERSONAL);
+		assert.deepEqual(real(after), before);
+		assert.equal(after[0]!.error, PERSONAL, "the page says why from the last one");
+		assert.equal(after.length, 2 * DREAMS_KEPT, "these are not kept for ever either");
+		return { before, now: real(await runs(1, "")) };
+	});
+	assert.deepEqual(last.now.slice(1), last.before.slice(0, -1), "a real one does push the oldest out");
 });
 
 it("drops an answer from a session that was told about a person before the memory changed", async () => {

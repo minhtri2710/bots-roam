@@ -65,6 +65,13 @@ export async function onlyPerson(session: SessionId, root: Call): Promise<Person
 	const workspace = session as unknown as WorkspaceId;
 	const pi = await (await root.get(Things, {})).pi({}, root);
 	if (!(await openTo(pi, workspace, root))) return null;
+	const inside = await personsIn(session, root);
+	return inside.length === 1 ? inside[0]! : null;
+}
+
+/** Everyone who can open `session`. */
+export async function personsIn(session: SessionId, root: Call): Promise<PersonId[]> {
+	const workspace = session as unknown as WorkspaceId;
 	// Everyone with a role anywhere on this Pi, and its owners, whom no Private place keeps out.
 	const { persons } = await root.get(RolePersons, { workspace: PI_WORKSPACE });
 	const inside: PersonId[] = [];
@@ -72,7 +79,7 @@ export async function onlyPerson(session: SessionId, root: Call): Promise<Person
 		const { answers } = await root.get(Gives, { workspace, callerKey: callerKeyOf({ kind: "person", person }) });
 		if (Object.keys(answers.value).length > 0) inside.push(person);
 	}
-	return inside.length === 1 ? inside[0]! : null;
+	return inside;
 }
 
 /**
