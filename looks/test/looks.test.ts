@@ -351,8 +351,9 @@ it("tells of an own pull request that failed or has changes requested, all proje
 	const other = "acme/docs";
 	await says(REPO, { runs: [], own: [pull(8)], reviews: [], pulls: [] });
 	await says(other, {});
-	const boss = await newBoss();
+	const boss = await newBoss({ on: false });
 	const [one, two] = [await newProject(boss), await newProject(boss, `https://github.com/${other}`)];
+	await onlyOurLooks(boss);
 	await looks();
 	const review = {
 		id: "R1",
