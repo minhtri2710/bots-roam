@@ -41,7 +41,7 @@ it("shows others' titles as plain text in quotes, by the brief's own clock and l
 	at.screen.getByText(/“\*\*Bold\*\* <b>one<\/b> \[x\]\(https:\/\/evil\.example\)”/);
 	at.screen.getByText("and 2 more");
 	at.screen.getByText(/“Old one”: stopping/);
-	assert.equal(at.screen.queryByText(/All work was stopped/), null);
+	assert.equal(at.screen.queryByText(/Stop all work was pressed/), null);
 	const links = at.screen.getAllByRole("link").map((one: HTMLElement) => one.getAttribute("href"));
 	assert.equal(links.length, 2);
 	assert.match(links[0]!, /~inbox/);
@@ -53,11 +53,11 @@ it("shows others' titles as plain text in quotes, by the brief's own clock and l
 	const job = { title: "Cut short", project: "Shop", place: "p" as WorkspaceId, session: null };
 	const stopped = { at: AT, jobs: [job, { ...job, title: "Slow one", stopping: true }], more: 1 };
 	at.render(<BriefView brief={{ ...BRIEF, stopped }} />);
-	await at.screen.findByText(/^All work was stopped Mar 4, 2026, 8:00.*“Go on” under Coordinator/);
+	await at.screen.findByText(/^Stop all work was pressed Mar 4, 2026, 8:00.*“Go on” under Coordinator/);
 	within(at.screen.getByRole("region", { name: t.stoppedJobs })).getByText(/“Slow one”: stopping/);
 	at.render(<BriefView brief={{ ...BRIEF, stopped, language: "vi" }} />);
-	await at.screen.findByText(/^Mọi việc đã bị dừng.*“Tiếp tục”/);
-	within(at.screen.getByRole("region", { name: "Đã dừng cùng lúc đó" })).getByText(/“Slow one”: đang dừng/);
+	await at.screen.findByText(/^Nút Dừng mọi việc được bấm lúc.*“Tiếp tục”/);
+	within(at.screen.getByRole("region", { name: "Những việc nút này dừng" })).getByText(/“Slow one”: đang dừng/);
 	at.render(<BriefView brief={{ ...BRIEF, working: [] }} />);
 	await at.screen.findByRole("region", { name: t.done });
 	assert.equal(at.screen.queryByRole("region", { name: t.working }), null, "an empty part isn't shown");

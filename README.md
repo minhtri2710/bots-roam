@@ -146,8 +146,8 @@ repositories are plain text in quotes.
   coordinator: rather twice than not at all.
 - **Where**: the coordinator's session that this owner alone can open. Without one, while the coordinator or every bot is paused,
   or once he is no longer an owner, none comes, and the settings say why.
-- **Stop all work** doesn't keep it back: while that holds, the brief says so at the top and names the jobs of this coordinator
-  that it stopped. With nothing else to say it says that once, not every day. A pause that a person set keeps it back as always.
+- **Stop all work** doesn't keep it back: while that holds, the brief says at the top when it was pressed, and names the jobs of
+  this coordinator that it stopped or is still stopping. With nothing else to say it says that once, not every day. A pause that a person set keeps it back as always.
 - **Only what he may see**: what is Private, or inside a Private place, is left out.
 - **Show me one now** shows on the page how one would look. It sends nothing, and the next brief still has it all.
 

@@ -60,7 +60,7 @@ import { rowNow } from "../../dream/places.ts";
 import { followJob } from "../../jobs/follow.ts";
 import { JobStore, type Step } from "../../jobs/store.ts";
 import { StopAll } from "../../stopall/contract.ts";
-import { hasEnded, stopNow } from "../../stopall/store.ts";
+import { hasEnded, StopStore, stopNow } from "../../stopall/store.ts";
 import { MyNotices, OnScreen, requestKey } from "../contract.ts";
 import { answersOf, coordinatorSessions, isReadByAny, readUpTo, type Server, waitingFor } from "../matters.ts";
 import { NoticeStore } from "../store.ts";
@@ -969,4 +969,28 @@ it("keeps the mark of Stop all work to the job it kept from opening, and tells o
 		[first, paused, broken].map((id) => told.some(({ key }) => key.includes(id))),
 		[false, true, true],
 	);
+});
+
+it("marks no job asked for after Go on, while what was stopped before still ends", async () => {
+	const talk = await newTalk();
+	const pause = (paused: boolean) =>
+		as(owner, async (ctx) => {
+			const bot = await ctx.get(BotKind.contract, { workspace: shop.project, thing: shop.bot });
+			await withTicks(bot, "edit")!.pause({ paused }, ctx);
+		});
+	await asServer(async (ctx) => {
+		const store = await ctx.get(StopStore, {});
+		await store.begin({ by: owner.person, held: [shop.bot, talk.coordinator] as never }, ctx);
+		await store.lift({}, ctx);
+	});
+	const id = (await newJob(talk, "Asked for after Go on", { state: "opening" }, true))!;
+	await pause(true);
+	const before = await asServer(stopNow);
+	await asServer((ctx) => followJob(id, t.host, ctx));
+	await pause(false);
+	assert.equal(before?.lifted, true, "it is still ending");
+	const row = await asServer(
+		async (ctx) => (await (await ctx.get(JobStore, {})).jobs.one.page({ id }, 1, ctx)).items[0]!,
+	);
+	assert.deepEqual([row.state, row.why, row.stoppedBy, row.stopAt], ["failed", "paused", null, null]);
 });

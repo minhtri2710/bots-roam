@@ -29,8 +29,8 @@ const en = {
 	done: "Finished since the last one",
 	working: "Still at work",
 	stopping: "stopping",
-	allStopped: (at: string) => `All work was stopped ${at}. “Go on” under Coordinator lifts it.`,
-	stoppedJobs: "Stopped with it",
+	allStopped: (at: string) => `Stop all work was pressed ${at}. “Go on” under Coordinator lifts it.`,
+	stoppedJobs: "Jobs it stops",
 	held: "Held back by the looks",
 	state: {
 		request: "waits for your answer",
@@ -79,8 +79,8 @@ const vi: typeof en = {
 	done: "Đã xong từ lần trước",
 	working: "Đang làm",
 	stopping: "đang dừng",
-	allStopped: (at) => `Mọi việc đã bị dừng lúc ${at}. Nút “Tiếp tục” trong phần Coordinator sẽ gỡ lệnh dừng.`,
-	stoppedJobs: "Đã dừng cùng lúc đó",
+	allStopped: (at) => `Nút Dừng mọi việc được bấm lúc ${at}. Nút “Tiếp tục” trong phần Coordinator sẽ gỡ lệnh dừng.`,
+	stoppedJobs: "Những việc nút này dừng",
 	held: "Phần theo dõi giữ lại",
 	state: {
 		request: "chờ bạn trả lời",
