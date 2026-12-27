@@ -8,6 +8,8 @@
 - Dreams that read nothing because the sessions may hold what is known about a person no longer push the others out of the
   last 20 that are kept.
 - A press on Talk records also when the browser refuses to follow the finger or the mouse.
+- An undo that would make a memory larger than 24,000 characters is refused and says so: shorten the memory, then undo. Before,
+  it went through. This holds for what coordinators know about you too.
 
 ## [0.6.0]
 
