@@ -45,6 +45,12 @@
 - A press on Talk records also when the browser refuses to follow the finger or the mouse.
 - An undo that would make a memory larger than 24,000 characters is refused and says so: shorten the memory, then undo. Before,
   it went through. This holds for what coordinators know about you too.
+- A held call says in one sentence, in English or Vietnamese, what it will do and to which session, project, thing or plugin,
+  by the names the person who looks may see. Something else with a commonly confused name is shown beside it, and a new name
+  is shown with every sign that doesn't plainly show written out.
+- An allowed call that differs from the one shown when it comes to run is refused. The README's Limits say what this can't
+  notice.
+- A plugin can no longer switch off the holding of calls by giving its own extension the name of this plugin's.
 
 ## [0.6.0]
 
