@@ -1,4 +1,4 @@
-// Who wants to be reminded, and of which requests each was. Version 1 ships with the version after 0.6.0. Server code of this
+// Who wants to be reminded, and of which requests each was. Version 1 ships with the version after 0.7.0. Server code of this
 // plugin only: it checks no caller.
 import {
 	and,

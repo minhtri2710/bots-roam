@@ -41,6 +41,7 @@ import { SessionPrograms } from "../dream/programs.ts";
 import { botsPlugin } from "../plugin.ts";
 import { standingNow } from "../src/place.ts";
 import { BotsStore } from "../src/store.ts";
+import { stopNow } from "../stopall/store.ts";
 import { JobSession } from "./contract.ts";
 import { allOf, type JobRow, JobStore, type ProposalRow, type Step } from "./store.ts";
 import { goalText, newsText, retryText } from "./text.ts";
@@ -236,7 +237,11 @@ async function hinder(job: JobRow, ctx: Call): Promise<boolean> {
 	const why = await hindrance(job, ctx);
 	if (why === null) return false;
 	const over = why === "let-go" || why === "gone";
-	const to: Step = over ? dropped(why) : { state: "failed", why };
+	// One that was being opened when all work was stopped was stopped by whoever pressed that.
+	const stop = why === "paused" && job.state === "opening" ? await stopNow(ctx) : undefined;
+	const isHeld = stop?.held.some((thing) => thing === job.bot || thing === job.coordinator) === true;
+	const by = isHeld ? { stoppedBy: stop.by, stopAt: epochNow() } : {};
+	const to: Step = over ? dropped(why) : { state: "failed", why, ...by };
 	await (await ctx.get(JobStore, {})).step({ id: job.id, from: [job.state], to, tell: !over }, ctx);
 	return true;
 }

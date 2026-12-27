@@ -25,7 +25,7 @@ import {
 	union,
 	uuidv7,
 } from "@earendil-works/pi-roam/v1";
-import { By, DREAMS_KEPT, DreamRun, MemoryEdit } from "../contract.ts";
+import { By, DREAMS_KEPT, DreamRun, MemoryEdit, PERSONAL } from "../contract.ts";
 import { botsPlugin } from "../plugin.ts";
 
 /** Bookmarks kept per bot, the last read first. */
@@ -96,6 +96,12 @@ const Restored = botsPlugin.table("restored", {
 	key: ["session"],
 });
 
+/** The last `DREAMS_KEPT` runs, and as many that read nothing for a person's sake: those push no others out. */
+function lastRuns(runs: readonly DreamRun[]): DreamRun[] {
+	const left = { real: DREAMS_KEPT, personal: DREAMS_KEPT };
+	return runs.filter(({ error }) => left[error === PERSONAL ? "personal" : "real"]-- > 0);
+}
+
 export function serveDreamStore(host: FacetHost<PiRoamPrincipal>): void {
 	host.serve(DreamStore, (_params, self) => {
 		const dreams = self.table(Dreams);
@@ -155,7 +161,7 @@ export function serveDreamStore(host: FacetHost<PiRoamPrincipal>): void {
 						return {
 							...row,
 							open: null,
-							runs: quiet ? row.runs : [made, ...row.runs].slice(0, DREAMS_KEPT),
+							runs: quiet ? row.runs : lastRuns([made, ...row.runs]),
 							read: [...read, ...row.read.filter(({ session }) => !again.has(session))].slice(0, READ_KEPT),
 						};
 					});

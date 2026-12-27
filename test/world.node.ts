@@ -17,6 +17,7 @@ import {
 	ThingsList,
 	until,
 	uuidv7,
+	Workspace,
 	type WorkspaceId,
 	withTicks,
 } from "@earendil-works/pi-roam/v1";
@@ -134,6 +135,21 @@ export async function ask(session: SessionId, question: string): Promise<Request
 export async function askCall(session: SessionId, tool: string): Promise<RequestId> {
 	const input = { tool, arguments: "{}" };
 	return agentAsks(caseServer().host, session, CallRequest, { input, why: "It wants to." }, context);
+}
+
+export async function renamePlace(workspace: WorkspaceId, name: string): Promise<void> {
+	await asServer(async (ctx) => {
+		await withTicks(await ctx.get(Workspace, { workspace }), "rename")!.setName({ name }, ctx);
+	});
+}
+
+export async function archivePlace(parent: WorkspaceId, workspace: WorkspaceId): Promise<void> {
+	await asServer(async (ctx) => {
+		await withTicks(await ctx.get(Workspace, { workspace: parent }), "move")!.archiveWorkspace(
+			{ workspace, archived: true },
+			ctx,
+		);
+	});
 }
 
 /** A request of the project itself: may this job be opened? */

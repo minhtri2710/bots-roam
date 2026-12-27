@@ -9,15 +9,21 @@ import {
 	thingPage,
 } from "@earendil-works/pi-roam/v1/web";
 import { CodingRailActions, CodingRailSections } from "@earendil-works/pi-roam/v1/web/coding";
-import { composerPart, SessionParts, sidePart } from "@earendil-works/pi-roam/v1/web/transcript";
+import { composerPart, entryRenderer, SessionParts, sidePart } from "@earendil-works/pi-roam/v1/web/transcript";
+import { BriefEntry } from "./brief/contract.ts";
+import { BriefEntryView } from "./brief/view.tsx";
 import { BotKind, BotsApp, CoordinatorKind, JobRequest, messages, ProfileRequest, SettingsKind } from "./contract.ts";
 import { Door, OpenDoor } from "./door/door.tsx";
-import { messages as doorMessages } from "./door/messages.ts";
+import { messages as doorMessages, vietnamese as doorVietnamese } from "./door/messages.ts";
 import { CallRequest } from "./gate/contract.ts";
+import { messages as gateMessages } from "./gate/messages.ts";
 import { AskDescription, AskForm } from "./looks/ask.tsx";
 import { PersonRequest } from "./looks/contract.ts";
 import { messages as looksMessages } from "./looks/messages.ts";
+import { NoticesHold } from "./notices/hold.tsx";
+import { messages as noticesMessages } from "./notices/messages.ts";
 import { botsPlugin } from "./plugin.ts";
+import { MoveDown, MoveUp } from "./rail/arranging.tsx";
 import { messages as railMessages } from "./rail/messages.ts";
 import { BotsRail } from "./rail/rail.tsx";
 import { messages as remindMessages } from "./remind/messages.ts";
@@ -45,9 +51,9 @@ export default defineFacet((_host, self) => {
 	// A plugin adds its translations in one call.
 	const parts = [
 		...[messages, viewMessages, doorMessages, looksMessages, voiceMessages, sideMessages, railMessages],
-		...[stopMessages, waitsMessages, remindMessages],
+		...[noticesMessages, stopMessages, gateMessages, waitsMessages, remindMessages],
 	];
-	self.contribute(Translations, [...parts.flatMap(({ translations }) => translations), vietnamese]);
+	self.contribute(Translations, [...parts.flatMap(({ translations }) => translations), vietnamese, doorVietnamese]);
 	appView(self, {
 		id: BotsApp,
 		title: viewMessages.message("bots"),
@@ -61,11 +67,16 @@ export default defineFacet((_host, self) => {
 		{ slot: "body", part: botsPlugin.id("rail"), order: 20, component: BotsRail },
 	]);
 	self.contribute(CodingRailActions, RAIL_ACTIONS);
+	// A row listens for them itself: they mean the bot that has the focus.
+	command(self, MoveUp);
+	command(self, MoveDown);
 	requestForm(self, JobRequest, JobForm, { icon: SmartToyIcon, description: JobDescription });
 	requestForm(self, ProfileRequest, ProfileForm, { icon: SmartToyIcon, description: ProfileDescription });
 	requestForm(self, PersonRequest, AskForm, { icon: SmartToyIcon, description: AskDescription });
 	requestForm(self, CallRequest, CallForm, { icon: SmartToyIcon, description: CallDescription });
+	entryRenderer(self, BriefEntry, BriefEntryView);
 	pageHold(self, Door);
+	pageHold(self, NoticesHold);
 	command(self, OpenDoor);
 	self.contribute(SessionParts, [
 		{ slot: "header", part: botsPlugin.id("open-side"), component: HeaderButton },

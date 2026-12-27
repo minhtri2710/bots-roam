@@ -39,7 +39,8 @@ function olderThan(list: readonly { item: string }[]): (item: string) => boolean
 
 /**
  * `before` brought to what is `seen` now. A change that is gone or overtaken before it was told isn't told any more; one
- * that newer runs or pull requests pushed out of the list still is.
+ * that newer runs or pull requests pushed out of the list still is. `held` has what is worth a wake first, and of each the
+ * newest first: the oldest go above the limit.
  */
 export function partAfter(before: Part | undefined, { part, seen }: PartSeen, now: EpochMs, muted: boolean): Part {
 	const known = new Map(before?.items.map((one) => [one.item, one]));
@@ -47,16 +48,17 @@ export function partAfter(before: Part | undefined, { part, seen }: PartSeen, no
 	const isPushedOut = olderThan(seen);
 	const held = new Map(before?.held.map((one) => [one.item, one]));
 	for (const item of held.keys()) if (!isPushedOut(item) && !seen.some((one) => one.item === item)) held.delete(item);
+	const fresh = new Map<string, Change>();
 	const items = seen.map(({ item, print, url, says }) => {
 		const was = known.get(item);
 		if (was?.print === print) return was;
 		const isOld = was === undefined && isBelow(item) && !held.has(item);
 		held.delete(item);
-		if (before !== undefined && !muted && !isOld && says !== null) held.set(item, { item, url, ...says });
+		if (before !== undefined && !muted && !isOld && says !== null) fresh.set(item, { item, url, ...says });
 		return { item, print, url, at: now };
 	});
-	const kept = [...held.values()];
-	const first = [...kept.filter(({ worth }) => worth).reverse(), ...kept.filter(({ worth }) => !worth).reverse()];
+	const kept = [...fresh.values(), ...held.values()];
+	const first = [...kept.filter(({ worth }) => worth), ...kept.filter(({ worth }) => !worth)];
 	return { part, items, held: first.slice(0, HELD_MAX) };
 }
 

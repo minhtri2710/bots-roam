@@ -31,6 +31,7 @@ import {
 	thingHarness,
 } from "@earendil-works/pi-roam/v1/worker/harness";
 import { aboutHook, rememberPersonTool } from "./about/worker.ts";
+import { briefWorker } from "./brief/worker.ts";
 import {
 	BotKind,
 	CoordinatorKind,
@@ -65,6 +66,7 @@ export default defineFacet((host) => {
 	dreamWorker(host);
 	gateWorker(host);
 	jobsWorker(host);
+	briefWorker(host);
 	contribute(host, botsPlugin.id("agent"), (self) => {
 		const live = new Live(self);
 		thingHarness(self, SettingsKind, (things) => {

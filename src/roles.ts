@@ -10,6 +10,7 @@ import {
 	type PiRoamPrincipal,
 	type RefState,
 	type SessionId,
+	sleep,
 	ThingPlace,
 	until,
 	type Watchable,
@@ -79,13 +80,15 @@ export class Holds {
 }
 
 /**
- * What `compute` makes of `stored` and of what it reads through the holds, again at each change of either.
+ * What `compute` makes of `stored` and of what it reads through the holds, again at each change of either, and every
+ * `everyMs` when it reads more than that.
  */
 export const attachHeld =
 	<S, V>(
 		host: () => Server,
 		stored: Watchable<S>,
 		compute: (stored: S, holds: Holds, host: Server, live: Context) => Promise<V>,
+		everyMs?: number,
 	): FollowAttach<V> =>
 	async (observer, context) => {
 		const { context: live, cancel } = withCancel(context);
@@ -104,7 +107,7 @@ export const attachHeld =
 		const follow = async (first: V) => {
 			let told = JSON.stringify(first);
 			for (;;) {
-				await bell.promise;
+				await (everyMs === undefined ? bell.promise : Promise.race([bell.promise, sleep(everyMs, live)]));
 				if (live.abortSignal?.aborted) return;
 				bell = Promise.withResolvers();
 				const value = await now();

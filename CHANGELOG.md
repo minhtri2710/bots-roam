@@ -2,20 +2,65 @@
 
 ## [Unreleased]
 
-- A coordinator's agent no longer reads the report of an accepted job whose session it may not read, also once that session is
-  archived. Its list says that the report is no longer open to it. For jobs accepted before this version it says so too.
-- "Stop all work" under Coordinator, for the owners of this Pi alone: one button with one confirmation pauses the coordinators
-  and bots and stops the open jobs, subagents included. It shows what still ends and what it leaves alone. Go on lifts only the
-  pauses it set; it holds after a restart, and no agent can press or lift it.
-- A job closed because its session was made Private or moved says that its agents were not stopped and may go on there.
-- The project list and the rail say "Stopping", no longer "Working", of a job that was stopped or dropped and has not ended yet.
-- The rail counts a coordinator's stopping jobs apart from those at work.
-- "Stop all work", a job's row and the request to open a job are also in Vietnamese.
 - A coordinator can wait for a pull request to be merged or closed, a CI run to finish or one of its jobs to be closed. The
   server checks it without a model and wakes the coordinator once, when it happens or when the deadline passes. Its page lists
   the waits, each with Cancel. A job that such a wake leads to waits for your yes.
 - A reminder, off at first: under Coordinator each person picks how long a request may wait for them. Then a notice on any page
   of Pi names it, once for each request.
+
+## [0.7.0]
+
+- Daily brief: once a day, at a time you pick, a coordinator tells its owner what needs him, what finished, what is still at
+  work and what the looks held back, in Vietnamese or English. Without a model, and only when there is something to say.
+- It is off until an owner turns it on, beside the looks in the settings, with "Show me one now". While it is on it takes the
+  place of the looks' daily summary; whoever has that summary keeps it until then.
+- Notices on your own devices, an iPhone among them, also with Pi closed: when something new waits for you in Bots or in a
+  coordinator's session, and when a coordinator finished an answer nobody has seen. Off until you press **Notify this
+  device** in the settings of Bots. A real iPhone is untested.
+- A coordinator's agent no longer reads the report of an accepted job whose session it may not read, also once that session is
+  archived. Its list says that the report is no longer open to it. For jobs accepted before this version it says so too.
+- "Stop all work" under Coordinator, for the owners of this Pi alone: one button with one confirmation pauses the coordinators
+  and bots and stops the open jobs, subagents included. It shows what still ends and what it leaves alone. Go on lifts only the
+  pauses it set; it holds after a restart, and no agent can press or lift it. The daily brief still comes and says what was
+  stopped.
+- A job closed because its session was made Private or moved says that its agents were not stopped and may go on there.
+- The project list and the rail say "Stopping", no longer "Working", of a job that was stopped or dropped and has not ended yet.
+- The rail counts a coordinator's stopping jobs apart from those at work.
+- "Stop all work", a job's row and the request to open a job are also in Vietnamese.
+- The bots in the coding rail can be arranged, each person for themselves: pin a bot, put bots into sections with a name of your
+  own, and move them with the mouse, with Alt+Up and Alt+Down, or in the "..." menu of each row, on a phone too. A bot that needs
+  you or has a job at work stays to see in a folded section.
+- Four more shapes for a bot's face: star, flower, heart and leaf. An older Bots shows them as the round one.
+- Hex, a dictation program for the Mac, can turn what you say into text instead of macOS: one choice for the whole Pi, off
+  until an Admin of this Pi picks it. When Hex can't, macOS does it and the page says so, or says that neither could.
+- An answer is no longer read aloud after its view was closed. Before, one whose sound was still being made then started
+  afterwards, also into an open microphone.
+- The coordinator's sheet stays with the coordinator it shows when that one gets or loses a session, or another one is made.
+  When the one you picked is gone, it asks whom to talk to; before, it went to the first one, and so could your next message.
+- When the sheet opens and can't read which coordinator you picked, it says so and shows none. Before, it showed the first
+  one. While the conversation takes long to load, the sheet says after ten seconds that you can reload the page.
+- When the Inbox can't be read, the sheet and its button say so, also beside the number of what waits. Before, they said that
+  nothing waits for you, or only how much of the rest does.
+- A very long answer no longer holds up the server while its first sentences are found for reading aloud.
+- A recording ends, and what there is of it is written down, when the microphone is taken away. Before, the page went on
+  saying "Recording".
+- Talk goes away, and a recording is dropped, when listening is turned off in the settings while the page is open.
+- A server that closes ends the Swift compiler it started for the microphone.
+- The sheet and the rail know every coordinator, not only the first 50.
+- The looks' summary names the newest branches and tags when it can't name all. Before, it named the newest or the oldest,
+  depending on how many looks had gone by, and of more than 100 changes held back it could lose the newest.
+- A coordinator that asks about many matters at once is held to 20 in 24 hours too.
+- Dreams that read nothing because the sessions may hold what is known about a person no longer push the others out of the
+  last 20 that are kept.
+- A press on Talk records also when the browser refuses to follow the finger or the mouse.
+- An undo that would make a memory larger than 24,000 characters is refused and says so: shorten the memory, then undo. Before,
+  it went through. This holds for what coordinators know about you too.
+- A held call says in one sentence, in English or Vietnamese, what it will do and to which session, project, thing or plugin,
+  by the names the person who looks may see. Something else with a commonly confused name is shown beside it, and a new name
+  is shown with every sign that doesn't plainly show written out.
+- An allowed call that differs from the one shown when it comes to run is refused. The README's Limits say what this can't
+  notice.
+- A plugin can no longer switch off the holding of calls by giving its own extension the name of this plugin's.
 
 ## [0.6.0]
 

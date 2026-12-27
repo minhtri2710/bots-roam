@@ -189,6 +189,46 @@ it("writes down English speech where macOS has the model", MAC, async (test) => 
 	assert.deepEqual(await leftBehind(), []);
 });
 
+it("leaves no compiler running when its server closes", MAC, async (test) => {
+	const other = await testServer({ plugins: [ROOT] }, context);
+	const compiling = () =>
+		execFileSync("/bin/ps", ["-axo", "command="], { encoding: "utf8" })
+			.split("\n")
+			.filter((line) => line.includes("swift-frontend") && line.includes(other.dataDir));
+	let checked: Promise<unknown> | undefined;
+	try {
+		const by = await machineOwner(other, context);
+		const [workspace, thing, session] = await other.host.root(async (ctx) => {
+			const one = await ctx.get(OneThing, { kind: SettingsKind.name });
+			const things = await ctx.get(Things, {});
+			const pi = await things.pi({}, ctx);
+			const args = { workspace: pi, name: "Goat", input: {}, by: { kind: "person", person: by.person } };
+			const made = await makeWorkspace(things, SessionWorkspace, args as never, ctx);
+			const settings = await until(one.thing, (id) => id !== "", within("the settings", ctx));
+			return [pi, settings as never, sessionOf(made.workspace)] as const;
+		}, context);
+		const client = await other.client(by, context);
+		await client.root(async (ctx) => {
+			const settings = await ctx.get(SettingsKind.contract, { workspace, thing });
+			await withTicks(settings, "edit")!.set({ voice: { listen: true } }, ctx);
+		}, context);
+		checked = client
+			.root(async (ctx) => (await ctx.get(Voice, {})).check({ session }, ctx), context)
+			.then(
+				(state) => state.listen,
+				() => undefined,
+			);
+		while (compiling().length === 0) {
+			const listen = await Promise.race([checked, sleep(20, "compiling")]);
+			if (listen !== "compiling") return test.skip(`nothing is compiled here: ${listen}`);
+		}
+	} finally {
+		await other.close(context);
+	}
+	assert.deepEqual(compiling(), []);
+	await checked;
+});
+
 it("ends the helper and removes the recording when its server is killed", MAC, async (test) => {
 	await set({ language: "en" });
 	const { listen } = await voice((one, ctx) => one.check({ session }, ctx));

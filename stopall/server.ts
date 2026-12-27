@@ -29,7 +29,7 @@ import { botsPlugin } from "../plugin.ts";
 import { attachHeld, givenAt } from "../src/roles.ts";
 import { EVERY } from "../src/store.ts";
 import { StopAll, type StopShown } from "./contract.ts";
-import { hasEnded, type Stop, StopStore, serveStopStore, stopNow } from "./store.ts";
+import { hasEnded, isOf, type Stop, StopStore, serveStopStore, stopNow } from "./store.ts";
 import { endUses } from "./uses.ts";
 
 type Call = Ctx<PiRoamPrincipal>;
@@ -97,13 +97,6 @@ const attachStop = (host: () => Runtime["value"]["host"], caller: Caller, stored
 			terminalsAre: stop.programsAt === 0 ? "looking" : stop.programs === null ? "unknown" : "known",
 		};
 	});
-
-/**
- * Whether a job may have been open while the stop of `at` held. Here none is opened then, but one that was being opened as
- * it was pressed gets there within moments. One opened later is of 0.6.0, which knows no stop, and goes on.
- */
-const isOf = ({ state, changedAt, openedAt }: JobRow, at: EpochMs): boolean =>
-	((state === "opening" ? changedAt : openedAt) ?? 0) < at + LOOK_MS;
 
 /**
  * Finds what the stop is about: the jobs its person may stop, and the sessions it looks at. Only while

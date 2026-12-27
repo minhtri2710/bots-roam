@@ -1,6 +1,6 @@
 // The microphone and the voice in the door's sheet. What was said goes into the message box, never further.
 import { Button } from "@earendil-works/elanor-react";
-import type { EpochMs, SessionId } from "@earendil-works/pi-roam/v1";
+import type { EpochMs, SessionId, WorkspaceId } from "@earendil-works/pi-roam/v1";
 import type { SessionSummary } from "@earendil-works/pi-roam/v1/sessions";
 import {
 	ErrorLine,
@@ -11,6 +11,7 @@ import {
 	useWorkspace,
 } from "@earendil-works/pi-roam/v1/web";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useSettings } from "../view/data.ts";
 import { Voice, type VoiceState } from "./contract.ts";
 import { messages } from "./messages.ts";
 import { hasMicrophone, type Recording, record } from "./record.ts";
@@ -49,13 +50,19 @@ function SessionVoice({ session, onText }: VoiceProps) {
 	const { overlap } = useAction(held);
 	const [state, setState] = useState<VoiceState>();
 	const [talking, setTalking] = useState(false);
+	const looks = useRef(0);
 	const look = useCallback(async () => {
+		const mine = ++looks.current;
 		const result = await overlap((ctx) => held!.plain.check({ session }, ctx));
-		if (result.kind === "done") setState(result.value);
+		// Only the last one asked counts: another may take longer and tell of settings that were changed since.
+		if (result.kind === "done" && looks.current === mine) setState(result.value);
 	}, [held, overlap, session]);
+	const set = useSettings(session as unknown as WorkspaceId)?.voice;
+	const chosen = set && `${set.listen} ${set.speak} ${set.language}`;
+	// biome-ignore lint/correctness/useExhaustiveDependencies: other settings ask for another look
 	useEffect(() => {
 		if (held !== undefined) void look();
-	}, [held, look]);
+	}, [held, look, chosen]);
 	useEffect(() => {
 		if (state?.listen !== "downloading") return;
 		const timer = setTimeout(() => void look(), AGAIN_MS);
@@ -68,7 +75,7 @@ function SessionVoice({ session, onText }: VoiceProps) {
 			{listen === "off" ? null : listen !== "ready" ? (
 				<NoMicrophone held={held} onChange={look} session={session} state={state} />
 			) : hasMicrophone() ? (
-				<Talk held={held} onTalking={setTalking} onText={onText} session={session} />
+				<Talk held={held} hex={state.hex} onTalking={setTalking} onText={onText} session={session} />
 			) : (
 				<p>{t("insecure")}</p>
 			)}
@@ -117,12 +124,14 @@ function Talk({
 	session,
 	onText,
 	onTalking,
-}: Part & Pick<VoiceProps, "onText"> & { readonly onTalking: (talking: boolean) => void }) {
+	hex,
+}: Part & Pick<VoiceProps, "onText"> & { readonly onTalking: (talking: boolean) => void; readonly hex: boolean }) {
 	const { t } = useMessages(messages);
 	const action = useAction(held);
 	const [phase, setPhase] = useState<Phase>("idle");
 	const [seconds, setSeconds] = useState(0);
 	const [note, setNote] = useState<Note>();
+	const [hexFailed, setHexFailed] = useState(false);
 	const recording = useRef<Recording>(undefined);
 	/** The request for the microphone that still counts: a stream that comes for any other is stopped at once. */
 	const request = useRef<symbol>(undefined);
@@ -135,6 +144,7 @@ function Talk({
 
 	const begin = async () => {
 		setNote(undefined);
+		setHexFailed(false);
 		setSeconds(0);
 		go("starting");
 		const mine = Symbol();
@@ -144,6 +154,9 @@ function Talk({
 			if (request.current !== mine) return now.discard();
 			request.current = undefined;
 			recording.current = now;
+			void now.ended.then(() => {
+				if (recording.current === now) void latest.current();
+			});
 			go("recording");
 		} catch {
 			if (request.current !== mine) return;
@@ -175,8 +188,11 @@ function Talk({
 			if (result.kind === "done") {
 				if (result.value.text !== "") onText(result.value.text);
 				setNote(result.value.text === "" ? "nothingHeard" : "written");
+				setHexFailed(result.value.hexFailed);
 			}
-		} catch {
+		} catch (error) {
+			const { name, message } = error as Error;
+			console.error(`bots: reading the recording: ${name}: ${message}`);
 			setNote("notWritten");
 		}
 		go("idle");
@@ -211,8 +227,9 @@ function Talk({
 			request.current = undefined;
 			recording.current?.discard();
 			recording.current = undefined;
+			onTalking(false);
 		};
-	}, []);
+	}, [onTalking]);
 
 	const toggle = () => {
 		if (phase === "idle") void begin();
@@ -239,7 +256,11 @@ function Talk({
 						const began = phase === "idle";
 						press.current = { at: Date.now(), began };
 						if (!began) return;
-						event.currentTarget.setPointerCapture(event.pointerId);
+						try {
+							event.currentTarget.setPointerCapture(event.pointerId);
+						} catch {
+							// The browser no longer knows this pointer: the press counts all the same.
+						}
 						void begin();
 					}}
 					onPointerUp={() => {
@@ -270,7 +291,8 @@ function Talk({
 				</output>
 			</div>
 			{action.error === undefined || phase !== "idle" ? null : <ErrorLine text={action.error} />}
-			<p className={styles.quiet}>{t("privacy")}</p>
+			{hexFailed && note !== undefined ? <output className={styles.quiet}>{t("hexFailed")}</output> : null}
+			<p className={styles.quiet}>{t(hex ? "privacyHex" : "privacy")}</p>
 		</>
 	);
 }
@@ -307,7 +329,14 @@ function Answers({ held, session, quiet }: Part & { readonly quiet: boolean }) {
 	useEffect(() => {
 		if (quiet) stop();
 	}, [quiet, stop]);
-	useEffect(() => stop, [stop]);
+	useEffect(
+		() => () => {
+			// Sound still being made on the server is for a view that is gone.
+			told.current = undefined;
+			stop();
+		},
+		[stop],
+	);
 	useEffect(() => {
 		if (answeredAt === undefined) return;
 		const after = told.current;

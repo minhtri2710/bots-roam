@@ -161,6 +161,22 @@ it("shows a person only the projects, sessions and coordinators they may see", a
 	});
 });
 
+it("names every coordinator, also those made while it is read", async () => {
+	await as(owner, async (ctx) => {
+		const { talks } = await ctx.get(Talks, {});
+		const had = (await until(talks, (now) => now.length > 0, within("the first", ctx))).length;
+		// A list comes 50 at a time.
+		for (let at = 0; at < 60; at++) await newCoordinator(`C${at}`);
+		await until(talks, (now) => now.length === had + 60, within("60 more", ctx));
+		for (let at = 60; at < 110; at++) await newCoordinator(`C${at}`);
+		await until(talks, (now) => now.length === had + 110, within("110 more", ctx));
+	});
+	await as(owner, async (ctx) => {
+		const { talks } = await ctx.get(Talks, {});
+		await until(talks, (now) => now.length > 110, within("all at once", ctx));
+	});
+});
+
 it("lets a guest of the coordinator's session talk there", async () => {
 	const place = goat.session as unknown as WorkspaceId;
 	const guest = await person(t, { name: "Gil", in: [place], role: "editor" }, context);

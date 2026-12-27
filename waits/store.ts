@@ -1,5 +1,5 @@
 // What coordinators wait for. One that was told or cancelled stays for two days, for the number a day counts it. Version 1
-// ships with the version after 0.6.0. Server code of this plugin only: it checks no caller.
+// ships with the version after 0.7.0. Server code of this plugin only: it checks no caller.
 import {
 	arr,
 	bool,

@@ -2,6 +2,7 @@
 // is filled, and starts again on the same data with the code of now. Needs git and the whole history.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
+import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, rm, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -24,10 +25,14 @@ import { ThisDevice } from "@earendil-works/pi-roam/v1/environments";
 import { makeThing, makeWorkspace, OneThing, Things } from "@earendil-works/pi-roam/v1/server";
 import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import { owner as machineOwner, testServer, within } from "@earendil-works/pi-roam/v1/testing";
+import { storedOf } from "../brief/store.ts";
 import * as now from "../contract.ts";
 import * as nowJobs from "../jobs/store.ts";
 import { goalText, retryText } from "../jobs/text.ts";
+import { NoticeStore } from "../notices/store.ts";
 import { RemindMe } from "../remind/contract.ts";
+import { stopNow } from "../stopall/store.ts";
+import { HearingStore } from "../voice/store.ts";
 
 type Call = Ctx<PiRoamPrincipal>;
 type Code = { contract: typeof now; jobs: typeof nowJobs };
@@ -45,6 +50,7 @@ const LOOK = { color: "#e44f67", shape: "cloud", expression: "happy", motion: "c
 for (const [version, commit] of [
 	["0.4.2", "2b6c90b"],
 	["0.5.0", "6df7790"],
+	["0.6.0 before its release", "a3a7ef8"],
 	["0.6.0", "01995fe"],
 ] as const)
 	it(`keeps the bots, looks, sessions, jobs and settings ${version} stored`, { timeout: 120_000 }, async (test) => {
@@ -63,7 +69,8 @@ for (const [version, commit] of [
 			contract: await import(join(before, "contract.ts")),
 			jobs: await import(join(before, "jobs", "store.ts")),
 		};
-		assert.equal("RailBots" in old.contract, version === "0.6.0");
+		assert.equal("RailBots" in old.contract, version.startsWith("0.6.0"));
+		assert.equal(existsSync(join(before, "notices")), false);
 
 		let t = await testServer({ plugins: [plugin] }, context);
 		test.after(() => t.close(context));
@@ -162,6 +169,16 @@ for (const [version, commit] of [
 		// How a job of before was approved isn't known.
 		for (const job of jobs)
 			for (const text of [goalText(job), retryText(job)]) assert.match(text, /Don't push, publish/);
+		// What is new here is off, and holds nothing back.
+		const news = await asServer(async (ctx) => {
+			const notices = await ctx.get(NoticeStore, {});
+			return {
+				...{ stop: await stopNow(ctx), brief: await storedOf(coordinator, ctx) },
+				hex: await (await ctx.get(HearingStore, {})).hex({}, ctx),
+				devices: (await notices.devices.all.page({}, 9, ctx)).items,
+			};
+		});
+		assert.deepEqual(news, { stop: undefined, brief: undefined, hex: false, devices: [] });
 		// What came since starts empty, and off.
 		await asOwner(async (ctx) => {
 			const goat = withTicks(await ctx.get(now.CoordinatorKind.contract, atGoat), "follow")!;

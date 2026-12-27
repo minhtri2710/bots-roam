@@ -6,8 +6,10 @@ import { ErrorLine, type RequestFormProps, useMessages, useThing } from "@earend
 import type { ReactNode } from "react";
 import { BotKind, CoordinatorKind, type JobRequest, type ProfileRequest } from "../contract.ts";
 import type { CallRequest } from "../gate/contract.ts";
+import { messages as gateMessages } from "../gate/messages.ts";
 import { Fact } from "./jobs.tsx";
 import { messages } from "./messages.ts";
+import { useSays } from "./says.tsx";
 import styles from "./view.module.css";
 
 type JobProps = RequestFormProps<Static<typeof JobRequest.input>, Static<typeof JobRequest.answer>>;
@@ -29,19 +31,22 @@ export function CallDescription({ input }: Pick<CallProps, "input">) {
 	return t("callRequest", input.tool);
 }
 
-/** The call whole, and a yes to it alone. */
+/** The call whole, what it does in words where that is known, and a yes to it alone. */
 export function CallForm(form: CallProps) {
-	const { t } = useMessages(messages);
-	const { input, pending, answer } = form;
+	const { t } = useMessages(gateMessages);
+	const { input, pending, answer, compact, session } = form;
+	const { waits, says } = useSays(compact ? undefined : input, session);
 	return (
 		<Form
 			acts={
-				<Button disabled={pending} onClick={() => void answer({})}>
+				<Button disabled={pending || waits} onClick={() => void answer({})}>
 					{t("allowOnce")}
 				</Button>
 			}
+			declines={t("decline")}
 			form={form}
 		>
+			{says}
 			<dl className={styles.facts}>
 				<Fact name={t("callTool")} text={input.tool} />
 				<Fact name={t("callArguments")} text={input.arguments} />

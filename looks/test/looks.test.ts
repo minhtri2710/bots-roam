@@ -24,6 +24,7 @@ import {
 	until,
 	Workspace,
 	type WorkspaceId,
+	withCancel,
 	withTicks,
 } from "@earendil-works/pi-roam/v1";
 import { Project } from "@earendil-works/pi-roam/v1/coding";
@@ -45,7 +46,7 @@ import {
 import { BotKind, type CoordinatorId, CoordinatorKind, FIRST_SETTINGS, SettingsKind } from "../../contract.ts";
 import { rowNow } from "../../dream/places.ts";
 import { DAY_MS, look } from "../look.ts";
-import { ASKS_A_DAY } from "../matters.ts";
+import { ASKS_A_DAY, askPerson } from "../matters.ts";
 import { LookStore } from "../store.ts";
 import { AUTHOR, newsText } from "../text.ts";
 
@@ -248,6 +249,19 @@ const ask = (boss: Boss, matter: string, what = "Look at it?", choices?: string[
 		return work.askPerson({ matter, what, why: "It blocks the release.", ...(choices && { choices }) }, ctx);
 	});
 
+/**
+ * Turns on the looks of a boss made with them off, for this test alone. The server's own loop goes by the real time and
+ * would take what the test holds: a look stored at `now` keeps it waiting, and the restart ends one that began before.
+ */
+async function onlyOurLooks(boss: Boss): Promise<void> {
+	await asServer(async (ctx) => {
+		const round = { at: now as EpochMs, next: null, summary: 0 as EpochMs };
+		await (await ctx.get(LookStore, {})).round({ coordinator: boss.coordinator, round }, ctx);
+	});
+	t = await t.restart(context);
+	await setting(boss, { looks: { on: true } });
+}
+
 /** One look of every coordinator, `later` than the one before. */
 async function looks(later = ROUND_MS): Promise<number> {
 	now += later;
@@ -285,8 +299,9 @@ async function told(session: SessionId, count: number): Promise<string[]> {
 
 it("learns what is there in silence, and says and spends nothing while nothing is new", async () => {
 	await says(REPO, { runs: [run(1, "failure")], reviews: [pull(3)], pulls: [pull(3), pull(2, { state: "MERGED" })] });
-	const boss = await newBoss();
+	const boss = await newBoss({ on: false });
 	const project = await newProject(boss);
+	await onlyOurLooks(boss);
 	const at = await looks();
 	const seen = await lookOf(boss, project);
 	assert.deepEqual([seen!.last, seen!.broken, seen!.muted], [at, "", false]);
@@ -336,8 +351,9 @@ it("tells of an own pull request that failed or has changes requested, all proje
 	const other = "acme/docs";
 	await says(REPO, { runs: [], own: [pull(8)], reviews: [], pulls: [] });
 	await says(other, {});
-	const boss = await newBoss();
+	const boss = await newBoss({ on: false });
 	const [one, two] = [await newProject(boss), await newProject(boss, `https://github.com/${other}`)];
+	await onlyOurLooks(boss);
 	await looks();
 	const review = {
 		id: "R1",
@@ -372,8 +388,9 @@ it("tells each time when a pull request asks, stops asking and asks again", asyn
 
 it("wakes no oftener than the settings say; what waits comes with the next wake, unless it is over by then", async () => {
 	await says(REPO, { runs: [], reviews: [], own: [], pulls: [] });
-	const boss = await newBoss({ wakesPerDay: 2 });
+	const boss = await newBoss({ on: false, wakesPerDay: 2 });
 	await newProject(boss);
+	await onlyOurLooks(boss);
 	await looks();
 	const runs: Row[] = [];
 	for (const id of [11, 12, 13, 14]) {
@@ -473,8 +490,9 @@ it("mutes one project until a person takes it back", async () => {
 
 it("neither looks at a Private project nor tells of one, also when it became Private after the look", async () => {
 	await says(REPO, { runs: [], reviews: [], own: [], pulls: [] });
-	const boss = await newBoss();
+	const boss = await newBoss({ on: false });
 	const project = await newProject(boss);
+	await onlyOurLooks(boss);
 	await looks();
 	await setting(boss, {
 		looks: { quietFrom: new Date(now).getHours(), quietTo: (new Date(now).getHours() + 3) % 24 },
@@ -519,10 +537,12 @@ it("neither looks at a Private project nor tells of one, also when it became Pri
 it("tells once when the server stopped between sending and storing, or before sending", async () => {
 	await says(REPO, { runs: [], reviews: [], own: [], pulls: [] });
 	const boss = await newBoss({
+		on: false,
 		quietFrom: new Date(now + ROUND_MS).getHours(),
 		quietTo: new Date(now + ROUND_MS).getHours(),
 	});
 	const project = await newProject(boss);
+	await onlyOurLooks(boss);
 	await looks();
 	const stopped = async (id: number, sent: boolean) => {
 		// Quiet at the look alone, so that only this test takes what it holds.
@@ -683,6 +703,69 @@ it("asks its person once for each matter, brings the answer back, and drops a di
 	await assert.rejects(ask({ ...boss, session: stranger.session }, "theirs"));
 });
 
+it("holds a coordinator to its matters a day also when it asks about many at once", async () => {
+	const boss = await newBoss();
+	const asked = await Promise.allSettled(
+		Array.from({ length: ASKS_A_DAY + 10 }, (_one, at) => ask(boss, `at once ${at}`)),
+	);
+	assert.equal(asked.filter(({ status }) => status === "fulfilled").length, ASKS_A_DAY);
+	for (const one of asked) if (one.status === "rejected") assert.match(String(one.reason), /20 matters at most/);
+	await assert.rejects(ask(boss, "one more"), /20 matters at most/);
+});
+
+it("takes the same matter asked twice at once for one, also when it is the last of the day", async () => {
+	const boss = await newBoss();
+	for (let at = 1; at < ASKS_A_DAY; at++) await ask(boss, `other ${at}`);
+	const both = await Promise.all([ask(boss, "the same"), ask(boss, "the same", "In other words")]);
+	assert.deepEqual(both.map(({ state }) => state).sort(), ["asked", "open"]);
+	const rows = await asServer(async (ctx) =>
+		(await ctx.get(LookStore, {})).matters.of.page({ coordinator: boss.coordinator }, 50, ctx),
+	);
+	assert.deepEqual([rows.items.length, rows.items[0]!.matter, rows.items[0]!.times], [ASKS_A_DAY, "the same", 1]);
+	await assert.rejects(ask(boss, "one more"), /20 matters at most/);
+});
+
+it("lets a question that hangs hold up no other coordinator's, and one cut off while it waits never come", async () => {
+	const [boss, other] = [await newBoss(), await newBoss()];
+	const [hangs, goes] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
+	const put = ({ coordinator, session }: Boss, matter: string, ctx: Call) =>
+		askPerson({ coordinator, name: "Goat", asker: session }, { matter, what: "Look?", why: "It blocks." }, ctx);
+	/** Raising needs `Things`, which don't come before `goes`. */
+	const slow = (ctx: Call) =>
+		new Proxy(ctx, {
+			get: (target, name) => {
+				const own = Reflect.get(target, name, target);
+				if (name !== "get") return typeof own === "function" ? own.bind(target) : own;
+				return async (...args: Parameters<Call["get"]>) => {
+					if (args[0].name === Things.name) {
+						hangs.resolve();
+						await goes.promise;
+					}
+					return target.get(...args);
+				};
+			},
+		});
+	const first = asServer((ctx) => put(boss, "first", slow(ctx)));
+	await hangs.promise;
+	const { context: caller, cancel } = withCancel(context);
+	const cut = t.host.root((ctx) => put(boss, "cut off", ctx), caller);
+	const isCut = assert.rejects(cut);
+	const behind = asServer((ctx) => put(boss, "behind", ctx));
+	const theirs = asServer((ctx) => put(other, "theirs", ctx));
+	await sleep(200);
+	cancel();
+	const soon = await Promise.race([theirs, sleep(5_000, "held up")]);
+	goes.resolve();
+	assert.deepEqual(soon, { state: "asked" });
+	await isCut;
+	assert.deepEqual(await Promise.all([first, behind]), [{ state: "asked" }, { state: "asked" }]);
+	await sleep(200);
+	const { items } = await asServer(async (ctx) =>
+		(await ctx.get(LookStore, {})).matters.of.page({ coordinator: boss.coordinator }, 50, ctx),
+	);
+	assert.deepEqual(items.map(({ matter }) => matter).sort(), ["behind", "first"]);
+});
+
 it("shows a project's looks only to those who see the project", async () => {
 	await says(REPO, { runs: [], reviews: [], own: [], pulls: [] });
 	const boss = await newBoss();
@@ -762,8 +845,9 @@ it("goes by the pause, the hours, the switch and the mute that hold when it has 
 	];
 	for (const [what, change, back, after] of cases) {
 		await says(REPO, { runs: [], reviews: [], own: [], pulls: [] });
-		const boss = await newBoss();
+		const boss = await newBoss({ on: false });
 		const project = await newProject(boss);
+		await onlyOurLooks(boss);
 		await looks();
 		await says(REPO, { runs: [run(91, "failure")] });
 		await looksDuring(() => change(boss, project));
@@ -778,8 +862,9 @@ it("goes by the pause, the hours, the switch and the mute that hold when it has 
 
 it("tells the session that has the coordinator when it has looked, never one that let it go", async () => {
 	await says(REPO, { runs: [], reviews: [], own: [], pulls: [] });
-	const boss = await newBoss();
+	const boss = await newBoss({ on: false });
 	await newProject(boss);
+	await onlyOurLooks(boss);
 	await looks();
 	await says(REPO, { runs: [run(95, "failure")] });
 	await looksDuring(() => editBoss(boss, (one, ctx) => one.letGo({ session: boss.session }, ctx)));
@@ -796,8 +881,9 @@ it("asks again whether a wake a stopped server left may be told", async () => {
 	const other = "acme/left";
 	await says(REPO, { runs: [], reviews: [], own: [], pulls: [] });
 	await says(other, {});
-	const boss = await newBoss();
+	const boss = await newBoss({ on: false });
 	const [project, loud] = [await newProject(boss), await newProject(boss, `git@github.com:${other}.git`)];
+	await onlyOurLooks(boss);
 	await looks();
 	const left = async (repo: string, id: number) => {
 		const hour = new Date(now + ROUND_MS).getHours();

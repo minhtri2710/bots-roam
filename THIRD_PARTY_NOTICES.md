@@ -4,7 +4,8 @@
 
 Avatar shapes, chromatic colors, and rest-expression concepts in this plugin are
 compact 2D SVG adaptations of [bloub](https://github.com/jeremy-prt/bloub) by
-Jérémy Perret. The original particle/simulation engine is not included.
+Jérémy Perret. The original particle/simulation engine is not included. The star,
+flower, heart and leaf shapes are not from bloub: they were drawn for this plugin.
 
 MIT License
 
@@ -45,3 +46,33 @@ IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR 
 INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
 ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF
 THIS SOFTWARE.
+
+## Alerts (pi-roam-plugins)
+
+The notices to a person's devices (`notices/`) take their push code, parts of their store and settings, and their test
+patterns from the plugin Alerts of <https://github.com/jan-bures/pi-roam-plugins> at commit b8b2aee, changed for Bots. The files that do say so
+at their top.
+
+```text
+MIT License
+
+Copyright (c) 2026 Jan Bureš
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```

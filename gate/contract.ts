@@ -1,15 +1,32 @@
 // The gate's request, and what look_at may ask for. No import from ../contract.ts: that one imports this.
-import { bool, method, obj, oneOf, participant, Server, str } from "@earendil-works/pi-roam/v1";
+import {
+	arr,
+	bool,
+	EpochMs,
+	method,
+	obj,
+	oneOf,
+	opt,
+	participant,
+	Server,
+	str,
+	ThingId,
+	WorkspaceId,
+} from "@earendil-works/pi-roam/v1";
 import { messages } from "../messages.ts";
 import { botsPlugin } from "../plugin.ts";
 
 /** The longest arguments a person is asked about: longer ones can't be shown whole, so such a call is refused. */
 export const CALL_MAX = 20_000;
-/** May this one call run? Decline is the request's own. There is no "always". */
+/**
+ * May this one call run? Decline is the request's own. There is no "always". `from`: the extension whose tool it is, where no
+ * other plugin has a hand in it; version 1 didn't say.
+ */
 export const CallRequest = botsPlugin.request("call", {
-	version: 1,
-	input: obj({ tool: str({ max: 200 }), arguments: str({ max: CALL_MAX }) }),
+	version: 2,
+	input: obj({ tool: str({ max: 200 }), arguments: str({ max: CALL_MAX }), from: opt(str({ max: 200 })) }),
 	answer: obj({}),
+	migrate: { input: (old) => old as { tool: string; arguments: string }, answer: () => ({}) },
 	answeredBy: { atLeast: participant },
 	raisedBy: "agents",
 	workerRaise: true,
@@ -27,6 +44,26 @@ export const Gate = botsPlugin.remote("gate", {
 	hostAddress: () => Server(),
 	admission: obj({}),
 	methods: { holds: method(obj({}), bool()) },
+});
+
+const Alike = obj({
+	id: str(),
+	name: str(),
+	/** The names from Pi down to where it is. */
+	path: arr(str()),
+	touchedAt: EpochMs,
+});
+/** `more`: there are others besides. */
+export const AlikeAnswer = obj({ target: opt(Alike), others: arr(Alike), more: bool() });
+/** For people: what else has a name like the one of a call's target, as far as the reader may see it. */
+export const Lookalikes = botsPlugin.remote("lookalikes", {
+	version: 1,
+	params: {},
+	hostAddress: () => Server(),
+	admission: obj({}),
+	methods: {
+		of: method(obj({ workspace: WorkspaceId, thing: opt(ThingId) }), AlikeAnswer),
+	},
 });
 
 /** The fixed read-only commands of look_at. `ref`: a branch, commit, pull request or run, as `what` takes it. */

@@ -100,7 +100,7 @@ export function changeMemory(
 	};
 }
 
-/** Takes a change back; an entry changed or removed since stays as it is. */
+/** Takes a change back; an entry changed or removed since stays as it is. Refused, it is kept to be undone later. */
 export function undoMemory(kept: Kept, id: string): Kept {
 	const change = kept.changes.find((one) => one.id === id);
 	if (change === undefined) throw new MemoryError("this change is no longer kept", messages.message("changeGone"));
@@ -115,6 +115,12 @@ export function undoMemory(kept: Kept, id: string): Kept {
 	});
 	const there = new Set(entries.map((entry) => entry.id));
 	for (const entry of before.values()) if (!added.has(entry.id) && !there.has(entry.id)) entries.push(entry);
+	const length = size(entries);
+	if (length > MEMORY_MAX && length > size(kept.memory.entries))
+		throw new MemoryError(
+			`the memory would hold ${length} characters of at most ${MEMORY_MAX}: remove or shorten entries first, then undo`,
+			messages.message("undoFull", MEMORY_MAX),
+		);
 	return {
 		memory: { rev: next, entries },
 		changes: kept.changes.map((one) => (one.id === id ? { ...one, undone: true } : one)),
