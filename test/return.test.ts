@@ -1,5 +1,5 @@
-// Back to the released 0.6.0 and here again, on one server's data: with jobs archived by each, one stopped and "Stop all work"
-// on. So no table that 0.6.0 has may get a higher version: it refuses one newer than its own, and what is new is stored
+// Back to the released 0.6.0 and here again, on one server's data: with jobs archived by each, one stopped, "Stop all work"
+// on, waits and a reminder. So no table that 0.6.0 has may get a higher version: it refuses one newer than its own, and what is new is stored
 // apart. Needs git and the whole history.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
@@ -12,9 +12,11 @@ import { fileURLToPath } from "node:url";
 import {
 	type Ctx,
 	BACKGROUND_CONTEXT as context,
+	type EpochMs,
 	type FolderPath,
 	idOf,
 	type PiRoamPrincipal,
+	type RequestId,
 	sessionOf,
 	ThingsList,
 	until,
@@ -37,8 +39,11 @@ import {
 import * as now from "../contract.ts";
 import { rowNow } from "../dream/places.ts";
 import * as nowJobs from "../jobs/store.ts";
+import { RemindMe } from "../remind/contract.ts";
+import { RemindStore } from "../remind/store.ts";
 import { StopAll } from "../stopall/contract.ts";
 import { hasEnded, stopNow } from "../stopall/store.ts";
+import { WaitStore } from "../waits/store.ts";
 
 type Call = Ctx<PiRoamPrincipal>;
 type Code = { contract: typeof now; jobs: typeof nowJobs };
@@ -81,7 +86,7 @@ it(
 		const sessionIn = async (workspace: WorkspaceId, name: string, script?: string[]) => {
 			const provider = await testModelProvider(
 				t,
-				{ workspace: await piOf(), by: owner, name, script: script ?? ["Noted.", "Noted.", "Noted."] },
+				{ workspace: await piOf(), by: owner, name, script: script ?? Array(12).fill("Noted.") },
 				context,
 			);
 			const session = await asServer(async (ctx) => {
@@ -212,6 +217,47 @@ it(
 			assert.ok(tries < 400, "it never ended");
 			await sleep(50);
 		}
+		// Held, neither is checked: one for a job that is closed under 0.6.0, one whose deadline passes there.
+		const waits = await asServer(async (ctx) => {
+			const settings = await until(
+				(await ctx.get(OneThing, { kind: now.SettingsKind.name })).thing,
+				(id) => id !== "",
+				ctx,
+			);
+			const at = { workspace: pi, thing: settings as never };
+			const its = withTicks(await ctx.get(now.SettingsKind.contract, at), "edit")!;
+			await its.set({ looks: { quietFrom: 0, quietTo: 0 } }, ctx);
+			const store = await ctx.get(WaitStore, {});
+			const madeAt = Date.now() as EpochMs;
+			const of = {
+				coordinator,
+				asker,
+				project,
+				projectName: "App",
+				what: "job",
+				url: "",
+				madeAt,
+				due: madeAt,
+			} as const;
+			const later = (madeAt + 3_600_000) as EpochMs;
+			await store.add({ ...of, ref: jobs[1]!, title: "broken", until: later }, ctx);
+			await store.add({ ...of, ref: jobs[3]!, title: "cut", until: madeAt }, ctx);
+			return (await store.waits.of.page({ coordinator }, 9, ctx)).items;
+		});
+		assert.equal(waits.length, 2);
+		await asOwner(async (ctx) => (await ctx.get(RemindMe, {})).set({ hours: 24 }, ctx));
+		/** Has the person reminded of one request; the reminders that show then. */
+		const reminded = () =>
+			asServer(async (ctx) => {
+				const store = await ctx.get(RemindStore, {});
+				const at = Date.now() as EpochMs;
+				const requests = [{ request: "r1" as RequestId, expiresAt: (at + 86_400_000) as EpochMs }];
+				await store.remind({ person: owner.person, at, quiet: false, most: 9, requests }, ctx);
+				const { items } = await store.told.open.page({ person: owner.person }, 9, ctx);
+				return items.map(({ reminder }) => reminder);
+			});
+		const [reminder] = await reminded();
+		assert.ok(reminder);
 		const second = await all(HERE);
 		assert.deepEqual(
 			second.map(({ state }) => state),
@@ -234,6 +280,11 @@ it(
 		);
 		assert.deepEqual(await pausedIn(old), [false, false], "it knows of no hold");
 		jobs.push(await archived(old, "third"));
+		await asAgent(old, (work, ctx) => work.closeOwnJob({ job: jobs[1]!, outcome: "dropped" }, ctx));
+		for (let tries = 0; (await rowOf(old, jobs[1]!)).state !== "closed"; tries++) {
+			assert.ok(tries < 400, "it was never closed");
+			await sleep(50);
+		}
 		const third = await all(old);
 		// At work, also after a restart: its model has the next command.
 		const beats = join(t.home, "beats");
@@ -274,8 +325,25 @@ it(
 			[[there], []],
 			"the sheet names it as going on",
 		);
+		const kept = () =>
+			asServer(async (ctx) => (await (await ctx.get(WaitStore, {})).waits.of.page({ coordinator }, 9, ctx)).items);
+		assert.deepEqual(await kept(), waits, "held, the waits are as they were");
+		const hours = await asOwner(async (ctx) => (await ctx.get(RemindMe, {})).hours.value);
+		assert.equal(hours, 24);
+		assert.ok(
+			(await reminded()).every((one) => one === reminder),
+			"never twice of one request",
+		);
 		await asOwner(async (ctx) => (await ctx.get(StopAll, {})).goOn(ctx));
 		assert.deepEqual(await pausedIn(HERE), [false, false]);
+		for (let tries = 0; !(await kept()).every(({ told }) => told); tries++) {
+			// They are looked at every 30 seconds.
+			assert.ok(tries < 1_200, "the coordinator was never woken");
+			await sleep(50);
+		}
+		const ended = Object.fromEntries((await kept()).map(({ title, state, how }) => [title, [state, how]]));
+		assert.deepEqual(ended, { broken: ["met", "dropped"], cut: ["passed", ""] });
+		assert.equal(new Set((await kept()).map(({ wake }) => wake)).size, 1, "one message tells of both");
 		await sleep(3_000);
 		await isLeft();
 		assert.deepEqual(t.errors, []);
