@@ -402,6 +402,7 @@ it("offers what can be done with a job only where the server says that the reade
 	const jobs = await Promise.all(
 		["Job busy", "Job theirs"].map(async (title) => ({
 			...(await jobNow(await newJob(otto, title, { state: "running" }))),
+			state: "running" as const,
 			canAct: title === "Job busy",
 			hidden: false,
 		})),
@@ -414,6 +415,26 @@ it("offers what can be done with a job only where the server says that the reade
 	assert.deepEqual(
 		at.screen.getAllByRole("button").map((one: HTMLElement) => one.textContent),
 		["Stop", "Drop", "Details", "Details"],
+	);
+});
+
+it("shows a job that was stopped or dropped as stopping, with the agents still at work, until all have ended", async () => {
+	const at = await world();
+	const otto = await at.otto();
+	const still = { state: "running", why: "run-stopped", detail: "helper", canAct: true, hidden: false } as const;
+	const jobs = [
+		{ ...(await jobNow(await newJob(otto, "Job stopped", { state: "running" }))), ...still },
+		{ ...(await jobNow(await newJob(otto, "Job dropped", dropped("dropped")))), ...still },
+	];
+	at.render(<JobsPart hold={{ kind: "ready", held: { data: { jobs } } }} names="coordinator" />);
+	await button(at, "Drop");
+	await at.loaded();
+	assert.equal(at.screen.getAllByText(/^Stopping/).length, 2);
+	assert.equal(at.screen.getAllByText("Not ended yet: helper. It is tried again until it ends.").length, 2);
+	assert.ok(at.screen.queryByText(/^(Stopped|Dropped)/) === null);
+	assert.deepEqual(
+		at.screen.getAllByRole("button").map((one: HTMLElement) => one.textContent),
+		["Drop", "Details", "Details"],
 	);
 });
 
@@ -582,6 +603,9 @@ it("asks whether a coordinator may open a job, with its goal and when it is done
 	await drawJob(at, await newJob(await at.otto(), "Job new", { state: "asked" }), sent);
 	await at.screen.findByText("Make the cart fast.");
 	await at.screen.findByText("The cart opens within a second.");
+	await at.screen.findByText(
+		/^Approving also allows a push, publish, deploy, merge or delete that the goal asks for\./,
+	);
 	for (const name of ["Approve", "Always allow in this project", "Decline"])
 		await at.user.click(await button(at, name));
 	assert.deepEqual(sent, [{ choice: "approve" }, { choice: "always" }, "declined"]);

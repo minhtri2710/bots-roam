@@ -17,9 +17,9 @@ import {
 } from "@earendil-works/pi-roam/v1";
 import { callerOfPrincipal, ServerRuntime, serveSelections } from "@earendil-works/pi-roam/v1/server";
 import { Preferences } from "@earendil-works/pi-roam/v1/server/preferences";
-import { CoordinatorKind, type Job } from "../contract.ts";
+import { CoordinatorKind } from "../contract.ts";
 import { attachJobs } from "../jobs/server.ts";
-import { JobStore } from "../jobs/store.ts";
+import { type JobRow, JobStore } from "../jobs/store.ts";
 import { botsPlugin } from "../plugin.ts";
 import { peopleOnly } from "../src/people.ts";
 import { attachHeld, givenAt, type Server } from "../src/roles.ts";
@@ -29,7 +29,7 @@ import { Picked, type Talk, Talks, Today } from "./contract.ts";
 type Runtime = Watchable<{ readonly host: Server }>;
 const DAY_MS = 86_400_000;
 const DONE_SHOWN = 50;
-const AT_WORK: readonly Job["state"][] = ["opening", "running", "waiting"];
+const AT_WORK: readonly JobRow["state"][] = ["opening", "running", "waiting", "stopping"];
 
 const Coordinators = botsPlugin.selection("all-coordinators", {
 	kinds: [CoordinatorKind],

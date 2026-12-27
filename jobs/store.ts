@@ -61,7 +61,9 @@ const ASKED = {
 	asker: SessionId,
 	...JOB,
 };
-const State = oneOf(...JOB_STATES);
+const StateV1 = oneOf(...JOB_STATES);
+/** `stopping`: it was stopped, or dropped (then `closed` is there already), but its session isn't known to be at rest. */
+const State = oneOf(...JOB_STATES, "stopping");
 const SessionOrNull = union([SessionId, nul()]);
 const RequestOrNull = union([RequestIdSchema, nul()]);
 const ReportOrNull = union([JobReport, nul()]);
@@ -72,7 +74,7 @@ const Todo = oneOf("none", "archive", "stop");
 const ROW_V1 = {
 	id: JobId,
 	...ASKED,
-	state: State,
+	state: StateV1,
 	session: SessionOrNull,
 	request: RequestOrNull,
 	report: ReportOrNull,
@@ -94,7 +96,7 @@ const ROW_V1 = {
 	changedAt: EpochMs,
 };
 const JobRowV1 = obj(ROW_V1);
-export const JobRow = obj({
+const ROW_V2 = {
 	...ROW_V1,
 	/** How often it was tried again after it failed or stopped by itself. */
 	retries: int({ min: 0 }),
@@ -102,6 +104,17 @@ export const JobRow = obj({
 	retrying: bool(),
 	/** The person who stopped it on the Bots page. */
 	stoppedBy: union([PersonId, nul()]),
+};
+const JobRowV2 = obj(ROW_V2);
+export const JobRow = obj({
+	...ROW_V2,
+	state: State,
+	/** When it was stopped or dropped: what others start in its session later isn't the job's. */
+	stopAt: TimeOrNull,
+	/** The person who approved this very job by its request; null where it started without one, or before this was kept. */
+	approvedBy: union([PersonId, nul()]),
+	/** What still worked there after the last try to stop it; empty before the first. */
+	left: str(),
 });
 export type JobRow = Static<typeof JobRow>;
 /** What a step may change. */
@@ -119,6 +132,8 @@ const Step = obj({
 	retrying: opt(bool()),
 	stoppedBy: opt(union([PersonId, nul()])),
 	todo: opt(Todo),
+	stopAt: opt(TimeOrNull),
+	left: opt(str()),
 });
 export type Step = Static<typeof Step>;
 
@@ -137,7 +152,7 @@ export type ProposalRow = Static<typeof ProposalRow>;
 const Gone = union([obj({ workspace: WorkspaceId }), obj({ bot: BotId }), obj({ coordinator: CoordinatorId })]);
 
 export const JobStore = botsPlugin.local("job-store", {
-	version: 2,
+	version: 3,
 	params: {},
 	members: {
 		jobs: queries(JobRow, {
@@ -157,9 +172,11 @@ export const JobStore = botsPlugin.local("job-store", {
 		/** Refused beyond the caps, and for a session that works on a job itself. `max`: the project's. */
 		ask: method(obj({ job: obj(ASKED), state: oneOf("asked", "opening"), max: int() }), JobRow),
 		/** From `asked` to `opening`: null when it isn't asked any more, `full` when the project has `max` opened ones. */
-		begin: method(obj({ id: JobId, max: int() }), union([JobRow, nul(), oneOf("full")])),
+		begin: method(obj({ id: JobId, max: int(), approvedBy: opt(PersonId) }), union([JobRow, nul(), oneOf("full")])),
 		/** Changes a job in one of the states `from`; null when it is in none of them. `tell`: the coordinator is told. */
 		step: method(obj({ id: JobId, from: arr(State), to: Step, tell: opt(bool()) }), union([JobRow, nul()])),
+		/** From `stopping` to stopped, or closed when it was dropped; null where it was stopped anew since `at`. */
+		rested: method(obj({ id: JobId, at: TimeOrNull }), union([JobRow, nul()])),
 		told: method(obj({ id: JobId, tell: int() })),
 		/** A retry's message is sent, or not wanted any more. */
 		sent: method(obj({ id: JobId })),
@@ -199,17 +216,31 @@ const JobsV1 = botsPlugin.table("jobs", {
 		active: ["active"],
 	},
 });
-const Jobs = evolveTable(JobsV1, (t) =>
+const JobsV2 = evolveTable(JobsV1, (t) =>
 	t
 		.json(
 			"row",
-			json(JobRow, {
+			json(JobRowV2, {
 				version: 2,
 				migrate: (old) => ({ ...(old as Static<typeof JobRowV1>), retries: 0, retrying: false, stoppedBy: null }),
 			}),
 		)
 		.dropIndex("closed")
 		.index("ended", ["closed", "changedAt"]),
+);
+const Jobs = evolveTable(JobsV2, (t) =>
+	t.json(
+		"row",
+		json(JobRow, {
+			version: 3,
+			// Called alone, whichever version `old` has.
+			migrate: (old) => ({
+				...{ retries: 0, retrying: false, stoppedBy: null },
+				...(old as Static<typeof JobRowV1> | Static<typeof JobRowV2>),
+				...{ stopAt: null, left: "", approvedBy: null },
+			}),
+		}),
+	),
 );
 const Proposals = botsPlugin.table("proposals", {
 	version: 1,
@@ -229,7 +260,8 @@ const ofCoordinator = ({ coordinator, closed }: { coordinator: CoordinatorId; cl
 const ofSession = ({ session }: { session: SessionId }) => query(Jobs).where((row) => eq(row.session, session));
 
 /** One that failed before it was opened takes no place: only a person or its coordinator still has to see it. */
-const takesPlace = ({ state, session }: JobRow) => state !== "closed" && !(state === "failed" && session === null);
+const takesPlace = ({ state, session, closed }: JobRow) =>
+	closed === null && state !== "closed" && !(state === "failed" && session === null);
 
 export function serveJobStore(host: FacetHost<PiRoamPrincipal>): void {
 	host.serve(JobStore, (_params, self) => {
@@ -318,20 +350,31 @@ export function serveJobStore(host: FacetHost<PiRoamPrincipal>): void {
 						...job,
 						...{ id: uuidv7(), mark: uuidv7(), state, session: null, request: null, report: null },
 						...{ why: "none", detail: "", openedAt: null, closed: null, tries: 0, retries: 0, todo: "none" },
-						...{ retrying: false, stoppedBy: null },
+						...{ retrying: false, stoppedBy: null, stopAt: null, left: "", approvedBy: null },
 						...{ rev: 0, tell: 0, askedAt: at, changedAt: at },
 					});
 				}, ctx),
-			begin: ({ id, max }, ctx) =>
+			begin: ({ id, max, approvedBy = null }, ctx) =>
 				self.tx(async (tx) => {
 					const now = (await tx.get(jobs, { id }))?.row;
 					if (now?.state !== "asked") return null;
 					let opened = 0;
 					for await (const { row } of tx.rows(jobs, ofBot({ bot: now.bot, closed: false })))
 						if (row.state !== "asked" && takesPlace(row)) opened++;
-					return opened >= max ? "full" : change(tx, id, ["asked"], { state: "opening" });
+					if (opened >= max) return "full";
+					const row = await change(tx, id, ["asked"], { state: "opening" });
+					return row && put(tx, { ...row, approvedBy });
 				}, ctx),
 			step: ({ id, from, to, tell }, ctx) => self.tx((tx) => change(tx, id, from, to, tell), ctx),
+			rested: ({ id, at }, ctx) =>
+				self.tx(async (tx) => {
+					const now = (await tx.get(jobs, { id }))?.row;
+					if (now?.stopAt !== at) return null;
+					const isDropped = now.closed !== null;
+					const to = { state: isDropped ? "closed" : "stopped", left: "" } as const;
+					// Of a drop the coordinator hears only when it was told before that something went on.
+					return change(tx, id, ["stopping"], to, !isDropped || now.left !== "");
+				}, ctx),
 			told: ({ id, tell }, ctx) =>
 				self.tx((tx) => patch(tx, id, (row) => (row.tell === tell ? { ...row, tell: 0 } : row)), ctx),
 			sent: ({ id }, ctx) => self.tx((tx) => patch(tx, id, (row) => ({ ...row, retrying: false })), ctx),

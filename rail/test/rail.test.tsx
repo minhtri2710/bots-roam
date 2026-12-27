@@ -10,6 +10,7 @@ import {
 } from "@earendil-works/pi-roam/v1/testing/component";
 import { waitFor, within } from "@testing-library/dom";
 import type { Step } from "../../jobs/store.ts";
+import { clockOfPage } from "../../test/clock.ts";
 import {
 	ask,
 	askJob,
@@ -102,10 +103,12 @@ it("says of a project's bot the first that is true: needs you, works, paused, la
 
 it("says what was last done for 24 hours, also on a page that stays open", async () => {
 	const { at, by } = await world();
-	await newJob(by, "Old prices", closed("accepted"), 24 * 60 * MINUTE - 6_000);
+	await newJob(by, "Old prices", closed("accepted"), 23 * 60 * MINUTE);
+	const later = clockOfPage();
 	draw(at);
 	await says("Mara", "Last done: Old prices");
-	await waitFor(() => assert.equal(lineOf("Mara"), "Keeper of the shop"), { timeout: 10_000 });
+	later(60 * MINUTE);
+	await says("Mara", "Keeper of the shop");
 });
 
 it("says that a session works, by its name, where no job does", async () => {
