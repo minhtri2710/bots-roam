@@ -24,6 +24,7 @@ const en = {
 	talkTo: "Talk to",
 	choose: "Choose a coordinator",
 	pickUnread: "Which coordinator you picked couldn't be read, so none is shown. Reload the page to try again.",
+	slow: "This takes longer than usual. Reload the page to try again.",
 	pickedGone: "The conversation you picked is no longer there. Choose whom to talk to.",
 	none: "There is no coordinator yet. Make one in the Bots app with New coordinator, then give it a session on its page. You talk to it here.",
 	openBots: "Open Bots",
@@ -50,3 +51,6 @@ const en = {
 };
 
 export const messages = botsPlugin.messages<typeof en, "door">({ en }, "door");
+/** The one text of the door that is in Vietnamese too; the others stay English. */
+const vi = { slow: "Việc này lâu hơn bình thường. Hãy tải lại trang để thử lại." };
+export const vietnamese = { namespace: messages.namespace, locale: "vi", messages: vi };

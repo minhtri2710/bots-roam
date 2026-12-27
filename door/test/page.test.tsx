@@ -343,12 +343,30 @@ it("shows no other name and no question while the pick is read, then the picked 
 	at.frames.gate(Picked.name);
 	at.render(null);
 	await at.user.click(await button(at, "Coordinator"));
-	await (await part(at, "Conversation")).findByText("Loading…");
+	const conversation = await part(at, "Conversation");
+	await conversation.findByText("Loading…");
+	const slow = /takes longer than usual. Reload the page to try again/;
+	assert.equal(conversation.queryByText(slow), null);
+	await conversation.findByText(slow, {}, { timeout: 15_000 });
 	at.frames.release();
 	await talksTo(at, "Otto");
 	await at.loaded();
 	assert.deepEqual([...seen], ["Conversation with Otto"]);
 	list.release();
+});
+
+it("says in Vietnamese too that the conversation takes long to load, and goes on by itself", async () => {
+	const at = await doorPage({ language: "vi", expectErrors: "most texts here have no Vietnamese, and each is told" });
+	await newCoordinator(at.team, "Otto", [await newSession(at.team, "Otto's")]);
+	at.frames.gate(Picked.name);
+	at.render(null);
+	await at.user.click(await button(at, "Coordinator"));
+	const conversation = await part(at, "Conversation");
+	await conversation.findByText(/lâu hơn bình thường. Hãy tải lại trang/, {}, { timeout: 15_000 });
+	assert.equal(at.screen.queryByRole("region", { name: /^Conversation with/ }), null);
+	at.frames.release();
+	await talksTo(at, "Otto");
+	assert.equal(at.screen.queryByText(/lâu hơn bình thường/), null);
 });
 
 it("goes to the only coordinator without a question when none was ever picked", async () => {

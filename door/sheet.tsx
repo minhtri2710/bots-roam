@@ -22,7 +22,7 @@ import {
 	TranscriptDock,
 	useMarkRead,
 } from "@earendil-works/pi-roam/v1/web/transcript";
-import { type ReactNode, useLayoutEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { AboutPart } from "../about/about.tsx";
 import { BotsApp, type CoordinatorId, type Job } from "../contract.ts";
 import { JobRow } from "../view/jobs.tsx";
@@ -46,6 +46,7 @@ const TO_BOTS = { kind: "app", app: BotsApp } as const;
 const INFO = ["info"] as const;
 const NO_READ = [] as const;
 const NO_JOBS: readonly Job[] = [];
+const SLOW_MS = 10_000;
 
 export function DoorSheet({
 	picked,
@@ -57,18 +58,19 @@ export function DoorSheet({
 	const { t } = useMessages(messages);
 	const told = useHeld(Talks, {}, TALKS);
 	const mine = useHeld(MyPreferences, { key: Picked.name }, PICK);
-	/** Nobody is shown before the pick is read: the words could go to another one. */
-	const isPickRead = picked !== "" || mine.kind === "ready";
+	/** What the sheet showed last, and for which pick: it goes to another coordinator only when the person says so. */
+	const last = useRef<{ readonly picked: string; readonly talk: Talk }>(undefined);
+	const had = last.current?.picked === picked ? last.current.talk : undefined;
+	/** Nobody is shown before the pick is read: the words could go to another one. Who is shown stays when it can't be read. */
+	const isPickRead = picked !== "" || mine.kind === "ready" || had !== undefined;
 	const [, setShown] = usePageSlot(DoorShown);
 	useLayoutEffect(() => {
 		setShown(true);
 		return () => setShown(false);
 	}, [setShown]);
 	const action = useAction();
+	const isLoading = told.kind === "loading" || (told.kind === "ready" && !isPickRead && mine.kind === "loading");
 	const talks = told.kind === "ready" && isPickRead ? told.held.data.talks : [];
-	/** What the sheet showed last, and for which pick: it goes to another coordinator only when the person says so. */
-	const last = useRef<{ readonly picked: string; readonly talk: Talk }>(undefined);
-	const had = last.current?.picked === picked ? last.current.talk : undefined;
 	const talk = talkFor(talks, picked, had);
 	useLayoutEffect(() => {
 		if (talk !== undefined) last.current = { picked, talk };
@@ -104,10 +106,12 @@ export function DoorSheet({
 					aria-label={talk === undefined ? t("conversation") : t("conversationWith", talk.name)}
 					className={styles.talk}
 				>
-					{told.kind !== "ready" ? (
+					{isLoading ? (
+						<Loading />
+					) : told.kind !== "ready" ? (
 						<Waiting hold={told} />
 					) : !isPickRead ? (
-						<Waiting hold={mine.kind === "loading" ? mine : { kind: "failed", error: t("pickUnread") }} />
+						<ErrorLine text={t("pickUnread")} />
 					) : talk === undefined ? (
 						talks.length === 0 ? (
 							<None />
@@ -122,6 +126,21 @@ export function DoorSheet({
 				</section>
 			</div>
 		</div>
+	);
+}
+
+function Loading() {
+	const { t } = useMessages(messages);
+	const [isSlow, setSlow] = useState(false);
+	useEffect(() => {
+		const timer = setTimeout(() => setSlow(true), SLOW_MS);
+		return () => clearTimeout(timer);
+	}, []);
+	return (
+		<>
+			<Waiting hold={{ kind: "loading" }} />
+			{isSlow ? <p className={view.quiet}>{t("slow")}</p> : null}
+		</>
 	);
 }
 

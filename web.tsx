@@ -12,7 +12,7 @@ import { CodingRailActions, CodingRailSections } from "@earendil-works/pi-roam/v
 import { composerPart, SessionParts, sidePart } from "@earendil-works/pi-roam/v1/web/transcript";
 import { BotKind, BotsApp, CoordinatorKind, JobRequest, messages, ProfileRequest, SettingsKind } from "./contract.ts";
 import { Door, OpenDoor } from "./door/door.tsx";
-import { messages as doorMessages } from "./door/messages.ts";
+import { messages as doorMessages, vietnamese as doorVietnamese } from "./door/messages.ts";
 import { CallRequest } from "./gate/contract.ts";
 import { AskDescription, AskForm } from "./looks/ask.tsx";
 import { PersonRequest } from "./looks/contract.ts";
@@ -41,10 +41,7 @@ import { messages as voiceMessages } from "./voice/messages.ts";
 export default defineFacet((_host, self) => {
 	// A plugin adds its translations in one call.
 	const parts = [messages, viewMessages, doorMessages, looksMessages, voiceMessages, sideMessages, railMessages];
-	self.contribute(
-		Translations,
-		parts.flatMap(({ translations }) => translations),
-	);
+	self.contribute(Translations, [...parts.flatMap(({ translations }) => translations), doorVietnamese]);
 	appView(self, {
 		id: BotsApp,
 		title: viewMessages.message("bots"),
