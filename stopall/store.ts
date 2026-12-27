@@ -33,8 +33,6 @@ const JOBS = {
 	left: arr(obj({ job: JobId, left: str() })),
 	/** What else still runs, by name (`endUses`); null: not looked up yet. */
 	uses: union([arr(str()), nul()]),
-	/** Jobs its person may not stop. */
-	others: arr(JobId),
 	/** Whose terminals and agents are looked at: those of its jobs, of the coordinators, and of closed jobs. */
 	sessions: arr(SessionId),
 	/** Those of `sessions` with a program in a terminal; null: a machine can't tell. */
@@ -61,7 +59,7 @@ export const StopStore = botsPlugin.local("stop-store", {
 		/** Pressed again, it holds what it held and stops anew. */
 		begin: method(obj({ by: PersonId, held: arr(ThingId) })),
 		/** What the one of `at` is about, looked up while it holds. Said once: later looks change nothing. */
-		found: method(obj({ at: EpochMs, jobs: arr(JobId), others: JOBS.others, sessions: JOBS.sessions })),
+		found: method(obj({ at: EpochMs, jobs: arr(JobId), sessions: JOBS.sessions })),
 		/** Changes the one of `at`; gone or pressed anew, nothing. `ended`: those of its jobs that have. */
 		look: method(
 			obj({
@@ -118,7 +116,6 @@ export function serveStopStore(host: FacetHost<PiRoamPrincipal>): void {
 							jobs: null,
 							left: [],
 							uses: null,
-							others: [],
 							sessions: [],
 							programs: [],
 							programsAt: 0 as EpochMs,

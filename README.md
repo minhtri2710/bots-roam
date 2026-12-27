@@ -140,7 +140,7 @@ is "What it knows about you".
 
 **Stop all work**, at the top of that sheet, is for the owners of this Pi alone; no agent can press or lift it. After one
 confirmation it pauses every coordinator and bot you may pause and stops every open job you may stop, its subagents too. The
-sheet shows the jobs that still end, and what it leaves alone: jobs you may not stop, sessions where an agent still works, such
+sheet shows the jobs that still end, and what it leaves alone: jobs it didn't stop, sessions where an agent still works, such
 as a coordinator's own, and sessions with a program in a terminal. **Go on** lifts these pauses and no other: a bot you had
 paused before stays paused, and a stopped job stays stopped. Until then nobody can resume a single bot. It holds after a restart.
 This part, a job's row and the request to open a job are also in Vietnamese, where the browser or Pi's settings ask for it.
@@ -151,8 +151,8 @@ Below the pins the rail has the bots: the coordinators with a larger face, then 
 nothing is there.
 
 - **The line** below a name says the first of these that is true: needs you, and for what; what it works on, a job with the
-  time since ("Stopping" until a stopped one has ended), or of a coordinator how many of its jobs are at work; paused; the
-  last job of the last 24 hours that was accepted; its role. If none is, there is no line.
+  time since ("Stopping" until a stopped one has ended), or of a coordinator how many of its jobs are at work and how
+  many stopping; paused; the last job of the last 24 hours that was accepted; its role. If none is, there is no line.
 - **A press** opens the chat. A coordinator's is the session you picked for it in the door, else its first. A project's bot
   opens the session its line is about, else the last active one. For a job without a session you can open it opens the
   bot's page, which has the job. If one of them waits for your answer, it opens where you
@@ -281,7 +281,7 @@ Only a session's main agent can send. The receiver may answer each message once;
   nothing of "Stop all work". While that is on, your coordinators and bots simply run again there, except those you paused
   yourself, and a coordinator is told of its stopped jobs. Stopped jobs stay stopped. To keep the bots still, pause each one
   there. Back in this version the stop holds again until you press Go on: the bots are paused, and a job opened under
-  0.6.0 that is at work by then goes on. One that is only just being opened isn't opened.
+  0.6.0 that is at work by then goes on, and the sheet names it. One that is only just being opened isn't opened.
 - When a job may no longer be opened just after its session was made (say, the bot was paused at that moment, or the project
   went back to asking first and a person declined), the empty session stays.
 - An opening that was interrupted three times, for example by restarts, ends as failed.

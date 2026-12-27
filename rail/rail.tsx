@@ -151,7 +151,12 @@ function CoordinatorRow({
 		if (asks !== undefined) return { text: t("needsFor", asks.sessionName) };
 		if (data === undefined || jobs === undefined) return undefined;
 		if (works) return { text: t("working") };
-		if (running.length > 0) return { text: t("atWork", running.length) };
+		if (running.length > 0) {
+			const stops = running.filter(isStopping).length;
+			const works = running.length - stops;
+			const parts = [works > 0 && t("atWork", works), stops > 0 && t("jobsStopping", stops)];
+			return { text: parts.filter((part) => part !== false).join(", ") };
+		}
 		return restOf({ paused, done: jobs.done.find(isDone(its)), role: data.profile.role }, t);
 	};
 	const opens = asks?.session ?? session;

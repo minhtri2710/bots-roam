@@ -40,7 +40,8 @@ const PAGE = 100;
 const BUSY_MS = 2_000;
 const SLOW_MS = 10_000;
 const LOOK_MS = 60_000;
-const AT_WORK: readonly JobRow["state"][] = ["opening", "running", "waiting", "stopping"];
+const GOES_ON: readonly JobRow["state"][] = ["opening", "running", "waiting"];
+const AT_WORK: readonly JobRow["state"][] = [...GOES_ON, "stopping"];
 
 let bell = Promise.withResolvers<void>();
 const ring = () => {
@@ -89,44 +90,56 @@ const attachStop = (host: () => Runtime["value"]["host"], caller: Caller, stored
 			ending: await named(its),
 			uses: [...(stop.uses ?? [])],
 			ended: hasEnded(stop),
-			others: await named(open.filter(({ id, state }) => stop.others.includes(id) && AT_WORK.includes(state))),
+			// Those its person may not stop, and those 0.6.0 opened while this held.
+			others: await named(
+				stop.jobs === null ? [] : open.filter((job) => !its.includes(job) && GOES_ON.includes(job.state)),
+			),
 			terminalsAre: stop.programsAt === 0 ? "looking" : stop.programs === null ? "unknown" : "known",
 		};
 	});
 
 /**
- * Finds what the stop is about: the jobs its person may stop, those they may not, and the sessions it looks at. Only while
+ * Whether a job may have been open while the stop of `at` held. Here none is opened then, but one that was being opened as
+ * it was pressed gets there within moments. One opened later is of 0.6.0, which knows no stop, and goes on.
+ */
+const isOf = ({ state, changedAt, openedAt }: JobRow, at: EpochMs): boolean =>
+	((state === "opening" ? changedAt : openedAt) ?? 0) < at + LOOK_MS;
+
+/**
+ * Finds what the stop is about: the jobs its person may stop, and the sessions it looks at. Only while
  * it holds: a job opened after Go on isn't its own.
  */
 async function lookUp({ at, by }: Stop, ctx: Call): Promise<void> {
 	const { jobs: rows } = await ctx.get(JobStore, {});
 	const jobs: string[] = [];
-	const others: string[] = [];
 	const sessions = new Set<SessionId>();
-	for (const { id, bot, project, session, state } of await allOf((page) => rows.open.page({}, PAGE, ctx, page))) {
+	for (const row of await allOf((page) => rows.open.page({}, PAGE, ctx, page))) {
+		const { id, bot, project, session, state } = row;
+		if (!isOf(row, at)) continue;
 		// One that was only asked for has nothing at work: approved while its bot is paused, it opens nothing.
 		if (session === null && state !== "opening") continue;
 		const may = await mayEdit(by, bot, project, ctx);
-		(may ? jobs : others).push(id);
-		if (may && session !== null) sessions.add(session);
+		if (!may) continue;
+		jobs.push(id);
+		if (session !== null) sessions.add(session);
 	}
 	for (const bot of await botsNow(ctx))
 		if (bot.coordinator) for (const { session } of await sessionsOf(bot, ctx)) sessions.add(session);
 	const since = 0 as EpochMs;
 	for (const { session, why, todo } of await allOf((page) => rows.closedSince.page({ since }, PAGE, ctx, page)))
 		if (session !== null && (why === "gone" || todo !== "none")) sessions.add(session);
-	await (await ctx.get(StopStore, {})).found({ at, jobs, others, sessions: [...sessions] }, ctx);
+	await (await ctx.get(StopStore, {})).found({ at, jobs, sessions: [...sessions] }, ctx);
 }
 
 /**
  * The jobs still being opened that its person may stop. One whose bot was asked for just before the press, and that was
  * stored after the look, is among them; any other is on the stop's list already or fails as paused.
  */
-async function openingNow({ by }: Stop, ctx: Call): Promise<string[]> {
+async function openingNow({ at, by }: Stop, ctx: Call): Promise<string[]> {
 	const { jobs: rows } = await ctx.get(JobStore, {});
 	const ids: string[] = [];
-	for (const { id, bot, project, state } of await allOf((page) => rows.open.page({}, PAGE, ctx, page)))
-		if (state === "opening" && (await mayEdit(by, bot, project, ctx))) ids.push(id);
+	for (const row of await allOf((page) => rows.open.page({}, PAGE, ctx, page)))
+		if (row.state === "opening" && isOf(row, at) && (await mayEdit(by, row.bot, row.project, ctx))) ids.push(row.id);
 	return ids;
 }
 
