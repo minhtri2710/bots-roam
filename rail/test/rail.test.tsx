@@ -10,6 +10,7 @@ import {
 } from "@earendil-works/pi-roam/v1/testing/component";
 import { waitFor, within } from "@testing-library/dom";
 import type { Step } from "../../jobs/store.ts";
+import { SIDE_PIECE } from "../../side/side.tsx";
 import { clockOfPage } from "../../test/clock.ts";
 import {
 	ask,
@@ -99,6 +100,14 @@ it("says of a project's bot the first that is true: needs you, works, paused, la
 	await leadsTo("Mara", cart);
 	await stepJob(job, { state: "failed", why: "run-failed" });
 	await says("Mara", "Needs you: Fix the total");
+	const marked = () => [...document.querySelectorAll("[data-needs]")].map(({ textContent }) => textContent);
+	assert.deepEqual(marked(), ["Needs you: Fix the total"], "it stands out");
+	const waits = document.querySelectorAll("[data-rail-waits]");
+	assert.deepEqual(
+		[...waits].map((one) => [one.textContent, one.getAttribute("aria-label")]),
+		[["2", "2 waiting for you"]],
+	);
+	assert.ok(rowOf("Otto")!.contains(waits[0]!));
 });
 
 it("says what was last done for 24 hours, also on a page that stays open", async () => {
@@ -135,14 +144,17 @@ it("says of a coordinator what is true of it, and names nothing it isn't doing",
 	await says("Otto", "Needs you: Otto's");
 });
 
-it("opens the coordinator's session: the one picked in the door, else its first; its page where it has none", async () => {
-	const { at, chat, otto } = await world();
-	const ann = await newCoordinator(at.team, "Ann");
+it("opens the coordinator's session: the one picked in the door, else its first, and starts one where it has none", async () => {
+	const { at, chat } = await world();
+	await newCoordinator(at.team, "Ann");
 	draw(at);
 	await leadsTo("Otto", chat);
-	await leadsTo("Ann", ann);
-	const page = within(rowOf("Otto")!).getByRole("link", { name: "Open the page of Otto" });
-	assert.ok(page.getAttribute("href")!.includes(otto));
+	await says("Ann", "Press to start a chat");
+	assert.equal(linkOf("Ann"), undefined);
+	await at.loaded();
+	await at.user.click(rowOf("Ann")!.querySelector("[data-rail-chat]")!);
+	await waitFor(() => assert.match(linkOf("Ann") ?? "", /\/w\//));
+	assert.doesNotMatch(linkOf("Ann")!, /beowulf\.bots/);
 });
 
 it("opens the project bot's last active session, and where there is none the project, to start one", async () => {
@@ -159,18 +171,21 @@ it("opens the project bot's last active session, and where there is none the pro
 	await leadsTo("Mara", second);
 });
 
-it("leads a job without a session its reader can open to the bot's page, never to another session", async () => {
+it("leads a job without a session its reader can open to the view beside the bot's chat", async () => {
 	const { at, by, shop } = await world();
 	const other = await newSession(shop.project, "Something else");
 	draw(at);
 	await leadsTo("Mara", other);
-	const page = () => within(rowOf("Mara")!).getByRole("link", { name: "Open the page of Mara" }).getAttribute("href");
+	const beside = () => {
+		assert.ok(linkOf("Mara")!.includes(other));
+		assert.ok(linkOf("Mara")!.includes(SIDE_PIECE.map(encodeURIComponent).join("/")), linkOf("Mara")!);
+	};
 	const job = await newJob(by, "Fix the total", { state: "opening" });
 	await says("Mara", "Opening Fix the total");
-	assert.equal(linkOf("Mara"), page());
+	beside();
 	await stepJob(job, { state: "failed", why: "run-failed" });
 	await says("Mara", "Needs you: Fix the total");
-	assert.equal(linkOf("Mara"), page());
+	beside();
 	const own = await newSession(shop.project, "Fix the total");
 	await stepJob(job, { state: "failed", why: "run-failed", session: own });
 	await leadsTo("Mara", own);

@@ -20,16 +20,18 @@ import {
 	type ComponentPageOptions,
 	componentPage,
 } from "@earendil-works/pi-roam/v1/testing/component";
+import { usePageSlot } from "@earendil-works/pi-roam/v1/web";
 import { SessionFrame } from "@earendil-works/pi-roam/v1/web/coding";
 import type { ComposerButtonProps } from "@earendil-works/pi-roam/v1/web/transcript";
 import { waitFor } from "@testing-library/dom";
+import { useEffect } from "react";
 import { Picked } from "../../door/contract.ts";
 import { ComposerVoice } from "../../side/side.tsx";
 import { newCoordinator, newSession, setHex, setSettings } from "../../test/world.node.ts";
 import { Voice, type VoiceState } from "../contract.ts";
 import { HearingRow } from "../hearing.tsx";
 import { messages } from "../messages.ts";
-import { VoicePart } from "../voice.tsx";
+import { Told, VoicePart, type VoiceProps } from "../voice.tsx";
 import { isWav, RATE, RECORDING_SECONDS, wavOf } from "../wav.ts";
 
 const READY: VoiceState = { language: "vi", listen: "ready", speak: "off", detail: "", canDownload: false, hex: false };
@@ -148,6 +150,20 @@ function answered({ host }: ComponentPage) {
 	});
 }
 
+/** The reader was told before who hears them. */
+function Tell({ hears }: { readonly hears: string }) {
+	const [, setTold] = usePageSlot(Told);
+	useEffect(() => setTold(hears), [hears, setTold]);
+	return null;
+}
+
+/** At the end of its row, as the message box has it: what it says grows away from the button. */
+const InBox = (props: VoiceProps) => (
+	<div style={{ display: "flex", justifyContent: "flex-end" }}>
+		<VoicePart {...props} />
+	</div>
+);
+
 type Opened = ComponentPage & { session: SessionId; draw: (state?: Partial<VoiceState>) => Promise<void> };
 
 async function opened(state: Partial<VoiceState>, { playable = true } = {}): Promise<Opened> {
@@ -160,9 +176,9 @@ async function opened(state: Partial<VoiceState>, { playable = true } = {}): Pro
 	const draw = async (state: Partial<VoiceState> = {}) => {
 		now = { ...READY, ...state };
 		calls = [];
-		page.render(null);
+		page.render(<Tell hears={now.hex ? "hex" : "macos"} />);
 		await page.loaded();
-		page.render(<VoicePart onText={(text) => texts.push(text)} session={session} />);
+		page.render(<InBox onText={(text) => texts.push(text)} session={session} />);
 		await waitFor(() => assert.ok(calls.some(({ method }) => method === "check")));
 		await page.loaded();
 	};
@@ -204,6 +220,23 @@ const tap = async (on: ComponentPage) => {
 		Date.now = now;
 	}
 };
+const details = () => document.querySelector("[data-voice-details]");
+const closeDetails = async (on: ComponentPage) => {
+	await on.user.keyboard("{Escape}");
+	await waitFor(() => assert.equal(details(), null));
+};
+/** The button's details say `what`. */
+const tells = async (on: ComponentPage, what: RegExp) => {
+	(await talk(on)).dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
+	await waitFor(() => assert.match(details()?.textContent ?? "", what));
+	await closeDetails(on);
+};
+/** Beside the button it says `line`, and with a press on that all of it. */
+const says = async (on: ComponentPage, line: string, what: RegExp) => {
+	await on.user.click(await on.screen.findByRole("button", { name: line }));
+	await waitFor(() => assert.match(details()?.textContent ?? "", what));
+	await closeDetails(on);
+};
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 const live = () => given.filter(({ readyState }) => readyState === "live").length;
 /** All `count` streams were given, and none is on. */
@@ -225,11 +258,11 @@ const stop = async (on: ComponentPage) => {
 it("puts what was said into the message box and does nothing else with it", async () => {
 	const on = await opened({});
 	await talk(on);
-	assert.ok(on.screen.getByText(/is then deleted.*model provider/));
+	await tells(on, /is then deleted.*model provider/);
 	await tap(on);
 	await on.user.click(await stop(on));
 	await waitFor(() => assert.deepEqual(texts, ["Chào Goat"]));
-	await on.screen.findByText(/Nothing is sent until you press Send/);
+	await says(on, "Written, not sent", /Nothing is sent until you press Send/);
 	const [{ args }] = made("transcribe") as [Called];
 	assert.equal(args.session, on.session);
 	assert.equal(isWav(args.audio as Uint8Array), true);
@@ -239,6 +272,33 @@ it("puts what was said into the message box and does nothing else with it", asyn
 	assert.deepEqual([...memberNames(Voice).methods].sort(), [
 		...["check", "download", "hearing", "setHearing", "speak", "transcribe"],
 	]);
+});
+
+it("says where the recording goes before the first one, and records nothing when that is closed", async () => {
+	const on = await opened({});
+	on.render(<Tell hears="" />);
+	await on.loaded();
+	on.render(<InBox onText={(text) => texts.push(text)} session={on.session} />);
+	const asked = async () => {
+		await on.user.click(await talk(on));
+		await waitFor(() => assert.match(details()?.textContent ?? "", /goes to the Mac Pi runs on.*model provider/));
+	};
+	await asked();
+	await closeDetails(on);
+	await asked();
+	await on.user.mouse.move(document.body);
+	await on.user.mouse.down();
+	await on.user.mouse.up();
+	await waitFor(() => assert.equal(details(), null));
+	await on.loaded();
+	assert.deepEqual([tracks.opened, phase()], [0, "idle"]);
+	await asked();
+	await on.user.click(await on.screen.findByRole("button", { name: "Start talking" }));
+	await on.user.click(await stop(on));
+	await waitFor(() => assert.deepEqual(texts, ["Chào Goat"]));
+	await tap(on);
+	await on.user.click(await stop(on));
+	await waitFor(() => assert.equal(texts.length, 2));
 });
 
 it("logs why a recording couldn't be read, by the error's name and message alone", async () => {
@@ -253,7 +313,7 @@ it("logs why a recording couldn't be read, by the error's name and message alone
 	try {
 		await tap(on);
 		await on.user.click(await stop(on));
-		await on.screen.findByText("The recording couldn't be turned into text.");
+		await says(on, "Couldn't be written down", /The recording couldn't be turned into text\./);
 	} finally {
 		console.error = error;
 		put(OfflineAudioContext.prototype, "decodeAudioData", decodeAudioData);
@@ -264,17 +324,17 @@ it("logs why a recording couldn't be read, by the error's name and message alone
 
 it("says that Hex hears, and when macOS had to do it instead", async () => {
 	const on = await opened({ hex: true });
-	const instead = () => on.screen.queryByText(/so macOS turned it into text/);
-	await on.screen.findByText(/there by Hex, or by macOS if Hex can't, and is then deleted.*model provider/);
+	const instead = () => on.screen.queryByText("Written by macOS, not Hex");
+	await tells(on, /there by Hex, or by macOS if Hex can't, and is then deleted.*model provider/);
 	await tap(on);
 	await on.user.click(await stop(on));
-	await on.screen.findByText(/Nothing is sent until you press Send/);
+	await on.screen.findByText("Written, not sent");
 	assert.equal(instead(), null);
 	hexFailed = true;
 	await tap(on);
 	await waitFor(() => assert.equal(phase(), "recording"));
 	await on.user.click(await stop(on));
-	await on.screen.findByText(/so macOS turned it into text/);
+	await says(on, "Written by macOS, not Hex", /so macOS turned it into text/);
 	assert.deepEqual(texts, ["Chào Goat", "Chào Goat"]);
 	await tap(on);
 	await recorded(on);
@@ -285,14 +345,19 @@ it("says that Hex hears, and when macOS had to do it instead", async () => {
 
 it("tells who hears, and whether the microphone works, once Hex is turned on or off elsewhere", async () => {
 	const on = await opened({ listen: "no-model" });
-	assert.equal(phase(), undefined);
+	assert.equal(phase(), "off");
 	now = { ...READY, hex: true };
 	await setHex(true);
-	await on.screen.findByText(/there by Hex, or by macOS if Hex can't/, {}, { timeout: 15_000 });
-	await talk(on);
+	await waitFor(() => assert.equal(phase(), "idle"), { timeout: 15_000 });
+	// Another program hears them now: told again before anything is recorded.
+	await on.user.click(await talk(on));
+	await on.user.click(await on.screen.findByRole("button", { name: "Start talking" }));
+	await on.user.click(await stop(on));
+	await inPhase("idle");
+	await tells(on, /there by Hex, or by macOS if Hex can't/);
 	now = { ...READY, listen: "no-model" };
 	await setHex(false);
-	await waitFor(() => assert.equal(phase(), undefined), { timeout: 15_000 });
+	await waitFor(() => assert.equal(phase(), "off"), { timeout: 15_000 });
 	assert.equal(on.screen.queryByText(/by Hex/), null);
 });
 
@@ -301,11 +366,12 @@ it("doesn't say of a refused microphone that Hex failed before", async () => {
 	hexFailed = true;
 	await tap(on);
 	await on.user.click(await stop(on));
-	await on.screen.findByText(/so macOS turned it into text/);
+	await on.screen.findByText("Written by macOS, not Hex");
 	allowed = false;
 	await tap(on);
-	await on.screen.findByText(/didn't let this page use a microphone/);
-	assert.equal(on.screen.queryByText(/so macOS turned it into text/), null);
+	await on.user.click(await on.screen.findByRole("button", { name: "Microphone not allowed" }));
+	await waitFor(() => assert.match(details()?.textContent ?? "", /didn't let this page use a microphone/));
+	assert.doesNotMatch(details()!.textContent!, /so macOS turned it into text/);
 });
 
 it("says that neither Hex nor macOS could, and what macOS needs", async () => {
@@ -315,10 +381,10 @@ it("says that neither Hex nor macOS could, and what macOS needs", async () => {
 		transcript = invalid("args", "bots: neither", { message: messages.message("neither", macos) });
 		await tap(on);
 		await on.user.click(await stop(on));
-		await on.screen.findByText(what);
+		await says(on, "That didn't work", what);
 	};
 	await said("old-macos", /Hex couldn't do it this time, and neither could macOS\. .*needs macOS 26/);
-	await said("failed", /Hex couldn't do it this time, and neither could macOS\.$/);
+	await said("failed", /Hex couldn't do it this time, and neither could macOS\.(?!.*needs)/);
 	assert.deepEqual(texts, []);
 });
 
@@ -356,10 +422,9 @@ it("no longer says that nothing is sent once a run started", async () => {
 	const on = await opened({});
 	await tap(on);
 	await on.user.click(await stop(on));
-	await on.screen.findByText(/Nothing is sent until you press Send/);
+	await on.screen.findByText("Written, not sent");
 	await answers(on, 100, "busy");
-	await on.screen.findByText(/^Hold to talk/);
-	assert.ok(on.screen.queryByText(/Nothing is sent/) === null);
+	await waitFor(() => assert.equal(on.screen.queryByText("Written, not sent"), null));
 });
 
 it("records while it is held, and by the keyboard", async () => {
@@ -567,7 +632,7 @@ it("turns the microphone off when the browser can't record from it", async () =>
 		put(globalThis, "MediaRecorder", recorder);
 		await tap(on);
 		await allOff(++count);
-		await on.screen.findByText(/didn't let this page use a microphone/);
+		await says(on, "Microphone not allowed", /didn't let this page use a microphone/);
 		assert.equal(phase(), "idle");
 	}
 	put(globalThis, "MediaRecorder", real);
@@ -600,28 +665,30 @@ it("ends at the limit with the microphone off, also when the finger on it is can
 
 it("says so when no words were heard, no microphone is allowed or writing down fails", async () => {
 	const on = await opened({});
-	const said = async (what: RegExp) => {
+	const said = async (line: string, what: RegExp) => {
 		await on.draw();
 		await tap(on);
 		if (allowed) await on.user.click(await stop(on));
-		await on.screen.findByText(what);
+		await says(on, line, what);
 		assert.deepEqual(texts, []);
 	};
 	transcript = "";
-	await said(/No words were heard/);
+	await said("No words heard", /No words were heard/);
 	allowed = false;
-	await said(/didn't let this page use a microphone/);
+	await said("Microphone not allowed", /didn't let this page use a microphone/);
 	allowed = true;
 	transcript = invalid("args", "bots: busy", { message: messages.message("busy") });
-	await said(/Too much is being transcribed/);
+	await said("That didn't work", /Too much is being transcribed/);
 });
 
 it("offers no microphone where there is none, and says why", async () => {
 	const on = await opened({});
 	const why = async (state: Partial<VoiceState>, what: RegExp) => {
 		await on.draw(state);
-		await on.screen.findByText(what);
-		assert.ok(on.screen.queryByRole("button", { name: "Talk" }) === null);
+		await on.user.click(await talk(on));
+		await waitFor(() => assert.match(details()?.textContent ?? "", what));
+		assert.equal(phase(), "off");
+		await closeDetails(on);
 	};
 	await why({ listen: "not-macos", speak: "not-macos" }, /needs macOS on the machine/);
 	await why({ listen: "old-macos" }, /macOS 26/);
@@ -636,6 +703,7 @@ it("offers no microphone where there is none, and says why", async () => {
 
 it("gets a missing model only when an Admin presses Download", async () => {
 	const on = await opened({ listen: "no-model", canDownload: true });
+	await on.user.click(await talk(on));
 	const button = await on.screen.findByRole("button", { name: "Download" });
 	assert.deepEqual(made("download"), []);
 	await on.user.click(button);
@@ -703,6 +771,8 @@ async function composer(
 	answered(page);
 	await prepare(page, session);
 	browser({ playable: true });
+	page.render(<Tell hears="macos" />);
+	await page.loaded();
 	page.render(<SessionFrame session={session} />);
 	await waitFor(() => assert.ok(document.querySelector("[data-composer-field] [contenteditable=true]") !== null));
 	await page.loaded();
@@ -715,17 +785,45 @@ const voices = () => document.querySelectorAll("[data-voice]").length;
 
 it("writes what was said into the draft of a coordinator's own session, unsent", async () => {
 	const on = await composer({}, true);
-	await on.screen.findByText(/is then deleted.*model provider/);
 	await tap(on);
 	await on.user.click(await stop(on));
 	const field = document.querySelector("[data-composer-field] [contenteditable=true]")!;
 	await waitFor(() => assert.match(field.textContent!, /Chào Goat/));
-	await on.screen.findByText(/Nothing is sent until you press Send/);
+	await on.screen.findByText("Written, not sent");
+	assert.equal(field.textContent!.match(/Chào Goat/g)!.length, 1, "once");
 	assert.deepEqual(
 		[...new Set(on.calls.log.map(({ method }) => method))].filter((name) => /send/i.test(name)),
 		[],
 	);
 });
+
+for (const width of [1280, 390])
+	it(`moves no button of the message box, whatever it says, at ${width}`, async () => {
+		const on = await composer({}, true, () => {}, { viewport: { width, height: 844, phone: width === 390 } });
+		await talk(on);
+		await on.loaded();
+		const places = () =>
+			["Attach files", "Send"]
+				.map((name) => document.querySelector(`button[aria-label="${name}"]`))
+				.concat(document.querySelector("[data-talk]"))
+				.map((one) => {
+					const { x, y } = one!.getBoundingClientRect();
+					return [x, y];
+				});
+		const before = places();
+		asks = [];
+		await tap(on);
+		await on.screen.findByRole("button", { name: /^Waiting for the microphone/ });
+		assert.deepEqual(places(), before);
+		asks[0]!.allow();
+		await inPhase("recording");
+		await recorded(on);
+		assert.deepEqual(places(), before);
+		await on.user.click(await stop(on));
+		await on.screen.findByText("Written, not sent");
+		// What was said may make the field a line higher, not wider.
+		assert.deepEqual(places(), before);
+	});
 
 it("has no voice at the composer of a session no coordinator has", async () => {
 	await composer({}, false);
