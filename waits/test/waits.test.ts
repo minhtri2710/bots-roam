@@ -42,6 +42,7 @@ import {
 } from "@earendil-works/pi-roam/v1/testing";
 import { clearLeft } from "../../calendar/left.ts";
 import { markOf, note } from "../../calendar/mark.ts";
+import { CalendarStore } from "../../calendar/store.ts";
 import {
 	type BotId,
 	BotKind,
@@ -56,7 +57,7 @@ import { DAY_MS } from "../../looks/look.ts";
 import { AUTHOR } from "../../looks/text.ts";
 import { StopAll } from "../../stopall/contract.ts";
 import { OPEN_MAX, WAITS_A_DAY, type Wait } from "../contract.ts";
-import { followWaits } from "../follow.ts";
+import { followWaits, mayShow } from "../follow.ts";
 import { WaitStore } from "../store.ts";
 import { wakeText } from "../text.ts";
 
@@ -762,6 +763,28 @@ it("names on the page nothing a session with a calendar's mark waits for, or a j
 			await removed(boss, other);
 			assert.equal((await shown(boss, owner, (all) => all.length === 1))[0]!.title, "", `${part}, deleted`);
 		}
+});
+
+it("names nothing of a wait on the page where it can't be read whether there is a mark", async () => {
+	await says({ "pr:12": pull("OPEN", "Dentist at nine") });
+	const boss = await newBoss();
+	const project = await newProject(boss);
+	await waitFor(boss, project, PR);
+	await waitFor(boss, project, { what: "job", ref: await newJob(boss, project, "Dentist at nine") });
+	const rows = await stored(boss);
+	assert.deepEqual(rows.map(({ what }) => what).sort(), ["job", "pull-request"]);
+	for (const row of rows) {
+		assert.equal(await asServer((ctx) => mayShow(row, ctx)), true, row.what);
+		const unread = await asServer((ctx) => {
+			const get = ctx.get.bind(ctx) as (contract: { name: string }, params: object) => unknown;
+			const value = (contract: { name: string }, params: object) => {
+				if (contract.name === CalendarStore.name) throw new Error("broken");
+				return get(contract, params);
+			};
+			return mayShow(row, Object.defineProperty(ctx, "get", { value }));
+		});
+		assert.equal(unread, false, row.what);
+	}
 });
 
 it("takes a mark that comes while the page is open", async () => {
