@@ -1,7 +1,7 @@
 // Sends the notices that are due, one step. What a person may see, whether something still waits and whether a device is
 // still signed in is read anew in each. A matter is stored as told once a push service took its notice for one device, so
 // none is lost to a network that is away; the devices whose service refused are tried again. One told twice after a crash
-// in between replaces the first on the device. An error of one person, matter or device keeps no other back.
+// or a restart in between replaces the first on the device. An error of one person, matter or device keeps no other back.
 import {
 	arr,
 	type Ctx,
@@ -31,6 +31,7 @@ import { OnScreen, PushResult } from "./contract.ts";
 import {
 	answersOf,
 	coordinatorSessions,
+	eachApart,
 	inTime,
 	isReadByAny,
 	LIST_PATH,
@@ -67,6 +68,8 @@ export function keepFor(now: number, { quietFrom, quietTo }: Settings["looks"]):
 	if (next.getTime() <= now) next.setDate(next.getDate() + 1);
 	return Math.min(KEEP_MS, next.getTime() - now);
 }
+
+const keysOf = ({ keys, about }: Matter): string[] => (about === undefined ? keys : [...keys, about]);
 
 /** One notice for all that is due: only that something waits, or with `details` what. */
 function payloadOf(due: readonly { readonly matter: Matter }[], details: boolean): Payload {
@@ -210,9 +213,14 @@ export function serveNoticeWork(host: FacetHost<PiRoamPrincipal>): void {
 			const know = (keys: string[]) => store.tell({ person, keys, at: now as EpochMs, sent: false }, ctx);
 			/** Whether it is news; what the person is looking at, or was told by another name, isn't, and stays so. */
 			const isNews = async (matter: Matter): Promise<boolean> => {
-				const { keys, at } = matter;
-				const known = keys.filter((key) => told.has(key));
-				if (known.length === keys.length || at <= since) return false;
+				const { at, about } = matter;
+				const keys = keysOf(matter);
+				const known = matter.keys.filter((key) => told.has(key));
+				if (known.length === matter.keys.length) {
+					if (about !== undefined && !told.has(about)) await know([about]);
+					return false;
+				}
+				if (at <= since) return false;
 				if (known.length === 0 && !isOnScreen(person, matter)) return true;
 				await know(keys);
 				return false;
@@ -292,7 +300,7 @@ export function serveNoticeWork(host: FacetHost<PiRoamPrincipal>): void {
 			for (const { device, its, kind } of tried) {
 				if (kind === "sent") {
 					const row = refused.get(device.device);
-					for (const { matter } of its) for (const key of matter.keys) row?.lacks.delete(key);
+					for (const { matter } of its) for (const key of keysOf(matter)) row?.lacks.delete(key);
 					if (row !== undefined) Object.assign(row, { fails: 0, until: 0 });
 				}
 				if (kind === "sent" || kind === "gone") continue;
@@ -314,7 +322,7 @@ export function serveNoticeWork(host: FacetHost<PiRoamPrincipal>): void {
 				});
 			}
 			if (nowTold.length === 0) return;
-			const keys = nowTold.flatMap(({ matter }) => [...matter.keys, ...(answers.get(matter) ?? [])]);
+			const keys = nowTold.flatMap(({ matter }) => [...keysOf(matter), ...(answers.get(matter) ?? [])]);
 			await store.tell({ person, keys, at: now as EpochMs, sent: true }, ctx);
 		}
 
@@ -334,9 +342,7 @@ export function serveNoticeWork(host: FacetHost<PiRoamPrincipal>): void {
 					return people;
 				},
 			};
-			await Promise.all(
-				[...byPerson].map(([person, own]) => orElse(() => noticeTo(person, own, now, shared, ctx), undefined, ctx)),
-			);
+			await eachApart(byPerson, ([person, own]) => noticeTo(person, own, now, shared, ctx), ctx);
 		}
 
 		/** One step at a time: two at once would tell the same. */

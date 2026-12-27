@@ -61,8 +61,16 @@ import { followJob } from "../../jobs/follow.ts";
 import { JobStore, type Step } from "../../jobs/store.ts";
 import { StopAll } from "../../stopall/contract.ts";
 import { hasEnded, StopStore, stopNow } from "../../stopall/store.ts";
-import { MyNotices, OnScreen, requestKey } from "../contract.ts";
-import { answersOf, coordinatorSessions, isReadByAny, readUpTo, type Server, waitingFor } from "../matters.ts";
+import { answerKey, jobKey, MyNotices, OnScreen, requestKey } from "../contract.ts";
+import {
+	answersOf,
+	coordinatorSessions,
+	eachApart,
+	isReadByAny,
+	readUpTo,
+	type Server,
+	waitingFor,
+} from "../matters.ts";
 import { NoticeStore } from "../store.ts";
 import { NoticeWork } from "../work.ts";
 import { checkVapid, got, STAND_IN, statuses, testBrowser } from "./stand-in.ts";
@@ -993,4 +1001,168 @@ it("marks no job asked for after Go on, while what was stopped before still ends
 		async (ctx) => (await (await ctx.get(JobStore, {})).jobs.one.page({ id }, 1, ctx)).items[0]!,
 	);
 	assert.deepEqual([row.state, row.why, row.stoppedBy, row.stopAt], ["failed", "paused", null, null]);
+});
+
+/** What the coordinator of `talk` asks its person about `matter`. */
+const askAbout = (talk: Awaited<ReturnType<typeof newTalk>>, matter: string) =>
+	as({ kind: "worker", session: talk.session }, async (ctx) => {
+		const at = { workspace: talk.session as unknown as WorkspaceId, thing: talk.coordinator };
+		const work = withTicks(await ctx.get(CoordinatorKind.contract, at), "work")!;
+		await work.askPerson({ matter, what: "Try again?", why: "It failed." }, ctx);
+	});
+const FAILED = { state: "failed", why: "run-failed" } as const;
+const passing = () => new Promise((resolve) => setTimeout(resolve, 5));
+
+it("tells of a question about a job that was seen or told before", async () => {
+	for (const how of ["seen", "told"]) {
+		const phone = await device(owner);
+		const talk = await newTalk();
+		const id = (await newJob(talk, `Fix the cart, ${how}`, FAILED, true))!;
+		if (how === "told") await step(Date.now() + 11 * MINUTE);
+		else {
+			const row = await asServer(
+				async (ctx) => (await (await ctx.get(JobStore, {})).jobs.one.page({ id }, 1, ctx)).items[0]!,
+			);
+			await mine(owner, (held, ctx) => held.saw({ keys: [jobKey(row)] }, ctx));
+		}
+		const before = phone.notices().length;
+		assert.equal(before, how === "told" ? 1 : 0);
+		await askAbout(talk, id);
+		await step(Date.now() + 12 * MINUTE);
+		await step(Date.now() + HOUR);
+		assert.equal(phone.notices().length, before + 1, how);
+		assert.ok(phone.notices().at(-1)!.path!.startsWith(`/at/w/${talk.session}/-/~inbox/`), "to the question");
+	}
+});
+
+it("tells each device of a question about a job that ended before the device was turned on", async () => {
+	const phone = await device(owner);
+	const talk = await newTalk();
+	const id = (await newJob(talk, "Fix the cart", FAILED, true))!;
+	await passing();
+	const mac = await device(owner, "Chrome · Mac");
+	await passing();
+	await askAbout(talk, id);
+	await step(Date.now() + MINUTE);
+	await step(Date.now() + HOUR);
+	assert.deepEqual([phone.notices().length, mac.notices().length], [1, 1]);
+});
+
+it("tells the only device of a question about a job that ended before it was turned on", async () => {
+	const talk = await newTalk();
+	const id = (await newJob(talk, "Fix the tax", FAILED, true))!;
+	await passing();
+	const phone = await device(owner);
+	await passing();
+	await askAbout(talk, id);
+	await step(Date.now() + HOUR);
+	assert.equal(phone.notices().length, 1);
+});
+
+it("tells of an answer though its session asked something before the device was turned on", async () => {
+	const { session } = await newTeller(["Done."]);
+	await ask(session);
+	await passing();
+	await device(owner);
+	await passing();
+	const key = answerKey(session, await run(session));
+	await step(Date.now() + HOUR);
+	const told = await storeOf(
+		async (store, ctx) => (await store.told.of.page({ person: owner.person }, 100, ctx)).items,
+	);
+	assert.ok(told.some((one) => one.key === key));
+});
+
+it("doesn't tell of a job whose question was seen, also once that is answered", async () => {
+	const phone = await device(owner);
+	const talk = await newTalk();
+	const id = (await newJob(talk, "Fix the cart", FAILED, true))!;
+	await askAbout(talk, id);
+	const [asked] = (
+		await asServer(async (ctx) => waitingFor(owner.person, await coordinatorSessions(t.host, ctx), t.host, ctx))
+	).filter(({ path }) => path.startsWith(`/at/w/${talk.session}/-/~inbox/`));
+	await mine(owner, (held, ctx) => held.saw({ keys: asked!.keys.filter((key) => key.startsWith("request:")) }, ctx));
+	await step(Date.now() + MINUTE);
+	const request = asked!.keys[0]!.slice("request:".length) as RequestId;
+	await as(owner, async (ctx) =>
+		(await ctx.get(Request, { request })).answer!({ answer: { text: "No" } } as never, ctx),
+	);
+	const left = await asServer(async (ctx) =>
+		waitingFor(owner.person, await coordinatorSessions(t.host, ctx), t.host, ctx),
+	);
+	assert.ok(
+		left.some(({ keys }) => keys[0]!.includes(id)),
+		"the job itself still waits",
+	);
+	await step(Date.now() + HOUR);
+	assert.equal(phone.notices().length, 0);
+});
+
+it("waits twice as long after each refusal", async () => {
+	const phone = await device(owner);
+	statuses.set(phone.device.endpoint, 503);
+	await ask((await newTalk()).session);
+	const now = Date.now() + MINUTE;
+	const counts: number[] = [];
+	for (const seconds of [0, 31, 70, 92, 160, 213]) {
+		await step(now + seconds * 1_000);
+		counts.push(phone.notices().length);
+	}
+	assert.deepEqual(counts, [1, 2, 2, 3, 3, 4]);
+});
+
+it("tells once however many steps come at once", async () => {
+	const [phone, mac] = [await device(owner), await device(owner, "Chrome · Mac")];
+	await ask((await newTalk()).session);
+	const now = Date.now() + MINUTE;
+	await Promise.all([0, 0, 1, 2, 3].map((ms) => step(now + ms)));
+	assert.deepEqual([phone.notices().length, mac.notices().length], [1, 1]);
+});
+
+it("tells of a job only once it has stopped, not while it is stopping", async () => {
+	const phone = await device(owner);
+	const talk = await newTalk();
+	assert.ok(await newJob(talk, "Fix the cart", { state: "stopping", why: "run-stopped" }, true));
+	await step(Date.now() + HOUR);
+	assert.equal(phone.notices().length, 0);
+});
+
+it("gives an agent nobody's devices", async () => {
+	const { session } = await newTalk();
+	await assert.rejects(
+		as({ kind: "worker", session }, (ctx) => ctx.get(MyNotices, {})),
+		/people only/,
+	);
+});
+
+it("makes the signing key anew when the vault lost it", async () => {
+	const key = await mine(owner, (held, ctx) => held.key({}, ctx));
+	await asServer(async (ctx) => {
+		const { thing, token } = (await (await ctx.get(NoticeStore, {})).key({}, ctx))!;
+		await (await ctx.get(Secrets, {})).remove({ thing, token }, ctx);
+	});
+	t = await t.restart(context);
+	const next = await mine(owner, (held, ctx) => held.key({}, ctx));
+	assert.notEqual(next, key);
+	const phone = await device(owner);
+	await ask((await newTalk()).session);
+	await step(Date.now() + MINUTE);
+	assert.equal(phone.notices().length, 1);
+	assert.equal(checkVapid(got.at(-1)!.headers.Authorization!).key, next);
+});
+
+it("keeps no one's notices back for another person's error", async () => {
+	const done: string[] = [];
+	await asServer((ctx) =>
+		eachApart(
+			["one", "broken", "two"],
+			async (who) => {
+				if (who === "broken") throw new Error("broken");
+				await passing();
+				done.push(who);
+			},
+			ctx,
+		),
+	);
+	assert.deepEqual(done, ["one", "two"]);
 });
