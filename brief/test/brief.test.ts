@@ -25,7 +25,7 @@ import {
 } from "@earendil-works/pi-roam/v1";
 import { Project } from "@earendil-works/pi-roam/v1/coding";
 import { ThisDevice } from "@earendil-works/pi-roam/v1/environments";
-import { makeThing, makeWorkspace, OneThing, Things } from "@earendil-works/pi-roam/v1/server";
+import { makeThing, makeWorkspace, OneThing, RolePersons, Things } from "@earendil-works/pi-roam/v1/server";
 import { AgentConversation, SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import {
 	agentAsks,
@@ -47,7 +47,7 @@ import type { Change } from "../../looks/seen.ts";
 import { LookStore } from "../../looks/store.ts";
 import { StopAll } from "../../stopall/contract.ts";
 import { hasEnded, stopNow } from "../../stopall/store.ts";
-import { briefOf, coordinatorAt, giveBriefs } from "../brief.ts";
+import { briefOf, coordinatorAt, giveBriefs, targetOf } from "../brief.ts";
 import { type Brief, BriefEntry, Briefs, BriefWork } from "../contract.ts";
 import { BriefStore, type Stored, storedOf, summaryFrom } from "../store.ts";
 import { dayAt } from "../time.ts";
@@ -309,6 +309,25 @@ it("neither repeats nor loses one that a server stopped in the middle of", async
 	await again("twice");
 	await again("twice");
 	assert.equal((await briefs(boss.session)).length, 2);
+	await Promise.all(["at once", "at once", "at once"].map(again));
+	assert.equal((await briefs(boss.session)).length, 3);
+});
+
+it("cuts a title after 120 characters, never inside one", async () => {
+	const boss = await newBoss(true);
+	const shop = await asServer((ctx) => projectIn(boss.place, "Shop", ctx));
+	const titles = ["a", "😀"].flatMap((one) => [61, 120, 121].map((length) => one.repeat(length)));
+	await saw(
+		boss,
+		shop,
+		titles.map((title, at) => change(`pull:${at}`, `Pull request #${at} "${title}" was merged`)),
+	);
+	await turnOn(boss);
+	await give(FIRST);
+	assert.deepEqual(
+		(await briefs(boss.session))[0]!.held.map(({ title }) => title).sort(),
+		titles.map((title) => ([...title].length > 120 ? `${[...title].slice(0, 120).join("")}…` : title)).sort(),
+	);
 });
 
 it("gives one again in another session when the first was archived before it was known to be there", async () => {
@@ -492,6 +511,30 @@ it("goes only into a session its owner alone can open, and says why it doesn't c
 	assert.equal(await why(), "no-session");
 	await asOwner(async (ctx) => (await editing(boss, ctx)).pause({ paused: true }, ctx));
 	assert.equal(await why(), "paused");
+});
+
+it("goes into no session that only somebody else can open", async () => {
+	const boss = await newBoss();
+	const eve = await person(t, { name: "Eve" }, context);
+	const setOwner = (on: boolean) =>
+		asOwner(async (ctx) => (await ctx.get(AllPeople, {})).setOwner({ person: eve.person, owner: on }, ctx));
+	await setOwner(true);
+	// An owner can open every session, so this takes one who stops being an owner between the two questions.
+	const target = await asServer(async (ctx) => {
+		const bot = (await coordinatorAt(boss.coordinator, ctx))!;
+		const get = async (what: unknown, params: never) => {
+			if (what === RolePersons) await setOwner(false);
+			return ctx.get(what as never, params);
+		};
+		const between = new Proxy(ctx, {
+			get: (of, key) => {
+				const its = key === "get" ? get : Reflect.get(of, key, of);
+				return typeof its === "function" ? its.bind(of) : its;
+			},
+		});
+		return targetOf(bot, eve.person, between);
+	});
+	assert.deepEqual(target, { session: null, why: "not-alone" });
 });
 
 it("leaves out what is Private, and requests from elsewhere", async () => {
