@@ -1883,6 +1883,79 @@ it("Stop all work shows what still runs until it has ended, also after Go on and
 	await closeOwn(boss, job, "dropped");
 });
 
+const stopStored = () =>
+	asServer(async (ctx) => (await (await ctx.get(StopStore, {})).stops.now.page({}, 1, ctx)).items[0]);
+/** A project whose jobs start at once and stay at work. */
+const longProject = () => newProject([beating(beatFile()), "Never."], ON);
+
+it("stops no job opened after Go on, though the press before is still busy with an earlier one", async () => {
+	const boss = await newCoordinator();
+	const file = beatFile();
+	const spawn = await spawning("helper", beating(file, "stubborn"), "Helper done.");
+	const slow = await newProject([code(spawn), "Waiting for it.", "Late."], ON);
+	const { job } = await openJob(boss, slow);
+	await beats(file);
+	const other = await longProject();
+	await stopAll();
+	await stopSeen((one) => one?.ending.length === 1);
+	// The loop is in a try of some seconds by now.
+	await sleep(300);
+	await stopAll();
+	await goOn();
+	const next = (await openJob(boss, other)).job;
+	await becomes(next, "running");
+	await sleep(8_000);
+	const row = (await rowOf(next))!;
+	const { jobs } = (await stopStored())!;
+	await writeFile(join(stubborn, "let-go"), "");
+	try {
+		await stopSeen((one) => one === null);
+	} finally {
+		await rm(join(stubborn, "let-go"));
+	}
+	assert.deepEqual([row.state, row.stoppedBy, jobs], ["running", null, [job]]);
+	assert.equal((await rowOf(next))!.state, "running");
+	await becomes(job, "stopped");
+	await stopJob(other, next);
+	await becomes(next, "stopped");
+	for (const id of [job, next]) await closeOwn(boss, id, "dropped");
+});
+
+it("stops a job opened between Stop all work and Go on, and one of a press the server died after, but none later", async () => {
+	const boss = await newCoordinator();
+	const [open, late, next] = [await longProject(), await longProject(), await longProject()];
+	const first = (await openJob(boss, open)).job;
+	await becomes(first, "running");
+	const held = [boss.coordinator, open.bot, late.bot, next.bot] as never;
+	// Written down, and nothing more: the loop here isn't told either.
+	await asServer(async (ctx) => (await ctx.get(StopStore, {})).begin({ by: owner.person, held }, ctx));
+	// Whether it is paused was asked just before the press.
+	const storeOpening = () =>
+		asServer(async (ctx) => {
+			const { app: project, bot } = late;
+			const { coordinator, session: asker } = boss;
+			const job = { ...SAID, bot, project, projectName: "App", coordinator, coordinatorName: "Goat", asker };
+			return (await (await ctx.get(JobStore, {})).ask({ job, state: "opening", max: 9 }, ctx)).id;
+		});
+	const between = await storeOpening();
+	await goOn();
+	assert.deepEqual([...((await stopStored())?.jobs ?? [])].sort(), [first, between].sort());
+	const after = (await openJob(boss, next)).job;
+	t = await t.restart(context);
+	for (const id of [first, between]) assert.equal((await becomes(id, "stopped")).stoppedBy, owner.person);
+	await stopSeen((one) => one === null);
+	assert.equal((await becomes(after, "running")).stoppedBy, null);
+	await stopJob(next, after);
+	await becomes(after, "stopped");
+	// Stored after the press had looked.
+	await stopAll();
+	await allEnded();
+	const last = await storeOpening();
+	await goOn();
+	assert.equal((await becomes(last, "stopped")).stoppedBy, owner.person);
+	for (const id of [first, between, after, last]) await closeOwn(boss, id, "dropped");
+});
+
 it("Stop all work also ends the subagents of a job whose main agent had reported, and opens none being opened", async () => {
 	const boss = await newCoordinator();
 	const file = beatFile();

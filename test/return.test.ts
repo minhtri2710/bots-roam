@@ -234,6 +234,7 @@ it(
 		assert.deepEqual(await pausedIn(old), [false, false], "it knows of no hold");
 		jobs.push(await archived(old, "third"));
 		const third = await all(old);
+		const there = await add(old, "there", { state: "running" });
 		assert.deepEqual(t.errors, []);
 
 		await run(ROOT);
@@ -241,8 +242,17 @@ it(
 		const { first: one, second: two, third: three, broken } = await reports();
 		assert.deepEqual([one, two, three, broken], [null, "Did second.", null, null]);
 		assert.deepEqual(await pausedIn(HERE), [true, true], "the hold counts again");
+		/** Opened while 0.6.0 ran: the old press pauses its bot again, and stops nothing more. */
+		const isLeft = async () => {
+			assert.equal((await rowOf(HERE, there)).stoppedBy, null);
+			assert.deepEqual((await asServer(stopNow))?.jobs ?? [], []);
+		};
+		await sleep(3_000);
+		await isLeft();
 		await asOwner(async (ctx) => (await ctx.get(StopAll, {})).goOn(ctx));
 		assert.deepEqual(await pausedIn(HERE), [false, false]);
+		await sleep(3_000);
+		await isLeft();
 		assert.deepEqual(t.errors, []);
 	},
 );

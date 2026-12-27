@@ -280,7 +280,8 @@ Only a session's main agent can send. The receiver may answer each message once;
 - You can go back to 0.6.0 on the same data: it has all jobs, and what came after it is kept for your return, but it knows
   nothing of "Stop all work". While that is on, your coordinators and bots simply run again there, except those you paused
   yourself, and a coordinator is told of its stopped jobs. Stopped jobs stay stopped. To keep the bots still, pause each one
-  there. Back in this version the stop holds again until you press Go on.
+  there. Back in this version the stop holds again until you press Go on: the bots are paused, and a job opened under
+  0.6.0 that is at work by then goes on. One that is only just being opened isn't opened.
 - When a job may no longer be opened just after its session was made (say, the bot was paused at that moment, or the project
   went back to asking first and a person declined), the empty session stays.
 - An opening that was interrupted three times, for example by restarts, ends as failed.
