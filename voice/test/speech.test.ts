@@ -1,5 +1,7 @@
 // Speech with a stand-in for macOS: its compiler, its transcriber and its speaker, and what is left behind.
 import assert from "node:assert/strict";
+import type { ChildProcess } from "node:child_process";
+import { subscribe, unsubscribe } from "node:diagnostics_channel";
 import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -225,14 +227,24 @@ it("kills a real program that takes too long, and reads what a failing one print
 		const file = join(dirname(folder), name);
 		return writeFile(file, `#!/bin/sh\n${body}\n`, { mode: 0o700 }).then(() => file);
 	};
-	const pid = join(dirname(folder), "pid");
-	const slow = await script("slow", `echo $$ > '${pid}'; exec sleep 60`);
+	const slow = await script("slow", "exec sleep 60");
 	const quiet = await script("quiet", `echo '{"status":"error","code":"no-speech"}'; exit 4`);
 	const as = (file: string, timeoutMs: number) =>
 		speech({ run: (_hex, args, { signal }) => runHere(file, args, { timeoutMs, signal }) });
-	assert.equal(await as(slow, 1_000).transcribeByHex("vi", SOUND), undefined);
-	const id = Number(await readFile(pid, "utf8"));
-	assert.throws(() => process.kill(id, 0), /ESRCH/);
+	// Told by Node: macOS may take longer than the limit to let a new program say its pid itself.
+	const started: ChildProcess[] = [];
+	const onStart = (message: unknown) => started.push((message as { process: ChildProcess }).process);
+	subscribe("child_process", onStart);
+	try {
+		assert.equal(await as(slow, 1_000).transcribeByHex("vi", SOUND), undefined);
+	} finally {
+		unsubscribe("child_process", onStart);
+	}
+	assert.deepEqual(
+		started.map(({ spawnfile, signalCode }) => [spawnfile, signalCode]),
+		[[slow, "SIGKILL"]],
+	);
+	assert.throws(() => process.kill(started[0]!.pid!, 0), /ESRCH/);
 	assert.equal(await as(quiet, 20_000).transcribeByHex("vi", SOUND), "");
 	assert.equal(await as(join(dirname(folder), "none"), 20_000).transcribeByHex("vi", SOUND), undefined);
 });
