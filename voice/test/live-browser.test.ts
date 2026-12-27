@@ -16,8 +16,10 @@ import {
 	type SessionId,
 	sessionOf,
 	until,
+	type WorkspaceId,
 	withTicks,
 } from "@earendil-works/pi-roam/v1";
+import { MyPreferences } from "@earendil-works/pi-roam/v1/preferences";
 import { makeThing, makeWorkspace, OneThing, RequestOutcomeOf, Things } from "@earendil-works/pi-roam/v1/server";
 import { SessionControl, SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import {
@@ -36,6 +38,7 @@ import {
 } from "@earendil-works/pi-roam/v1/testing";
 import { CoordinatorKind, SettingsKind } from "../../contract.ts";
 import { LiveVoice } from "../live-contract.ts";
+import { copyPlugin } from "./recording.ts";
 
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
 const FAKE = process.env.CHROMIUM_BIN?.endsWith("voice/test/chromium.sh") && process.env.CHROMIUM !== undefined;
@@ -44,11 +47,29 @@ const SKIP =
 	(process.platform !== "darwin" ? "needs macOS" : FAKE ? false : "CHROMIUM_BIN isn't voice/test/chromium.sh");
 const ANSWER = "Everything there is green. Two jobs are still at work. Nothing else needs you today.";
 
+/** A room in place of the microphone: `speak()` is he, and of what the page plays `echo` comes back, as if nothing removed it. */
+const ROOM = `globalThis.echo = 0; const connect = AudioNode.prototype.connect; let room, back;
+		AudioNode.prototype.connect = function (to, ...more) {
+			if (to instanceof AudioDestinationNode && this instanceof AnalyserNode) {
+				room = this.context.createMediaStreamDestination(); back = this.context.createGain(); back.gain.value = echo;
+				connect.call(this, back); connect.call(back, room);
+			}
+			return connect.call(this, to, ...more);
+		};
+		MediaDevices.prototype.getUserMedia = async () => room.stream;
+		globalThis.isOpen = () => room.stream.getTracks().some((one) => one.readyState === "live");
+		globalThis.speak = async (sound) => {
+			const source = room.context.createBufferSource();
+			source.buffer = await room.context.decodeAudioData(Uint8Array.from(atob(sound), (one) => one.charCodeAt(0)).buffer);
+			connect.call(source, room); source.start();
+		};`;
+
 let folder: string;
 let p: OpenedPage;
 let session: SessionId;
 let path: string;
 let other: string;
+let pi: WorkspaceId;
 const asServer = <A>(act: (ctx: Ctx<PiRoamPrincipal>) => Promise<A>) => p.server.host.root(act, context);
 const answers = () =>
 	asServer(async (ctx) => (await (await ctx.get(SessionControl, { session })).answer({ entries: 20 }, ctx)).answers);
@@ -58,19 +79,8 @@ const helpers = () =>
 		.split("\n")
 		.filter((line) => /\/live-[0-9a-f]{16} /.test(line) && Number.parseInt(line, 10) === process.pid);
 
-before(async () => {
-	if (SKIP) return;
-	folder = await realpath(await mkdtemp(join(tmpdir(), "bots-live-page-")));
-	const said = join(folder, "said.wav");
-	const args = [
-		"-v",
-		"Samantha",
-		"-o",
-		said,
-		"--data-format=LEI16@48000",
-		"--",
-		"Please check the build of the shop.",
-	];
+function record(voice: string, text: string, file: string) {
+	const args = ["-v", voice, "-o", file, "--data-format=LEI16@48000", "--", text];
 	// macOS's `say` now and then never ends; here it only makes the recording.
 	for (let tries = 1; ; tries++)
 		try {
@@ -79,13 +89,16 @@ before(async () => {
 		} catch (error) {
 			if ((error as { code?: string }).code !== "ETIMEDOUT" || tries === 5) throw error;
 		}
-	process.env.SAID = said;
-	p = await openPage({ plugins: [ROOT, TEST_MODEL_PROVIDER], as: owner, viewport: DESKTOP }, context);
+}
+
+/** A page of a new server with `plugin`, and a coordinator's session. */
+async function open(plugin: string) {
+	p = await openPage({ plugins: [plugin, TEST_MODEL_PROVIDER], as: owner, viewport: DESKTOP }, context);
 	const by = { kind: "person", person: p.as.person } as const;
-	const pi = await asServer(async (ctx) => (await ctx.get(Things, {})).pi({}, ctx));
+	pi = await asServer(async (ctx) => (await ctx.get(Things, {})).pi({}, ctx));
 	const provider = await testModelProvider(
 		p.server,
-		{ workspace: pi, by: p.as, script: Array.from({ length: 8 }, () => ANSWER) },
+		{ workspace: pi, by: p.as, script: Array.from({ length: 12 }, () => ANSWER) },
 		context,
 	);
 	const goat = await asServer(async (ctx) => {
@@ -109,6 +122,15 @@ before(async () => {
 		const args = { workspace: pi, name: "Notes", input: {}, by };
 		return `/w/${pi}/${sessionOf((await makeWorkspace(await ctx.get(Things, {}), SessionWorkspace, args, ctx)).workspace)}`;
 	});
+}
+
+before(async () => {
+	if (SKIP) return;
+	folder = await realpath(await mkdtemp(join(tmpdir(), "bots-live-page-")));
+	const said = join(folder, "said.wav");
+	record("Samantha", "Please check the build of the shop.", said);
+	process.env.SAID = said;
+	await open(ROOT);
 	await mkdir(SHOTS, { recursive: true });
 });
 after(async () => {
@@ -204,11 +226,11 @@ it("ends, with the microphone off and no helper left, whatever ends it", { skip:
 	const open = "tracks.filter((one) => one.readyState === 'live').length";
 	const start = async () => {
 		await b.wait(`${button}?.ariaLabel === "Talk live"`);
-		await b.evaluate(`${button}.click()`);
+		await b.click("[data-talk]");
 		// The first press on this device tells of it first.
 		const box = "document.querySelector('[data-voice-details] button')";
 		await b.wait(`document.querySelector('[data-live]') !== null || ${box} !== null`);
-		await b.evaluate(`${box}?.click()`);
+		if (await b.evaluate(`${box} !== null`)) await b.click("[data-voice-details] button");
 		await b.wait("document.querySelector('[data-live=listening]') !== null");
 		await b.wait(`${open} === 1`);
 		assert.equal(helpers().length, 1);
@@ -274,22 +296,8 @@ it(
 	async (test) => {
 		const { browser: b } = p;
 		await b.size(DESKTOP);
-		// A room in place of the microphone: `speak()` is he, and of what the page plays `echo` comes back, as if nothing removed it.
 		const room = await b.call("Page.addScriptToEvaluateOnNewDocument", {
-			source: `globalThis.echo = 0; const connect = AudioNode.prototype.connect; let room, back;
-		AudioNode.prototype.connect = function (to, ...more) {
-			if (to instanceof AudioDestinationNode && this instanceof AnalyserNode) {
-				room = this.context.createMediaStreamDestination(); back = this.context.createGain(); back.gain.value = echo;
-				connect.call(this, back); connect.call(back, room);
-			}
-			return connect.call(this, to, ...more);
-		};
-		MediaDevices.prototype.getUserMedia = async () => room.stream;
-		globalThis.speak = async (sound) => {
-			const source = room.context.createBufferSource();
-			source.buffer = await room.context.decodeAudioData(Uint8Array.from(atob(sound), (one) => one.charCodeAt(0)).buffer);
-			connect.call(source, room); source.start();
-		};`,
+			source: ROOM,
 		});
 		test.after(() => b.call("Page.removeScriptToEvaluateOnNewDocument", room as object));
 		await p.open(path);
@@ -301,10 +309,11 @@ it(
 		const field = "document.querySelector('[data-composer-field] [contenteditable=true]').innerText.trim()";
 		const start = async (echo: number) => {
 			await b.wait(`${button}?.ariaLabel === "Talk live"`);
-			await b.evaluate(`echo = ${echo}; ${button}.click()`);
+			await b.evaluate(`echo = ${echo}`);
+			await b.click("[data-talk]");
 			const box = "document.querySelector('[data-voice-details] button')";
 			await b.wait(`document.querySelector('[data-live]') !== null || ${box} !== null`);
-			await b.evaluate(`${box}?.click()`);
+			if (await b.evaluate(`${box} !== null`)) await b.click("[data-voice-details] button");
 			await live("listening");
 		};
 		const before = (await answers()).length;
@@ -362,10 +371,10 @@ it(
 		await b.wait('document.body.innerText.includes("Shall it go live?")');
 		const button = "document.querySelector('[data-talk]')";
 		await b.wait(`${button}?.ariaLabel === "Talk live"`);
-		await b.evaluate(`${button}.click()`);
+		await b.click("[data-talk]");
 		const box = "document.querySelector('[data-voice-details] button')";
 		await b.wait(`document.querySelector('[data-live]') !== null || ${box} !== null`);
-		await b.evaluate(`${box}?.click()`);
+		if (await b.evaluate(`${box} !== null`)) await b.click("[data-voice-details] button");
 		await b.wait("document.querySelector('[data-live=speaking]') !== null");
 		await b.screenshot(join(SHOTS, "live-request-1280.png"));
 		assert.equal((await answers()).length, before + 1);
@@ -377,6 +386,113 @@ it(
 		assert.deepEqual(b.errors, []);
 	},
 );
+
+it("talks in the coordinator's sheet too, and ends with it", { skip: SKIP, timeout: 100_000 }, async () => {
+	const { browser: b } = p;
+	const sheet = "document.querySelector('[data-door-sheet]')";
+	const talk = `${sheet}?.querySelector('[data-talk]')`;
+	for (const [size, viewport] of [
+		["1280", DESKTOP],
+		["390", { ...PHONE, width: 390 }],
+	] as const) {
+		await b.size(viewport);
+		await p.open("/");
+		const before = (await answers()).length;
+		await b.click("[data-door]");
+		await b.wait(`${talk}?.ariaLabel === "Talk live"`);
+		await b.click("[data-door-sheet] [data-talk]");
+		const box = "document.querySelector('[data-voice-details] button')";
+		await b.wait(`document.querySelector('[data-live]') !== null || ${box} !== null`);
+		if (await b.evaluate(`${box} !== null`)) await b.click("[data-voice-details] button");
+		await b.wait(`/check/i.test(${sheet}.querySelector('[data-live-words]')?.textContent ?? '')`);
+		await b.wait(`${sheet}.querySelector('[data-live=speaking]') !== null`);
+		await b.screenshot(join(SHOTS, `live-sheet-${size}.png`));
+		assert.equal(await b.evaluate("document.querySelectorAll('[data-live]').length"), 1);
+		assert.equal(helpers().length, 1);
+		assert.equal((await answers()).length, before + 1);
+		assert.ok(await b.evaluate("document.documentElement.scrollWidth <= innerWidth"));
+		await b.escape();
+		await b.wait(`${sheet} === null`);
+		await gone(() => helpers().length === 0);
+	}
+	assert.deepEqual(b.errors, []);
+});
+
+it("hears, answers and speaks Vietnamese", { skip: SKIP, timeout: 100_000 }, async (test) => {
+	const { browser: b } = p;
+	await b.size(DESKTOP);
+	const said = join(folder, "vi.wav");
+	record("Linh", "Kiểm tra giúp mình bản dựng của cửa hàng.", said);
+	const speaks = async (language: "en" | "vi") => {
+		const thing = await asServer(async (ctx) =>
+			until(
+				(await ctx.get(OneThing, { kind: SettingsKind.name })).thing,
+				(id) => id !== "",
+				within("settings", ctx),
+			),
+		);
+		await (await p.server.client(p.as, context)).root(async (ctx) => {
+			await (await ctx.get(MyPreferences, { key: "pi.chrome.language" })).set({ version: 1, value: language }, ctx);
+			const held = await ctx.get(SettingsKind.contract, { workspace: pi, thing: thing as never });
+			await withTicks(held, "edit")!.set({ voice: { listen: true, speak: true, language } }, ctx);
+		}, context);
+	};
+	const room = await b.call("Page.addScriptToEvaluateOnNewDocument", { source: ROOM });
+	test.after(async () => {
+		await b.call("Page.removeScriptToEvaluateOnNewDocument", room as object);
+		await speaks("en");
+	});
+	await speaks("vi");
+	await p.open(path);
+	const button = "document.querySelector('[data-talk]')";
+	await b.wait(`${button}?.ariaLabel === "Nói chuyện trực tiếp"`);
+	await b.click("[data-talk]");
+	const box = "document.querySelector('[data-voice-details] button')";
+	await b.wait(`document.querySelector('[data-live]') !== null || ${box} !== null`);
+	if (await b.evaluate(`${box} !== null`)) await b.click("[data-voice-details] button");
+	await b.wait("document.querySelector('[data-live=listening]') !== null");
+	assert.match(await b.evaluate("document.querySelector('[data-live]').textContent"), /Micro đang bật.*Đang nghe/);
+	const before = (await answers()).length;
+	await b.evaluate(`speak("${(await readFile(said)).toString("base64")}")`);
+	await b.wait("document.querySelector('[data-live=sending]') !== null");
+	const words = await b.evaluate<string>("document.querySelector('[data-live-words]').textContent");
+	assert.match(words, /kiểm tra giúp mình/i);
+	await b.wait("document.querySelector('[data-live=speaking]') !== null");
+	await b.screenshot(join(SHOTS, "live-vi-1280.png"));
+	assert.equal((await answers()).length, before + 1);
+	assert.ok(await b.evaluate(`document.body.innerText.includes(${JSON.stringify(words)})`), "what was shown was sent");
+	await b.evaluate(`${button}.click()`);
+	await gone(() => helpers().length === 0);
+	// Pi reports each text that has no Vietnamese; nothing else may go wrong.
+	const others = b.errors.filter((error) => !/^chord page: Object \{ kind: messages,/.test(String(error)));
+	assert.deepEqual(others, []);
+	b.errors.length = 0;
+});
+
+it("ends by itself after a long silence", { skip: SKIP, timeout: 100_000 }, async (test) => {
+	await p.close(context);
+	const plugin = join(folder, "short");
+	await copyPlugin(plugin, "live-mode.ts", "SILENCE_MS = 120_000", "SILENCE_MS = 4_000");
+	await open(plugin);
+	const { browser: b } = p;
+	const room = await b.call("Page.addScriptToEvaluateOnNewDocument", { source: ROOM });
+	test.after(() => b.call("Page.removeScriptToEvaluateOnNewDocument", room as object));
+	await p.open(path);
+	const button = "document.querySelector('[data-talk]')";
+	await b.wait(`${button}?.ariaLabel === "Talk live"`);
+	await b.click("[data-talk]");
+	await b.wait("document.querySelector('[data-voice-details] button') !== null");
+	await b.click("[data-voice-details] button");
+	await b.wait("document.querySelector('[data-live=listening]') !== null");
+	assert.equal(await b.evaluate("isOpen()"), true);
+	assert.equal(helpers().length, 1);
+	await b.wait("document.querySelector('[data-voice]')?.textContent.includes('Ended after a long silence')");
+	assert.equal(await b.evaluate("document.querySelector('[data-live]')"), null);
+	assert.equal(await b.evaluate("isOpen()"), false);
+	await gone(() => helpers().length === 0);
+	assert.deepEqual(await answers(), []);
+	assert.deepEqual(b.errors, []);
+});
 
 const helperPid = () =>
 	Number(
