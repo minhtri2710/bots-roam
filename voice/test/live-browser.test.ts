@@ -12,14 +12,16 @@ import {
 	type Ctx,
 	BACKGROUND_CONTEXT as context,
 	type PiRoamPrincipal,
+	Question,
 	type SessionId,
 	sessionOf,
 	until,
 	withTicks,
 } from "@earendil-works/pi-roam/v1";
-import { makeThing, makeWorkspace, OneThing, Things } from "@earendil-works/pi-roam/v1/server";
+import { makeThing, makeWorkspace, OneThing, RequestOutcomeOf, Things } from "@earendil-works/pi-roam/v1/server";
 import { SessionControl, SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import {
+	agentAsks,
 	BROWSER_SKIP,
 	DESKTOP,
 	ids,
@@ -192,7 +194,8 @@ it("ends, with the microphone off and no helper left, whatever ends it", { skip:
 	const { browser: b } = p;
 	await b.size(DESKTOP);
 	await b.call("Page.addScriptToEvaluateOnNewDocument", {
-		source: `globalThis.tracks = []; const ask = MediaDevices.prototype.getUserMedia; MediaDevices.prototype.getUserMedia = async function (of) {
+		source: `globalThis.sockets = []; WebSocket = class extends WebSocket { constructor(...of) { super(...of); sockets.push(this); } };
+		globalThis.tracks = []; const ask = MediaDevices.prototype.getUserMedia; MediaDevices.prototype.getUserMedia = async function (of) {
 			const stream = await ask.call(this, of); tracks.push(...stream.getTracks()); return stream; };`,
 	});
 	await p.open(path);
@@ -247,6 +250,10 @@ it("ends, with the microphone off and no helper left, whatever ends it", { skip:
 	await gone(() => helpers().length === 0);
 	assert.equal(await b.evaluate(open), 0);
 	await b.evaluate("history.back()");
+
+	await start();
+	await b.evaluate("for (const one of sockets) one.close()");
+	await over("Ended, as the connection was lost");
 
 	// A helper that crashes: the button records from then on.
 	await start();
@@ -331,6 +338,37 @@ it(
 		);
 		await live("speaking");
 		assert.equal(await count(), 5, "what he said over it was sent");
+		await b.evaluate(`${button}.click()`);
+		await gone(() => helpers().length === 0);
+		assert.deepEqual(b.errors, []);
+	},
+);
+
+it(
+	"answers no request by voice: what he says goes as a message, and the card stays open",
+	{
+		skip: SKIP,
+		timeout: 100_000,
+	},
+	async () => {
+		const { browser: b } = p;
+		await p.open(path);
+		const before = (await answers()).length;
+		const input = { question: "Shall it go live?" };
+		const request = await agentAsks(p.server.host, session, Question, { input, why: "It has to know." }, context);
+		await b.wait('document.body.innerText.includes("Shall it go live?")');
+		const button = "document.querySelector('[data-talk]')";
+		await b.wait(`${button}?.ariaLabel === "Talk live"`);
+		await b.evaluate(`${button}.click()`);
+		const box = "document.querySelector('[data-voice-details] button')";
+		await b.wait(`document.querySelector('[data-live]') !== null || ${box} !== null`);
+		await b.evaluate(`${box}?.click()`);
+		await b.wait("document.querySelector('[data-live=speaking]') !== null");
+		await b.screenshot(join(SHOTS, "live-request-1280.png"));
+		assert.equal((await answers()).length, before + 1);
+		assert.equal(await b.evaluate('document.body.innerText.includes("Shall it go live?")'), true);
+		const outcome = await asServer(async (ctx) => (await ctx.get(RequestOutcomeOf, { request })).outcome.value);
+		assert.equal(outcome.kind, "open");
 		await b.evaluate(`${button}.click()`);
 		await gone(() => helpers().length === 0);
 		assert.deepEqual(b.errors, []);

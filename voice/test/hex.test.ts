@@ -26,6 +26,7 @@ import {
 } from "@earendil-works/pi-roam/v1/testing";
 import { FIRST_SETTINGS, SettingsKind } from "../../contract.ts";
 import { Voice } from "../contract.ts";
+import { LiveVoice } from "../live-contract.ts";
 import { RATE, wavOf } from "../wav.ts";
 
 type Call = Ctx<PiRoamPrincipal>;
@@ -235,4 +236,27 @@ it("falls back to macOS and says so when Hex fails, is slow or is gone", MAC, as
 		await rm(hex);
 		assert.deepEqual(await one.transcribe({ session, audio: SILENCE }, ctx), macos);
 	});
+});
+
+it("reads the turn closed last of the live mode once more, and only while Hex is chosen", MAC, async () => {
+	await standIn(`[ "$1" = --version ] || echo '{"status":"transcript","text":" ${WORD} "}'`);
+	const turn = async (hex: boolean) => {
+		await voice((one, ctx) => one.setHearing({ hex }, ctx));
+		return (await t.client(owner, context)).root(async (ctx) => {
+			const live = await ctx.get(LiveVoice, { session, tab: `hex-${hex}` });
+			await live.begin({ names: [] }, ctx);
+			for (let piece = 0; piece < 5; piece++) await live.hear({ audio: new Uint8Array(RATE / 5) }, ctx);
+			await live.close({}, ctx);
+			const heard = [await live.hex({}, ctx), await live.hex({}, ctx)];
+			await live.end(ctx);
+			return heard;
+		}, context);
+	};
+	const before = (await given()).length;
+	assert.deepEqual(await turn(false), [null, null]);
+	assert.equal((await given()).slice(before).filter((line) => line.startsWith("transcribe")).length, 0);
+	assert.deepEqual(await turn(true), [WORD, null], "once for a turn");
+	const files = await readdir(t.dataDir, { recursive: true });
+	assert.ok(files.every((name) => !name.endsWith("recording.wav")));
+	assert.deepEqual(t.errors, []);
 });
