@@ -386,7 +386,8 @@ the description only when it asks for it.
 - **A text you allowed carries a lighter one**: a job's goal, a message to another session, a job's report. The request shows it
   whole, with hidden characters written out, and says that words of other people may be in it. Whoever gets it works on by itself,
   with `bash`, `edit` and `write`, and reports, but asks before it remembers something, pauses a bot, opens or closes a job or
-  proposes a role or character. What it passes on carries the lighter rule too. A yes to the text allows no push, publish,
+  proposes a role or character. Whatever call it has to ask for, the request says that it read the calendar or words of a session
+  that has. What it passes on carries the lighter rule too. A yes to the text allows no push, publish,
   deploy, merge or delete that the job's goal doesn't name.
 - **What stays open**: if somebody's event gets into a text and you allow it without noticing, the receiver can act on it with
   `bash`. Your reading is the only lock there. And only words that go through Agent to agent and through jobs carry a rule: what an

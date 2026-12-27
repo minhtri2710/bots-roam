@@ -283,7 +283,7 @@ const heldBy =
 			const input = { tool: call.name, arguments: shown, ...(isPlain ? whose : {}) };
 			const reasons = [WHY];
 			if (mark !== null && call.name === SEND) reasons[0] = WHY_PASSED_ON;
-			else if (afterEvents) reasons[0] = await whyAfterEvents(call.arguments, context);
+			else if (mark !== null) reasons[0] = await whyAfterEvents(call.arguments, context);
 			if (mark === "full" && !holds) reasons.push(WAY_OUT);
 			const why = reasons.join("\n");
 			receipt = await raiseAsAgents(CallRequest, { input, why }, withRequestInvocation(gated, context));

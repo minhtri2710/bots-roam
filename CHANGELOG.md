@@ -10,6 +10,7 @@
 - A session that reads what such a session answered asks in the same way. One that gets a text of it that a person allowed, a job's
   goal or a message, works on by itself but asks before what lasts. The request for such a text says that words of other people may
   be in it.
+- Every call such a session has to ask for says so in the request, `bash` too. Where Bots can't tell, the call is refused.
 - A notice about such a session, or about a job it asked for, worked on or closed, says only that something waits, also with "Show
   details" on.
 - A wake after a wait carries the same rule on to the session it wakes. The reminder and the list of waits name nothing of such a

@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
-import { chmod, mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from "node:fs/promises";
+import { chmod, cp, mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, it } from "node:test";
@@ -745,6 +745,66 @@ it("runs nothing but the call the person saw, also when a later plugin changes i
 		assert.equal(existsSync(at(`fine-${name}`)), true, name);
 	}
 	await rm(zeta, { recursive: true, force: true });
+});
+
+it("says on every request of a session with a calendar's mark that it has one, and asks nothing where that can't be read", async (test) => {
+	const calls = [
+		callAnswer("bash", { command: `touch ${at("reason")}` }),
+		code(`return await tools.strange(${JSON.stringify({ path: at("reason") })})`),
+	];
+	const whyOf = async (one: Boss) => {
+		await go(one);
+		const [asked] = await held(one);
+		const { why } = await asOwner(async (ctx) =>
+			(await ctx.get(Request, { request: asked!.request })).read!({}, ctx),
+		);
+		await reply(asked!, false);
+		await hears(one, "Done.");
+		return why;
+	};
+	const ORDINARY = /acts outside its own tools only with a person's yes/;
+	const MARKED = /^This session has read the calendar, or words of a session that has.*\nPhiên này đã đọc lịch/;
+	for (const call of calls)
+		for (const mark of ["light", "full", null] as const) {
+			const one = await boss(call, "Done.");
+			if (mark !== null) await asServer((ctx) => note(one.session, mark, ctx));
+			const why = await whyOf(one);
+			assert.match(why, mark === null ? ORDINARY : MARKED, String(mark));
+			assert.doesNotMatch(why, mark === null ? MARKED : ORDINARY, String(mark));
+		}
+
+	// This plugin as it is, but for a server that can't tell the mark.
+	const broken = join(await mkdtemp(join(tmpdir(), "bots-broken-")), "bots-roam");
+	test.after(() => rm(join(broken, ".."), { recursive: true, force: true }));
+	await cp(ROOT, broken, { recursive: true, filter: (path) => !/\/(node_modules|\.git)$/.test(path) });
+	await symlink(join(ROOT, "node_modules"), join(broken, "node_modules"));
+	const server = join(broken, "calendar", "server.ts");
+	const [before, after, ...more] = (await readFile(server, "utf8")).split(
+		"mark: (_args, ctx) => asServer(markOf, ctx)",
+	);
+	assert.ok(after !== undefined && more.length === 0);
+	await writeFile(server, `${before}mark: () => Promise.reject(new Error("the mark can't be read"))${after}`);
+	const use = async (from: string) => {
+		await t.close(context);
+		await rm(bots);
+		await symlink(from, bots);
+		await serve(other);
+	};
+	await use(broken);
+	try {
+		for (const call of [
+			calls[0]!,
+			code(`await ${C}remember({ add: [{ section: "facts", text: "Kept.", confidence: "low" }] });`),
+		]) {
+			const one = await boss(call, "Done.");
+			await go(one);
+			assert.match(await hears(one, "Done."), /the mark can't be read/);
+			assert.deepEqual(await waiting(one), [], "nobody is asked");
+			assert.equal(existsSync(at("reason")), false);
+		}
+	} finally {
+		await use(ROOT);
+	}
 });
 
 it("runs nothing but the call the person saw where only a calendar's mark holds it", async () => {
