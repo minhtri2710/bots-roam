@@ -32,7 +32,7 @@ export const StopShown = obj({
 	uses: arr(str()),
 	/** All it stops has ended. */
 	ended: bool(),
-	/** Jobs at work that the owner who pressed it may not stop. */
+	/** Jobs at work that it didn't stop: its person may not, or a version that knows no stop opened them since. */
 	others: arr(JobNamed),
 	/** Where agents still work that it leaves alone: a coordinator's own sessions, and those of jobs that were closed. */
 	atWork: arr(SessionNamed),

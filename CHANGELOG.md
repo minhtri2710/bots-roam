@@ -17,6 +17,7 @@
   stopped.
 - A job closed because its session was made Private or moved says that its agents were not stopped and may go on there.
 - The project list and the rail say "Stopping", no longer "Working", of a job that was stopped or dropped and has not ended yet.
+- The rail counts a coordinator's stopping jobs apart from those at work.
 - "Stop all work", a job's row and the request to open a job are also in Vietnamese.
 - The bots in the coding rail can be arranged, each person for themselves: pin a bot, put bots into sections with a name of your
   own, and move them with the mouse, with Alt+Up and Alt+Down, or in the "..." menu of each row, on a phone too. A bot that needs

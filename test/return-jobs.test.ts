@@ -3,7 +3,7 @@
 // apart. Needs git and the whole history.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdir, mkdtemp, rm, symlink } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, stat, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { it } from "node:test";
@@ -26,6 +26,7 @@ import { ThisDevice } from "@earendil-works/pi-roam/v1/environments";
 import { makeThing, makeWorkspace, OneThing, Things } from "@earendil-works/pi-roam/v1/server";
 import { SessionControl, SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import {
+	callAnswer,
 	ids,
 	owner as machineOwner,
 	TEST_MODEL_PROVIDER,
@@ -77,10 +78,10 @@ it(
 		const path = join(t.home, "app");
 		await mkdir(path);
 		/** A session on a model of its own, at rest after its first answer: before that nothing says that it rests. */
-		const sessionIn = async (workspace: WorkspaceId, name: string) => {
+		const sessionIn = async (workspace: WorkspaceId, name: string, script?: string[]) => {
 			const provider = await testModelProvider(
 				t,
-				{ workspace: await piOf(), by: owner, name, script: ["Noted.", "Noted.", "Noted."] },
+				{ workspace: await piOf(), by: owner, name, script: script ?? ["Noted.", "Noted.", "Noted."] },
 				context,
 			);
 			const session = await asServer(async (ctx) => {
@@ -101,7 +102,7 @@ it(
 				await (await ctx.get(SessionControl, { session })).send(hello as never, ctx);
 				return session;
 			});
-			for (let tries = 0; ; tries++) {
+			for (let tries = 0; script === undefined; tries++) {
 				const row = await asServer((ctx) => rowNow(session, ctx));
 				if (row?.summary?.busy === 0 && row.attention !== "working" && row.summary.main) break;
 				assert.ok(tries < 400, `${name} never came to rest`);
@@ -142,8 +143,8 @@ it(
 			asServer(
 				async (ctx) => (await (await ctx.get(code.jobs.JobStore, {})).jobs.one.page({ id }, 1, ctx)).items[0]!,
 			);
-		const add = async (code: Code, title: string, to: nowJobs.Step) => {
-			const session = await sessionIn(project, title);
+		const add = async (code: Code, title: string, to: nowJobs.Step, script?: string[]) => {
+			const session = await sessionIn(project, title, script);
 			return asServer(async (ctx) => {
 				const store = await ctx.get(code.jobs.JobStore, {});
 				const of = { bot, project, projectName: "App", coordinator, coordinatorName: "Goat", asker, title };
@@ -234,6 +235,19 @@ it(
 		assert.deepEqual(await pausedIn(old), [false, false], "it knows of no hold");
 		jobs.push(await archived(old, "third"));
 		const third = await all(old);
+		// At work, also after a restart: its model has the next command.
+		const beats = join(t.home, "beats");
+		const beat = `for i in $(seq 900); do echo x >> "${beats}"; sleep 0.1; done`;
+		const there = await add(
+			old,
+			"there",
+			{ state: "running" },
+			Array.from({ length: 8 }, () => callAnswer("bash", { command: beat })),
+		);
+		for (let tries = 0; !(await stat(beats).catch(() => null)); tries++) {
+			assert.ok(tries < 400, "its command never ran");
+			await sleep(50);
+		}
 		assert.deepEqual(t.errors, []);
 
 		await run(ROOT);
@@ -241,8 +255,29 @@ it(
 		const { first: one, second: two, third: three, broken } = await reports();
 		assert.deepEqual([one, two, three, broken], [null, "Did second.", null, null]);
 		assert.deepEqual(await pausedIn(HERE), [true, true], "the hold counts again");
+		/** Opened while 0.6.0 ran: the old press pauses its bot again, and stops nothing more. */
+		const isLeft = async () => {
+			const { state, stoppedBy } = await rowOf(HERE, there);
+			assert.deepEqual([state, stoppedBy], ["running", null]);
+			const before = (await stat(beats)).size;
+			await sleep(1_000);
+			assert.ok((await stat(beats)).size > before, "it is at work");
+			assert.deepEqual((await asServer(stopNow))?.jobs ?? [], []);
+		};
+		await sleep(3_000);
+		await isLeft();
+		const shown = await asOwner(async (ctx) =>
+			until((await ctx.get(StopAll, {})).now, (one) => one !== null, within("the stop", ctx)),
+		);
+		assert.deepEqual(
+			[shown!.others.map(({ job }) => job), shown!.ending],
+			[[there], []],
+			"the sheet names it as going on",
+		);
 		await asOwner(async (ctx) => (await ctx.get(StopAll, {})).goOn(ctx));
 		assert.deepEqual(await pausedIn(HERE), [false, false]);
+		await sleep(3_000);
+		await isLeft();
 		assert.deepEqual(t.errors, []);
 	},
 );

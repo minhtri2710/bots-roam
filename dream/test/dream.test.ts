@@ -51,6 +51,7 @@ import {
 	type Settings,
 	SettingsKind,
 } from "../../contract.ts";
+import { StopAll } from "../../stopall/contract.ts";
 import { archiveIdle } from "../archive.ts";
 import { dream, startDue } from "../dream.ts";
 import { rowNow } from "../places.ts";
@@ -212,6 +213,11 @@ it("dreams on schedule only where it is on, due, and not paused", async () => {
 	assert.equal(await isOpen(), false, "never a paused bot");
 	await assert.rejects(dreamNow(app), /paused/);
 	await pause(false);
+	await asOwner(async (ctx) => (await ctx.get(StopAll, {})).stop(ctx));
+	await startAt(Date.now());
+	assert.equal(await isOpen(), false, "never one that Stop all work holds");
+	await assert.rejects(dreamNow(app), /paused/);
+	await asOwner(async (ctx) => (await ctx.get(StopAll, {})).goOn(ctx));
 	await setSettings({ paused: true });
 	await startAt(Date.now());
 	assert.equal(await isOpen(), false, "never where all are paused");

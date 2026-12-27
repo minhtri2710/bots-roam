@@ -990,7 +990,7 @@ it("marks no job asked for after Go on, while what was stopped before still ends
 	await asServer(async (ctx) => {
 		const store = await ctx.get(StopStore, {});
 		await store.begin({ by: owner.person, held: [shop.bot, talk.coordinator] as never }, ctx);
-		await store.lift({}, ctx);
+		await store.lift({ opened: [] }, ctx);
 	});
 	const id = (await newJob(talk, "Asked for after Go on", { state: "opening" }, true))!;
 	await pause(true);

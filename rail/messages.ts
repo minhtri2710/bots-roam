@@ -13,6 +13,7 @@ const en = {
 	opening: (job: string) => `Opening ${job}`,
 	waits: (job: string) => `Waits for a person: ${job}`,
 	atWork: (n: number) => (n === 1 ? "1 job at work" : `${n} jobs at work`),
+	jobsStopping: (n: number) => (n === 1 ? "1 job stopping" : `${n} jobs stopping`),
 	paused: "Paused",
 	lastDone: (job: string) => `Last done: ${job}`,
 	openPage: (name: string) => `Open the page of ${name}`,

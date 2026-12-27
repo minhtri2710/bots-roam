@@ -220,6 +220,9 @@ it("says of a job that was stopped or dropped that it is stopping, until all of 
 	await stepJob(job, { state: "stopping", why: "run-stopped", stopAt: Date.now() } as Step);
 	await says("Mara", "Stopping Fix the total");
 	assert.equal(document.querySelector("[data-rail-job] [data-rail-line]")!.textContent, "Stopping Fix the total");
+	await says("Otto", "1 job stopping");
+	await newJob(by, "Fix the cart", { state: "running" });
+	await says("Otto", "1 job at work, 1 job stopping");
 });
 
 it("folds many bots, but none that has a job", async () => {

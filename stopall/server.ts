@@ -40,7 +40,8 @@ const PAGE = 100;
 const BUSY_MS = 2_000;
 const SLOW_MS = 10_000;
 const LOOK_MS = 60_000;
-const AT_WORK: readonly JobRow["state"][] = ["opening", "running", "waiting", "stopping"];
+const GOES_ON: readonly JobRow["state"][] = ["opening", "running", "waiting"];
+const AT_WORK: readonly JobRow["state"][] = [...GOES_ON, "stopping"];
 
 let bell = Promise.withResolvers<void>();
 const ring = () => {
@@ -89,30 +90,57 @@ const attachStop = (host: () => Runtime["value"]["host"], caller: Caller, stored
 			ending: await named(its),
 			uses: [...(stop.uses ?? [])],
 			ended: hasEnded(stop),
-			others: await named(open.filter(({ id, state }) => stop.others.includes(id) && AT_WORK.includes(state))),
+			// Those its person may not stop, and those 0.6.0 opened while this held.
+			others: await named(
+				stop.jobs === null ? [] : open.filter((job) => !its.includes(job) && GOES_ON.includes(job.state)),
+			),
 			terminalsAre: stop.programsAt === 0 ? "looking" : stop.programs === null ? "unknown" : "known",
 		};
 	});
 
-/** What the stop is about: the jobs its person may stop, those they may not, and the sessions it looks at. */
-async function lookUp({ by }: Stop, ctx: Call) {
+/**
+ * Whether a job may have been open while the stop of `at` held. Here none is opened then, but one that was being opened as
+ * it was pressed gets there within moments. One opened later is of 0.6.0, which knows no stop, and goes on.
+ */
+const isOf = ({ state, changedAt, openedAt }: JobRow, at: EpochMs): boolean =>
+	((state === "opening" ? changedAt : openedAt) ?? 0) < at + LOOK_MS;
+
+/**
+ * Finds what the stop is about: the jobs its person may stop, and the sessions it looks at. Only while
+ * it holds: a job opened after Go on isn't its own.
+ */
+async function lookUp({ at, by }: Stop, ctx: Call): Promise<void> {
 	const { jobs: rows } = await ctx.get(JobStore, {});
 	const jobs: string[] = [];
-	const others: string[] = [];
 	const sessions = new Set<SessionId>();
-	for (const { id, bot, project, session, state } of await allOf((page) => rows.open.page({}, PAGE, ctx, page))) {
+	for (const row of await allOf((page) => rows.open.page({}, PAGE, ctx, page))) {
+		const { id, bot, project, session, state } = row;
+		if (!isOf(row, at)) continue;
 		// One that was only asked for has nothing at work: approved while its bot is paused, it opens nothing.
 		if (session === null && state !== "opening") continue;
 		const may = await mayEdit(by, bot, project, ctx);
-		(may ? jobs : others).push(id);
-		if (may && session !== null) sessions.add(session);
+		if (!may) continue;
+		jobs.push(id);
+		if (session !== null) sessions.add(session);
 	}
 	for (const bot of await botsNow(ctx))
 		if (bot.coordinator) for (const { session } of await sessionsOf(bot, ctx)) sessions.add(session);
 	const since = 0 as EpochMs;
 	for (const { session, why, todo } of await allOf((page) => rows.closedSince.page({ since }, PAGE, ctx, page)))
 		if (session !== null && (why === "gone" || todo !== "none")) sessions.add(session);
-	return { jobs, others, sessions: [...sessions] };
+	await (await ctx.get(StopStore, {})).found({ at, jobs, sessions: [...sessions] }, ctx);
+}
+
+/**
+ * The jobs still being opened that its person may stop. One whose bot was asked for just before the press, and that was
+ * stored after the look, is among them; any other is on the stop's list already or fails as paused.
+ */
+async function openingNow({ at, by }: Stop, ctx: Call): Promise<string[]> {
+	const { jobs: rows } = await ctx.get(JobStore, {});
+	const ids: string[] = [];
+	for (const row of await allOf((page) => rows.open.page({}, PAGE, ctx, page)))
+		if (row.state === "opening" && isOf(row, at) && (await mayEdit(by, row.bot, row.project, ctx))) ids.push(row.id);
+	return ids;
 }
 
 /** Ends what is at work in one of its jobs; who still works there, or null once nobody does. */
@@ -142,12 +170,13 @@ async function follow(ctx: Call): Promise<number> {
 	const store = await ctx.get(StopStore, {});
 	const { at } = stop;
 	if (stop.jobs === null) {
-		const found = await lookUp(stop, ctx);
-		await store.look({ at, to: found }, ctx);
-		stop = { ...stop, ...found };
+		// The server stopped just after the press.
+		await lookUp(stop, ctx);
+		stop = await stopNow(ctx);
+		if (stop?.at !== at || stop.jobs === null) return 0;
 	}
-	const ended = await Promise.all(
-		stop.jobs!.map(async (job) => {
+	const looked = await Promise.all(
+		stop.jobs.map(async (job) => {
 			try {
 				return { job, left: await endJob(job, stop, ctx) };
 			} catch (error) {
@@ -157,8 +186,9 @@ async function follow(ctx: Call): Promise<number> {
 			}
 		}),
 	);
-	const left = ended.flatMap(({ job, left }) => (left === null ? [] : { job, left }));
-	if (stop.jobs!.length > 0) await store.look({ at, to: { jobs: left.map(({ job }) => job), left } }, ctx);
+	const left = looked.flatMap(({ job, left }) => (left === null ? [] : { job, left }));
+	const ended = looked.flatMap(({ job, left }) => (left === null ? job : []));
+	if (looked.length > 0) await store.look({ at, ended, to: { left } }, ctx);
 	// Once they have ended, what starts later isn't its own.
 	const uses = stop.uses?.length === 0 ? [] : await endUses(at, ctx);
 	if (stop.uses?.length !== 0) await store.look({ at, to: { uses } }, ctx);
@@ -198,11 +228,27 @@ export function serveStopAll(host: FacetHost<PiRoamPrincipal>): void {
 						for (const { thing, workspace } of await botsNow(root))
 							if (await mayEdit(by, thing, workspace, root)) held.push(thing);
 						await store.begin({ by, held }, root);
+						const stop = await stopNow(root);
+						// The loop tries this again too.
+						if (stop !== undefined)
+							await lookUp(stop, root).catch((error: unknown) =>
+								reportError("bots: looking for what to stop", error, root),
+							);
 					}, ctx);
 					ring();
 					return null;
 				},
-				goOn: (ctx) => store.lift({}, ctx),
+				goOn: async (ctx) => {
+					await runtime.value.host.root(async (root) => {
+						const stop = await stopNow(root);
+						if (stop === undefined || stop.lifted) return;
+						if (stop.jobs === null) await lookUp(stop, root);
+						const opened = await openingNow(stop, root);
+						await store.lift({ opened }, root);
+						if (stop.jobs === null || opened.length > 0) ring();
+					}, ctx);
+					return null;
+				},
 			};
 		},
 		{ admit: admitOwner },
