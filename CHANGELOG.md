@@ -15,6 +15,8 @@
   details" on.
 - A wake after a wait carries the same rule on to the session it wakes. The reminder and the list of waits name nothing of such a
   session or its jobs.
+- The card of a held call in the chat says what the call does, or shows its start, and says when that is only a part. You still
+  allow it only where the whole call is shown. Of a session with the calendar's rule the card shows nothing of the call.
 - The request to open a job and the one to apply a proposed role or character write out hidden characters in their text.
 
 ## [0.8.0]

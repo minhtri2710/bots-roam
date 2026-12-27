@@ -98,8 +98,10 @@ and it has the full idle time again.
 A session that took a coordinator on, its subagents too, does by itself only what reads (files, docs, its earlier messages,
 places and things, what other sessions answered), what its coordinator's own tools do, and asking a person. `edit` and `write`
 are refused. Every other call, `bash`, a message to another session, a new subagent, any tool of another plugin and any that
-a plugin wraps among them, waits: a person sees the tool and everything it is called with, under the call and in the Inbox,
-and allows that one call or declines it. For the calls a coordinator makes most, one sentence above that says in English or
+a plugin wraps among them, waits: a person sees the tool and everything it is called with, in the Inbox and with "Look at it"
+under the call, and allows that one call there or declines it. The card under the call says what it does, or shows the start of
+what it is called with, and says when that is only a part; of a session that has read the calendar, or words of one that has,
+it shows neither. For the calls a coordinator makes most, one sentence above that says in English or
 Vietnamese what the call will do and to what: a message to a session or stopping its work; making a session or a project;
 renaming, moving, archiving, restoring or deleting a place or a thing; a session's settings; taking a project out of Pi;
 turning plugins on or off. Pi looks the names up from the ids as the card is shown, and shows only what that person may see:

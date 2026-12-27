@@ -200,18 +200,19 @@ function Sets({ said }: { readonly said: Said }) {
 
 /**
  * The sentence for a call, or null for one nobody here knows; `waits` until the reader has all there is to see before
- * a yes. `own`: the session that calls.
+ * a yes. `own`: the session that calls. `brief`: the sentence alone, which nobody says yes to.
  */
 export function useSays(
 	input: Static<typeof CallRequest.input> | undefined,
 	own: string | undefined,
+	brief = false,
 ): { waits: boolean; says: ReactNode } {
 	const { t } = useMessages(messages);
 	const said = useMemo(() => (input && own !== undefined ? saidOf(input, own) : undefined), [input, own]);
 	const found = useFound(said && "target" in said ? said.target : undefined, said?.act === "restore");
 	const to = useFound(said?.act === "move" ? said.to : undefined);
-	const alike = useAlike(found);
-	const alikeTo = useAlike(to);
+	const alike = useAlike(brief ? undefined : found);
+	const alikeTo = useAlike(brief ? undefined : to);
 	const plugins = usePluginInfo((said && "plugins" in said ? said.plugins : NOTHING) as never);
 	if (said === undefined) return { waits: false, says: null };
 	if ("plugins" in said) {
@@ -237,7 +238,7 @@ export function useSays(
 							text={t(said.act, slot(0))}
 						/>
 					</p>
-					{said.isAlone ? <p>{t("leftAlone")}</p> : null}
+					{said.isAlone && !brief ? <p>{t("leftAlone")}</p> : null}
 					{rows.map(({ id, title }) =>
 						title === undefined ? (
 							<p className={styles.stale} key={id}>
@@ -262,9 +263,9 @@ export function useSays(
 						text={said.act === "move" ? t("move", slot(0), slot(1)) : t(said.act, slot(0))}
 					/>
 				</p>
-				<Sets said={said} />
-				{found === undefined ? null : <Doubts alike={alike} found={found} />}
-				{to === undefined ? null : <Doubts alike={alikeTo} found={to} />}
+				{brief ? null : <Sets said={said} />}
+				{brief || found === undefined ? null : <Doubts alike={alike} found={found} />}
+				{brief || to === undefined ? null : <Doubts alike={alikeTo} found={to} />}
 			</div>
 		),
 	};

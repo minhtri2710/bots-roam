@@ -20,6 +20,8 @@ import { botsPlugin } from "../plugin.ts";
 
 /** The longest arguments a person is asked about: longer ones can't be shown whole, so such a call is refused. */
 export const CALL_MAX = 20_000;
+/** The reason of a call held only because a coordinator's session makes it. Under any other the card in the chat tells nothing. */
+export const WHY_HELD = "A coordinator's session acts outside its own tools only with a person's yes to each call.";
 /**
  * May this one call run? Decline is the request's own. There is no "always". `from`: the extension whose tool it is, where no
  * other plugin has a hand in it; version 1 didn't say.
