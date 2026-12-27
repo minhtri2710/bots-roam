@@ -219,11 +219,15 @@ the description only when it asks for it.
   or of another session's agent. With a second owner it is read nowhere, since owners open everything.
 - **Where it goes**: what the coordinator reads goes to its model provider and stays in that conversation. Dream Mode leaves the
   session out.
-- **What an event says is nobody's word**, since anyone can send an invitation. Once a session has read the calendar, every job it
-  wants to open asks a person first, for good, also where jobs are on or always allowed and also when you asked for it
-  yourself. The same holds for closing a job, accepted or dropped, for a job's report and for a proposal of a role or character:
-  the request says that the session read the calendar, and names the job. In the run that read it, and later in runs your own
-  messages didn't start, it can't remember anything or pause a bot.
+- **What an event says is nobody's word**, since anyone can send an invitation. So there is one rule for whatever lasts: once a
+  session has read the calendar, its agent and its subagents ask a person each time before they remember something, in their own
+  memory or in the one about you, pause or resume a bot, open or close a job, report on one, or propose a role or character. This
+  holds also where jobs are on or always allowed, when you asked for it yourself, and whatever you write later. The request says
+  that the session read the calendar, and shows the exact text to be remembered or names the job.
+- **For how long**: until the session is deleted, since the events stay in its conversation. Letting the session go, another
+  coordinator, Remove, a handoff, a compaction or a restart change nothing about it. A session let go still asks before every call
+  listed under Safe, `bash` among them, and before `edit` and `write`.
+- `ask_person` stays free: it only puts a question into your Inbox, and that question may repeat what an event says.
 - **When something is missing** the page and the coordinator are told: that Google can't be reached or refused the link, how old
   what is shown is, and which events couldn't be placed. The coordinator is told never to call such a day free.
 
@@ -309,9 +313,11 @@ Only a session's main agent can send. The receiver may answer each message once;
 - It is asked for again after 10 minutes at the earliest, or on Test. How soon a change is in the file Google gives is up to Google.
 - What was read is kept in memory only. After a restart of Pi it is fetched anew, and while Google can't be reached then, nothing
   is shown.
-- A file of more than 10 MB, or one that takes more than 20 seconds, isn't read. At most 62 days and 60 events are answered at once.
+- A file of more than 10 MB isn't read, nor one that takes more than 20 seconds to get and go through. At most 62 days and 60
+  events are answered at once.
 - Events that repeat by the hour or minute, by week numbers or by days of the year aren't placed but named as missing. So are those
-  in a time zone not known here.
+  in a time zone not known here, those with a date that can't be read, and a change to "this and all following" written as one
+  entry (`RANGE=THISANDFUTURE`).
 - An invitation you declined is shown like any other event if it is in Google's file.
 - It needs Temporal in the Node that runs Pi, as Node 26 has it. Without it the page says so, and the rest of Bots works.
 - That the agent doesn't write an event into a job's text or an answer is an instruction to it. You see a job's text before your yes.

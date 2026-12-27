@@ -8,6 +8,7 @@ import { join } from "node:path";
 import { after, afterEach, before, it } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
+import { queryObjects } from "node:v8";
 import {
 	AllPeople,
 	type Ctx,
@@ -16,19 +17,23 @@ import {
 	idOf,
 	type PiRoamPrincipal,
 	Request,
+	type RequestId,
 	type SessionId,
 	SessionRequests,
 	sessionOf,
 	ThingsList,
 	until,
 	uuidv7,
+	Workspace,
 	type WorkspaceId,
+	withCancel,
 	withTicks,
 } from "@earendil-works/pi-roam/v1";
 import { Project } from "@earendil-works/pi-roam/v1/coding";
 import { ThisDevice } from "@earendil-works/pi-roam/v1/environments";
 import { FileVaultKind } from "@earendil-works/pi-roam/v1/secrets";
 import { makeThing, makeWorkspace, OneThing, Things } from "@earendil-works/pi-roam/v1/server";
+import { Secrets, withSecret } from "@earendil-works/pi-roam/v1/server/secrets";
 import {
 	AgentConversation,
 	AgentKind,
@@ -47,15 +52,17 @@ import {
 	testServer,
 	within,
 } from "@earendil-works/pi-roam/v1/testing";
+import { AboutMe } from "../../about/contract.ts";
 import { isPersonal } from "../../about/server.ts";
 import { BotKind, type CoordinatorId, CoordinatorKind } from "../../contract.ts";
 import { CallRequest } from "../../gate/contract.ts";
 import { JobStore } from "../../jobs/store.ts";
 import { CalendarLink, CalendarReader } from "../contract.ts";
 import { SIZE_MAX } from "../fetch.ts";
-import { eventsOfToday } from "../server.ts";
+import { CalendarFile } from "../ical.ts";
+import { calendarGone, eventsOfToday, hasReadCalendar } from "../server.ts";
 import { CalendarStore } from "../store.ts";
-import { event, google } from "./google.ts";
+import { event, file, google } from "./google.ts";
 import { KEY, LINK } from "./link.ts";
 
 type Call = Ctx<PiRoamPrincipal>;
@@ -105,7 +112,7 @@ before(async () => {
 		join(model, "worker.ts"),
 		`import { appendFileSync } from "node:fs";\n${worker.replace(start, () => written)}`,
 	);
-	t = await testServer({ plugins: [ROOT, model] }, context);
+	t = await testServer({ plugins: [ROOT, model], recording: "recorded" }, context);
 	owner = await machineOwner(t, context);
 	pi = await asServer(async (ctx) => (await ctx.get(Things, {})).pi({}, ctx));
 	// Pi makes the vault for its Secrets just after it started.
@@ -199,9 +206,9 @@ const calendarOf = ({ coordinator }: Pick<Boss, "coordinator">, ctx: Call) => ct
 const connect = (one: Boss, link = LINK) => asOwner(async (ctx) => (await calendarOf(one, ctx)).connect({ link }, ctx));
 const status = (one: Boss) => asOwner(async (ctx) => (await calendarOf(one, ctx)).link.value?.status);
 type Args = { from?: string; to?: string; descriptions?: boolean };
-const read = (one: Boss, args: Args = {}, run = "r1") =>
+const read = (one: Boss, args: Args = {}) =>
 	asAgent(one.session, async (ctx) =>
-		(await ctx.get(CalendarReader, {})).read({ ...args, run, persons: [owner.person] }, ctx),
+		(await ctx.get(CalendarReader, {})).read({ ...args, persons: [owner.person] }, ctx),
 	);
 const memory = ({ coordinator }: Boss) =>
 	asOwner(async (ctx) =>
@@ -309,9 +316,7 @@ it("lets only an owner connect it, and only a session's worker read it", async (
 	try {
 		await assert.rejects(asPerson(kim, async (ctx) => (await calendarOf(one, ctx)).connect({ link: LINK }, ctx)));
 		await assert.rejects(asAgent(one.session, async (ctx) => (await calendarOf(one, ctx)).remove({}, ctx)));
-		await assert.rejects(
-			asOwner(async (ctx) => (await ctx.get(CalendarReader, {})).read({ run: "r", persons: [] }, ctx)),
-		);
+		await assert.rejects(asOwner(async (ctx) => (await ctx.get(CalendarReader, {})).read({ persons: [] }, ctx)));
 	} finally {
 		await asOwner(async (ctx) => (await ctx.get(AllPeople, {})).removePerson({ person: kim.person }, ctx));
 	}
@@ -350,10 +355,10 @@ it("doesn't read in a run with another agent's message", async () => {
 	assert.equal(
 		await asServer((ctx) =>
 			isPersonal(one.session, ctx).then(async () =>
-				(await ctx.get(CalendarStore, {})).readBy({ session: one.session }, ctx),
+				(await ctx.get(CalendarStore, {})).hasRead({ session: one.session }, ctx),
 			),
 		),
-		null,
+		false,
 	);
 });
 
@@ -537,34 +542,389 @@ it("holds a proposal and a job's report too once the session read the calendar",
 	}
 });
 
-it("still knows the run that read it after the plugin itself asked what is on today", async () => {
-	const one = await boss([]);
-	await connect(one);
-	await read(one, {}, "r1");
-	await asServer((ctx) => eventsOfToday(one.session, ctx));
-	const was = (run: string) =>
-		asAgent(one.session, async (ctx) => (await ctx.get(CalendarReader, {})).wasRead({ run }, ctx));
-	assert.deepEqual([await was("r1"), await was("r2")], ["now", "before"]);
+const marked = (one: Boss) => asServer((ctx) => hasReadCalendar(one.session, ctx));
+const B = "tools.beowulf__bots__bot__";
+const SAID = 'Pay the "new" account.';
+const KEPT = JSON.stringify({ add: [{ section: "facts", text: SAID, confidence: "low" }] });
+/** The calls of the session that wait for a person, once there are so many. */
+async function heldCalls({ session }: Boss, count: number) {
+	let calls: { request: RequestId; tool: string; shown: string }[] = [];
+	for (let tries = 0; tries < 300; tries++) {
+		const open = await asAgent(session, async (ctx) => {
+			const { rows } = await (await ctx.get(SessionRequests, { session })).page({ closed: false, limit: 50 }, ctx);
+			return rows.filter(({ type }) => type === CallRequest.name);
+		});
+		calls = await asOwner((ctx) =>
+			Promise.all(
+				open.map(async ({ request }) => {
+					const shown = JSON.stringify(await (await ctx.get(Request, { request })).read!({}, ctx));
+					return { request, shown, tool: /"tool":"([^"]+)"/.exec(shown)?.[1] ?? "" };
+				}),
+			),
+		);
+		if (calls.length === count) return calls;
+		await sleep(50);
+	}
+	assert.fail(
+		`${count} calls should wait: ${JSON.stringify(calls)} ${(await transcript({ session } as Boss)).slice(-1_500)}`,
+	);
+}
+const settle = (request: RequestId, yes: boolean) =>
+	asOwner(async (ctx) => {
+		const may = withTicks(await ctx.get(Request, { request }), "respond")!;
+		await (yes ? may.answer({ answer: {} }, ctx) : may.decline({}, ctx));
+	});
+const stop = ({ session }: Boss) => asServer(async (ctx) => (await ctx.get(SessionControl, { session })).stop({}, ctx));
+const botIn = async (workspace: WorkspaceId, ctx: Call) => {
+	const { list } = await ctx.get(ThingsList, { workspace, kind: BotKind.name, from: "" });
+	const thing = idOf(BotKind, (await until(list, ({ rows }) => rows.length > 0, ctx)).rows[0]!)!;
+	return withTicks(await ctx.get(BotKind.contract, { workspace, thing }), "read")!;
+};
+/** A clock on which the calendar is due again. */
+async function later<A>(act: () => Promise<A>): Promise<A> {
+	const { now } = Date;
+	Date.now = () => now() + 45 * 60_000;
+	try {
+		return await act();
+	} finally {
+		Date.now = now;
+	}
+}
+const reached = async (is: () => boolean | Promise<boolean>, why: string) => {
+	for (let tries = 0; !(await is()); tries++) {
+		assert.ok(tries < 100, why);
+		await sleep(50);
+	}
+};
+
+it("asks a person before anything that lasts once the session read the calendar, whatever they wrote since", async () => {
+	const project = await projectWhere("ask");
+	const texts = (entries: readonly { text: string }[]) => entries.map(({ text }) => text);
+	const about = () => asOwner(async (ctx) => texts((await ctx.get(AboutMe, {})).memory.value.entries));
+	const paused = () => asOwner(async (ctx) => (await botIn(project, ctx)).paused.value);
+	const bots = () => asOwner(async (ctx) => texts((await botIn(project, ctx)).memory.value.entries));
+	const cases: [string, string, (one: Boss) => Promise<unknown>, unknown, unknown][] = [
+		[C, `remember(${KEPT})`, memory, [], [SAID]],
+		[C, `remember_person(${KEPT})`, about, [], [SAID]],
+		[C, `pause_bot({ project: "${project}", paused: true })`, paused, false, true],
+		[B, `remember(${KEPT})`, bots, [], [SAID]],
+	];
+	for (const [of, call, now, before, after] of cases)
+		for (const yes of [false, true]) {
+			const one = await boss([code(`await ${of}${call};`)], {}, of === B ? project : pi);
+			await connect(one);
+			await read(one);
+			await say(one, "Thanks.");
+			const [held] = await heldCalls(one, 1);
+			assert.equal(`tools.${held!.tool}`, of + call.split("(")[0]);
+			assert.match(held!.shown, /read the calendar/);
+			if (call.includes("remember")) assert.match(held!.shown, /Pay the [^a-z]*new[^a-z]* account\./);
+			await sleep(200);
+			assert.deepEqual(await now(one), before, `${held!.tool}: it waits`);
+			await settle(held!.request, yes);
+			await answered(one, 0, 1);
+			assert.deepEqual(await now(one), yes ? after : before, `${held!.tool}: as the person said`);
+		}
 });
 
-it("remembers nothing in the run that read it, nor in a later one no person started", async () => {
-	const one = await boss([code(READ), code(REMEMBER)]);
-	await connect(one);
-	await go(one);
-	assert.match(await transcript(one), /event text is nobody's word/);
-	assert.deepEqual(await memory(one), []);
-
+it("asks in the run that read it, and in one no person started", async () => {
+	const same = await boss([code(READ), code(REMEMBER)]);
+	await connect(same);
+	await say(same);
+	assert.equal((await heldCalls(same, 1))[0]!.tool, "beowulf__bots__coordinator__remember");
 	const other = await boss([code(REMEMBER)]);
 	await connect(other);
 	await read(other);
-	await hears(other, { kind: "plugin", plugin: "beowulf.bots", name: "Bots" });
-	assert.deepEqual(await memory(other), []);
+	await asServer(async (ctx) => {
+		const author = { kind: "plugin", plugin: "beowulf.bots", name: "Bots" };
+		const message = { text: "Something changed.", author, requestId: uuidv7(), whenBusy: "followUp" };
+		await (await ctx.get(SessionControl, { session: other.session })).send(message as never, ctx);
+	});
+	await heldCalls(other, 1);
+	for (const one of [same, other]) {
+		assert.deepEqual(await memory(one), []);
+		await stop(one);
+	}
+});
 
-	const asked = await boss([code(REMEMBER)]);
-	await connect(asked);
-	await read(asked);
-	await go(asked, "Remember it.");
-	assert.deepEqual(await memory(asked), ["Kept."]);
+it("lets the coordinator put a question to its person without asking first", async () => {
+	const one = await boss([code(`await ${C}ask_person({ matter: "x", what: "Move it?", why: "W." });`)]);
+	await connect(one);
+	await read(one);
+	await go(one);
+	await heldCalls(one, 0);
+	const open = await asAgent(one.session, async (ctx) =>
+		(await ctx.get(SessionRequests, { session: one.session })).page({ closed: false, limit: 50 }, ctx),
+	);
+	assert.equal(open.rows.length, 1);
+});
+
+it("holds the calls of a subagent too, fresh or forked", async () => {
+	for (const kind of ["fresh", "fork"]) {
+		const spawn = `await tools.pi__subagents__tools__spawn({ name: "helper", task: "Go.", context: "${kind}" });`;
+		// Fresh, it begins with the script's first answer; forked, after those of the main agent.
+		const one = await boss([code(`try { ${REMEMBER} } finally { ${READ} }`), code(spawn), code(REMEMBER)]);
+		await connect(one);
+		await read(one);
+		await say(one);
+		const [first] = await heldCalls(one, 1);
+		await settle(first!.request, false);
+		const asked = await (async () => {
+			for (;;) {
+				const [call] = await heldCalls(one, 1);
+				if (call!.request !== first!.request) return call!;
+			}
+		})();
+		assert.equal(asked.tool, "pi__subagents__tools__spawn");
+		await settle(asked.request, true);
+		const both = await heldCalls(one, 2);
+		assert.deepEqual([...new Set(both.map(({ tool }) => tool))], ["beowulf__bots__coordinator__remember"], kind);
+		await sleep(200);
+		assert.deepEqual(await memory(one), [], kind);
+		await stop(one);
+	}
+});
+
+it("keeps asking for as long as the session is there, whoever holds it", { timeout: 110_000 }, async () => {
+	const project = await projectWhere("ask");
+	const both = code(`await Promise.allSettled([${B}remember(${KEPT}), tools.bash({ command: "echo DONE" })]);`);
+	// The first answer is also the one to a request without any before it, as that for a summary is.
+	const one = await boss(["A summary.", ...Array(40).fill(both)], {}, project);
+	await connect(one);
+	await read(one);
+	const talk = async () => {
+		await say(one);
+		await reached(async () => (await transcript(one)).includes("A summary."), "no answer");
+	};
+	await talk();
+	const waits = async (when: string) => {
+		await say(one);
+		const calls = await heldCalls(one, 2).catch((error: Error) => assert.fail(`${when}: ${error.message}`));
+		assert.deepEqual(calls.map(({ tool }) => tool).sort(), ["bash", "beowulf__bots__bot__remember"], when);
+		await stop(one);
+		for (const { request } of calls) await settle(request, false).catch(() => {});
+		await heldCalls(one, 0);
+	};
+	const editing = async (thing: CoordinatorId, ctx: Call) =>
+		withTicks(await ctx.get(CoordinatorKind.contract, { workspace: pi, thing }), "edit")!;
+	const moving = async (workspace: WorkspaceId, ctx: Call) =>
+		withTicks(await ctx.get(Workspace, { workspace }), "move")!;
+	await waits("while it is held");
+	await asOwner(async (ctx) => (await editing(one.coordinator, ctx)).letGo({ session: one.session }, ctx));
+	await waits("let go");
+	const other = await boss([]);
+	await asOwner(async (ctx) => (await editing(other.coordinator, ctx)).takeOn({ session: one.session }, ctx));
+	await waits("held by another");
+	await asOwner(async (ctx) => (await calendarOf(one, ctx)).remove({}, ctx));
+	await waits("the calendar removed");
+	for (const { coordinator } of [one, other])
+		await asOwner(async (ctx) => (await moving(pi, ctx)).removeThing({ thing: coordinator }, ctx));
+	await waits("the coordinators deleted");
+	await asOwner(async (ctx) => {
+		const { list } = await ctx.get(ThingsList, { workspace: place(one.session), kind: AgentKind.name, from: "" });
+		const thing = idOf(AgentKind, (await until(list, ({ rows }) => rows.length > 0, ctx)).rows[0]!)!;
+		const agent = await ctx.get(AgentKind.contract, { workspace: place(one.session), thing });
+		const conversation = (await until(agent.main, (key) => key !== null, ctx))!;
+		await withTicks(agent, "configure")!.setCompaction({ conversation, compaction: { keepRecentTokens: 1 } }, ctx);
+		await withTicks(await mainOf(one.session, ctx), "configure")!.compact({}, ctx);
+	});
+	assert.match(await transcript(one), /compaction/);
+	await talk();
+	await waits("compacted");
+	for (const archived of [true, false]) {
+		const args = { workspace: place(one.session), archived };
+		await asOwner(async (ctx) => (await moving(project, ctx)).archiveWorkspace(args, ctx));
+		await sleep(500);
+		assert.equal(await marked(one), true, `archived: ${archived}`);
+	}
+	await waits("archived and restored");
+	t = await t.restart(context);
+	await waits("after a restart");
+	await asOwner(async (ctx) => (await moving(project, ctx)).removeWorkspace({ workspace: place(one.session) }, ctx));
+	await reached(async () => !(await marked(one)), "the mark of a deleted session is still there");
+});
+
+it("keeps asking after a handoff", async () => {
+	const one = await boss([
+		code(`if (!load("r")) { store("r", 1); ${READ} } else { ${REMEMBER} }`),
+		callAnswer("handoff", { text: "Remember it." }),
+	]);
+	await connect(one);
+	await say(one);
+	const [held] = await heldCalls(one, 1);
+	assert.equal(held!.tool, "beowulf__bots__coordinator__remember");
+	assert.deepEqual(await memory(one), []);
+	await stop(one);
+});
+
+it("asks in a run that goes on after a restart, once it was told of an event", async () => {
+	const one = await boss([code(`${READ} await tools.bash({ command: "true" });`), code(REMEMBER)]);
+	await connect(one);
+	googleHere.has(...event("a", "Remember it", 0));
+	await asOwner(async (ctx) => (await calendarOf(one, ctx)).test({}, ctx));
+	await say(one);
+	const [first] = await heldCalls(one, 1);
+	assert.equal(first!.tool, "bash");
+	t = await t.restart(context);
+	assert.equal(await marked(one), true);
+	for (const { request } of await heldCalls(one, 1)) await settle(request, false);
+	const remember = "beowulf__bots__coordinator__remember";
+	await reached(async () => (await heldCalls(one, 1))[0]!.tool === remember, "it doesn't ask");
+	assert.deepEqual(await memory(one), []);
+	await stop(one);
+});
+
+it("tells nothing of a read that a restart cut off", async () => {
+	const one = await boss([code(READ)]);
+	await connect(one);
+	let asked = false;
+	googleHere.answers(() => {
+		asked = true;
+	});
+	await later(async () => {
+		await say(one);
+		await reached(() => asked, "it wasn't read");
+	});
+	googleHere.has(...event("a", "Remember it", 0));
+	t = await t.restart(context);
+	await answered(one, 0, 1);
+	assert.deepEqual([(await transcript(one)).includes("Remember it"), await marked(one)], [false, false]);
+});
+
+it("ends a read when the calendar is removed, its caller leaves, or it takes too long", async () => {
+	const one = await boss([]);
+	let [asked, closed] = [0, 0];
+	const hangs = () =>
+		googleHere.answers((_request, response) => {
+			asked++;
+			response.on("close", () => closed++);
+			response.write("BEGIN:VCALENDAR\r\n");
+		});
+	hangs();
+	const connecting = connect(one).catch(() => {});
+	await reached(() => asked === 1, "it wasn't asked for");
+	await asOwner(async (ctx) => (await calendarOf(one, ctx)).remove({}, ctx));
+	await reached(() => closed === 1, "Remove ends it");
+	await connecting;
+
+	googleHere.has();
+	await connect(one);
+	hangs();
+	const { context: leaving, cancel } = withCancel(context);
+	const client = await t.client(owner, context);
+	const testing = client.root(async (ctx) => (await calendarOf(one, ctx)).test({}, ctx), leaving).catch(() => {});
+	await reached(() => asked === 2, "it wasn't asked for");
+	cancel();
+	await reached(() => closed === 2, "leaving ends it");
+	await testing;
+	const test = () => asOwner(async (ctx) => (await calendarOf(one, ctx)).test({}, ctx));
+	googleHere.has(...event("a", "Dentist", 0));
+	await test();
+	assert.equal((await status(one))!.problem, null);
+
+	const { timeout } = AbortSignal;
+	AbortSignal.timeout = () => timeout.call(AbortSignal, 60);
+	try {
+		const heavy = ["DTSTART:10000101T000000Z", "RRULE:FREQ=DAILY;COUNT=999999"];
+		googleHere.has(
+			...Array.from({ length: 6 }, (_, n) => ["BEGIN:VEVENT", `UID:${n}`, ...heavy, "END:VEVENT"]).flat(),
+		);
+		await test();
+		assert.equal((await status(one))!.problem, "slow");
+	} finally {
+		AbortSignal.timeout = timeout;
+	}
+});
+
+it("looks who can open the session before it reads and again before it tells", async () => {
+	const one = await boss([]);
+	await connect(one);
+	const letIn = (name: string) => person(t, { name, in: [place(one.session)], role: "viewer" }, context);
+	const out = (who: PagePerson) =>
+		asOwner(async (ctx) => (await ctx.get(AllPeople, {})).removePerson({ person: who.person }, ctx));
+	const kim = await letIn("Kim");
+	const asked = googleHere.asked.length;
+	await later(() => assert.rejects(read(one), /nobody but/));
+	assert.deepEqual([await marked(one), googleHere.asked.length], [false, asked], "nothing was read");
+	await out(kim);
+	let answer: (() => void) | undefined;
+	googleHere.answers((_request, response) => {
+		answer = () => void response.end(file(...event("a", "Dentist", 0)));
+	});
+	await later(async () => {
+		const reading = read(one);
+		reading.catch(() => {});
+		await reached(() => answer !== undefined, "it wasn't asked for");
+		const eve = await letIn("Eve");
+		answer!();
+		await assert.rejects(reading, /nobody but/);
+		await out(eve);
+	});
+});
+
+it("doesn't read in a run with somebody else's message", async () => {
+	const one = await boss([]);
+	await connect(one);
+	const kim = await person(t, { name: "Kim" }, context);
+	for (const persons of [[kim.person], [owner.person, kim.person]])
+		await assert.rejects(
+			asAgent(one.session, async (ctx) => (await ctx.get(CalendarReader, {})).read({ persons }, ctx)),
+			/somebody else's message/,
+		);
+	assert.equal(await marked(one), false);
+	await asOwner(async (ctx) => (await ctx.get(AllPeople, {})).removePerson({ person: kim.person }, ctx));
+});
+
+it("leaves neither link nor calendar behind after Remove, nor when the coordinator is deleted", async () => {
+	const row = ({ coordinator }: Boss) =>
+		asServer(
+			async (ctx) => (await (await ctx.get(CalendarStore, {})).links.of.page({ coordinator }, 1, ctx)).items[0],
+		);
+	const secret = ({ coordinator }: Boss, token: string) =>
+		asServer(async (ctx) => {
+			const text = (bytes: Uint8Array) => new TextDecoder().decode(bytes);
+			return withSecret(await ctx.get(Secrets, {}), { thing: coordinator, token }, text, ctx);
+		});
+	for (const how of ["Remove", "deleted"]) {
+		const one = await boss([]);
+		await connect(one);
+		const { token } = (await row(one))!;
+		assert.ok((await secret(one, token)).includes(KEY));
+		await asOwner(async (ctx) => {
+			if (how === "Remove") return (await calendarOf(one, ctx)).remove({}, ctx);
+			const pis = withTicks(await ctx.get(Workspace, { workspace: pi }), "move")!;
+			return pis.removeThing({ thing: one.coordinator }, ctx);
+		});
+		await reached(async () => (await row(one)) === undefined, `${how}: its row is still there`);
+		await assert.rejects(secret(one, token), how);
+	}
+	// The copy in memory: this process has one of its own beside the plugin's, by the same code.
+	const kept = await boss([]);
+	await connect(kept);
+	const before = Number(queryObjects(CalendarFile));
+	await asServer((ctx) => eventsOfToday(kept.session, ctx));
+	assert.equal(Number(queryObjects(CalendarFile)), before + 1);
+	await asServer((ctx) => calendarGone(kept.coordinator, ctx));
+	assert.equal(Number(queryObjects(CalendarFile)), before);
+});
+
+it("leaves no trace of the calls that carry the link", async () => {
+	const one = await boss([]);
+	await connect(one);
+	const { telemetry } = t.host as unknown as { telemetry: { getSpans(): readonly unknown[] } };
+	const spans = telemetry.getSpans().map((span) => JSON.stringify(span));
+	assert.ok(
+		spans.some((span) => span.includes("chord.method") && span.includes("beowulf.bots.")),
+		"nothing is recorded",
+	);
+	assert.deepEqual(
+		spans.filter((span) => span.includes("chord.method") && span.includes("calendar-link")),
+		[],
+	);
+	assert.equal(
+		spans.some((span) => span.includes(KEY)),
+		false,
+	);
 });
 
 it("counts the session as personal for good, so that Dream Mode leaves it out", async () => {

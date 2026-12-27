@@ -2,12 +2,12 @@
 // Secrets. Server code of this plugin only: it checks no caller.
 import {
 	arr,
+	bool,
 	eq,
 	type FacetHost,
 	inArray,
 	json,
 	method,
-	nul,
 	obj,
 	PersonId,
 	type PiRoamPrincipal,
@@ -15,7 +15,6 @@ import {
 	query,
 	SessionId,
 	str,
-	union,
 } from "@earendil-works/pi-roam/v1";
 import { CoordinatorId } from "../contract.ts";
 import { botsPlugin } from "../plugin.ts";
@@ -29,10 +28,10 @@ const Links = botsPlugin.table("calendar-links", {
 	indexes: { person: ["person"] },
 });
 const Link = obj({ ...LINK, status: Status });
-/** `run`: the last one that read it. */
+/** For as long as the session is there: what it read stays in its conversation. */
 const Reads = botsPlugin.table("calendar-reads", {
 	version: 1,
-	columns: { session: SessionId, run: str() },
+	columns: { session: SessionId },
 	key: ["session"],
 });
 
@@ -45,10 +44,9 @@ export const CalendarStore = botsPlugin.local("calendar-store", {
 		/** Does nothing once `token` isn't the link's any more. */
 		say: method(obj({ coordinator: CoordinatorId, token: str(), status: Status })),
 		remove: method(obj({ coordinator: CoordinatorId })),
-		/** Notes, before it is told anything, that the session read a calendar. An empty `run`, no agent's, leaves the last one. */
-		note: method(obj({ session: SessionId, run: str() })),
-		/** The last run of the session that read one; null: none did. */
-		readBy: method(obj({ session: SessionId }), union([str(), nul()])),
+		/** Notes, before it is told anything, that the session read a calendar. */
+		note: method(obj({ session: SessionId })),
+		hasRead: method(obj({ session: SessionId }), bool()),
 		/** The sessions are gone. Safe to repeat. */
 		forget: method(obj({ sessions: arr(SessionId) })),
 	},
@@ -84,12 +82,12 @@ export function serveCalendarStore(host: FacetHost<PiRoamPrincipal>): void {
 					if ((await tx.get(links, { coordinator })) !== undefined) tx.delete(links, { coordinator });
 					return null;
 				}, ctx),
-			note: ({ session, run }, ctx) =>
+			note: ({ session }, ctx) =>
 				self.tx(async (tx) => {
-					if (run !== "" || (await tx.get(reads, { session })) === undefined) tx.put(reads, { session, run });
+					tx.put(reads, { session });
 					return null;
 				}, ctx),
-			readBy: ({ session }, ctx) => self.tx(async (tx) => (await tx.get(reads, { session }))?.run ?? null, ctx),
+			hasRead: ({ session }, ctx) => self.tx(async (tx) => (await tx.get(reads, { session })) !== undefined, ctx),
 			forget: ({ sessions }, ctx) =>
 				self.tx(async (tx) => {
 					tx.deleteWhere(reads, (row) => inArray(row.session, sessions));

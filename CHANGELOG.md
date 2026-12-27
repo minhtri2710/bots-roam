@@ -4,8 +4,9 @@
 
 - A coordinator can read your Google Calendar, once an owner pasted the calendar's secret iCal address on its page. It is off until
   then, reads only, and only in a session nobody else can open.
-- A session that read the calendar asks a person before it opens a job, also where jobs open by themselves, and before it closes
-  one, reports on one or proposes a role or character.
+- A session that read the calendar asks a person before anything that lasts, until the session is deleted: before it remembers
+  something, pauses a bot, opens a job, also where jobs open by themselves, closes one, reports on one or proposes a role or
+  character. This stays when the session is let go.
 
 ## [0.6.0]
 

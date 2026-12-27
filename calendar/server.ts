@@ -152,7 +152,7 @@ export async function calendarGone(coordinator: CoordinatorId, root: Call): Prom
 
 /** Whether event text may be in what the session's agent says or asks for: for good, since it stays in the conversation. */
 export const hasReadCalendar = async (session: SessionId, root: Call): Promise<boolean> =>
-	(await (await root.get(CalendarStore, {})).readBy({ session }, root)) !== null;
+	(await root.get(CalendarStore, {})).hasRead({ session }, root);
 
 const PROBLEM: Record<Problem, string> = {
 	offline: "Google can't be reached from this Pi",
@@ -175,10 +175,10 @@ const short = (text: string) => {
 	return one.length > TITLE_MAX ? `${one.slice(0, TITLE_MAX)} [cut]` : one;
 };
 
-type Read = { session: SessionId; run: string; from?: string; to?: string; descriptions?: boolean };
+type Read = { session: SessionId; from?: string; to?: string; descriptions?: boolean };
 
 /** What is on between two days, in the calendar of the session's coordinator. Refused where others could read it. */
-async function read({ session, run, from, to, descriptions = false }: Read, root: Call): Promise<CalendarSeen> {
+async function read({ session, from, to, descriptions = false }: Read, root: Call): Promise<CalendarSeen> {
 	const coordinator = await coordinatorOf(session, root);
 	if (coordinator === undefined) throw refused("only a session that took a coordinator on reads a calendar");
 	const link = await linkOf(coordinator, root);
@@ -216,7 +216,7 @@ async function read({ session, run, from, to, descriptions = false }: Read, root
 		},
 	);
 	// Before a word of it is told. Dream Mode leaves out a session that was told something of one person's own.
-	await (await root.get(CalendarStore, {})).note({ session, run }, root);
+	await (await root.get(CalendarStore, {})).note({ session }, root);
 	await (await root.get(AboutStore, {})).tell({ session }, root);
 	// Reading took a while: somebody may have been let in, or the calendar removed.
 	await checkOpen();
@@ -246,7 +246,7 @@ async function read({ session, run, from, to, descriptions = false }: Read, root
 export async function eventsOfToday(session: SessionId, root: Call): Promise<CalendarSeen | null> {
 	const coordinator = await coordinatorOf(session, root);
 	if (coordinator === undefined || (await linkOf(coordinator, root)) === undefined) return null;
-	return read({ session, run: "" }, root);
+	return read({ session }, root);
 }
 
 export function serveCalendar(host: FacetHost<PiRoamPrincipal>): void {
@@ -312,11 +312,7 @@ export function serveCalendar(host: FacetHost<PiRoamPrincipal>): void {
 							throw refused("somebody else's message is in this run: the calendar isn't read in it");
 						return read({ session, ...args }, root);
 					}, ctx),
-				wasRead: ({ run }, ctx) =>
-					asServer(async (session, root) => {
-						const last = await (await root.get(CalendarStore, {})).readBy({ session }, root);
-						return last === null ? "never" : last === run ? "now" : "before";
-					}, ctx),
+				wasRead: (_args, ctx) => asServer(hasReadCalendar, ctx),
 			};
 		},
 		{

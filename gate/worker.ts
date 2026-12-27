@@ -109,11 +109,11 @@ const PAGE = 100;
 export async function authorsOf(
 	api: HookApi,
 	context: Context,
-): Promise<{ run: string | null; kinds: ReadonlySet<string>; persons: PersonId[] }> {
+): Promise<{ kinds: ReadonlySet<string>; persons: PersonId[] }> {
 	const kinds = new Set<string>();
 	const persons = new Set<PersonId>();
 	const first = (await api.snapshot(LiveDoc, api.conversationId, context))?.run?.first;
-	if (first === undefined) return { run: null, kinds, persons: [] };
+	if (first === undefined) return { kinds, persons: [] };
 	let cursor: Cursor | undefined;
 	do {
 		const page = await api.entries({ minEntryId: first, order: "ascending" }, PAGE, cursor, context);
@@ -125,7 +125,7 @@ export async function authorsOf(
 		}
 		cursor = page.next;
 	} while (cursor !== undefined);
-	return { run: `${conversationKey(api.conversationId)}:${first}`, kinds, persons: [...persons] };
+	return { kinds, persons: [...persons] };
 }
 
 /** The people whose messages alone are in the run: none where a look's, a job's change or another agent's is. In doubt, none. */
@@ -134,24 +134,17 @@ async function peopleAlone(api: HookApi, context: Context): Promise<PersonId[]> 
 	return kinds.size === 1 && kinds.has("person") ? persons : [];
 }
 
-/** What outlasts the run or acts at once: not for what anyone who sends an invitation may have written. */
-const NOT_BY_EVENTS: ReadonlySet<string> = new Set([
-	...of(CoordinatorKind.name, ["remember", "remember_person", "pause_bot"]),
-	...of(BotKind.name, ["remember"]),
-]);
-const BY_EVENTS =
-	"This session read the calendar, and event text is nobody's word: nothing is remembered and no bot paused until your person asks for it in a new message.";
-
-/** What changes something for others or for later, and else runs by itself: once the session read the calendar it waits, for good. */
+/** What lasts or reaches others, and else runs by itself: once the session read the calendar each call waits, for good. */
 const ASKED_AFTER_EVENTS: ReadonlySet<string> = new Set([
-	...of(CoordinatorKind.name, ["close_job", "propose_profile"]),
+	...of(CoordinatorKind.name, ["remember", "remember_person", "pause_bot", "close_job", "propose_profile"]),
 	...of(BotKind.name, ["propose_profile", "report"]),
 ]);
 const WHY_AFTER_EVENTS =
 	"This session read the calendar, and anyone can write into it by an invitation: is this what you want?";
 
-const hasRead = async (context: Context): Promise<boolean> =>
-	(await chord(async (ctx) => (await ctx.get(CalendarReader, {})).wasRead({ run: "" }, ctx), context)) !== "never";
+/** Goes by the session, not by who holds it: the event text stays in its conversation when it is let go. */
+const hasRead = (context: Context): Promise<boolean> =>
+	chord(async (ctx) => (await ctx.get(CalendarReader, {})).wasRead({}, ctx), context);
 
 /** Why a person is asked about a call; a job is named by its title, since its id says nothing to them. */
 async function whyAfterEvents(args: unknown, context: Context): Promise<string> {
@@ -159,16 +152,6 @@ async function whyAfterEvents(args: unknown, context: Context): Promise<string> 
 	if (typeof job !== "string" || job.length > 200) return WHY_AFTER_EVENTS;
 	const title = await chord(async (ctx) => (await ctx.get(Gate, {})).jobTitle({ job }, ctx), context);
 	return title === null ? WHY_AFTER_EVENTS : `${WHY_AFTER_EVENTS} The job: "${line(title)}"`;
-}
-
-/** Whether event text, and no person since, may have led to a call: in the run that read it, or one no person started. */
-async function mayBeByEvents(api: HookApi, context: Context): Promise<boolean> {
-	const { run, kinds } = await authorsOf(api, context);
-	const read = await chord(
-		async (ctx) => (await ctx.get(CalendarReader, {})).wasRead({ run: run ?? "" }, ctx),
-		context,
-	);
-	return read === "now" || (read === "before" && !(kinds.size === 1 && kinds.has("person")));
 }
 
 /** The people who alone started the run of the call that asks, as the gate found out; without the gate, none. */
@@ -187,17 +170,18 @@ const gate = (isPlugins: (extension: string) => boolean) =>
 		beforeTool: async (call, api, context) => {
 			if (TOLD.has(call.name)) await api.memo<PersonId[]>(STARTED, await peopleAlone(api, context), context);
 			if (call.name === CALENDAR) {
-				const { run, kinds, persons } = await authorsOf(api, context);
-				if (run !== null) await api.memo<CalendarRun>(CALENDAR_RUN, { run, kinds: [...kinds], persons }, context);
+				const { kinds, persons } = await authorsOf(api, context);
+				if (kinds.size > 0) await api.memo<CalendarRun>(CALENDAR_RUN, { kinds: [...kinds], persons }, context);
 			}
-			if (NOT_BY_EVENTS.has(call.name) && (await mayBeByEvents(api, context))) return { block: BY_EVENTS };
-			const afterEvents = ASKED_AFTER_EVENTS.has(call.name) && (await hasRead(context));
-			if (!afterEvents && (await isFree(call.name, isPlugins, api, context))) return undefined;
+			const isFreeNow = await isFree(call.name, isPlugins, api, context);
+			if (isFreeNow && !ASKED_AFTER_EVENTS.has(call.name)) return undefined;
+			const afterEvents = await hasRead(context);
+			if (isFreeNow && !afterEvents) return undefined;
 			const asked = await api.memo<Asked>(ASKED, context);
+			const holds = await chord(async (ctx) => (await ctx.get(Gate, {})).holds({}, ctx), context);
 			// One that was asked about waits for its answer, also when the coordinator was let go since.
-			if (asked === undefined && !(await chord(async (ctx) => (await ctx.get(Gate, {})).holds({}, ctx), context)))
-				return undefined;
-			if (call.name === "edit" || call.name === "write")
+			if (asked === undefined && !holds && !afterEvents) return undefined;
+			if (holds && (call.name === "edit" || call.name === "write"))
 				return { block: "This session is a coordinator: message a session of the project to have files changed." };
 			const shown = shownOf(call.arguments);
 			if (asked !== undefined && asked.shown !== shown)

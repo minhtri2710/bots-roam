@@ -70,15 +70,15 @@ export const CalendarSeen = obj({
 });
 export type CalendarSeen = Static<typeof CalendarSeen>;
 
-/** For a session's worker alone. `run` names the run of the call, `persons` are those whose messages are in it. */
+/** For a session's worker alone. `persons` are those whose messages are in the run of the call. */
 export const CalendarReader = botsPlugin.remote("calendar-reader", {
 	version: 1,
 	params: {},
 	hostAddress: () => Server(),
 	admission: obj({}),
 	methods: {
-		read: method(obj({ ...ReadArgs, run: str(), persons: arr(PersonId) }), CalendarSeen),
-		/** Whether the calling session read a calendar: in that run, in one before, or never. */
-		wasRead: method(obj({ run: str() }), oneOf("now", "before", "never")),
+		read: method(obj({ ...ReadArgs, persons: arr(PersonId) }), CalendarSeen),
+		/** Whether the calling session ever read a calendar. */
+		wasRead: method(obj({}), bool()),
 	},
 });
