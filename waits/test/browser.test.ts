@@ -170,6 +170,12 @@ it(
 				await b.click("[data-door]");
 				const part = `[data-door-sheet] section[aria-label="${words.reminder}"]`;
 				await b.wait(`document.querySelector('${part} button') !== null`);
+				// Stop all work and each request move what is below them as they come, also from under a click.
+				await b.wait("document.querySelector('[data-stop-all] button') !== null");
+				for (const question of ["Which cart should I fix first?", LONG])
+					await b.wait(
+						`[...document.querySelectorAll('[data-door-sheet] a')].some((one) => one.textContent.includes("${question}"))`,
+					);
 				await b.settled("[data-sheet-frame]");
 				await b.click(`${part} button`);
 				await b.wait(`document.querySelector('${part} [role=combobox]') !== null`);
