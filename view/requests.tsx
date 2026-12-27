@@ -136,8 +136,8 @@ export function ProfileForm(form: ProfileProps) {
 			{(["role", "soul"] as const).map((field) =>
 				now[field] === next[field] ? null : (
 					<section aria-label={t(field)} className={styles.compare} key={field}>
-						<Fact name={t("fieldNow", t(field))} text={now[field] || t("empty")} />
-						<Fact name={t("fieldNext", t(field))} text={next[field] || t("empty")} />
+						<Fact name={t("fieldNow", t(field))} text={written(now[field]) || t("empty")} />
+						<Fact name={t("fieldNext", t(field))} text={written(next[field]) || t("empty")} />
 					</section>
 				),
 			)}

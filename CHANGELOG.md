@@ -14,7 +14,7 @@
   details" on.
 - A wake after a wait carries the same rule on to the session it wakes. The reminder and the list of waits name nothing of such a
   session or its jobs.
-- The request to open a job writes out hidden characters in its text.
+- The request to open a job and the one to apply a proposed role or character write out hidden characters in their text.
 
 ## [0.8.0]
 

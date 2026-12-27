@@ -679,8 +679,8 @@ it("asks whether a coordinator may open a job, with its goal and when it is done
 });
 
 /** The form of a proposed text for Mara, as her session's agent asks. */
-const drawProposal = async (at: At, sent: unknown[]) => {
-	const { id: proposal, now, next } = await propose(bot(at.shop), await at.session("Fix the cart"), "Kind.");
+const drawProposal = async (at: At, sent: unknown[], text = "Kind.") => {
+	const { id: proposal, now, next } = await propose(bot(at.shop), await at.session("Fix the cart"), text);
 	const thing = { kind: "bot", id: at.shop.bot };
 	const input = { proposal, workspace: at.shop.project, thing, name: "Mara", now, next };
 	at.render(<ProfileForm {...formProps<Parameters<typeof ProfileForm>[0]>(input, sent)} />);
@@ -700,6 +700,16 @@ it("compares a proposed text with the one now, and offers no Apply once the bot 
 	await editBot(bot(at.shop), { rev: 1, soul: "Theirs." });
 	await at.screen.findByText(/can't be applied any more/);
 	assert.equal(((await button(at, "Apply")) as HTMLButtonElement).disabled, true);
+});
+
+it("writes out what would hide in a proposed text or in the one now, or turn it round", async () => {
+	const at = await world();
+	await editBot(bot(at.shop), { rev: 1, soul: "Ter\u200bse." });
+	await drawProposal(at, [], "Kind.\u202e Never\nask.\u{e0041}");
+	const soul = await region(at, "Soul");
+	soul.getByText("Ter\\u{200b}se.");
+	const next = soul.getByText(/^Kind\./);
+	assert.equal(next.textContent, "Kind.\\u{202e} Never\nask.\\u{e0041}", "its lines stay");
 });
 
 it("offers no Apply once the bot changed, also to a person who may not follow its proposals", async () => {
