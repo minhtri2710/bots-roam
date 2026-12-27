@@ -81,7 +81,8 @@ a job that failed, which is on. Changing them needs Admin. A project may have it
 once what is worth keeping, and changes the memory. It has no tools, never changes an entry a person wrote, and never reads
 Private sessions. If a session it read is made Private, moved or archived before the memory changes, the answer is dropped
 and the run says so. It also leaves out every session whose agent was ever told what is known about a person, and every
-session with a coordinator that only one person can open: others can read a bot's memory, so nothing personal may get there.
+session with a coordinator that only one person can open. The same goes for a session that read a calendar, or was given words
+of one that did. Others can read a bot's memory, so nothing personal may get there.
 This holds for a coordinator's dreams and for a project bot's. So where you are the only person, a coordinator's own dreams
 read nothing of its sessions. If nothing else has news, the run reads nothing, asks no
 model, and the page says why. Each run shows what it read, its tokens and what it changed, and can be undone. When a bot's
@@ -232,7 +233,18 @@ the description only when it asks for it.
   that the session read the calendar, and shows the exact text to be remembered or names the job.
 - **For how long**: until the session is deleted, since the events stay in its conversation. Letting the session go, another
   coordinator, Remove, a handoff, a compaction or a restart change nothing about it. A session let go still asks before every call
-  listed under Safe, `bash` among them, and before `edit` and `write`.
+  listed under Safe, `bash` among them, and before `edit` and `write`. The request says so. For ordinary work start a new
+  session.
+- **Its words carry the rule on.** A session that reads what such a session answered, by Agent to agent, or a job's last answer in
+  place of a report, gets the same rule for good, before it is given the text.
+- **A text you allowed carries a lighter one**: a job's goal, a message to another session, a job's report. The request shows it
+  whole, with hidden characters written out, and says that words of other people may be in it. Whoever gets it works on by itself,
+  with `bash`, `edit` and `write`, and reports, but asks before it remembers something, pauses a bot, opens or closes a job or
+  proposes a role or character. What it passes on carries the lighter rule too. A yes to the text allows no push, publish,
+  deploy, merge or delete that the job's goal doesn't name.
+- **What stays open**: if somebody's event gets into a text and you allow it without noticing, the receiver can act on it with
+  `bash`. Your reading is the only lock there. And only words that go through Agent to agent and through jobs carry a rule: what an
+  agent leaves in a file, a commit, a board or a session's name carries none.
 - `ask_person` stays free: it only puts a question into your Inbox, and that question may repeat what an event says.
 - **When something is missing** the page and the coordinator are told: that Google can't be reached or refused the link, how old
   what is shown is, and which events couldn't be placed. The coordinator is told never to call such a day free.

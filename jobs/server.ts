@@ -62,6 +62,7 @@ import {
 	jobSettingsOf,
 	lastAnswer,
 	mayEdit,
+	noteWords,
 	openRequest,
 	STOPPED_IN_SESSION,
 } from "./follow.ts";
@@ -364,7 +365,7 @@ export function coordinatorMembers(
 			}, ctx),
 		seeJobs: async ({ project }: { project?: WorkspaceId }, ctx: Call): Promise<JobSeen[]> =>
 			asServer(async (root) => {
-				await holding(root);
+				const reader = await holding(root);
 				const open = await allOf((options) =>
 					store.jobs.ofCoordinator.page({ coordinator: thing, closed: false }, PAGE, root, options),
 				);
@@ -374,6 +375,7 @@ export function coordinatorMembers(
 				for (const row of rows) {
 					if (project !== undefined && row.project !== project) continue;
 					const gone = row.why === "gone" || !(await isSeen(await withoutArchived(row, root), root));
+					await noteWords(reader, gone ? { ...row, report: null, detail: "", left: "" } : row, root);
 					const { id: job, title, closed, changedAt } = row;
 					const { state, why, detail } = shownOf(row);
 					const base = { job, project: row.project, title, gone, changedAt };

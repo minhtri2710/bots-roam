@@ -1,4 +1,4 @@
-// Which coordinator has a calendar, and which sessions read one. No event and no link is in it: `token` names the link in Pi's
+// Which coordinator has a calendar, and which sessions read one or were told of it. No event and no link is in it: `token` names the link in Pi's
 // Secrets. Server code of this plugin only: it checks no caller.
 import {
 	arr,
@@ -9,6 +9,7 @@ import {
 	json,
 	method,
 	obj,
+	oneOf,
 	PersonId,
 	type PiRoamPrincipal,
 	queries,
@@ -18,7 +19,7 @@ import {
 } from "@earendil-works/pi-roam/v1";
 import { CoordinatorId } from "../contract.ts";
 import { botsPlugin } from "../plugin.ts";
-import { Status } from "./contract.ts";
+import { Mark, Status } from "./contract.ts";
 
 const LINK = { coordinator: CoordinatorId, person: PersonId, token: str() };
 const Links = botsPlugin.table("calendar-links", {
@@ -28,10 +29,10 @@ const Links = botsPlugin.table("calendar-links", {
 	indexes: { person: ["person"] },
 });
 const Link = obj({ ...LINK, status: Status });
-/** For as long as the session is there: what it read stays in its conversation. */
+/** The marked sessions, for as long as they are there: what was read stays in the conversation. */
 const Reads = botsPlugin.table("calendar-reads", {
 	version: 1,
-	columns: { session: SessionId },
+	columns: { session: SessionId, full: bool() },
 	key: ["session"],
 });
 
@@ -44,9 +45,9 @@ export const CalendarStore = botsPlugin.local("calendar-store", {
 		/** Does nothing once `token` isn't the link's any more. */
 		say: method(obj({ coordinator: CoordinatorId, token: str(), status: Status })),
 		remove: method(obj({ coordinator: CoordinatorId })),
-		/** Notes, before it is told anything, that the session read a calendar. */
-		note: method(obj({ session: SessionId })),
-		hasRead: method(obj({ session: SessionId }), bool()),
+		/** Never lowers a full mark. */
+		note: method(obj({ session: SessionId, mark: oneOf("full", "light") })),
+		markOf: method(obj({ session: SessionId }), Mark),
 		/** The sessions are gone. Safe to repeat. */
 		forget: method(obj({ sessions: arr(SessionId) })),
 	},
@@ -82,12 +83,16 @@ export function serveCalendarStore(host: FacetHost<PiRoamPrincipal>): void {
 					if ((await tx.get(links, { coordinator })) !== undefined) tx.delete(links, { coordinator });
 					return null;
 				}, ctx),
-			note: ({ session }, ctx) =>
+			note: ({ session, mark }, ctx) =>
 				self.tx(async (tx) => {
-					tx.put(reads, { session });
+					if (!(await tx.get(reads, { session }))?.full) tx.put(reads, { session, full: mark === "full" });
 					return null;
 				}, ctx),
-			hasRead: ({ session }, ctx) => self.tx(async (tx) => (await tx.get(reads, { session })) !== undefined, ctx),
+			markOf: ({ session }, ctx) =>
+				self.tx(async (tx) => {
+					const row = await tx.get(reads, { session });
+					return row === undefined ? null : row.full ? "full" : "light";
+				}, ctx),
 			forget: ({ sessions }, ctx) =>
 				self.tx(async (tx) => {
 					tx.deleteWhere(reads, (row) => inArray(row.session, sessions));

@@ -33,6 +33,7 @@ import {
 } from "./contract.ts";
 import { addressIn, fetchCalendar, TIME_MAX_MS } from "./fetch.ts";
 import { between, type CalendarFile } from "./ical.ts";
+import { markOf, note, noteTold } from "./mark.ts";
 import { messages } from "./messages.ts";
 import { paced } from "./pace.ts";
 import { CalendarStore, serveCalendarStore } from "./store.ts";
@@ -150,10 +151,6 @@ export async function calendarGone(coordinator: CoordinatorId, root: Call): Prom
 	drop(coordinator);
 }
 
-/** Whether event text may be in what the session's agent says or asks for: for good, since it stays in the conversation. */
-export const hasReadCalendar = async (session: SessionId, root: Call): Promise<boolean> =>
-	(await root.get(CalendarStore, {})).hasRead({ session }, root);
-
 const PROBLEM: Record<Problem, string> = {
 	offline: "Google can't be reached from this Pi",
 	slow: "reading it took too long",
@@ -216,7 +213,7 @@ async function read({ session, from, to, descriptions = false }: Read, root: Cal
 		},
 	);
 	// Before a word of it is told. Dream Mode leaves out a session that was told something of one person's own.
-	await (await root.get(CalendarStore, {})).note({ session }, root);
+	await note(session, "full", root);
 	await (await root.get(AboutStore, {})).tell({ session }, root);
 	// Reading took a while: somebody may have been let in, or the calendar removed.
 	await checkOpen();
@@ -312,7 +309,17 @@ export function serveCalendar(host: FacetHost<PiRoamPrincipal>): void {
 							throw refused("somebody else's message is in this run: the calendar isn't read in it");
 						return read({ session, ...args }, root);
 					}, ctx),
-				wasRead: (_args, ctx) => asServer(hasReadCalendar, ctx),
+				mark: (_args, ctx) => asServer(markOf, ctx),
+				hears: ({ session: from }, ctx) =>
+					asServer(async (session, root) => {
+						await note(session, await markOf(from, root), root);
+						return null;
+					}, ctx),
+				tells: ({ session: to }, ctx) =>
+					asServer(async (session, root) => {
+						await noteTold(to, session, root);
+						return null;
+					}, ctx),
 			};
 		},
 		{

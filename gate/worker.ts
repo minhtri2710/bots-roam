@@ -12,6 +12,7 @@ import {
 	type PersonId,
 	type PiRoamPrincipal,
 	type RequestId,
+	type SessionId,
 	str,
 	Workspace,
 	WorkspaceId,
@@ -30,6 +31,7 @@ import {
 	RequestSettled,
 	raiseAsAgents,
 	type ToolExecutionApi,
+	type ToolHooks,
 	ToolTask,
 	withRequestInvocation,
 } from "@earendil-works/pi-roam/v1/worker";
@@ -40,11 +42,12 @@ import {
 	HarnessPlugins,
 	type HeldThing,
 } from "@earendil-works/pi-roam/v1/worker/harness";
-import { CalendarReader } from "../calendar/contract.ts";
+import { CalendarReader, type Mark } from "../calendar/contract.ts";
+import { WAY_OUT, WHY_AFTER_EVENTS, WHY_PASSED_ON } from "../calendar/text.ts";
 import { CALENDAR, CALENDAR_RUN, type CalendarRun } from "../calendar/worker.ts";
 import { BotKind, CoordinatorKind } from "../contract.ts";
 import { botsPlugin } from "../plugin.ts";
-import { block, line } from "../src/words.ts";
+import { block, line, written } from "../src/words.ts";
 import { CALL_MAX, CallRequest, Gate, LOOK_AT, LookedAt, REF_MAX } from "./contract.ts";
 
 const of = (name: string, verbs: readonly string[]) => verbs.map((verb) => agentTool(name, verb));
@@ -134,17 +137,19 @@ async function peopleAlone(api: HookApi, context: Context): Promise<PersonId[]> 
 	return kinds.size === 1 && kinds.has("person") ? persons : [];
 }
 
-/** What lasts or reaches others, and else runs by itself: once the session read the calendar each call waits, for good. */
-const ASKED_AFTER_EVENTS: ReadonlySet<string> = new Set([
+/** What lasts: once the session has a mark each call waits, for good. An open_job is made to wait by the server. */
+const LASTS: ReadonlySet<string> = new Set([
 	...of(CoordinatorKind.name, ["remember", "remember_person", "pause_bot", "close_job", "propose_profile"]),
-	...of(BotKind.name, ["propose_profile", "report"]),
+	...of(BotKind.name, ["remember", "propose_profile"]),
 ]);
-const WHY_AFTER_EVENTS =
-	"This session read the calendar, and anyone can write into it by an invitation: is this what you want?";
+/** What else passes by itself and waits under the full mark. */
+const REPORT = agentTool(BotKind.name, "report");
+const [SEND, ANSWER] = of(MessagesKind.name, ["send", "answer"]) as [string, string];
 
-/** Goes by the session, not by who holds it: the event text stays in its conversation when it is let go. */
-const hasRead = (context: Context): Promise<boolean> =>
-	chord(async (ctx) => (await ctx.get(CalendarReader, {})).wasRead({}, ctx), context);
+/** Goes by the session, not by who holds it: what was read stays in its conversation when it is let go. */
+const markNow = (context: Context): Promise<Mark> =>
+	chord(async (ctx) => (await ctx.get(CalendarReader, {})).mark({}, ctx), context);
+const otherOf = (args: unknown) => (args as { session: SessionId }).session;
 
 /** Why a person is asked about a call; a job is named by its title, since its id says nothing to them. */
 async function whyAfterEvents(args: unknown, context: Context): Promise<string> {
@@ -159,53 +164,87 @@ export const startedBy = async (api: Pick<ToolExecutionApi, "memo">, context: Co
 	(await api.memo<PersonId[]>(STARTED, context)) ?? [];
 
 /** The arguments as a person reads them, whole: what would hide or turn round text is written out. */
-const shownOf = (args: unknown) =>
-	JSON.stringify(args, null, 2).replace(
-		/[\p{Cf}\p{Zl}\p{Zp}]/gu,
-		(mark) => `\\u{${mark.codePointAt(0)!.toString(16)}}`,
-	);
+const shownOf = (args: unknown) => written(JSON.stringify(args, null, 2));
 
-const gate = (isPlugins: (extension: string) => boolean) =>
-	hook(ToolTask, {
+const gate = (isPlugins: (extension: string) => boolean) => {
+	const held = heldBy(isPlugins);
+	return hook(ToolTask, {
 		beforeTool: async (call, api, context) => {
-			if (TOLD.has(call.name)) await api.memo<PersonId[]>(STARTED, await peopleAlone(api, context), context);
-			if (call.name === CALENDAR) {
-				const { kinds, persons } = await authorsOf(api, context);
-				if (kinds.size > 0) await api.memo<CalendarRun>(CALENDAR_RUN, { kinds: [...kinds], persons }, context);
-			}
-			const isFreeNow = await isFree(call.name, isPlugins, api, context);
-			if (isFreeNow && !ASKED_AFTER_EVENTS.has(call.name)) return undefined;
-			const afterEvents = await hasRead(context);
-			if (isFreeNow && !afterEvents) return undefined;
-			const asked = await api.memo<Asked>(ASKED, context);
-			const holds = await chord(async (ctx) => (await ctx.get(Gate, {})).holds({}, ctx), context);
-			// One that was asked about waits for its answer, also when the coordinator was let go since.
-			if (asked === undefined && !holds && !afterEvents) return undefined;
-			if (holds && (call.name === "edit" || call.name === "write"))
-				return { block: "This session is a coordinator: message a session of the project to have files changed." };
-			const shown = shownOf(call.arguments);
-			if (asked !== undefined && asked.shown !== shown)
-				return { block: "This call changed after a person was asked about it." };
-			if (shown.length > CALL_MAX || call.name.length > 200)
-				return { block: `This call is too long to show a person whole (${shown.length} characters).` };
-			const settled = asked && (await api.readSignal(RequestSettled, asked.request, context));
-			if (settled?.kind === "value")
-				return settled.value.status === "resolved" ? undefined : { block: refusal(settled.value.status) };
-			const gated = { conversationId: api.conversationId, callId: call.id, taskId: api.taskId };
-			let receipt: Awaited<ReturnType<typeof raiseAsAgents>>;
+			const decided = await held(call, api, context);
+			// The receiver has its mark before the message. One that is refused then has it too.
+			if (decided === undefined && call.name === SEND)
+				await chord(
+					async (ctx) => (await ctx.get(CalendarReader, {})).tells({ session: otherOf(call.arguments) }, ctx),
+					context,
+				);
+			return decided;
+		},
+		// Here, since the other session may read the calendar while its answers are fetched; nothing of them is given yet.
+		afterTool: async (call, result, _api, context) => {
+			if (call.name !== ANSWER || result.isError) return undefined;
 			try {
-				const input = { tool: call.name, arguments: shown };
-				const why = afterEvents ? await whyAfterEvents(call.arguments, context) : WHY;
-				receipt = await raiseAsAgents(CallRequest, { input, why }, withRequestInvocation(gated, context));
-			} catch (error) {
-				if (asked === undefined) throw error;
-				return { sleep: { signals: [RequestSettled.key(asked.request)] } };
+				await chord(
+					async (ctx) => (await ctx.get(CalendarReader, {})).hears({ session: otherOf(call.arguments) }, ctx),
+					context,
+				);
+				return undefined;
+			} catch {
+				// A hook that throws would let the result pass.
+				const text = "The answers aren't given: whether that session read a calendar couldn't be noted. Try again.";
+				return { isError: true, output: [{ type: "text", text }] };
 			}
-			if (asked === undefined) await api.memo<Asked>(ASKED, { request: receipt.request, shown }, context);
-			if (receipt.status !== "open" && receipt.status !== "resolved") return { block: refusal(receipt.status) };
-			return { sleep: { signals: [RequestSettled.key(receipt.request)] } };
 		},
 	});
+};
+
+type BeforeTool = NonNullable<ToolHooks["beforeTool"]>;
+/** Lets a call pass, refuses it, or has it wait for a person's yes. */
+const heldBy =
+	(isPlugins: (extension: string) => boolean) =>
+	async (...[call, api, context]: Parameters<BeforeTool>): Promise<Awaited<ReturnType<BeforeTool>>> => {
+		if (TOLD.has(call.name)) await api.memo<PersonId[]>(STARTED, await peopleAlone(api, context), context);
+		if (call.name === CALENDAR) {
+			const { kinds, persons } = await authorsOf(api, context);
+			if (kinds.size > 0) await api.memo<CalendarRun>(CALENDAR_RUN, { kinds: [...kinds], persons }, context);
+		}
+		const isFreeNow = await isFree(call.name, isPlugins, api, context);
+		const lasts = LASTS.has(call.name);
+		if (isFreeNow && !lasts && call.name !== REPORT) return undefined;
+		const mark = await markNow(context);
+		const afterEvents = mark === "full" || (mark === "light" && lasts);
+		if (isFreeNow && !afterEvents) return undefined;
+		const asked = await api.memo<Asked>(ASKED, context);
+		const holds = await chord(async (ctx) => (await ctx.get(Gate, {})).holds({}, ctx), context);
+		// One that was asked about waits for its answer, also when the coordinator was let go since.
+		if (asked === undefined && !holds && !afterEvents) return undefined;
+		if (holds && (call.name === "edit" || call.name === "write"))
+			return { block: "This session is a coordinator: message a session of the project to have files changed." };
+		const shown = shownOf(call.arguments);
+		if (asked !== undefined && asked.shown !== shown)
+			return { block: "This call changed after a person was asked about it." };
+		if (shown.length > CALL_MAX || call.name.length > 200)
+			return { block: `This call is too long to show a person whole (${shown.length} characters).` };
+		const settled = asked && (await api.readSignal(RequestSettled, asked.request, context));
+		if (settled?.kind === "value")
+			return settled.value.status === "resolved" ? undefined : { block: refusal(settled.value.status) };
+		const gated = { conversationId: api.conversationId, callId: call.id, taskId: api.taskId };
+		let receipt: Awaited<ReturnType<typeof raiseAsAgents>>;
+		try {
+			const input = { tool: call.name, arguments: shown };
+			const reasons = [WHY];
+			if (mark !== null && call.name === SEND) reasons[0] = WHY_PASSED_ON;
+			else if (afterEvents) reasons[0] = await whyAfterEvents(call.arguments, context);
+			if (mark === "full" && !holds) reasons.push(WAY_OUT);
+			const why = reasons.join("\n");
+			receipt = await raiseAsAgents(CallRequest, { input, why }, withRequestInvocation(gated, context));
+		} catch (error) {
+			if (asked === undefined) throw error;
+			return { sleep: { signals: [RequestSettled.key(asked.request)] } };
+		}
+		if (asked === undefined) await api.memo<Asked>(ASKED, { request: receipt.request, shown }, context);
+		if (receipt.status !== "open" && receipt.status !== "resolved") return { block: refusal(receipt.status) };
+		return { sleep: { signals: [RequestSettled.key(receipt.request)] } };
+	};
 
 const refusal = (status: string) =>
 	status === "declined"

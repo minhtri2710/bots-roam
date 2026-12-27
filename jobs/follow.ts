@@ -2,6 +2,7 @@
 // was. Whether a job may be opened, and whether its coordinator may still hear of it, is looked up anew at each step.
 import {
 	callerKeyOf,
+	type EpochMs,
 	epochNow,
 	type Host,
 	idOf,
@@ -21,6 +22,8 @@ import {
 } from "@earendil-works/pi-roam/v1";
 import { makeWorkspace, RequestOutcomeOf, raiseAsServer, Things } from "@earendil-works/pi-roam/v1/server";
 import { SessionControl, SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
+import { markOf, note, noteTold } from "../calendar/mark.ts";
+import { WHY_PASSED_ON } from "../calendar/text.ts";
 import {
 	type BotId,
 	BotKind,
@@ -181,6 +184,7 @@ async function followRequest(job: JobRow, ctx: Call): Promise<void> {
 	const step = (to: Step, tell = false) => store.step({ id, from: ["asked"], to, tell }, ctx);
 	let { request } = job;
 	if (request === null) {
+		const asks = `The coordinator ${job.coordinatorName} asks for it.`.slice(0, 500);
 		const names = { coordinator: job.coordinatorName, project: job.projectName };
 		try {
 			// By the job's id: asked again after a crash, it is the same request.
@@ -190,7 +194,7 @@ async function followRequest(job: JobRow, ctx: Call): Promise<void> {
 				{
 					workspace: project,
 					input: { job: id, workspace: project, bot, ...names, title, goal, doneWhen },
-					why: `The coordinator ${names.coordinator} asks for it.`.slice(0, 500),
+					why: (await markOf(job.asker, ctx)) === null ? asks : `${asks}\n${WHY_PASSED_ON}`,
 					by: { kind: "agent", session: job.asker },
 					key: id,
 				},
@@ -274,6 +278,7 @@ async function open(job: JobRow, ctx: Call): Promise<void> {
 		if (place?.info.value.name.endsWith(`[${mark}]`)) await place.setName({ name: title }, ctx);
 		// Again: making it took a while.
 		if (!(await goesOn({ ...job, session }, ctx))) return;
+		await noteTold(session, job.asker, ctx);
 		await send(session, goalText(job), id, ctx);
 		await step({ state: "running", openedAt: epochNow() });
 	} catch (error) {
@@ -408,13 +413,37 @@ async function followRun(job: JobRow, host: Server, ctx: Call): Promise<void> {
 	}
 }
 
+/** Marks `reader`, who is about to be given what the job keeps of the words of its session and of the one that asked for it. */
+export async function noteWords(reader: SessionId, job: JobRow, ctx: Call): Promise<void> {
+	const { asker, session, report, detail, left, approvedBy, closed } = job;
+	if (closed?.by.kind === "agent" && closed.note !== "") await noteTold(reader, closed.by.session, ctx);
+	if (asker !== reader)
+		await (approvedBy === null ? note(reader, await markOf(asker, ctx), ctx) : noteTold(reader, asker, ctx));
+	if (session === null || (report === null && detail === "" && left === "")) return;
+	// A person allowed the report of a session with the full mark, but not its last answer or what else is told of it.
+	if (report !== null && report.outcome !== "none" && detail === "" && left === "")
+		await noteTold(reader, session, ctx);
+	else await note(reader, await markOf(session, ctx), ctx);
+}
+
+/** Whether a job still keeps words of `session`. */
+export async function isInJobs(session: SessionId, ctx: Call): Promise<boolean> {
+	const { jobs } = await ctx.get(JobStore, {});
+	const open = await allOf((options) => jobs.open.page({}, PAGE, ctx, options));
+	const closed = await allOf((options) => jobs.closedSince.page({ since: 0 as EpochMs }, PAGE, ctx, options));
+	return [...open, ...closed].some((job) => job.session === session || job.asker === session);
+}
+
 /** Tells the coordinator's session of the job's last change, once: the message has the change's own id. */
 async function tell(job: JobRow, ctx: Call): Promise<void> {
 	const { id, asker, coordinator, tell: news } = job;
 	if (await pausedAt(coordinator, true, ctx)) return;
 	const store = await ctx.get(JobStore, {});
 	const hears = (await holds(job, ctx)) && (await isSeen(job, ctx));
-	if (hears) await send(asker, newsText(job), `${id}:${news}`, ctx);
+	if (hears) {
+		await noteWords(asker, job, ctx);
+		await send(asker, newsText(job), `${id}:${news}`, ctx);
+	}
 	await store.told({ id, tell: news }, ctx);
 }
 

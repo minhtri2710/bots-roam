@@ -29,6 +29,13 @@ export function titled(text: string): string {
 	return /[^\p{C}\p{Z}]/u.test(seen) ? seen : "";
 }
 
+/** `text` as a person who allows it reads it: what would hide or turn round text is written out. */
+export const written = (text: string): string =>
+	text.replace(
+		/(?![\n\t])[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}]/gu,
+		(mark) => `\\u{${mark.codePointAt(0)!.toString(16)}}`,
+	);
+
 /** `value` with every text in it quoted: a tool's answer. */
 export function quotedAll<T>(value: T): T {
 	if (typeof value === "string") return quoted(value) as T;

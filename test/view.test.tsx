@@ -557,6 +557,23 @@ const formProps = <P,>(input: unknown, sent: unknown[]) =>
 		decline: async () => void sent.push("declined"),
 	}) as P;
 
+it("writes out on a job's request what would hide in its goal or turn it round", async () => {
+	const at = await world();
+	const text = { title: "T", goal: "One\u202e two\u{e0101}\rthree\nfour é", doneWhen: "Seen\u2066." };
+	const input = {
+		job: "x",
+		workspace: at.shop.project,
+		bot: at.shop.bot,
+		coordinator: "Otto",
+		project: "Shop",
+		...text,
+	};
+	at.render(<JobForm {...formProps<Parameters<typeof JobForm>[0]>(input, [])} />);
+	await at.loaded();
+	const shown = [...document.querySelectorAll("dd")].map(({ textContent }) => textContent);
+	assert.deepEqual(shown, ["One\\u{202e} two\\u{e0101}\\u{d}three\nfour é", "Seen\\u{2066}."]);
+});
+
 const drawJob = async (at: At, job: string, sent: unknown[]) => {
 	const { project: workspace, projectName: project, bot, coordinatorName: coordinator, ...rest } = await jobNow(job);
 	const { title, goal, doneWhen } = rest;

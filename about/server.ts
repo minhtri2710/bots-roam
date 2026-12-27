@@ -19,6 +19,7 @@ import {
 	ServerRuntime,
 	Things,
 } from "@earendil-works/pi-roam/v1/server";
+import { markOf } from "../calendar/mark.ts";
 import type { MemoryEdit } from "../contract.ts";
 import { botsPlugin } from "../plugin.ts";
 import { NO_MEMORY } from "../src/memory.ts";
@@ -75,11 +76,12 @@ export async function onlyPerson(session: SessionId, root: Call): Promise<Person
 }
 
 /**
- * Whether what is known about a person may be in what `session`'s agent says: it was told once, or would be now. Such a
- * session is nothing to learn from for a memory that others read.
+ * Whether what is known about a person, or somebody's calendar, may be in what `session`'s agent says: it was told once, or
+ * would be now. Such a session is nothing to learn from for a memory that others read.
  */
 export async function isPersonal(session: SessionId, root: Call): Promise<boolean> {
 	if (await (await root.get(AboutStore, {})).wasTold({ session }, root)) return true;
+	if ((await markOf(session, root)) !== null) return true;
 	const { items } = await (await root.get(BotsStore, {})).sessions.of.page({ session }, 1, root);
 	return items.length > 0 && (await onlyPerson(session, root)) !== null;
 }

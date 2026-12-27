@@ -6,6 +6,7 @@ import { ErrorLine, type RequestFormProps, useMessages, useThing } from "@earend
 import type { ReactNode } from "react";
 import { BotKind, CoordinatorKind, type JobRequest, type ProfileRequest } from "../contract.ts";
 import type { CallRequest } from "../gate/contract.ts";
+import { written } from "../src/words.ts";
 import { Fact } from "./jobs.tsx";
 import { messages } from "./messages.ts";
 import styles from "./view.module.css";
@@ -16,7 +17,7 @@ type ProfileProps = RequestFormProps<Static<typeof ProfileRequest.input>, Static
 
 export function JobDescription({ input }: Pick<JobProps, "input">) {
 	const { t } = useMessages(messages);
-	return t("jobRequest", input.coordinator, input.project, input.title);
+	return t("jobRequest", input.coordinator, input.project, written(input.title));
 }
 
 export function ProfileDescription({ input }: Pick<ProfileProps, "input">) {
@@ -79,8 +80,8 @@ export function JobForm(form: JobProps) {
 			form={form}
 		>
 			<dl className={styles.facts}>
-				<Fact name={t("goal")} text={input.goal} />
-				<Fact name={t("doneWhen")} text={input.doneWhen} />
+				<Fact name={t("goal")} text={written(input.goal)} />
+				<Fact name={t("doneWhen")} text={written(input.doneWhen)} />
 			</dl>
 			{stale ? (
 				<ErrorLine text={t("jobStale")} />

@@ -40,7 +40,7 @@ const en = {
 	help: "Google's help",
 	key: "Whoever has this link can read the calendar. Never put it into a chat.",
 	reads: "What the coordinator reads goes to its model provider and stays in that conversation. It reads only in a session nobody but you can open.",
-	jobs: "Once a session has read the calendar, whatever lasts waits for your yes until the session is deleted: what it wants to remember, pausing a bot, opening or closing a job, also where jobs open by themselves.",
+	jobs: "Once a session has read the calendar, whatever lasts waits for your yes until the session is deleted: what it wants to remember, pausing a bot, opening or closing a job, also where jobs open by themselves. A session that is given its words asks too.",
 	reset: "To make a link useless everywhere, press Reset at Google, in the same place as the secret address.",
 	removeTitle: "Remove the calendar",
 	removeText:
@@ -83,7 +83,7 @@ const vi: typeof en = {
 	help: "Trợ giúp của Google",
 	key: "Ai có liên kết này đều đọc được lịch. Đừng bao giờ dán nó vào cuộc trò chuyện.",
 	reads: "Những gì điều phối viên đọc sẽ gửi đến nhà cung cấp mô hình của nó và nằm lại trong cuộc trò chuyện đó. Nó chỉ đọc trong phiên mà ngoài bạn không ai mở được.",
-	jobs: "Khi một phiên đã đọc lịch, mọi thay đổi có tác dụng lâu dài đều chờ bạn đồng ý cho đến khi phiên bị xóa: điều phiên muốn ghi nhớ, tạm dừng bot, mở hay đóng việc, kể cả ở nơi việc được tự mở.",
+	jobs: "Khi một phiên đã đọc lịch, mọi thay đổi có tác dụng lâu dài đều chờ bạn đồng ý cho đến khi phiên bị xóa: điều phiên muốn ghi nhớ, tạm dừng bot, mở hay đóng việc, kể cả ở nơi việc được tự mở. Phiên nào nhận được lời của phiên đó cũng sẽ hỏi bạn.",
 	reset: "Để liên kết mất tác dụng ở mọi nơi, hãy nhấn Đặt lại tại Google, cùng chỗ với địa chỉ bí mật.",
 	removeTitle: "Gỡ bỏ lịch",
 	removeText:

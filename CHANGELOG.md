@@ -6,7 +6,11 @@
   then, reads only, and only in a session nobody else can open.
 - A session that read the calendar asks a person before anything that lasts, until the session is deleted: before it remembers
   something, pauses a bot, opens a job, also where jobs open by themselves, closes one, reports on one or proposes a role or
-  character. This stays when the session is let go.
+  character. This stays when the session is let go; the request then says that a new session is the way out.
+- A session that reads what such a session answered asks in the same way. One that gets a text of it that a person allowed, a job's
+  goal or a message, works on by itself but asks before what lasts. The request for such a text says that words of other people may
+  be in it.
+- The request to open a job writes out hidden characters in its text.
 
 ## [0.6.0]
 

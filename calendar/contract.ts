@@ -11,6 +11,7 @@ import {
 	opt,
 	PersonId,
 	Server,
+	SessionId,
 	type Static,
 	str,
 	union,
@@ -70,6 +71,10 @@ export const CalendarSeen = obj({
 });
 export type CalendarSeen = Static<typeof CalendarSeen>;
 
+/** Whether a calendar's text may be in a session's conversation, see mark.ts; null: it isn't. */
+export const Mark = union([oneOf("full", "light"), nul()]);
+export type Mark = Static<typeof Mark>;
+
 /** For a session's worker alone. `persons` are those whose messages are in the run of the call. */
 export const CalendarReader = botsPlugin.remote("calendar-reader", {
 	version: 1,
@@ -78,7 +83,11 @@ export const CalendarReader = botsPlugin.remote("calendar-reader", {
 	admission: obj({}),
 	methods: {
 		read: method(obj({ ...ReadArgs, persons: arr(PersonId) }), CalendarSeen),
-		/** Whether the calling session ever read a calendar. */
-		wasRead: method(obj({}), bool()),
+		/** The calling session's own mark. */
+		mark: method(obj({}), Mark),
+		/** The calling session is about to be given what `session` answered. */
+		hears: method(obj({ session: SessionId })),
+		/** The calling session is about to send `session` a message. */
+		tells: method(obj({ session: SessionId })),
 	},
 });

@@ -30,7 +30,8 @@ import {
 import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import { aboutMembers, serveAbout } from "./about/server.ts";
 import { AboutStore } from "./about/store.ts";
-import { calendarGone, hasReadCalendar, serveCalendar } from "./calendar/server.ts";
+import { markOf } from "./calendar/mark.ts";
+import { calendarGone, serveCalendar } from "./calendar/server.ts";
 import { CalendarStore } from "./calendar/store.ts";
 import {
 	BotKind,
@@ -59,6 +60,7 @@ import { dreamGone, dreamMembers, serveDreams } from "./dream/server.ts";
 import { CallRequest } from "./gate/contract.ts";
 import { removeMembers } from "./gate/remove.ts";
 import { gateMembers, serveGate } from "./gate/server.ts";
+import { isInJobs } from "./jobs/follow.ts";
 import { botMembers, coordinatorMembers, jobsGone, serveJobs } from "./jobs/server.ts";
 import { PersonRequest } from "./looks/contract.ts";
 import { looksGone, looksMembers, serveLooks } from "./looks/server.ts";
@@ -252,7 +254,9 @@ export default defineFacet((host, self) => {
 			await (await ctx.get(BotsStore, {})).gone({ what: { workspace } }, ctx);
 			const session = workspace as unknown as SessionId;
 			await (await ctx.get(AboutStore, {})).forget({ session }, ctx);
-			await (await ctx.get(CalendarStore, {})).forget({ sessions: [session] }, ctx);
+			// What a job kept of its words is still read.
+			if (!(await isInJobs(session, ctx)))
+				await (await ctx.get(CalendarStore, {})).forget({ sessions: [session] }, ctx);
 			await jobsGone({ workspace }, ctx);
 		},
 	});
@@ -276,8 +280,8 @@ export default defineFacet((host, self) => {
 				...jobs,
 				openJob: async ({ byPerson = false, ...job }, ctx) => {
 					// Text that anyone may have put into the calendar can have led to it: a person answers first, whatever the mode.
-					const read = await runtime.value.host.root((root) => hasReadCalendar(reader(), root), ctx);
-					return jobs.openJob({ ...job, byPerson: byPerson && !read }, ctx);
+					const mark = await runtime.value.host.root((root) => markOf(reader(), root), ctx);
+					return jobs.openJob({ ...job, byPerson: byPerson && mark === null }, ctx);
 				},
 				...gateMembers(self, { thing, reader: () => reader() }),
 				...removeMembers(self, { thing, reader: () => reader() }),
