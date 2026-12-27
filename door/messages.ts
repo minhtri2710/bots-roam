@@ -1,5 +1,5 @@
 // What the door says on the page.
-import { formatTime } from "@earendil-works/pi-roam/v1";
+import { type CatalogShape, formatTime } from "@earendil-works/pi-roam/v1";
 import { botsPlugin } from "../plugin.ts";
 
 const WHEN: Intl.DateTimeFormatOptions = { dateStyle: "medium", timeStyle: "short" };
@@ -51,6 +51,47 @@ const en = {
 };
 
 export const messages = botsPlugin.messages<typeof en, "door">({ en }, "door");
-/** The one text of the door that is in Vietnamese too; the others stay English. */
-const vi = { slow: "Việc này lâu hơn bình thường. Hãy tải lại trang để thử lại." };
+const vi: CatalogShape<typeof en> = {
+	coordinator: "Điều phối viên",
+	open: "Mở điều phối viên",
+	buttonNeeds: (count) => `Điều phối viên: ${count} mục đang chờ bạn`,
+	buttonNeedsUnread: (count) => `Điều phối viên: ${count} mục đang chờ bạn, và có phần không đọc được`,
+	buttonUnread: "Điều phối viên: không đọc được những gì đang chờ bạn",
+	nothingNeeds: "Không có gì chờ bạn.",
+	running: "Đang làm",
+	nothingRuns: "Không có việc nào đang làm.",
+	done: "Xong hôm nay",
+	nothingDone: "Không có việc nào được đóng trong 24 giờ qua.",
+	more: (n) => `Thêm ${n}`,
+	less: "Thu gọn",
+	conversation: "Trò chuyện",
+	conversationWith: (name) => `Trò chuyện với ${name}`,
+	talkTo: "Nói chuyện với",
+	choose: "Chọn điều phối viên",
+	pickUnread: "Không đọc được bạn đã chọn điều phối viên nào, nên chưa hiện ai cả. Hãy tải lại trang để thử lại.",
+	slow: "Việc này lâu hơn bình thường. Hãy tải lại trang để thử lại.",
+	pickedGone: "Cuộc trò chuyện bạn chọn không còn nữa. Hãy chọn người để nói chuyện.",
+	none: "Chưa có điều phối viên nào. Hãy tạo trong ứng dụng Bots bằng nút Điều phối viên mới, rồi giao cho nó một phiên trên trang của nó. Bạn nói chuyện với nó ở đây.",
+	openBots: "Mở Bots",
+	noSession: (name) =>
+		`${name} không có phiên nào bạn mở được. Hãy mở trang của nó và chọn Giao cho một phiên, rồi nói chuyện với nó ở đây.`,
+	openPage: (name) => `Mở trang của ${name}`,
+	looks: "Theo dõi dự án",
+	looksBroken: (n) => `${n} lần theo dõi bị lỗi`,
+	looksOff: "Đang tắt. Admin bật phần theo dõi trong cài đặt của Bots.",
+	looksNext: (at) => `Lần theo dõi tới: ${formatTime(at, WHEN)}`,
+	wakes: (n, most) => `Đã đánh thức ${n} lần, tối đa ${most} lần, trong 24 giờ qua.`,
+	wakesOnly: (n) => `Đã đánh thức ${n} lần trong 24 giờ qua.`,
+	held: (n) => `${n} thay đổi đang chờ được báo.`,
+	noLooks: "Chưa theo dõi dự án nào.",
+	lookLast: (at) => `Lần theo dõi gần nhất: ${formatTime(at, WHEN)}`,
+	lookNever: "Chưa theo dõi lần nào",
+	lookBroken: (why) => `Lần theo dõi gần nhất bị lỗi: ${why}`,
+	muted: "Đã tắt báo: thay đổi ở đây không đánh thức nó",
+	mute: "Tắt báo",
+	unmute: "Bật báo",
+	muteProject: (name) => `Tắt báo ${name}`,
+	unmuteProject: (name) => `Bật báo ${name}`,
+	about: "Những gì nó biết về bạn",
+};
 export const vietnamese = { namespace: messages.namespace, locale: "vi", messages: vi };

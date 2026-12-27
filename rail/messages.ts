@@ -45,5 +45,48 @@ const en = {
 	movedTo: (name: string, group: string, place: string) => `${name}: ${group}${place}`,
 };
 
-export const messages = botsPlugin.messages<typeof en, "rail">({ en }, "rail");
+const vi: CatalogShape<typeof en> = {
+	coordinators: "Điều phối viên",
+	bots: "Bot của các dự án",
+	needs: "Cần bạn",
+	needsFor: (what) => `Cần bạn: ${what}`,
+	workingOn: (what) => `Đang làm ${what}`,
+	working: "Đang làm",
+	stopping: (job) => `Đang dừng ${job}`,
+	opening: (job) => `Đang mở ${job}`,
+	waits: (job) => `Đang chờ một người: ${job}`,
+	atWork: (n) => `${n} việc đang làm`,
+	jobsStopping: (n) => `${n} việc đang dừng`,
+	paused: "Tạm dừng",
+	lastDone: (job) => `Vừa xong: ${job}`,
+	openPage: (name) => `Mở trang của ${name}`,
+	workingFor: (name) => `Đang làm cho ${name}`,
+	more: (n) => `Thêm ${n} bot`,
+	moreJobs: (n) => `Thêm ${n} việc`,
+	load: "Hiện thêm bot",
+	less: "Hiện ít bot hơn",
+
+	pinned: "Đã ghim",
+	others: "Bot khác",
+	actions: (name) => `Sắp xếp ${name}`,
+	pin: "Ghim",
+	unpin: "Bỏ ghim",
+	up: "Chuyển lên",
+	down: "Chuyển xuống",
+	keyUp: "Chuyển bot đang chọn lên trong thanh bên",
+	keyDown: "Chuyển bot đang chọn xuống trong thanh bên",
+	moveTo: (section) => `Chuyển vào ${section}`,
+	takeOut: (section) => `Đưa ra khỏi ${section}`,
+	newSection: "Nhóm mới…",
+	firstName: "Nhóm mới",
+	sectionLine: "Nhóm",
+	renameSection: "Đổi tên",
+	removeSection: "Xoá nhóm",
+	removeTitle: (section) => `Xoá ${section}?`,
+	removeText: "Các bot trong nhóm trở về phần Bot khác. Không bot nào bị xoá.",
+	place: (at, of) => `, ${at} trên ${of}`,
+	movedTo: (name, group, place) => `${name}: ${group}${place}`,
+};
+
+export const messages = botsPlugin.messages<typeof en, "rail">({ en, vi }, "rail");
 export type Words = Translator<"beowulf.bots.rail", CatalogShape<typeof en>>;

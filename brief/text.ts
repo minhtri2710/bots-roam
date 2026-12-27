@@ -1,5 +1,5 @@
-// What a brief and its settings say, in the language picked for it. Not in Pi's own list of languages: a catalog in
-// Vietnamese there would turn the whole page of a Vietnamese browser to a language almost everything else lacks.
+// What a brief says, in the language picked for it, and its settings, in the page's. Not a catalog of Pi's: a brief keeps
+// its language on a page in another one.
 import type { Brief, BriefRow, HeldLine, Language } from "./contract.ts";
 
 const quote = (text: string) => `“${text}”`;
@@ -79,7 +79,8 @@ const vi: typeof en = {
 	done: "Đã xong từ lần trước",
 	working: "Đang làm",
 	stopping: "đang dừng",
-	allStopped: (at) => `Nút Dừng mọi việc được bấm lúc ${at}. Nút “Tiếp tục” trong phần Coordinator sẽ gỡ lệnh dừng.`,
+	allStopped: (at) =>
+		`Nút Dừng mọi việc được bấm lúc ${at}. Nút “Tiếp tục” trong phần Điều phối viên sẽ gỡ lệnh dừng.`,
 	stoppedJobs: "Những việc nút này dừng",
 	held: "Phần theo dõi giữ lại",
 	state: {

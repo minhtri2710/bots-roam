@@ -83,6 +83,25 @@ it("is turned on, timed and shown from the settings, and says why it doesn't com
 	await at.screen.findByText(t.why["no-session"]);
 });
 
+it("speaks the page's language in the settings, whatever the brief's own is", async () => {
+	const at = await componentPage({
+		as: "owner",
+		language: "vi",
+		expectErrors: "Pi's own texts have no Vietnamese, and each is told",
+	});
+	const coordinator = await newCoordinator(at.team, "Goat", [await newSession(at.team, "Goat's")]);
+	const now = Date.now() as EpochMs;
+	await putBrief({
+		...{ coordinator, on: true, minute: 0, zone: "UTC", language: "en", day: "9999-12-31", person: at.person },
+		...{ since: now, last: null, broken: "", pending: null },
+	});
+	at.render(<BriefSettings workspace={at.team} />);
+	await at.screen.findByRole("switch", { name: "Bản tin từ Goat" });
+	at.screen.getByText("Bản tin hằng ngày");
+	at.setLanguage("en");
+	await at.screen.findByRole("switch", { name: "Brief from Goat" });
+});
+
 it("says that a try failed, and that whoever turned it on is no longer an owner", async () => {
 	const at = await componentPage({ as: "owner" });
 	const kim = await newPerson("Kim");
