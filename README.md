@@ -133,8 +133,8 @@ is sent and no model is called.
 Off until an owner of this Pi turns it on, for each coordinator, beside the looks in the settings. Then the coordinator gives
 that owner one short message a day, at the time picked there (08:00 at first), in Vietnamese or English: what needs him, what
 finished since the last one, what is still at work or being stopped, and what the looks held back. It is put together from
-what is stored, without a model, and starts no run. With nothing to say, no message comes. Titles and names from agents and
-repositories are plain text in quotes.
+what is stored, without a model, and starts no run. With nothing to say, no message comes. What agents and repositories
+wrote is plain text: titles in quotes, the name of the project or session after the dot without them.
 
 - **It takes the place of the looks' daily summary.** Whoever gets that summary now keeps it until an owner turns the brief on.
   While the brief is on, the summary stays away, also on days when the brief can't come. Turned off, the summary is back a day
