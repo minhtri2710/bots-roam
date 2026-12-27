@@ -86,7 +86,7 @@ const vi: CatalogShape<typeof en> = {
 	remove: "Gỡ",
 	removeName: (name) => `Gỡ ${name}`,
 	removeAsk: (name) => `Gỡ ${name}?`,
-	removeWhat: "Thiết bị này sẽ không nhận thông báo nữa.",
+	removeWhat: "Thiết bị được gỡ sẽ không nhận thông báo nữa.",
 	details: "Hiện chi tiết",
 	detailsLine:
 		"Tắt: thông báo chỉ nói có điều đang chờ. Bật: nói cả nội dung, như câu hỏi hoặc tên việc, mà ai nhìn thấy màn hình khoá cũng đọc được.",

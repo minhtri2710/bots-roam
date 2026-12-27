@@ -41,7 +41,7 @@ const vi: typeof en = {
 	left: (who) => `Còn đang làm: ${who.replace("the main agent", "agent chính")}`,
 	using: (what) => `Vẫn đang được dùng trên máy Mac này: ${what}`,
 	ended: "Những việc bị dừng đều đã kết thúc.",
-	notStopped: "Không dừng được",
+	notStopped: "Không bị dừng",
 	others: "Việc không bị nút này dừng, vẫn chạy tiếp",
 	atWork: "Phiên còn agent đang làm",
 	terminals: "Phiên có chương trình trong terminal",
