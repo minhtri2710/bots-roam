@@ -79,7 +79,12 @@ export function BotsRail(props: RailProps) {
 }
 
 /** The jobs its reader may see: those that need them, those at work and those done today; undefined while they are read. */
-type Jobs = { readonly needs: readonly Job[]; readonly running: readonly Job[]; readonly done: readonly Job[] };
+type Jobs = {
+	readonly needs: readonly Job[];
+	readonly running: readonly Job[];
+	readonly done: readonly Job[];
+	readonly talks: readonly Talk[];
+};
 
 function Bots({ root, model }: RailProps) {
 	const { t } = useMessages(messages);
@@ -97,7 +102,7 @@ function Bots({ root, model }: RailProps) {
 	const chief = chiefOf(talks, picked);
 	const waits: Waits = { count: needs.length + asks.length, isUnread: unread !== undefined };
 	const waitsAt = (coordinator: CoordinatorId) => (coordinator === chief ? waits : undefined);
-	const jobs = today.kind === "loading" ? undefined : { ...lists, done, needs };
+	const jobs = today.kind === "loading" ? undefined : { running: lists.running, done, needs, talks };
 	const asked = [...new Set(requests.flatMap(({ conversation }) => conversation?.session ?? []))];
 	const asking = asked.flatMap((session) => places.get(session) ?? []);
 	const busy = new Set<WorkspaceId>([
@@ -484,8 +489,13 @@ function BotRow({ bot, project, name, asking, jobs, model }: BotProps & { readon
 	const paused = data?.paused === true || pausedHere;
 	const sessions = list.kind === "ready" ? list.rows : [];
 	const its = (job: Job) => job.project === project;
-	/** Without a session of its own to open, what happened to a job is in the view beside the bot's chat. */
-	const whereIs = (job: Job) => (job.hidden || job.session === null ? { beside: true } : { session: job.session });
+	const last = sessions[0] && sessionOf(sessions[0].row);
+	/** A job without a session its reader can open is in the view beside the bot's chat, else beside its coordinator's. */
+	const whereIs = (job: Job) => {
+		if (!job.hidden && job.session !== null) return { session: job.session };
+		const asker = jobs?.talks.find((one) => one.coordinator === job.coordinator && one.session !== null);
+		return { beside: true, session: last ?? asker?.session ?? undefined };
+	};
 	const working = sessions.find(({ attention }) => attention === "working");
 	const running = jobs?.running.find(its);
 
@@ -508,8 +518,7 @@ function BotRow({ bot, project, name, asking, jobs, model }: BotProps & { readon
 		return restOf({ paused, done: jobs.done.find(isDone(its)), role: data.profile.role }, t);
 	};
 	const said = line();
-	const last = sessions[0];
-	const session = said?.session ?? (last && sessionOf(last.row));
+	const session = said?.session ?? last;
 	const start = links.href({ kind: "workspace", workspace: project }, TO_CODING);
 	return (
 		<Row

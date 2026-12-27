@@ -68,6 +68,29 @@ async function asked(at: ComponentPage, running: string) {
 	await newJob({ ...shop, coordinator, coordinatorName: "Otto", asker }, running, { state: "running" });
 }
 
+it("tells the notices of what it shows, and of what is folded only once that is opened", async () => {
+	const at = await doorPage();
+	const asker = await newSession(at.team, "Otto's");
+	const shop = await newProject(at.team, "Shop");
+	const by = { ...shop, asker, coordinator: await newCoordinator(at.team, "Otto"), coordinatorName: "Otto" };
+	for (const name of ["A", "B", "C", "D"]) await ask(await newSession(shop.project, name), `Which ${name}?`);
+	const jobs: string[] = [];
+	for (const name of ["E", "F", "G"]) jobs.push(await newJob(by, name, { state: "failed", why: "run-failed" }));
+	await opened(at, "Coordinator: 7 waiting for you");
+	const told = () =>
+		at.calls.log
+			.filter(({ method }) => method === "saw")
+			.flatMap(({ args }) => (args[0] as { keys: string[] }).keys)
+			.join();
+	const toldOf = () => jobs.filter((id) => told().includes(id)).length;
+	await waitFor(() => assert.equal(toldOf(), 1));
+	const needs = await part(at, "Needs you");
+	assert.equal(needs.getAllByRole("listitem").length, 5);
+	await at.user.click(needs.getByRole("button", { name: "2 more" }));
+	assert.equal(needs.getAllByRole("listitem").length, 7);
+	await waitFor(() => assert.equal(toldOf(), 3));
+});
+
 it("says how to make a coordinator, and opens and closes by key too", async () => {
 	const at = await doorPage({ as: "owner" });
 	await opened(at, "Coordinator");

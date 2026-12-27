@@ -1,6 +1,9 @@
 // What waits for the reader across all projects: open requests, which are answered in their session or the Inbox, and jobs.
+import { Button } from "@earendil-works/elanor-react";
 import { ErrorLine, useHeld, useMessages } from "@earendil-works/pi-roam/v1/web";
+import { useState } from "react";
 import { JobsForMe, ProfileRequest } from "../contract.ts";
+import { messages as doorMessages } from "../door/messages.ts";
 import { jobKey, requestKey } from "../notices/contract.ts";
 import { useSaw } from "../notices/hold.tsx";
 import { JobRow } from "./jobs.tsx";
@@ -20,21 +23,22 @@ export function useNeeds() {
 	const jobs = hold.kind === "ready" ? hold.held.data.jobs : [];
 	const all = useRequests();
 	// The question a job waits for is the job's row: the first its session asked. No job waits for its proposals.
-	const own = jobs
-		.filter(({ state }) => state === "waiting")
-		.map(({ session }) =>
-			all.findLast(({ type, conversation }) => conversation?.session === session && type !== ProfileRequest.name),
-		);
-	const requests = all.filter((one) => !own.includes(one));
-	const seen = [...requests.slice(0, FEW), ...own].flatMap((one) =>
-		one === undefined ? [] : requestKey(one.request),
+	const questions = new Map(
+		jobs
+			.filter(({ state }) => state === "waiting")
+			.map(({ id, session }) => [
+				id,
+				all.findLast(({ type, conversation }) => conversation?.session === session && type !== ProfileRequest.name),
+			]),
 	);
+	const own = [...questions.values()];
+	const requests = all.filter((one) => !own.includes(one));
 	const errors = [...(hold.kind === "failed" ? [hold.error] : []), ...(unread ? [t("inboxUnread")] : [])];
 	return {
 		error: errors.length === 0 ? undefined : errors.join(" "),
 		jobs,
 		requests,
-		seen: [...seen, ...jobs.map(jobKey)],
+		questions,
 	};
 }
 
@@ -50,22 +54,33 @@ export function NeedsYou() {
 	);
 }
 
-/** `none`: what it says when nothing waits. */
+/** Its first rows, the rest with a press. `none`: what it says when nothing waits. */
 export function NeedsList({
 	error,
 	jobs,
 	requests,
-	seen,
+	questions,
 	none,
 }: ReturnType<typeof useNeeds> & { readonly none?: string }) {
 	const { t } = useMessages(messages);
-	useSaw(seen);
+	const { t: d } = useMessages(doorMessages);
+	const [all, setAll] = useState(false);
+	const count = requests.length + jobs.length;
+	const shown = all ? requests : requests.slice(0, FEW);
+	const shownJobs = all ? jobs : jobs.slice(0, FEW - shown.length);
+	// What is folded away has not been seen: its notice still comes.
+	useSaw([
+		...[...shown, ...shownJobs.map(({ id }) => questions.get(id))].flatMap((one) =>
+			one === undefined ? [] : requestKey(one.request),
+		),
+		...shownJobs.map(jobKey),
+	]);
 	if (error === undefined && jobs.length === 0 && requests.length === 0) return <p className={styles.quiet}>{none}</p>;
 	return (
 		<>
 			{error === undefined ? null : <ErrorLine text={error} />}
 			<ul className={styles.list}>
-				{requests.slice(0, FEW).map(({ request, conversation, description, place, workspace }) => (
+				{shown.map(({ request, conversation, description, place, workspace }) => (
 					<li className={styles.job} key={request}>
 						<InboxLink place={workspace} request={request} session={conversation?.session}>
 							{description}
@@ -73,15 +88,15 @@ export function NeedsList({
 						<p className={styles.quiet}>{t("requestIn", place.replace(/^Root › /, ""))}</p>
 					</li>
 				))}
-				{requests.length > FEW ? (
-					<li className={styles.job}>
-						<InboxLink place={requests[0]!.workspace}>{t("moreRequests", requests.length - FEW)}</InboxLink>
-					</li>
-				) : null}
-				{jobs.map((job) => (
+				{shownJobs.map((job) => (
 					<JobRow job={job} key={job.id} linked name={job.projectName} />
 				))}
 			</ul>
+			{count > FEW ? (
+				<Button aria-expanded={all} hierarchy="tertiary" onClick={() => setAll(!all)}>
+					{all ? d("less") : d("more", count - FEW)}
+				</Button>
+			) : null}
 		</>
 	);
 }

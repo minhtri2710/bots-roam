@@ -41,6 +41,8 @@ import { BotKind, CoordinatorKind, SettingsKind } from "../../contract.ts";
 import { rowNow } from "../../dream/places.ts";
 import { allOf, JobStore, type Step } from "../../jobs/store.ts";
 import { look } from "../../looks/look.ts";
+import { firstTalk } from "../../test/talk.ts";
+import { recordingPlugin } from "../../voice/test/recording.ts";
 
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
 const SHOTS = process.env.PI_ROAM_SHOTS ?? "/tmp/pi-roam-shots/";
@@ -57,8 +59,8 @@ const VIEWPORTS = [
 ] as const;
 
 /** A page with a coordinator, its session on a model that answers `script` in turn, and a job of each state. */
-async function world(script: string[]) {
-	const p = await openPage({ plugins: [ROOT, TEST_MODEL_PROVIDER], as: owner, viewport: VIEWPORTS[0][1] }, context);
+async function world(script: string[], plugin = ROOT) {
+	const p = await openPage({ plugins: [plugin, TEST_MODEL_PROVIDER], as: owner, viewport: VIEWPORTS[0][1] }, context);
 	const asServer = <A>(act: (ctx: Ctx<PiRoamPrincipal>) => Promise<A>) => p.server.host.root(act, context);
 	try {
 		const by = { kind: "person", person: p.as.person } as const;
@@ -183,9 +185,14 @@ it("opens from two pages by button and key, and sends what the person writes", {
 				await b.colorScheme(scheme);
 				for (const [name, path] of Object.entries(pages)) {
 					await p.open(path);
-					await b.wait("document.querySelector('[data-door-badge]') !== null");
+					// Beside the rail the number is at the coordinator there, and the key alone opens the sheet.
+					const hasRail = name === "project" && size === "1280";
+					await b.wait(
+						`document.querySelector('${hasRail ? "[data-rail-waits]" : "[data-door-badge]"}') !== null`,
+					);
+					await b.wait(`(document.querySelector('[data-door]') === null) === ${hasRail}`);
 					await shot(`${name}-${size}-${scheme}-closed`);
-					await b.click("[data-door]");
+					await (hasRail ? key() : b.click("[data-door]"));
 					await shown();
 					await shot(`${name}-${size}-${scheme}`);
 					await fits();
@@ -282,7 +289,12 @@ it(
 		timeout: 110_000,
 	},
 	async () => {
-		const { p, b, asServer, pi, shown, closed, shot, sent, fits } = await world(VIEWPORTS.map(() => ANSWER));
+		const plugin = join(folder!, "bots");
+		await recordingPlugin(plugin);
+		const { p, b, asServer, pi, shown, closed, shot, sent, fits } = await world(
+			VIEWPORTS.map(() => ANSWER),
+			plugin,
+		);
 		try {
 			const thing = await asServer(async (ctx) =>
 				until((await ctx.get(OneThing, { kind: SettingsKind.name })).thing, (id) => id !== "", ctx),
@@ -315,6 +327,7 @@ it(
 				assert.equal(await b.evaluate(`document.querySelector("${SHEET} [data-voice]").dataset.voice`), "ready");
 				await fits();
 				await shot(`voice-${size}-ready`);
+				if (at === 0) await firstTalk(b, TALK);
 				if (phone) {
 					await b.click(TALK);
 					await recorded();

@@ -349,9 +349,13 @@ it(
 				await b.call("Input.dispatchKeyEvent", { type: "keyUp", ...of });
 			};
 			await key("Tab", 9);
-			assert.equal(await b.evaluate("document.activeElement.ariaLabel"), "Open the page of Mara");
+			assert.equal(await b.evaluate("document.activeElement.ariaLabel"), "Arrange Mara");
 			assert.equal(await b.evaluate("getComputedStyle(document.activeElement).opacity"), "1");
 			await b.screenshot(join(SHOTS, "rail-1280-keyboard.png"));
+			await key("Enter", 13);
+			await b.wait("document.querySelector('[data-rail-menu]')?.contains(document.activeElement)");
+			await key("End", 35);
+			await b.wait("document.activeElement?.textContent.includes('Whole page')");
 			await key("Enter", 13);
 			await b.wait("document.querySelector('[data-bot-page]')?.textContent.includes('Keeper of the shop')");
 
@@ -374,7 +378,7 @@ it(
 );
 
 it(
-	"opens the bot's page, which has the job, for one that failed before it got a session",
+	"opens the bot's chat with the job beside it, for one that failed before it got a session",
 	{
 		skip,
 		timeout: 60_000,
@@ -385,7 +389,8 @@ it(
 			await p.open(path(notes));
 			await b.wait(`${lineOf("Dot")} === "Needs you: Count the orders"`);
 			await b.click(`${GROUP} [data-rail-bot="Dot"] [data-rail-chat]`);
-			await b.wait("document.querySelector('[data-bot-page]')?.textContent.includes('Count the orders')");
+			await b.wait("document.querySelector('[data-bot-side]')?.textContent.includes('Count the orders')");
+			await b.wait("document.querySelector('[data-composer-field]')?.checkVisibility() === true");
 			await b.screenshot(join(SHOTS, "rail-1280-failed-job.png"));
 			assert.deepEqual(b.errors, []);
 		} finally {
@@ -393,6 +398,32 @@ it(
 		}
 	},
 );
+
+it("has each bot once in the rail, and opens it by the links made before", { skip, timeout: 110_000 }, async () => {
+	const { p, b, notes, goat, projects, path } = await world();
+	try {
+		await p.open(path(notes));
+		await b.wait(`${lineOf("Goat")} === "2 jobs at work"`);
+		await b.wait("document.querySelector('[data-coding-places] [data-coding-item]') !== null");
+		assert.deepEqual(
+			await b.evaluate("[...document.querySelectorAll('[data-coding-thing]')].map((e) => e.textContent)"),
+			[],
+		);
+		const { project, bot } = projects!.get("Shop")!;
+		const root = path(notes).split("/")[2];
+		for (const [at, view, role] of [
+			[`/at/w/${root}/t/${goat!.thing}`, "coordinator", "Looks after every project"],
+			[`/at/w/${project}/t/${bot}`, "bot", "Keeper of the shop"],
+		] as const)
+			for (const link of [at, `${at}?app=beowulf.bots.app`, `${at}/-/beowulf.bots.${view}?app=pi.coding.app`]) {
+				await p.open(link);
+				await b.wait(`document.querySelector('[data-bot-page]')?.textContent.includes("${role}")`);
+			}
+		assert.deepEqual(b.errors, []);
+	} finally {
+		await p.close(context);
+	}
+});
 
 it("takes no room where there is no bot", { skip, timeout: 60_000 }, async () => {
 	const { p, b, notes, path } = await world("owner", true);

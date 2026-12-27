@@ -5,15 +5,18 @@ across projects, and a session can have a standing role such as Reviewer that th
 
 ## Use
 
-**The Bots app** is in Switch app, and opens from the "Bots" button at the head of the coding rail, "Bot" in a project's
-menu and "Special thread" in a session's. Left are the coordinators and the projects with their bots, what their sessions
-do in words, and the sessions; right is the one you picked: who it is, its memory with the changes and Undo, its special
-threads (sessions with a role) and its dreams. Everyone sees what they may see in Pi Roam; changing a bot needs Editor.
+**The chat** is where you work with bots: a press on one in the coding rail opens its chat, and what there is to know and change
+about it opens beside that. **The Bots app** has all of them on one page, and is where you make a coordinator. It is in Switch
+app, and opens from "Whole page" in the "..." menu of a bot in the rail, "Bot" in a project's menu and the settings of Bots.
+"Special thread" in a session's menu opens the view beside its chat. In the app, left are the coordinators and the projects with
+their bots, what their sessions do in words, and the sessions; right is the one you picked: who it is, its memory with the
+changes and Undo, its special threads (sessions with a role) and its dreams. Everyone sees what they may see in Pi Roam;
+changing a bot needs Editor.
 
-**Needs you**, on top of the app, lists across projects the open requests you can answer, each a link to where you answer
-it, and the jobs that wait for you: waiting, failed, stopped, or reported and not accepted yet. Accept or drop them there,
-or open their session. A job's report is its agent's word; one whose run ended without a report shows its last answer,
-marked as without evidence. All jobs of a bot or a coordinator are on its page, the closed ones folded.
+**Needs you**, on top of the app, lists across projects the open requests you can answer, each a link to where you answer it,
+and the jobs that wait for you: waiting, failed, stopped, or reported and not accepted yet. Accept or drop them there, or open
+their session. A job's report is its agent's word; one whose run ended without a report shows its last answer, marked as without
+evidence. It shows five, the rest with a press. All jobs of a bot or a coordinator are on its page, the closed ones folded.
 
 **Jobs** are how a coordinator hands out work. Its agent opens one in a project with a title, a goal and how to tell that it
 is done (`beowulf__bots__coordinator__open_job`). A person with Editor in the project approves it in Pi's Inbox, declines it,
@@ -229,12 +232,14 @@ when it wakes.
 
 ### The door
 
-**Coordinator**, a button in the title bar of every page, opens a sheet; so does Cmd+Shift+J (Ctrl+Shift+J elsewhere), which
-you can change in Pi's keys. On a phone the sheet fills the screen. The number on the button counts what needs you. The sheet
-shows over all projects you may see what needs you, the jobs at work, and those closed in the last 24 hours. Below is the
-coordinator's own session: what you write there is your message, as in the session itself, and a call that waits for a yes
-can be allowed or declined there. With several coordinators you pick one, and Pi remembers it on all your devices; when it is
-gone, the sheet asks whom to talk to. "Looks at projects" has the last and the next look, what failed, how often the
+**Coordinator** is a sheet that Cmd+Shift+J (Ctrl+Shift+J elsewhere) opens on every page; you can change that in Pi's keys.
+Where the coding rail doesn't show a coordinator, as on a phone, on other apps' pages or with the rail collapsed, a small button
+in the title bar opens it too. The number of what needs you stands once: at your coordinator in the rail, else at that button,
+or at the coordinator's face while you are in its chat. On a phone the sheet fills the screen. It shows over all projects you
+may see what needs you, the jobs at work, and those closed in the last 24 hours. Below is the coordinator's own session: what
+you write there is your message, as in the session itself, and a call that waits for a yes can be allowed or declined there.
+With several coordinators it begins with the first that has a chat; you pick one, and Pi remembers it on all your devices; when
+it is gone, the sheet asks whom to talk to. "Looks at projects" has the last and the next look, what failed, how often the
 coordinator was woken, and Mute for a project; under it are "Reminder" and "What it knows about you".
 
 **Reminder** is each person's own and off at first. Pick how long a request may wait for you, 1 hour to 3 days. After that a
@@ -242,14 +247,14 @@ notice on every page of Pi names the requests, with a link to each. A request is
 notice stays until you close it or answer. It is silent in the quiet hours of Pi's own Bots settings, and there are at most as
 many reminders in 24 hours as the wakes a day set there. It calls no model, and a pause doesn't hold it.
 
-**Stop all work**, at the top of that sheet, is for the owners of this Pi alone; no agent can press or lift it. After one
-confirmation it pauses every coordinator and bot you may pause and stops every open job you may stop, its subagents too. The
-sheet shows the jobs that still end, and what it leaves alone: jobs it didn't stop, sessions where an agent still works, such
-as a coordinator's own, and sessions with a program in a terminal. **Go on** lifts these pauses and no other: a bot you had
-paused before stays paused, and a stopped job stays stopped. Until then nobody can resume a single bot. It holds after a restart.
-The daily brief still comes meanwhile, as no agent works for it. A job that was just being opened isn't opened, and counts as
-stopped by whoever pressed the button, also where its bot was paused before.
-This part, a job's row and the request to open a job are also in Vietnamese, where the browser or Pi's settings ask for it.
+**Stop all work**, beside "Running" in that sheet and beside a coordinator's chat, is for the owners of this Pi alone; no agent
+can press or lift it. After one confirmation it pauses every coordinator and bot you may pause and stops every open job you may
+stop, its subagents too. The sheet shows the jobs that still end, and what it leaves alone: jobs it didn't stop, sessions where
+an agent still works, such as a coordinator's own, and sessions with a program in a terminal. **Go on** lifts these pauses and
+no other: a bot you had paused before stays paused, and a stopped job stays stopped. Until then nobody can resume a single bot.
+It holds after a restart. The daily brief still comes meanwhile, as no agent works for it. A job that was just being opened
+isn't opened, and counts as stopped by whoever pressed the button, also where its bot was paused before. This part, a job's row
+and the request to open a job are also in Vietnamese, where the browser or Pi's settings ask for it.
 
 ### In the coding rail
 
@@ -260,16 +265,19 @@ them. Without a bot nothing is there.
   time since ("Stopping" until a stopped one has ended), or of a coordinator how many of its jobs are at work and how
   many stopping; paused; the last job of the last 24 hours that was accepted; its role. If none is, there is no line.
 - **A press** opens the chat. A coordinator's is the session you picked for it in the door, else its first. A project's bot
-  opens the session its line is about, else the last active one. For a job without a session you can open it opens the
-  bot's page, which has the job. If one of them waits for your answer, it opens where you
-  answer. A coordinator without a session opens its page; a project without one opens the project, where you start one.
-- **The page** of a bot opens from the button at the end of its row: on hover, with Tab, and always there on a phone.
+  opens the session its line is about, else the last active one. For a job without a session you can open it opens the view
+  beside its last active chat, else beside the coordinator's, which has the job. If one of them waits for your answer, it opens
+  where you answer. A coordinator without a session gets one with that press, if you may give it one; a project without one
+  opens the project, where you start one.
+- **The number** at a coordinator counts what waits for you over all projects. With several it stands at the one the door shows;
+  "?" says that not all of it could be read.
 - **Working together**: under a coordinator is who works for it now, on which job and since when.
 - More than 3 coordinators, 5 bots or 3 jobs of a coordinator are folded. A bot or coordinator that needs you or has a job
   at work isn't. The rail reads 50 bots at a time; such a bot further down the list is below those shown.
 - **Arrange them** with "..." at the end of a row, by hover or Tab, and always there on a phone, where it opens a sheet: Pin,
-  Move up and Move down, New section, Move to a section and Take out of it. With a mouse, drag a bot beside another or onto the
-  name of a section. With the focus on a bot, Alt+Up and Alt+Down move it inside its list; both keys can be changed in Pi.
+  Move up and Move down, New section, Move to a section and Take out of it. "Whole page" there opens the bot in the Bots app.
+  With a mouse, drag a bot beside another or onto the name of a section. With the focus on a bot, Alt+Up and Alt+Down move it
+  inside its list; both keys can be changed in Pi.
 - **A section** has a name of yours, and "..." beside it to rename or remove it. Removing one deletes no bot: they go back to the
   others. A press on its name folds it; a bot in it that needs you or has a job at work stays there to see until that
   is over.
@@ -289,12 +297,12 @@ shows no bots, as it shows no pins and projects.
 In a session a coordinator took on, and in every session of a project with a bot, a button with its face and name opens it
 beside the chat. On a phone it is a tab of the session.
 
-- A coordinator's session shows what needs you, its own jobs at work and those closed in the last 24 hours, its looks, what
-  it knows about you, and the coordinator's page. In a project, the project's bot is folded below.
+- A coordinator's session shows what needs you, its own jobs at work and those closed in the last 24 hours, its memory, what
+  it knows about you, who it is, its other jobs and its looks. In a project, the project's bot is folded below.
 - A project's session shows the project's bot: its page, and whether this session has a role; an Editor can give it one there.
 - Any other session has no button.
 
-You see and change there what you may on the Bots pages, no more.
+You see and change there what you may on the Bots pages, no more. Making or listing coordinators is on the Bots page alone.
 
 ### Voice
 
@@ -318,8 +326,10 @@ sentence while it is still being written. Press the button again to end.
   file that is then deleted.
 - Where it isn't possible, or once it failed, the button records as described above.
 
-The microphone is in the door's sheet and below the message box of a session a coordinator took on. While the sheet is open,
-only the sheet has it.
+The microphone is a button in the message box, beside Send: in the door's sheet and in a session a coordinator took on. Before
+the first recording on a device, and again when Hex is turned on or off, it says where the recording goes and records only after
+"Start talking". Later a right click on it, or a press on the few words beside it, shows that and what went wrong. While the
+sheet is open, only the sheet has it.
 
 **Answers** that finish while the coordinator is open are read aloud, their first sentences only and without code. Stop
 ends it. A browser that doesn't play sound by itself shows "Play the answer" instead.
@@ -561,5 +571,4 @@ Only a session's main agent can send. The receiver may answer each message once;
 Chrome or Chromium, or Playwright's) and fail without one. The tests of the whole app in a browser are run by themselves; the
 heads of `brief/test/browser.test.ts`, `door/test/browser.test.ts`, `notices/test/browser.test.ts`,
 `side/test/browser.test.ts`, `stopall/test/browser.test.ts`, `voice/test/browser.test.ts`,
-`voice/test/live-browser.test.ts` and
-`waits/test/browser.test.ts` say how.
+`voice/test/live-browser.test.ts` and `waits/test/browser.test.ts` say how.

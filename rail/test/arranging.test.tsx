@@ -301,7 +301,10 @@ it("has a busy bot beyond the first fifty once, pinned or in a folded section, a
 	assert.equal(new Set(names()).size, names().length, "each once");
 	await waitFor(() => assert.equal(lineOf("Z1"), "Working on Fix it"));
 	const href = linkOf("Z3").getAttribute("href")!;
-	assert.ok(href.includes(z3.project) && !href.includes("beowulf.bots"), `no chat yet: where one starts, not ${href}`);
+	assert.ok(
+		href.includes(by.asker) && !href.includes("beowulf.bots.app"),
+		`beside its coordinator's chat, not ${href}`,
+	);
 
 	for (const one of [z1, z2])
 		await editBot({ workspace: one.project, bot: one.bot }, { rev: 0, name: `New ${one.projectName}` });
