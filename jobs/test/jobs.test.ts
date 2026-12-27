@@ -66,6 +66,7 @@ import { rowNow, rowsOf } from "../../dream/places.ts";
 import { BotsStore } from "../../src/store.ts";
 import { StopAll, type StopShown } from "../../stopall/contract.ts";
 import { StopStore } from "../../stopall/store.ts";
+import { takenNames } from "../../test/taken.ts";
 import { followProposal, holds, mayEdit } from "../follow.ts";
 import { type JobRow, JobStore } from "../store.ts";
 import { goalText } from "../text.ts";
@@ -88,6 +89,8 @@ let pi: WorkspaceId;
 let made = 0;
 /** Holds the stubborn plugin, which keeps a stopped command's result back until the file `let-go` is there. */
 let stubborn: string;
+/** Holds a plugin that takes the name a Stop's hooks once had: every test here runs beside it. */
+let taken: string;
 
 const asServer = <A>(act: (ctx: Call) => Promise<A>): Promise<A> => t.host.root(act, context);
 const asPerson = async <A>(who: PagePerson, act: (ctx: Call) => Promise<A>): Promise<A> =>
@@ -107,13 +110,14 @@ before(async () => {
 	await writeFile(join(stubborn, "package.json"), JSON.stringify({ name: "stubborn", type: "module" }));
 	await symlink(join(ROOT, "node_modules"), join(stubborn, "node_modules"));
 	await writeFile(join(stubborn, "worker.ts"), stubbornIn(stubborn));
-	t = await testServer({ plugins: [ROOT, TEST_MODEL_PROVIDER, stubborn] }, context);
+	taken = await takenNames("beowulf.bots.job-stops");
+	t = await testServer({ plugins: [taken, ROOT, TEST_MODEL_PROVIDER, stubborn] }, context);
 	owner = await machineOwner(t, context);
 	pi = await asServer(async (ctx) => (await ctx.get(Things, {})).pi({}, ctx));
 });
 after(async () => {
 	await t?.close(context);
-	await rm(stubborn, { recursive: true, force: true });
+	for (const folder of [stubborn, taken]) await rm(folder, { recursive: true, force: true });
 });
 
 const stubbornIn = (folder: string) => `
