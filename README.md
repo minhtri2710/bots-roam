@@ -85,7 +85,7 @@ session with a coordinator that only one person can open: others can read a bot'
 This holds for a coordinator's dreams and for a project bot's. So where you are the only person, a coordinator's own dreams
 read nothing of its sessions. If nothing else has news, the run reads nothing, asks no
 model, and the page says why. Each run shows what it read, its tokens and what it changed, and can be undone. When a bot's
-last 5 dreams changed nothing, its page says so.
+last 5 dreams went well and changed nothing, its page says so. When all 5 failed, it says that instead, with why the last one did.
 
 **Archiving** puts away sessions idle for the time you set. Never the newest of a bot, one with a role, one at work, one
 waiting for a person, one whose last run was stopped, one with a job that isn't closed, one with a terminal still open (a
@@ -249,7 +249,7 @@ as a coordinator's own, and sessions with a program in a terminal. **Go on** lif
 paused before stays paused, and a stopped job stays stopped. Until then nobody can resume a single bot. It holds after a restart.
 The daily brief still comes meanwhile, as no agent works for it. A job that was just being opened isn't opened, and counts as
 stopped by whoever pressed the button, also where its bot was paused before.
-This part, a job's row and the request to open a job are also in Vietnamese, where the browser or Pi's settings ask for it.
+This part, a job's row, the request to open a job and the lines on failed dreams are also in Vietnamese, where the browser or Pi's settings ask for it.
 
 ### In the coding rail
 
@@ -404,9 +404,10 @@ Only a session's main agent can send. The receiver may answer each message once;
   seen any more.
 - A coordinator's agent reads the report of an accepted job as long as it may read the job's session. After that its list says
   that the report is no longer open to it. The session of an accepted job is archived, and Pi tells no plugin whether an
-  archived session is Private: so the report stays open only while the session is archived as Bots did it. Once you restored it
-  and archived it again, or where 0.6.0 or an older version archived it, it is closed to the agent, though not to people who
-  can open the session.
+  archived session is Private: so the report stays open only while the session stays archived as Bots did it, or as you did it
+  after the job was accepted and before Bots, while Bots saw it open in its project until then. Once you restored it and
+  archived it again, or where 0.6.0 or an older version archived it, it is closed to the agent, though not to people who can
+  open the session.
 - You can go back to 0.6.0 on the same data: it has all jobs, and what came after it is kept for your return, but it knows
   nothing of "Stop all work". While that is on, your coordinators and bots simply run again there, except those you paused
   yourself, and a coordinator is told of its stopped jobs. Stopped jobs stay stopped. To keep the bots still, pause each one

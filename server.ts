@@ -78,7 +78,7 @@ import { standingNow } from "./src/place.ts";
 import { serveProjectBots } from "./src/projects.ts";
 import { attachRoles } from "./src/roles.ts";
 import { BotsStore, EVERY, serveStore } from "./src/store.ts";
-import { plain, refused, shortId } from "./src/stored.ts";
+import { lastEdits, plain, refused, shortId } from "./src/stored.ts";
 import { serveStopAll } from "./stopall/server.ts";
 import { StopStore } from "./stopall/store.ts";
 import { serveVoice } from "./voice/server.ts";
@@ -133,6 +133,9 @@ const firstWho = ({ look = FIRST_LOOK, ...input }: Partial<Pick<Profile, "role" 
 	profile: { ...NOBODY.profile, ...input, look: keptLook(look) },
 });
 
+/** The last edit of each thing's look since the server started. */
+const lookEdits = lastEdits();
+
 const byOf = (caller: Caller): By => (caller.kind === "server" ? { kind: "plugin" } : caller);
 
 type Value<T> = { readonly value: Watchable<T>; update(fn: (now: T) => T, ctx: Call): Promise<null> };
@@ -181,7 +184,10 @@ function shared(
 				if (look !== undefined) next.look = keptLook(look);
 				return { ...now, profile: next };
 			}, ctx);
-			if (look !== undefined) await stored.drawn.update(() => drawnOf(look), ctx);
+			if (look !== undefined) {
+				lookEdits.tell(thing.id, next.rev);
+				await stored.drawn.update((now) => (lookEdits.isLast(thing.id, next.rev) ? drawnOf(look) : now), ctx);
+			}
 			if (name !== undefined) await things.rename({ thing: thing.id as never, name }, ctx);
 			return shownProfile(next, stored.drawn.value.value);
 		},
