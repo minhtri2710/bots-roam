@@ -96,6 +96,7 @@ it("removes the recording also when the transcriber fails or its caller goes awa
 		throw Object.assign(new Error("failed"), { stderr: "broken\n" });
 	};
 	assert.equal(await key(speech().transcribe("vi", SOUND)), "notWritten");
+	await assert.rejects(speech().transcribe("vi", SOUND), { macos: "failed" }, "what is said when Hex failed before");
 	assert.notEqual(seen, "");
 	assert.equal(existsSync(seen), false);
 	const away = new AbortController();
