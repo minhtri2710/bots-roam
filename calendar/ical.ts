@@ -4,7 +4,9 @@
 
 /** The longest line kept, once unfolded: what goes beyond it is dropped. */
 export const LINE_MAX = 100_000;
-/** The most days looked at for one question, over all events together. */
+/** The most lines kept of one event: one with more can't be read. */
+const LINES_MAX = 10_000;
+/** The most days looked at for one question, over all events together; a day compared with a list counts for each in it. */
 export const WORK_MAX = 2_000_000;
 const FOUND_MAX = 5_000;
 const MISSING_MAX = 20;
@@ -47,6 +49,9 @@ export type Event = {
 	out: When[];
 	replaces: When | null;
 	bad: Why | null;
+	/** The first and the last day one can begin on, its rule aside; without an end where what was written can't tell. */
+	first: number;
+	last: number;
 };
 
 const isoOf = (day: number) => new Date(day * DAY_MS).toISOString().slice(0, 10);
@@ -70,18 +75,21 @@ const WEEKDAYS = ["SU", "MO", "TU", "WE", "TH", "FR", "SA"];
 const weekdayOf = (day: number) => (((day + 4) % 7) + 7) % 7;
 
 function numbers(value: string, most: number, signed = false): number[] {
-	return value.split(",").map((text) => {
+	const all = value.split(",").map((text) => {
 		const n = Number(text);
 		if (!/^[+-]?\d{1,6}$/.test(text) || n === 0 || Math.abs(n) > most || (n < 0 && !signed))
 			throw new Error("no such number");
 		return n;
 	});
+	return [...new Set(all)];
 }
 
 /** The rule as written; `unknown` when a part of it is none this reader knows. */
 function ruleOf(value: string): Rule | "unknown" {
 	try {
-		const parts = new Map(value.split(";").map((part) => part.toUpperCase().split("=", 2) as [string, string]));
+		const written = value.split(";").map((part) => part.toUpperCase().split("=", 2) as [string, string]);
+		const parts = new Map(written);
+		if (parts.size !== written.length) return "unknown";
 		const take = (name: string) => {
 			const part = parts.get(name);
 			parts.delete(name);
@@ -103,12 +111,14 @@ function ruleOf(value: string): Rule | "unknown" {
 			months: list("BYMONTH", 12),
 			monthDays: list("BYMONTHDAY", 31, true),
 			days:
-				byDay?.split(",").map((text) => {
-					const [, nth, name] = /^([+-]?\d{1,2})?([A-Z]{2})$/.exec(text)!;
-					const day = WEEKDAYS.indexOf(name!);
-					if (day < 0) throw new Error("no such day");
-					return { nth: Number(nth ?? 0), day };
-				}) ?? null,
+				byDay === undefined
+					? null
+					: [...new Set(byDay.split(","))].map((text) => {
+							const [, nth, name] = /^([+-]?\d{1,2})?([A-Z]{2})$/.exec(text)!;
+							const day = WEEKDAYS.indexOf(name!);
+							if (day < 0) throw new Error("no such day");
+							return { nth: Number(nth ?? 0), day };
+						}),
 			positions: list("BYSETPOS", 366, true),
 		};
 		const inMonths = freq === "MONTHLY" || freq === "YEARLY";
@@ -126,7 +136,8 @@ function ruleOf(value: string): Rule | "unknown" {
 
 type Property = { name: string; params: Map<string, string>; value: string; cut: boolean };
 
-function propertyOf(line: string, cut: boolean): Property | null {
+/** A line without a value counts as cut. */
+function propertyOf(line: string, cut: boolean): Property {
 	const marks: number[] = [];
 	let quoted = false;
 	let at = 0;
@@ -136,13 +147,17 @@ function propertyOf(line: string, cut: boolean): Property | null {
 		else if (!quoted && mark === ";") marks.push(at);
 		else if (!quoted && mark === ":") break;
 	}
-	if (at === line.length) return null;
 	const params = new Map<string, string>();
 	for (const [i, from] of marks.entries()) {
 		const [name, value = ""] = line.slice(from + 1, marks[i + 1] ?? at).split("=", 2);
 		params.set(name!.toUpperCase(), value.replaceAll('"', ""));
 	}
-	return { name: line.slice(0, marks[0] ?? at).toUpperCase(), params, value: line.slice(at + 1), cut };
+	return {
+		name: line.slice(0, marks[0] ?? at).toUpperCase(),
+		params,
+		value: line.slice(at + 1),
+		cut: cut || at === line.length,
+	};
 }
 
 /** The lines were taken as bytes, for one may be folded inside a letter. */
@@ -164,37 +179,86 @@ function* eventOf(properties: readonly Property[]): Generator<undefined, Event> 
 	const event: Event = {
 		...{ uid: text("UID"), title: text("SUMMARY"), place: text("LOCATION"), description: text("DESCRIPTION") },
 		...{ cancelled: last("STATUS")?.value.toUpperCase() === "CANCELLED", start: null, length: { ms: 0 }, rule: null },
-		...{ until: null, added: [], out: [], replaces: null, bad: null },
+		...{ until: null, added: [], out: [], replaces: null, bad: null, first: 0, last: 0 },
 	};
 	const when = ({ params, value }: Property) => whenOf(value.trim(), params.get("TZID") ?? null);
+	/** It may be on at any time after its first day, or `ever`: before that too. */
+	const open = (ever: boolean) => {
+		event.last = Number.POSITIVE_INFINITY;
+		if (ever) event.first = Number.NEGATIVE_INFINITY;
+	};
+	const unreadable = () => {
+		event.bad = "unreadable";
+	};
+	let start: When;
 	try {
-		if (properties.some(({ name, cut }) => cut && !TEXTS.has(name))) throw new Error("not whole");
-		event.start = when(last("DTSTART")!);
-		const { start } = event;
-		const [rule, second] = properties.filter(({ name }) => name === "RRULE");
-		if (rule !== undefined) {
-			event.rule = second === undefined ? ruleOf(rule.value) : "unknown";
-			const until = /(?:^|;)UNTIL=([^;]*)/i.exec(rule.value)?.[1];
-			if (until !== undefined && second === undefined) event.until = whenOf(until.trim(), start.zone);
-		}
-		const id = last("RECURRENCE-ID");
-		if (id !== undefined) {
+		start = when(last("DTSTART")!);
+	} catch {
+		unreadable();
+		return event;
+	}
+	event.start = start;
+	event.first = start.day;
+	event.last = start.day;
+	const [rule, second] = properties.filter(({ name }) => name === "RRULE");
+	if (rule !== undefined) {
+		event.rule = second === undefined ? ruleOf(rule.value) : "unknown";
+		const [until, other] = rule.value.split(";").filter((part) => /^UNTIL=/i.test(part));
+		if (until === undefined || other !== undefined || second !== undefined) open(false);
+		else
+			try {
+				event.until = whenOf(until.slice("UNTIL=".length).trim(), start.zone);
+				event.last = Math.max(start.day, event.until.day + ZONES_APART);
+			} catch {
+				unreadable();
+				open(false);
+			}
+	}
+	const id = last("RECURRENCE-ID");
+	if (id !== undefined) {
+		try {
 			event.replaces = when(id);
-			if (id.params.has("RANGE")) event.bad = "unknown-repeat";
+		} catch {
+			unreadable();
 		}
-		for (const one of properties) {
-			if (one.name === "EXRULE") event.rule = "unknown";
-			if (one.name !== "RDATE" && one.name !== "EXDATE") continue;
-			for (const value of one.value.split(",")) {
-				yield;
+		if (id.params.has("RANGE")) {
+			event.bad ??= "unknown-repeat";
+			open(false);
+		}
+	}
+	for (const one of properties) {
+		if (one.name === "EXRULE") event.rule = "unknown";
+		if (one.name !== "RDATE" && one.name !== "EXDATE") continue;
+		for (const value of one.value.split(",")) {
+			yield;
+			try {
 				if (one.name === "EXDATE") event.out.push(when({ ...one, value }));
-				else if (value.includes("/")) event.rule = "unknown";
-				else event.added.push(when({ ...one, value }));
+				else if (value.includes("/")) {
+					event.rule = "unknown";
+					open(true);
+				} else {
+					const added = when({ ...one, value });
+					event.added.push(added);
+					event.first = Math.min(event.first, added.day);
+					event.last = Math.max(event.last, added.day);
+				}
+			} catch {
+				unreadable();
+				if (one.name === "RDATE") open(true);
 			}
 		}
-		event.length = lengthOf(start, last("DTEND"), last("DURATION"), when);
+	}
+	try {
+		const { length, bad } = lengthOf(start, last("DTEND"), last("DURATION"), when);
+		event.length = length;
+		event.bad ??= bad;
 	} catch {
-		event.bad = "unreadable";
+		unreadable();
+		open(false);
+	}
+	if (properties.some(({ name, cut }) => cut && !TEXTS.has(name))) {
+		unreadable();
+		open(true);
 	}
 	return event;
 }
@@ -204,24 +268,28 @@ function lengthOf(
 	end: Property | undefined,
 	duration: Property | undefined,
 	when: (of: Property) => When,
-): Event["length"] {
+): Pick<Event, "length" | "bad"> {
+	const of = (length: Event["length"]) => ({ length, bad: null });
 	if (end !== undefined) {
 		const to = when(end);
 		if (start.time === null || to.time === null) {
 			if (start.time !== to.time || to.day < start.day) throw new Error("no such length");
-			return { days: Math.max(1, to.day - start.day) };
+			return of({ days: Math.max(1, to.day - start.day) });
 		}
-		if (!isZone(start.zone) || !isZone(to.zone)) return { ms: 0 };
+		// At most so long, whatever the zones are.
+		if (!isZone(start.zone) || !isZone(to.zone))
+			return { length: { days: Math.max(0, to.day - start.day) + ZONES_APART }, bad: "unknown-time-zone" };
 		// Both in the calendar's own zone: the difference is as in any, but for a change of the clocks between them.
 		const at = (one: When) => zoned(one, one.zone ?? "UTC").epochMilliseconds;
 		if (at(to) < at(start)) throw new Error("no such length");
-		return { ms: at(to) - at(start) };
+		return of({ ms: at(to) - at(start) });
 	}
-	if (duration === undefined) return start.time === null ? { days: 1 } : { ms: 0 };
-	const long = Temporal.Duration.from(duration.value.trim());
-	if (long.sign < 0 || long.years !== 0 || long.months !== 0 || long.total("days") > 3_660_000)
-		throw new Error("no such length");
-	return start.time === null ? { days: Math.max(1, long.weeks * 7 + long.days) } : { duration: long.toString() };
+	if (duration === undefined) return of(start.time === null ? { days: 1 } : { ms: 0 });
+	const written = Temporal.Duration.from(duration.value.trim());
+	if (written.sign < 0 || written.years !== 0 || written.months !== 0) throw new Error("no such length");
+	const long = written.with({ weeks: 0, days: written.weeks * 7 + written.days });
+	if (long.total("days") > 3_660_000) throw new Error("no such length");
+	return of(start.time === null ? { days: Math.max(1, long.days) } : { duration: long.toString() });
 }
 
 function isZone(zone: string | null): boolean {
@@ -259,9 +327,9 @@ export class CalendarFile {
 	}
 
 	/** Whether that was a whole calendar. */
-	end(): boolean {
-		for (const _ of this.#take(this.#rest));
-		for (const _ of this.#take(""));
+	*end(): Generator<undefined, boolean> {
+		yield* this.#take(this.#rest);
+		yield* this.#take("");
 		return this.#open === "over";
 	}
 
@@ -275,8 +343,7 @@ export class CalendarFile {
 		const whole = this.#line;
 		this.#line = { text: line.slice(0, LINE_MAX), cut: line.length > LINE_MAX };
 		if (whole === null || whole.text === "") return;
-		const property = propertyOf(whole.text, whole.cut);
-		if (property !== null) yield* this.#read(property);
+		yield* this.#read(propertyOf(whole.text, whole.cut));
 	}
 
 	*#read(property: Property): Generator<undefined, void> {
@@ -298,7 +365,10 @@ export class CalendarFile {
 			if (this.#open === "event") this.events.push(yield* eventOf(this.#properties));
 			this.#open = "calendar";
 			this.#properties = [];
-		} else if (this.#open === "event" && this.#depth === 0 && KEPT.has(name)) this.#properties.push(property);
+		} else if (this.#open === "event" && this.#depth === 0 && KEPT.has(name)) {
+			if (this.#properties.length < LINES_MAX) this.#properties.push(property);
+			else this.#properties[LINES_MAX] = { name: "", params: new Map(), value: "", cut: true };
+		}
 	}
 }
 
@@ -337,6 +407,9 @@ function* daysOf(
 		if (freq === "WEEKLY") return weekdayOf(day) === weekdayOf(start);
 		return d === monthDay && (freq === "MONTHLY" || months !== null || m === month);
 	};
+	/** What a day costs: it is compared with each in the lists. */
+	const each = 1 + (monthDays?.length ?? 0) + (days?.length ?? 0);
+	const placed = positions && new Set(positions);
 	const found = start >= lo && start <= hi ? [start] : [];
 	let count = 1;
 	// How often it happened before is counted only where that matters.
@@ -353,16 +426,16 @@ function* daysOf(
 			for (const m of new Set(months))
 				parts.push([at(year + step, m - 1), at(year + step, m) - at(year + step, m - 1)]);
 		else parts.push([at(year + step, 0), at(year + step + 1, 0) - at(year + step, 0)]);
-		if ((freq === "YEARLY" ? at(year + step, 0) : parts[0]![0]) > hi) break;
+		// Also past the last date there is, where a day is no number.
+		if (!((freq === "YEARLY" ? at(year + step, 0) : parts[0]![0]) <= hi)) break;
 		let set: number[] = [];
 		for (const [from, size] of parts) {
-			work.left -= size;
+			work.left -= size * each;
 			for (let day = from; day < from + size; day++) if (isDay(day)) set.push(day);
 		}
 		if (work.left < 0) return null;
 		set.sort((a, b) => a - b);
-		if (positions !== null)
-			set = set.filter((_, i) => positions.includes(i + 1) || positions.includes(i - set.length));
+		if (placed !== null) set = set.filter((_, i) => placed.has(i + 1) || placed.has(i - set.length));
 		for (const day of set) {
 			if (day <= start) continue;
 			if (++count > rule.count) break;
@@ -429,11 +502,13 @@ export function* between(
 		const window = [first - Math.ceil(long) - ZONES_APART, last + ZONES_APART] as const;
 		const repeats = rule !== null || event.added.length > 0;
 		// None of it can be on then.
-		if (start.day > window[1]) continue;
-		if (!repeats && start.day < window[0]) continue;
-		if (rule !== null && until !== null && until.day < window[0] - ZONES_APART && event.added.length === 0) continue;
+		if (event.first > window[1] || event.last < window[0]) continue;
 		if (event.bad !== null || rule === "unknown") {
 			miss(event, event.bad ?? "unknown-repeat");
+			continue;
+		}
+		if (repeats && work.left < 0) {
+			miss(event, "too-much");
 			continue;
 		}
 		if (![start, ...(until === null ? [] : [until])].every((one) => known(one.zone))) {
@@ -468,12 +543,14 @@ export function* between(
 				if (!known(one.zone)) bad = "unknown-time-zone";
 				else if (one.day >= window[0] && one.day <= window[1]) occurrences.push(one);
 			}
-			for (const one of [...event.out, ...(event.replaces === null ? (replaced.get(event.uid) ?? []) : [])]) {
-				yield;
-				work.left -= 5;
-				if (!known(one.zone)) bad = "unknown-time-zone";
-				else if (work.left >= 0) out.add(keyOf(one));
-			}
+			for (const all of [event.out, (event.replaces === null && replaced.get(event.uid)) || []])
+				for (const one of all) {
+					yield;
+					work.left -= 5;
+					if (work.left < 0) break;
+					if (!known(one.zone)) bad = "unknown-time-zone";
+					else out.add(keyOf(one));
+				}
 		}
 		if (bad !== null || (repeats && work.left < 0)) {
 			miss(event, bad ?? "too-much");

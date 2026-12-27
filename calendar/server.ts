@@ -31,7 +31,7 @@ import {
 	type Problem,
 	type Status,
 } from "./contract.ts";
-import { addressIn, fetchCalendar } from "./fetch.ts";
+import { addressIn, fetchCalendar, TIME_MAX_MS } from "./fetch.ts";
 import { between, type CalendarFile } from "./ical.ts";
 import { messages } from "./messages.ts";
 import { paced } from "./pace.ts";
@@ -52,7 +52,8 @@ const NEW: Status = { at: null, problem: null, missed: 0, whys: [] };
 type Kept = {
 	readonly token: string;
 	readonly left: AbortController;
-	read: { file: CalendarFile; at: EpochMs } | null;
+	/** `missed` and `whys`: of the days ahead when it was read. */
+	read: ({ file: CalendarFile; at: EpochMs } & Pick<Status, "missed" | "whys">) | null;
 	triedAt: number;
 	problem: Problem | null;
 	loading: Promise<void> | null;
@@ -83,17 +84,28 @@ async function load(link: { coordinator: CoordinatorId; token: string }, now: bo
 		kept.set(coordinator, one);
 	}
 	const mine = one;
+	while (mine.loading !== null)
+		try {
+			await mine.loading;
+			return mine;
+		} catch {
+			// Who had it read left: it is read for this one.
+			root.abortSignal?.throwIfAborted();
+		}
 	const wait = mine.problem === null ? FRESH_MS : AGAIN_MS;
-	if (mine.loading === null && (now || Date.now() - mine.triedAt >= wait))
+	if (now || Date.now() - mine.triedAt >= wait) {
 		mine.loading = refresh(mine, coordinator, root).finally(() => {
 			mine.loading = null;
 		});
-	await mine.loading;
+		await mine.loading;
+	}
 	return mine;
 }
 
 async function refresh(one: Kept, coordinator: CoordinatorId, root: Call): Promise<void> {
 	const { token } = one;
+	const late = AbortSignal.timeout(TIME_MAX_MS);
+	const left = AbortSignal.any([one.left.signal, ...(root.abortSignal ? [root.abortSignal] : [])]);
 	let address: string | null = null;
 	try {
 		address = await withSecret(
@@ -105,18 +117,25 @@ async function refresh(one: Kept, coordinator: CoordinatorId, root: Call): Promi
 	} catch {
 		root.abortSignal?.throwIfAborted();
 	}
-	const got = address === null ? "lost" : await fetchCalendar(address, one.left.signal);
+	let got = address === null ? "lost" : await fetchCalendar(address, { late, left });
+	if (typeof got !== "string") {
+		const zone = zoneOf(got);
+		const from = todayIn(zone);
+		const ahead = { from, to: plus(from, AHEAD_DAYS), zone };
+		try {
+			const { missed, missing } = await paced(between(got, ahead), AbortSignal.any([late, left]));
+			one.read = { file: got, at: epochNow(), missed, whys: [...new Set(missing.map(({ why }) => why))] };
+		} catch (error) {
+			if (!late.aborted && !left.aborted) throw error;
+			got = "slow";
+		}
+	}
+	root.abortSignal?.throwIfAborted();
+	if (one.left.signal.aborted) return;
 	one.triedAt = Date.now();
 	one.problem = typeof got === "string" ? got : null;
-	if (typeof got !== "string") one.read = { file: got, at: epochNow() };
-	let status: Status = { ...NEW, problem: one.problem };
-	if (one.read !== null) {
-		const { file, at } = one.read;
-		const zone = zoneOf(file);
-		const from = todayIn(zone);
-		const { missed, missing } = await paced(between(file, { from, to: plus(from, AHEAD_DAYS), zone }));
-		status = { at, problem: one.problem, missed, whys: [...new Set(missing.map(({ why }) => why))] };
-	}
+	const { at = null, missed = 0, whys = [] } = one.read ?? {};
+	const status: Status = { at, problem: one.problem, missed, whys };
 	await (await root.get(CalendarStore, {})).say({ coordinator, token, status }, root);
 }
 
@@ -137,7 +156,7 @@ export const hasReadCalendar = async (session: SessionId, root: Call): Promise<b
 
 const PROBLEM: Record<Problem, string> = {
 	offline: "Google can't be reached from this Pi",
-	slow: "Google took too long to answer",
+	slow: "reading it took too long",
 	refused: "Google refused the link: it may have been reset",
 	moved: "Google sent the request elsewhere, which isn't followed",
 	failed: "Google answered with an error",
@@ -186,7 +205,16 @@ async function read({ session, run, from, to, descriptions = false }: Read, root
 	if (!isDay(first) || !isDay(last) || last < first)
 		throw refused("from and to are days such as 2026-01-31, in order");
 	if (plus(first, DAYS_MAX) <= last) throw refused(`at most ${DAYS_MAX} days at once`);
-	const { found, missing, missed } = await paced(between(file, { from: first, to: last, zone }), root.abortSignal);
+	const late = AbortSignal.timeout(TIME_MAX_MS);
+	const signal = AbortSignal.any([late, ...(root.abortSignal ? [root.abortSignal] : [])]);
+	const { found, missing, missed } = await paced(between(file, { from: first, to: last, zone }), signal).catch(
+		(error: unknown) => {
+			root.abortSignal?.throwIfAborted();
+			throw late.aborted
+				? refused("going through the calendar took too long, so nothing is known of these days")
+				: error;
+		},
+	);
 	// Before a word of it is told. Dream Mode leaves out a session that was told something of one person's own.
 	await (await root.get(CalendarStore, {})).note({ session, run }, root);
 	await (await root.get(AboutStore, {})).tell({ session }, root);

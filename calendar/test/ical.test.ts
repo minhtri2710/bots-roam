@@ -17,7 +17,7 @@ const event = (...lines: string[]) => ["BEGIN:VEVENT", "UID:a@google.com", "SUMM
 function read(text: string, from: string, to: string): Between {
 	const calendar = new CalendarFile();
 	done(calendar.feed(Buffer.from(text)));
-	assert.equal(calendar.end(), true);
+	assert.equal(done(calendar.end()), true);
 	return done(between(calendar, { from, to, zone: calendar.zone ?? "UTC" }));
 }
 const times = (lines: string[], from: string, to: string, zone?: string) => {
@@ -419,7 +419,7 @@ describe("a file as Google exports it", () => {
 			for (const size of [1, 7, 100_000]) {
 				const calendar = new CalendarFile();
 				for (let at = 0; at < folded.length; at += size) done(calendar.feed(folded.subarray(at, at + size)));
-				assert.equal(calendar.end(), true);
+				assert.equal(done(calendar.end()), true);
 				const [one] = done(between(calendar, { from: "2026-10-10", to: "2026-10-10", zone: "UTC" })).found;
 				assert.equal(one!.event.place, "Café Ngõ, tầng 2; bàn 3");
 				assert.equal(one!.event.description, "Một\nhai \\ ba");
@@ -480,12 +480,53 @@ describe("what it can't place", () => {
 			["unreadable"],
 		);
 	});
+	it("never leaves out in silence what may be on then: a length, a date or a change it can't read", () => {
+		const whys = (...lines: string[]) => one(...lines).missing.map(({ why }) => why);
+		const zone = "TZID=W. Europe Standard Time";
+		assert.deepEqual(whys(`DTSTART;${zone}:20261006T090000`, `DTEND;${zone}:20261010T170000`), ["unknown-time-zone"]);
+		assert.deepEqual(whys("DTSTART:20261010T090000Z", `DTEND;${zone}:20261010T170000`), ["unknown-time-zone"]);
+		assert.deepEqual(whys(`DTSTART;${zone}:20260906T090000`, `DTEND;${zone}:20260910T170000`), []);
+		for (const line of ["DTEND:nonsense", "DTEND;VALUE=DATE", "DURATION:long", "RDATE:nonsense"])
+			assert.deepEqual(whys("DTSTART:20261001T090000Z", line), ["unreadable"], line);
+		assert.deepEqual(whys("DTSTART:20270101T090000Z", "RDATE:nonsense"), ["unreadable"]);
+		assert.deepEqual(whys("DTSTART:20261001T090000Z", "RRULE:FREQ=DAILY", "EXDATE:nonsense"), ["unreadable"]);
+		assert.deepEqual(whys("DTSTART:20261001T090000Z", "RRULE:FREQ=DAILY;UNTIL=soon"), ["unreadable"]);
+		assert.deepEqual(
+			whys(
+				"DTSTART:20200101T090000Z",
+				"RRULE:FREQ=DAILY;UNTIL=20210101T000000Z",
+				"RDATE;VALUE=PERIOD:20261010T100000Z/PT1H",
+			),
+			["unknown-repeat"],
+		);
+		assert.deepEqual(
+			whys("DTSTART:20200101T090000Z", "RRULE:FREQ=DAILY;UNTIL=20210101T000000Z;UNTIL=20300101T000000Z"),
+			["unknown-repeat"],
+		);
+		const series = event("DTSTART:20260907T090000Z", "DTEND:20260907T100000Z", "RRULE:FREQ=WEEKLY");
+		const moved = [
+			"DTSTART:20260915T090000Z",
+			"DTEND:20260915T100000Z",
+			"RECURRENCE-ID;RANGE=THISANDFUTURE:20260914T090000Z",
+		];
+		const { missing } = read(file([...series, ...event(...moved)]), "2026-10-13", "2026-10-13");
+		assert.deepEqual(
+			missing.map(({ why }) => why),
+			["unknown-repeat"],
+		);
+	});
+	it("shows a date added before the first, and a length in weeks", () => {
+		const { found, missing } = one("DTSTART:20270101T090000Z", "RDATE:20261010T090000Z");
+		assert.deepEqual([found.length, missing], [1, []]);
+		const weeks = one("DTSTART:20261005T090000Z", "DURATION:P1W");
+		assert.deepEqual([weeks.found.length, weeks.missing], [1, []]);
+	});
 	it("tells a file that ends early, and one that is no calendar", () => {
 		const whole = file(event("DTSTART:20261010T100000Z"));
 		for (const text of [whole.slice(0, -20), "<html>Sorry</html>", ""]) {
 			const calendar = new CalendarFile();
 			done(calendar.feed(Buffer.from(text)));
-			assert.equal(calendar.end(), false);
+			assert.equal(done(calendar.end()), false);
 		}
 	});
 });
@@ -499,7 +540,8 @@ describe("a hostile file", () => {
 	/**
 	 * The longest this process was held, while it reads and is asked for a day: `longest` by this thread's own CPU time in
 	 * one turn, `clock` by the clock. By the clock a turn also counts the time in which other programs had the processor, so
-	 * on a busy machine it says how busy that is, not how long our code goes on without a pause.
+	 * on a busy machine it says how busy that is, not how long our code goes on without a pause. The CPU time leaves out a
+	 * wait that blocks without computing: the reader has none.
 	 */
 	async function hold(text: string | Buffer) {
 		const bytes = Buffer.from(text as string);
@@ -520,7 +562,7 @@ describe("a hostile file", () => {
 		setImmediate(tick);
 		const calendar = new CalendarFile();
 		for (let at = 0; at < bytes.length; at += 65_536) await paced(calendar.feed(bytes.subarray(at, at + 65_536)));
-		calendar.end();
+		await paced(calendar.end());
 		const from = performance.now();
 		const { found, missing, missed } = await paced(
 			between(calendar, { from: "2026-10-10", to: "2026-10-10", zone: "UTC" }),
@@ -567,6 +609,27 @@ describe("a hostile file", () => {
 				]),
 			true,
 		],
+		[
+			"many changes of many series with one name",
+			() =>
+				many((n) => [
+					"UID:one",
+					"DTSTART:20200101T000000Z",
+					n % 2 === 0 ? "RRULE:FREQ=DAILY" : `RECURRENCE-ID:${20_200_101 + (n % 28)}T000000Z`,
+				]),
+			true,
+		],
+		[
+			"one event of many lines",
+			() =>
+				file([
+					"BEGIN:VEVENT",
+					"DTSTART:20200101T000000Z",
+					...Array<string>(Math.floor(SIZE / 7)).fill("UID:a"),
+					"END:VEVENT",
+				]),
+			true,
+		],
 		["one line", () => `BEGIN:VCALENDAR\r\nX:${"a".repeat(SIZE)}\r\nEND:VCALENDAR\r\n`, false],
 		["one folded line", () => `BEGIN:VCALENDAR\r\nX:a${"\r\n a".repeat(SIZE / 4)}\r\nEND:VCALENDAR\r\n`, false],
 		["things in things", () => `BEGIN:VCALENDAR\r\n${"BEGIN:VEVENT\r\n".repeat(SIZE / 14)}END:VCALENDAR\r\n`, false],
@@ -580,6 +643,30 @@ describe("a hostile file", () => {
 			assert.ok(longest < 100, `${longest} ms`);
 			if (incomplete) assert.ok(missed > 0 && missing.length > 0 && missing.length <= 20);
 		});
+	for (const part of ["BYMONTH=3", "BYDAY=1MO", "BYMONTHDAY=5"])
+		it(`ends a rule whose dates run out: ${part}`, () => {
+			const calendar = new CalendarFile();
+			const rule = `RRULE:FREQ=YEARLY;INTERVAL=300000;${part}`;
+			done(calendar.feed(Buffer.from(file(event("DTSTART:20260301T090000Z", rule)))));
+			done(calendar.end());
+			const steps = between(calendar, { from: "2026-12-01", to: "2026-12-31", zone: "UTC" });
+			let taken = 0;
+			for (let step = steps.next(); !step.done; step = steps.next()) assert.ok(++taken < 10_000, "it goes on");
+		});
+	it("counts what a list says twice once, and stops at the limit in a long one", () => {
+		const whys = (days: string[]) => {
+			const rule = `RRULE:FREQ=YEARLY;COUNT=999999;BYDAY=${days.join(",")}`;
+			const from = performance.now();
+			const { missing } = read(file(event("DTSTART:19000101T090000Z", rule)), "2026-10-10", "2026-10-10");
+			assert.ok(performance.now() - from < 2_000);
+			return missing.map(({ why }) => why);
+		};
+		assert.deepEqual(whys(Array(19_900).fill("53MO")), []);
+		const all = Array.from({ length: 53 }, (_, n) =>
+			["SU", "MO", "TU", "WE", "TH", "FR", "SA"].map((day) => `${n + 1}${day}`),
+		);
+		assert.deepEqual(whys(all.flat()), ["too-much"]);
+	});
 	it("still shows the single events when the limit is reached", () => {
 		const heavy = event("DTSTART:10000101T000000Z", `RRULE:FREQ=DAILY;COUNT=999999`);
 		const lines = [

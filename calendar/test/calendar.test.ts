@@ -395,7 +395,7 @@ it("says why Google gave nothing, uses what it had, and says how old that is", a
 	const seen = await read(one);
 	assert.equal(googleHere.asked.length, asked, "not asked again at once");
 	assert.deepEqual([seen.complete, seen.events[0]!.title], [false, "Dentist"]);
-	assert.match(seen.notes.join(" "), /can't be read now: Google took too long/);
+	assert.match(seen.notes.join(" "), /can't be read now: reading it took too long/);
 	googleHere.answers((_request, response) => void response.writeHead(503).end());
 	Date.now = () => now() + 45 * 60_000;
 	try {
