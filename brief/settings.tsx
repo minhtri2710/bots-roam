@@ -25,7 +25,8 @@ const HALF_HOURS = Array.from({ length: 48 }, (_none, at) => at * 30);
 const clock = (minute: number) =>
 	[Math.floor(minute / 60), minute % 60].map((part) => String(part).padStart(2, "0")).join(":");
 const ownZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
-const ownLanguage = (): Language => (navigator.language.toLowerCase().startsWith("vi") ? "vi" : "en");
+/** The page's own: what the settings are in, and a brief until another is picked. */
+const usePageLanguage = (): Language => (useMessages(messages).t("pageLanguage") === "vi" ? "vi" : "en");
 
 function useBriefs(workspace: WorkspaceId) {
 	return useHeld(Briefs, { workspace }, ROWS);
@@ -35,7 +36,7 @@ type Held = Extract<ReturnType<typeof useBriefs>, { kind: "ready" }>["held"];
 export function BriefSettings({ workspace }: { readonly workspace: WorkspaceId }) {
 	const hold = useBriefs(workspace);
 	const rows = hold.kind === "ready" ? hold.held.data.rows : [];
-	const t = wordsIn(rows.find(({ language }) => language !== null)?.language ?? ownLanguage());
+	const t = wordsIn(usePageLanguage());
 	if (hold.kind === "loading") return null;
 	return (
 		<>
@@ -59,9 +60,10 @@ function OneBrief({ held, row }: { readonly held: Held; readonly row: BriefRow }
 	const action = useAction(held);
 	const [shown, setShown] = useState<Brief | "nothing">();
 	const { coordinator, name, on, minute, next, last, why, broken } = row;
-	const language = row.language ?? ownLanguage();
+	const page = usePageLanguage();
+	const language = row.language ?? page;
 	const zone = row.zone || ownZone();
-	const t = wordsIn(language);
+	const t = wordsIn(page);
 	const save = (edit: Omit<Static<typeof BriefEdit>, "coordinator">) =>
 		void action.run((ctx) => held.plain.set({ coordinator, zone, language, ...edit }, ctx));
 	const show = async () => {
@@ -99,9 +101,9 @@ function OneBrief({ held, row }: { readonly held: Held; readonly row: BriefRow }
 			{on && why !== "" ? <RowNote data={{ "data-brief-why": why }}>{t.why[why]}</RowNote> : null}
 			{comes && broken !== "" ? <ErrorLine text={t.broken(broken)} /> : null}
 			{comes && next !== null && next > Date.now() ? (
-				<RowNote>{t.next(timeIn(next, { language, zone }))}</RowNote>
+				<RowNote>{t.next(timeIn(next, { language: page, zone }))}</RowNote>
 			) : null}
-			{last === null ? null : <RowNote>{t.last(timeIn(last, { language, zone }))}</RowNote>}
+			{last === null ? null : <RowNote>{t.last(timeIn(last, { language: page, zone }))}</RowNote>}
 			{action.error === undefined ? null : <ErrorLine text={action.error} />}
 			{shown === undefined ? null : (
 				<div data-brief-shown="">

@@ -124,7 +124,7 @@ for (const language of ["vi", "en"] as const)
 			await agentAsks(server.host, asking, Question, { input: { question }, why: "It has to know." }, context);
 			if (language === "vi")
 				await b.call("Page.addScriptToEvaluateOnNewDocument", {
-					source: 'Object.defineProperty(navigator, "language", { get: () => "vi-VN" });',
+					source: 'Object.defineProperty(navigator, "languages", { get: () => ["vi-VN"] });',
 				});
 			const shot = (name: string) => b.screenshot(join(SHOTS, `brief-${language}-${name}.png`));
 			const text = (query: string) =>

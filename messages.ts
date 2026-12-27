@@ -1,3 +1,4 @@
+import { type CatalogShape, formatNumber } from "@earendil-works/pi-roam/v1";
 import { botsPlugin } from "./plugin.ts";
 
 const en = {
@@ -23,4 +24,27 @@ const en = {
 	requestAsk: "A coordinator asks you",
 };
 
-export const messages = botsPlugin.messages<typeof en>({ en });
+const vi: CatalogShape<typeof en> = {
+	bot: "Bot",
+	coordinator: "Điều phối viên",
+	settings: "Bots",
+	tickRead: "Đọc",
+	tickWork: "Ghi nhớ",
+	tickFollow: "Xem các việc của nó",
+	tickEdit: "Sửa",
+	tickEditSettings: "Đổi cài đặt",
+	entryGone: "Có người vừa xoá mục này. Chưa lưu gì cả.",
+	entryChanged: "Có người vừa đổi mục này. Chưa lưu gì cả. Hãy xem lại mục đó.",
+	memoryFull: (most) =>
+		`Chưa lưu: bộ nhớ sẽ vượt quá ${formatNumber(most)} ký tự. Hãy rút ngắn hoặc xoá bớt mục trước.`,
+	undoFull: (most) =>
+		`Chưa hoàn tác: bộ nhớ sẽ vượt quá ${formatNumber(most)} ký tự. Hãy rút ngắn hoặc xoá bớt mục trước, rồi hoàn tác.`,
+	changeGone: "Thay đổi này đã quá cũ, không hoàn tác được nữa.",
+	changeUndone: "Thay đổi này đã được hoàn tác rồi.",
+	requestJob: "Mở một việc",
+	requestProfile: "Đổi vai trò hoặc tính cách của bot",
+	requestCall: "Cho phép một lần gọi",
+	requestAsk: "Điều phối viên hỏi bạn",
+};
+
+export const messages = botsPlugin.messages<typeof en>({ en, vi });

@@ -167,7 +167,7 @@ it("says in words what a held call does and to whom", { skip, timeout: 300_000 }
 				}
 			}
 		}
-		// Pi and the rest of Bots speak English alone, and report each word they lack.
+		// Pi itself speaks English alone, and reports each word it lacks.
 		const others = b.errors.filter((error) => !error.includes("kind: messages"));
 		assert.deepEqual(others, []);
 		await w.speak("en");

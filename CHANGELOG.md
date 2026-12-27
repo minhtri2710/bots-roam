@@ -1,5 +1,10 @@
 # Changelog
 
+## [Unreleased]
+
+- All of Bots' pages are in Vietnamese too, the settings and the notices part among them. Pi's own buttons stay English.
+- The settings of the daily brief are in the language of the page; the brief keeps the one picked for it.
+
 ## [0.7.0]
 
 - Daily brief: once a day, at a time you pick, a coordinator tells its owner what needs him, what finished, what is still at

@@ -30,7 +30,7 @@ const vi: typeof en = {
 	stopAll: "Dừng mọi việc",
 	title: "Dừng mọi việc?",
 	text: "Mọi điều phối viên và bot mà bạn có quyền tạm dừng sẽ tạm dừng. Mọi việc đang mở mà bạn có quyền dừng sẽ bị dừng, cả các agent phụ. Nút Tiếp tục chỉ gỡ những lần tạm dừng này: việc đã dừng vẫn dừng. Terminal và chương trình chạy nền vẫn chạy.",
-	apart: "Phiên không thuộc việc hay điều phối viên nào vẫn chạy tiếp, bot tạo sau đó không bị tạm dừng, và việc đang chờ duyệt vẫn để mở.",
+	apart: "Phiên không thuộc việc hay điều phối viên nào vẫn chạy tiếp, bot tạo sau đó không bị tạm dừng, và việc đang chờ đồng ý vẫn để mở.",
 	stopped: (at) => `Nút Dừng mọi việc được bấm lúc ${when(at)}`,
 	paused: (n) =>
 		`Số bot và điều phối viên tạm dừng bởi nút này: ${n}. Những lần tạm dừng có từ trước được giữ nguyên.`,
@@ -41,7 +41,7 @@ const vi: typeof en = {
 	left: (who) => `Còn đang làm: ${who.replace("the main agent", "agent chính")}`,
 	using: (what) => `Vẫn đang được dùng trên máy Mac này: ${what}`,
 	ended: "Những việc bị dừng đều đã kết thúc.",
-	notStopped: "Không dừng được",
+	notStopped: "Không bị dừng",
 	others: "Việc không bị nút này dừng, vẫn chạy tiếp",
 	atWork: "Phiên còn agent đang làm",
 	terminals: "Phiên có chương trình trong terminal",

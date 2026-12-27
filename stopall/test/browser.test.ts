@@ -207,7 +207,7 @@ it(
 						await opened();
 						await act(words, `${size}-${language}`);
 						await b.call("Page.removeScriptToEvaluateOnNewDocument", { identifier });
-						// In Vietnamese the page reports each word of Pi's and of the rest of Bots that has none.
+						// In Vietnamese the page reports each word of Pi's that has none.
 						const missing = language === "vi" ? /kind: messages/ : /^$/;
 						errors.push(...b.errors.slice(before).filter((error) => !missing.test(String(error))));
 					}

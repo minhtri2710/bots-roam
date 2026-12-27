@@ -406,16 +406,16 @@ it("shows no other name and no question while the pick is read, then the picked 
 });
 
 it("says in Vietnamese too that the conversation takes long to load, and goes on by itself", async () => {
-	const at = await doorPage({ language: "vi", expectErrors: "most texts here have no Vietnamese, and each is told" });
+	const at = await doorPage({ language: "vi", expectErrors: "Pi's own texts have no Vietnamese, and each is told" });
 	await newCoordinator(at.team, "Otto", [await newSession(at.team, "Otto's")]);
 	at.frames.gate(Picked.name);
 	at.render(null);
-	await at.user.click(await button(at, "Coordinator"));
-	const conversation = await part(at, "Conversation");
+	await at.user.click(await button(at, "Điều phối viên"));
+	const conversation = await part(at, "Trò chuyện");
 	await conversation.findByText(/lâu hơn bình thường. Hãy tải lại trang/, {}, { timeout: 15_000 });
-	assert.equal(at.screen.queryByRole("region", { name: /^Conversation with/ }), null);
+	assert.equal(at.screen.queryByRole("region", { name: /^Trò chuyện với/ }), null);
 	at.frames.release();
-	await talksTo(at, "Otto");
+	await at.screen.findByRole("region", { name: "Trò chuyện với Otto" });
 	assert.equal(at.screen.queryByText(/lâu hơn bình thường/), null);
 });
 

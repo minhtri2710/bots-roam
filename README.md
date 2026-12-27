@@ -221,7 +221,10 @@ as a coordinator's own, and sessions with a program in a terminal. **Go on** lif
 paused before stays paused, and a stopped job stays stopped. Until then nobody can resume a single bot. It holds after a restart.
 The daily brief still comes meanwhile, as no agent works for it. A job that was just being opened isn't opened, and counts as
 stopped by whoever pressed the button, also where its bot was paused before.
-This part, a job's row and the request to open a job are also in Vietnamese, where the browser or Pi's settings ask for it.
+
+Bots' pages are in English and Vietnamese, by the language of the browser or the one picked in Pi's settings. Pi's own buttons
+and texts stay English, and so do the notices on a device, the line in the Inbox that says what a request is about, some
+errors, and the ready-made roles, which agents read. A brief has a language of its own.
 
 ### In the coding rail
 

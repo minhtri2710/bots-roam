@@ -1,5 +1,5 @@
 // What the notices' part of the settings says.
-import { formatTime } from "@earendil-works/pi-roam/v1";
+import { type CatalogShape, formatTime } from "@earendil-works/pi-roam/v1";
 import { botsPlugin } from "../plugin.ts";
 
 const DAY: Intl.DateTimeFormatOptions = { dateStyle: "medium" };
@@ -48,4 +48,48 @@ const en = {
 		"Off: a notice only says that something waits. On: also what, such as a question or a job's title, which whoever sees the lock screen can read.",
 };
 
-export const messages = botsPlugin.messages<typeof en, "notices">({ en }, "notices");
+const vi: CatalogShape<typeof en> = {
+	notices: "Thông báo trên thiết bị của bạn",
+	what: "Thông báo đến cả khi Pi đang đóng: khi có điều mới chờ bạn trong Bots hoặc trong phiên của điều phối viên, và khi điều phối viên trả lời xong mà chưa ai xem. Bấm vào thì mở đúng chỗ. Thông báo không bao giờ đồng ý hay trả lời thay bạn.",
+	limits: (perDay, quiet) =>
+		`${quiet === "" ? "Không có giờ yên lặng" : `Không gửi từ ${quiet.replace(" to ", " đến ")}`}, và tối đa ${perDay} lần trong 24 giờ: theo các số của phần theo dõi ở trên, nhưng đếm riêng.`,
+	leaves:
+		"Những gì rời khỏi máy này: mỗi thông báo, mã hoá cho riêng thiết bị đó, đi qua dịch vụ đẩy của hãng làm trình duyệt: Apple cho Safari và iPhone, Google cho Chrome, Mozilla cho Firefox, Microsoft cho Edge. Họ không đọc được nội dung. Họ thấy giờ gửi, kích thước, địa chỉ đẩy của thiết bị, địa chỉ internet của máy này và địa chỉ bạn dùng để mở Pi.",
+	thisDevice: "Thiết bị này",
+	on: "Đang bật thông báo",
+	off: "Đang tắt thông báo",
+	turnOn: "Báo cho thiết bị này",
+	checking: "Đang xem trình duyệt này có hiện được thông báo không…",
+	insecure:
+		"Trình duyệt chỉ cho phép thông báo qua https, hoặc trên chính máy chạy Pi. README của Bots chỉ cách thiết lập.",
+	blocked: "Cài đặt của trình duyệt này đang chặn thông báo từ Pi. Hãy cho phép ở đó rồi quay lại.",
+	iphone:
+		"Trên iPhone hoặc iPad, trước hết hãy thêm Pi vào Màn hình chính (Chia sẻ, rồi Thêm vào MH chính) và mở Pi từ đó.",
+	unsupported: "Trình duyệt này không hiện được thông báo khi trang đã đóng.",
+	dismissed: "Trình duyệt chưa cấp quyền. Hãy bấm lại và chọn Cho phép.",
+	subscribeFailed: "Trình duyệt này không đăng ký được với dịch vụ đẩy của nó. Hãy thử lại sau.",
+	badService: "Bots không biết dịch vụ đẩy của trình duyệt này, nên không gửi gì đến đó.",
+	noSignIn: "Thông báo cần đăng nhập bằng chính Pi, mà trang này không có.",
+	tooMany: "Bạn đã có 10 thiết bị. Hãy gỡ bớt một thiết bị trước.",
+	devices: "Thiết bị của bạn",
+	devicesLine: "Chỉ bạn thấy chúng. Đăng xuất một thiết bị thì thiết bị đó hết nhận thông báo.",
+	noDevices: "Chưa có.",
+	aBrowser: "Một trình duyệt",
+	here: "thiết bị này",
+	added: (at) => `thêm ngày ${formatTime(at, DAY)}`,
+	test: "Gửi thử",
+	testTo: (name) => `Gửi thử đến ${name}`,
+	sent: "Đã gửi thử. Thông báo sẽ hiện trong giây lát.",
+	failed: (why) => `Dịch vụ đẩy không nhận (${why}).`,
+	lastFailed: (why) => `Thông báo gần nhất bị lỗi (${why})`,
+	gone: "Thiết bị đó không còn đăng ký nên đã được gỡ.",
+	remove: "Gỡ",
+	removeName: (name) => `Gỡ ${name}`,
+	removeAsk: (name) => `Gỡ ${name}?`,
+	removeWhat: "Thiết bị đó sẽ không nhận thông báo nữa.",
+	details: "Hiện chi tiết",
+	detailsLine:
+		"Tắt: thông báo chỉ nói có điều đang chờ. Bật: nói cả nội dung, như câu hỏi hoặc tên việc, mà ai nhìn thấy màn hình khoá cũng đọc được.",
+};
+
+export const messages = botsPlugin.messages<typeof en, "notices">({ en, vi }, "notices");
