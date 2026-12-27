@@ -139,6 +139,13 @@ it("finds names that a person could take for one another", () => {
 		["Shop", "Sh\u043ep"],
 		["Shop", "Sh\u200dop"],
 		["Shop", "Sh0p"],
+		// Greek capitals, of which the small letters look like others or like none.
+		["HOME", "\u0397\u039f\u039c\u0395"],
+		["ZANY", "\u0396\u0391\u039d\u03a5"],
+		["BIT", "\u0392\u0399\u03a4"],
+		["KPX", "\u039a\u03a1\u03a7"],
+		["\u039d\u03a5", "\u03bd\u03c5"],
+		["BOX", "\u0412\u041e\u0425"],
 		["Bán hàng", "Bàn hàng"],
 		["Fix the cart", "Fix the card"],
 		["Fix 12", "Fix 13"],
