@@ -913,3 +913,60 @@ it("gives who pressed Stop all work no notice of any job that this ends", async 
 		[],
 	);
 });
+
+it("keeps the mark of Stop all work to the job it kept from opening, and tells of one asked for anew", async () => {
+	const other = await guestOf("Ola", shop.project, "editor");
+	await device(owner);
+	const talk = await newTalk();
+	const rowOf = (id: string) =>
+		asServer(async (ctx) => (await (await ctx.get(JobStore, {})).jobs.one.page({ id }, 1, ctx)).items[0]!);
+	const follow = (id: string) => asServer((ctx) => followJob(id, t.host, ctx));
+	const pause = (paused: boolean) =>
+		as(other, async (ctx) => {
+			const bot = await ctx.get(BotKind.contract, { workspace: shop.project, thing: shop.bot });
+			await withTicks(bot, "edit")!.pause({ paused }, ctx);
+		});
+	const first = (await newJob(talk, "Kept from opening", { state: "opening" }, true))!;
+	const press = (what: "stop" | "goOn") => as(owner, async (ctx) => (await ctx.get(StopAll, {}))[what](ctx));
+	await press("stop");
+	await follow(first);
+	await press("goOn");
+	const kept = await rowOf(first);
+	assert.deepEqual([kept.state, kept.why, kept.stoppedBy], ["failed", "paused", owner.person]);
+
+	// Nothing opens it again: neither the loop, nor an approval, nor a Stop.
+	await follow(first);
+	assert.equal(await asServer(async (ctx) => (await ctx.get(JobStore, {})).begin({ id: first, max: 99 }, ctx)), null);
+	await assert.rejects(
+		as(owner, async (ctx) => {
+			const bot = await ctx.get(BotKind.contract, { workspace: shop.project, thing: shop.bot });
+			await withTicks(bot, "edit")!.stopJob({ job: first }, ctx);
+		}),
+		/isn't running/,
+	);
+	const { tell: _told, ...still } = await rowOf(first);
+	const { tell: _tell, ...then } = kept;
+	assert.deepEqual(still, then);
+
+	// So it is asked for anew, as another job.
+	const paused = (await newJob(talk, "Kept from opening", { state: "opening" }, true))!;
+	await pause(true);
+	await follow(paused);
+	await pause(false);
+	const broken = (await newJob(talk, "Kept from opening", { state: "failed", why: "run-failed" }, true))!;
+	for (const [id, why] of [
+		[paused, "paused"],
+		[broken, "run-failed"],
+	] as const) {
+		const row = await rowOf(id);
+		assert.deepEqual([row.state, row.why, row.stoppedBy, row.stopAt], ["failed", why, null, null]);
+	}
+	await step(Date.now() + HOUR);
+	const told = await storeOf(
+		async (store, ctx) => (await store.told.of.page({ person: owner.person }, 100, ctx)).items,
+	);
+	assert.deepEqual(
+		[first, paused, broken].map((id) => told.some(({ key }) => key.includes(id))),
+		[false, true, true],
+	);
+});

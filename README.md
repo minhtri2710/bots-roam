@@ -208,7 +208,8 @@ confirmation it pauses every coordinator and bot you may pause and stops every o
 sheet shows the jobs that still end, and what it leaves alone: jobs you may not stop, sessions where an agent still works, such
 as a coordinator's own, and sessions with a program in a terminal. **Go on** lifts these pauses and no other: a bot you had
 paused before stays paused, and a stopped job stays stopped. Until then nobody can resume a single bot. It holds after a restart.
-The daily brief still comes meanwhile, as no agent works for it.
+The daily brief still comes meanwhile, as no agent works for it. A job that was just being opened isn't opened, and counts as
+stopped by whoever pressed the button, also where its bot was paused before.
 This part, a job's row and the request to open a job are also in Vietnamese, where the browser or Pi's settings ask for it.
 
 ### In the coding rail
