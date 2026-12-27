@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased]
+## [0.7.0]
 
 - Daily brief: once a day, at a time you pick, a coordinator tells its owner what needs him, what finished, what is still at
   work and what the looks held back, in Vietnamese or English. Without a model, and only when there is something to say.
