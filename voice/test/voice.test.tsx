@@ -188,7 +188,8 @@ const made = (method: string) => calls.filter((call) => call.method === method);
 const talk = (on: ComponentPage) => on.screen.findByRole("button", { name: "Talk" });
 /** Once there is something in the recording: Chromium can't decode one that has just begun. */
 const recorded = async (on: ComponentPage) => {
-	await on.screen.findByText(/^Recording.*0:01/);
+	// Any second from the first on: a busy page can skip one.
+	await on.screen.findByText(/^Recording, (?!0:00)/);
 	await waitFor(() => assert.ok(soundOf() >= 1, `${soundOf()} s of sound`));
 };
 /** A short press, however slow this machine is: a long one is a hold. */
