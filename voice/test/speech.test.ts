@@ -452,6 +452,35 @@ it(
 	},
 );
 
+it("takes time in step with an answer's length, whatever the answer repeats", () => {
+	// Patterns that look ahead from every mark took a minute for one of these.
+	const units = [
+		"[",
+		"![",
+		"[a](",
+		"[)!",
+		"[a]",
+		"<a",
+		"</a ",
+		"```\n",
+		"~~~a\n",
+		"`",
+		"|",
+		"\n ",
+		"https://",
+		"1.",
+		"(",
+		"](",
+	];
+	for (const unit of units) {
+		const began = performance.now();
+		spoken(unit.repeat(200_000 / unit.length), "en");
+		const took = performance.now() - began;
+		assert.ok(took < 3_000, `${JSON.stringify(unit)}: ${Math.round(took)} ms`);
+	}
+	assert.equal(spoken(`\`\`\`\n${"code\n".repeat(40_000)}\`\`\`\nIt is done.`, "en"), "It is done.");
+});
+
 it("speaks the first sentences only, without code, tables, links and Markdown", () => {
 	const answer = [
 		"## Kết quả",
@@ -466,6 +495,10 @@ it("speaks the first sentences only, without code, tables, links and Markdown", 
 	assert.equal(spoken("```ts\nconst a = 1;\n```", "en"), "");
 	assert.equal(spoken("Look:\n```\nnever closed\nsecret", "en"), "Look:");
 	assert.equal(spoken("One.\n~~~\n```\ncode\n~~~\nTwo.", "en"), "One.\nTwo.");
+	assert.equal(
+		spoken("See [Foo](https://example.com/Foo_(bar)) and ![a](b.png)<b>this</b>.", "en"),
+		"See Foo) and this.",
+	);
 	assert.equal(spoken("a [[slnc 99999999]] b\u0000", "en"), "a slnc 99999999 b");
 	const long = spoken("This is a sentence of the answer. ".repeat(50), "en");
 	assert.ok(long.length <= SPOKEN_MAX && long.length > SPOKEN_MAX / 2 && long.endsWith("answer."));

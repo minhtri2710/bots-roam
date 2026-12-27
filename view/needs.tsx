@@ -7,13 +7,15 @@ import { JobRow } from "./jobs.tsx";
 import { messages } from "./messages.ts";
 import { InboxLink } from "./parts.tsx";
 import styles from "./view.module.css";
-import { useRequests } from "./waiting.tsx";
+import { useInboxUnread, useRequests } from "./waiting.tsx";
 
 const JOBS = ["jobs"] as const;
 const FEW = 5;
 
 /** Inside `WaitingSessions`. */
 export function useNeeds() {
+	const { t } = useMessages(messages);
+	const unread = useInboxUnread();
 	const hold = useHeld(JobsForMe, {}, JOBS);
 	const jobs = hold.kind === "ready" ? hold.held.data.jobs : [];
 	const all = useRequests();
@@ -27,8 +29,9 @@ export function useNeeds() {
 	const seen = [...requests.slice(0, FEW), ...own].flatMap((one) =>
 		one === undefined ? [] : requestKey(one.request),
 	);
+	const errors = [...(hold.kind === "failed" ? [hold.error] : []), ...(unread ? [t("inboxUnread")] : [])];
 	return {
-		error: hold.kind === "failed" ? hold.error : undefined,
+		error: errors.length === 0 ? undefined : errors.join(" "),
 		jobs,
 		requests,
 		seen: [...seen, ...jobs.map(jobKey)],

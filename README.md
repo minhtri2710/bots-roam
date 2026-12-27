@@ -199,9 +199,9 @@ when it wakes.
 you can change in Pi's keys. On a phone the sheet fills the screen. The number on the button counts what needs you. The sheet
 shows over all projects you may see what needs you, the jobs at work, and those closed in the last 24 hours. Below is the
 coordinator's own session: what you write there is your message, as in the session itself, and a call that waits for a yes
-can be allowed or declined there. With several coordinators you pick one, and Pi remembers it on all your devices. "Looks at
-projects" has the last and the next look, what failed, how often the coordinator was woken, and Mute for a project; under it
-is "What it knows about you".
+can be allowed or declined there. With several coordinators you pick one, and Pi remembers it on all your devices; when it is
+gone, the sheet asks whom to talk to. "Looks at projects" has the last and the next look, what failed, how often the
+coordinator was woken, and Mute for a project; under it is "What it knows about you".
 
 **Stop all work**, at the top of that sheet, is for the owners of this Pi alone; no agent can press or lift it. After one
 confirmation it pauses every coordinator and bot you may pause and stops every open job you may stop, its subagents too. The

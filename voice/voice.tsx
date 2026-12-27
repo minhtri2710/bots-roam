@@ -1,6 +1,6 @@
 // The microphone and the voice in the door's sheet. What was said goes into the message box, never further.
 import { Button } from "@earendil-works/elanor-react";
-import type { EpochMs, SessionId } from "@earendil-works/pi-roam/v1";
+import type { EpochMs, SessionId, WorkspaceId } from "@earendil-works/pi-roam/v1";
 import type { SessionSummary } from "@earendil-works/pi-roam/v1/sessions";
 import {
 	ErrorLine,
@@ -11,6 +11,7 @@ import {
 	useWorkspace,
 } from "@earendil-works/pi-roam/v1/web";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useSettings } from "../view/data.ts";
 import { Voice, type VoiceState } from "./contract.ts";
 import { messages } from "./messages.ts";
 import { hasMicrophone, type Recording, record } from "./record.ts";
@@ -49,13 +50,19 @@ function SessionVoice({ session, onText }: VoiceProps) {
 	const { overlap } = useAction(held);
 	const [state, setState] = useState<VoiceState>();
 	const [talking, setTalking] = useState(false);
+	const looks = useRef(0);
 	const look = useCallback(async () => {
+		const mine = ++looks.current;
 		const result = await overlap((ctx) => held!.plain.check({ session }, ctx));
-		if (result.kind === "done") setState(result.value);
+		// Only the last one asked counts: another may take longer and tell of settings that were changed since.
+		if (result.kind === "done" && looks.current === mine) setState(result.value);
 	}, [held, overlap, session]);
+	const set = useSettings(session as unknown as WorkspaceId)?.voice;
+	const chosen = set && `${set.listen} ${set.speak} ${set.language}`;
+	// biome-ignore lint/correctness/useExhaustiveDependencies: other settings ask for another look
 	useEffect(() => {
 		if (held !== undefined) void look();
-	}, [held, look]);
+	}, [held, look, chosen]);
 	useEffect(() => {
 		if (state?.listen !== "downloading") return;
 		const timer = setTimeout(() => void look(), AGAIN_MS);
@@ -147,6 +154,9 @@ function Talk({
 			if (request.current !== mine) return now.discard();
 			request.current = undefined;
 			recording.current = now;
+			void now.ended.then(() => {
+				if (recording.current === now) void latest.current();
+			});
 			go("recording");
 		} catch {
 			if (request.current !== mine) return;
@@ -215,8 +225,9 @@ function Talk({
 			request.current = undefined;
 			recording.current?.discard();
 			recording.current = undefined;
+			onTalking(false);
 		};
-	}, []);
+	}, [onTalking]);
 
 	const toggle = () => {
 		if (phase === "idle") void begin();
@@ -312,7 +323,14 @@ function Answers({ held, session, quiet }: Part & { readonly quiet: boolean }) {
 	useEffect(() => {
 		if (quiet) stop();
 	}, [quiet, stop]);
-	useEffect(() => stop, [stop]);
+	useEffect(
+		() => () => {
+			// Sound still being made on the server is for a view that is gone.
+			told.current = undefined;
+			stop();
+		},
+		[stop],
+	);
 	useEffect(() => {
 		if (answeredAt === undefined) return;
 		const after = told.current;

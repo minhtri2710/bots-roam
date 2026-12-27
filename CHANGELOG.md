@@ -25,6 +25,18 @@
 - Four more shapes for a bot's face: star, flower, heart and leaf. An older Bots shows them as the round one.
 - Hex, a dictation program for the Mac, can turn what you say into text instead of macOS: one choice for the whole Pi, off
   until an Admin of this Pi picks it. When Hex can't, macOS does it and the page says so, or says that neither could.
+- An answer is no longer read aloud after its view was closed. Before, one whose sound was still being made then started
+  afterwards, also into an open microphone.
+- The coordinator's sheet stays with the coordinator it shows when that one gets or loses a session, or another one is made.
+  When the one you picked is gone, it asks whom to talk to; before, it went to the first one, and so could your next message.
+- When the Inbox can't be read, the sheet says so, and so does its button when it has nothing else to count. Before, they said
+  that nothing waits for you.
+- A very long answer no longer holds up the server while its first sentences are found for reading aloud.
+- A recording ends, and what there is of it is written down, when the microphone is taken away. Before, the page went on
+  saying "Recording".
+- Talk goes away, and a recording is dropped, when listening is turned off in the settings while the page is open.
+- A server that closes ends the Swift compiler it started for the microphone.
+- The sheet and the rail know every coordinator, not only the first 50.
 
 ## [0.6.0]
 

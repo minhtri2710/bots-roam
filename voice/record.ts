@@ -2,6 +2,8 @@
 import { RATE, wavOf } from "./wav.ts";
 
 export type Recording = {
+	/** Once it has stopped, also by itself: the microphone was taken away. */
+	readonly ended: Promise<void>;
 	/** Ends it: what was said, as a WAV. */
 	readonly end: () => Promise<Uint8Array>;
 	/** Ends it and drops what was said. */
@@ -32,6 +34,7 @@ export async function record(): Promise<Recording> {
 			release();
 		};
 		return {
+			ended,
 			discard: stop,
 			end: async () => {
 				stop();

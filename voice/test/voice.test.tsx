@@ -19,7 +19,7 @@ import { SessionFrame } from "@earendil-works/pi-roam/v1/web/coding";
 import type { ComposerButtonProps } from "@earendil-works/pi-roam/v1/web/transcript";
 import { waitFor } from "@testing-library/dom";
 import { ComposerVoice } from "../../side/side.tsx";
-import { newCoordinator, newSession } from "../../test/world.node.ts";
+import { newCoordinator, newSession, setSettings } from "../../test/world.node.ts";
 import { Voice, type VoiceState } from "../contract.ts";
 import { HearingRow } from "../hearing.tsx";
 import { messages } from "../messages.ts";
@@ -40,7 +40,10 @@ let asks: { allow: () => void; refuse: () => void }[] | undefined;
 let played: string[];
 /** What the server says, and whether the browser gives a microphone: a case may change them before it draws again. */
 let now: VoiceState;
+/** While set, what the next look at the machine answers, however late. */
+let looks: Promise<VoiceState> | undefined;
 let transcript: string | Error | Promise<string>;
+let sound: Uint8Array | Promise<Uint8Array>;
 let allowed: boolean;
 let hexFailed: boolean;
 /** Who turns speech into text, and who may change it. */
@@ -101,7 +104,11 @@ function answered({ host }: ComponentPage) {
 			return answer();
 		};
 	const methods: Readonly<Record<PropertyKey, unknown>> = {
-		check: logged("check", () => now),
+		check: logged("check", () => {
+			const late = looks;
+			looks = undefined;
+			return late ?? now;
+		}),
 		transcribe: logged("transcribe", async () => {
 			if (transcript instanceof Error) throw transcript;
 			return { text: await transcript, hexFailed };
@@ -112,7 +119,7 @@ function answered({ host }: ComponentPage) {
 			hearing = { ...hearing, hex: args.hex as boolean };
 			return null;
 		},
-		speak: logged("speak", () => ANSWER),
+		speak: logged("speak", () => sound),
 		download: logged("download", () => {
 			now = { ...now, listen: "downloading" };
 			return null;
@@ -133,7 +140,7 @@ type Opened = ComponentPage & { session: SessionId; draw: (state?: Partial<Voice
 
 async function opened(state: Partial<VoiceState>, { playable = true } = {}): Promise<Opened> {
 	[texts, played, tracks] = [[], [], { stopped: 0, opened: 0 }];
-	[transcript, allowed, hexFailed] = ["Chào Goat", true, false];
+	[transcript, sound, allowed, hexFailed] = ["Chào Goat", ANSWER, true, false];
 	const page = await componentPage();
 	const session = await newSession(page.team, "Goat");
 	answered(page);
@@ -181,6 +188,7 @@ const tap = async (on: ComponentPage) => {
 		Date.now = now;
 	}
 };
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 const live = () => given.filter(({ readyState }) => readyState === "live").length;
 /** All `count` streams were given, and none is on. */
 const allOff = (count: number) =>
@@ -331,6 +339,62 @@ it("sends nothing of a discarded recording, or of one the sheet was closed on", 
 	await on.loaded();
 	assert.deepEqual(made("transcribe"), []);
 	assert.deepEqual(texts, []);
+});
+
+it("takes Talk away, and the microphone with it, when voice is turned off while the page is open", async () => {
+	const on = await opened({});
+	await setSettings({ voice: { listen: true } });
+	await on.loaded();
+	await tap(on);
+	await recorded(on);
+	now = { ...now, listen: "off" };
+	await setSettings({ voice: { listen: false } });
+	await waitFor(() => assert.equal(voices(), 0), { timeout: 15_000 });
+	await allOff(1);
+	assert.deepEqual([made("transcribe"), texts], [[], []]);
+	// Turned on again, the machine is slow to say what it can: voice is off again before that.
+	const late = Promise.withResolvers<VoiceState>();
+	looks = late.promise;
+	const had = made("check").length;
+	await setSettings({ voice: { listen: true } });
+	await waitFor(() => assert.equal(made("check").length, had + 1));
+	await setSettings({ voice: { listen: false } });
+	await waitFor(() => assert.equal(made("check").length, had + 2));
+	late.resolve(READY);
+	await sleep(500);
+	assert.equal(voices(), 0);
+	now = { ...now, listen: "ready" };
+	await setSettings({ voice: { listen: true } });
+	await talk(on);
+});
+
+it("reads answers aloud again after a recording that ended because listening was turned off", async () => {
+	const on = await opened({ speak: "ready" });
+	await setSettings({ voice: { listen: true, speak: true } });
+	await on.loaded();
+	await tap(on);
+	await recorded(on);
+	now = { ...now, listen: "off" };
+	await setSettings({ voice: { listen: false } });
+	await waitFor(() => assert.equal(phase(), undefined), { timeout: 15_000 });
+	await answers(on, 200);
+	await waitFor(() => assert.equal(made("speak").length, 1), { timeout: 15_000 });
+	await on.screen.findByText("Speaking the answer");
+});
+
+it("stops recording when the microphone is taken away, and writes down what there is", async () => {
+	const on = await opened({});
+	await tap(on);
+	await recorded(on);
+	for (const track of given) track.stop();
+	// Soon: the longest recording ends by itself too, after a minute.
+	await waitFor(() => assert.equal(phase(), "idle"), { timeout: 15_000 });
+	assert.deepEqual(texts, ["Chào Goat"]);
+	assert.equal(made("transcribe").length, 1);
+	await tap(on);
+	await on.user.click(await stop(on));
+	await waitFor(() => assert.equal(texts.length, 2));
+	assert.equal(made("transcribe").length, 2);
 });
 
 it("turns off a microphone that is allowed after its press was cancelled, and stops the one that replaced it", async () => {
@@ -519,6 +583,21 @@ it("speaks an answer that finishes while it is open, and stops", async () => {
 	assert.equal(made("speak").length, 2);
 });
 
+it("doesn't speak an answer whose sound comes after the view was closed", async () => {
+	const on = await opened({ speak: "ready" });
+	await talk(on);
+	await on.user.click(document.body);
+	const late = Promise.withResolvers<Uint8Array>();
+	sound = late.promise;
+	await answers(on, 200);
+	await waitFor(() => assert.equal(made("speak").length, 1));
+	on.render(null);
+	await on.loaded();
+	late.resolve(ANSWER);
+	await sleep(1_000);
+	assert.deepEqual(played, []);
+});
+
 it("offers to play an answer the browser wouldn't play by itself", async () => {
 	const on = await opened({ listen: "off", speak: "ready" }, { playable: false });
 	await on.screen.findByRole("region", { name: "Voice" });
@@ -529,7 +608,7 @@ it("offers to play an answer the browser wouldn't play by itself", async () => {
 /** The coding app's own view of a session, whose composer has the voice where a coordinator has the session. */
 async function composer(state: Partial<VoiceState>, taken: boolean) {
 	[texts, played, tracks, calls] = [[], [], { stopped: 0, opened: 0 }, []];
-	[transcript, allowed, now] = ["Chào Goat", true, { ...READY, ...state }];
+	[transcript, sound, allowed, now] = ["Chào Goat", ANSWER, true, { ...READY, ...state }];
 	const page = await componentPage();
 	const session = await newSession(page.team, "Goat");
 	await newCoordinator(page.team, "Goat", taken ? [session] : []);
@@ -609,6 +688,30 @@ it("has no voice at the composer of a subagent", async () => {
 	await waitFor(() => assert.ok(document.querySelector("#main [data-voice]") !== null));
 	await on.loaded();
 	assert.ok(document.querySelector("#subagent [data-voice]") === null);
+});
+
+it("doesn't speak into the microphone at the composer an answer the closed sheet asked for", async () => {
+	const on = await composer({ speak: "ready" }, true);
+	await talk(on);
+	await answers(on, 100);
+	await on.user.keyboard(DOOR);
+	const sheet = await on.screen.findByRole("dialog", { name: "Coordinator" });
+	await waitFor(() => assert.ok(sheet.querySelector("[data-voice]") !== null));
+	await on.loaded();
+	const late = Promise.withResolvers<Uint8Array>();
+	sound = late.promise;
+	calls = [];
+	await answers(on, 200);
+	await waitFor(() => assert.equal(made("speak").length, 1));
+	await on.user.keyboard("{Escape}");
+	await waitFor(() => assert.ok(on.screen.queryByRole("dialog") === null));
+	await tap(on);
+	await inPhase("recording");
+	played = [];
+	late.resolve(ANSWER);
+	await sleep(1_000);
+	assert.equal(live(), 1);
+	assert.deepEqual(played, []);
 });
 
 it("records and reads aloud in one place while the door's sheet is open too", async () => {
