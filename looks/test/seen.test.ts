@@ -1,11 +1,12 @@
 // What a look makes of what git and gh said, and which hours are quiet.
 import assert from "node:assert/strict";
 import { it } from "node:test";
-import type { EpochMs } from "@earendil-works/pi-roam/v1";
+import type { EpochMs, WorkspaceId } from "@earendil-works/pi-roam/v1";
 import { FIRST_SETTINGS } from "../../contract.ts";
 import { isQuiet } from "../look.ts";
 import { githubRepo } from "../run.ts";
 import { githubSeen, partAfter, REFS_MAX, refsSeen } from "../seen.ts";
+import { newsText } from "../text.ts";
 
 it("finds the repository on github.com, and takes no other host for it", () => {
 	const of = (...urls: string[]) => githubRepo(urls.map((url, at) => `r${at}\t${url} (fetch)`).join("\n"));
@@ -78,6 +79,24 @@ it("keeps a failed run it still has to tell when newer ones push it out of the l
 	);
 	assert.deepEqual(heldIn(after(out, [11, "success"], [10, "success"], [9, "success"])), [], "it works now");
 	assert.deepEqual(heldIn(after(failed, [10, "success"], [8, "success"])), [], "deleted");
+});
+
+it("keeps what is held in one order from look to look, the newest first, and drops the oldest above the limit", () => {
+	const seen = (count: number) =>
+		refsSeen(Array.from({ length: count }, (_one, at) => `a refs/heads/b${at}`).join("\n"));
+	const branches = (from: number, to: number) => Array.from({ length: to - from }, (_one, at) => `b${from + at}`);
+	let part = partAfter(undefined, { part: "git", seen: [] }, 0 as EpochMs, false);
+	const look = (count: number) => {
+		part = partAfter(part, { part: "git", seen: seen(count) }, 1 as EpochMs, false);
+		return part.held.map(({ text }) => text);
+	};
+	assert.deepEqual(look(20), branches(0, 20));
+	assert.deepEqual(look(20), branches(0, 20), "nothing new");
+	for (const _again of [1, 2]) assert.deepEqual(look(23), [...branches(20, 23), ...branches(0, 20)]);
+	const summary = newsText([{ project: "p" as WorkspaceId, name: "Shop", changes: part.held }]);
+	assert.match(summary, /new or moved: "b20", "b21", "b22", "b0", .*"b11", and 8 more/);
+	for (const _again of [1, 2, 3])
+		assert.deepEqual(look(104), [...branches(23, 104), ...branches(20, 23), ...branches(0, 16)]);
 });
 
 it("reads branches and tags, and says so when there are too many", () => {

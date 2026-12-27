@@ -1,5 +1,10 @@
 # Changelog
 
+## [Unreleased]
+
+- The looks' summary names the newest branches and tags when it can't name all. Before, it named the newest or the oldest,
+  depending on how many looks had gone by, and of more than 100 changes held back it could lose the newest.
+
 ## [0.6.0]
 
 - The coding rail shows the bots: coordinators first, then the projects' bots, each with its face, its name and what it does
