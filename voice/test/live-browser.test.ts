@@ -33,6 +33,7 @@ import {
 	within,
 } from "@earendil-works/pi-roam/v1/testing";
 import { CoordinatorKind, SettingsKind } from "../../contract.ts";
+import { LiveVoice } from "../live-contract.ts";
 
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
 const FAKE = process.env.CHROMIUM_BIN?.endsWith("voice/test/chromium.sh") && process.env.CHROMIUM !== undefined;
@@ -45,6 +46,7 @@ let folder: string;
 let p: OpenedPage;
 let session: SessionId;
 let path: string;
+let other: string;
 const asServer = <A>(act: (ctx: Ctx<PiRoamPrincipal>) => Promise<A>) => p.server.host.root(act, context);
 const answers = () =>
 	asServer(async (ctx) => (await (await ctx.get(SessionControl, { session })).answer({ entries: 20 }, ctx)).answers);
@@ -101,6 +103,10 @@ before(async () => {
 		await withTicks(coordinator, "edit")!.takeOn({ session }, ctx);
 	}, context);
 	path = `/w/${pi}/${session}`;
+	other = await asServer(async (ctx) => {
+		const args = { workspace: pi, name: "Notes", input: {}, by };
+		return `/w/${pi}/${sessionOf((await makeWorkspace(await ctx.get(Things, {}), SessionWorkspace, args, ctx)).workspace)}`;
+	});
 	await mkdir(SHOTS, { recursive: true });
 });
 after(async () => {
@@ -181,6 +187,84 @@ it(
 		assert.deepEqual(b.errors, []);
 	},
 );
+
+it("ends, with the microphone off and no helper left, whatever ends it", { skip: SKIP, timeout: 140_000 }, async () => {
+	const { browser: b } = p;
+	await b.size(DESKTOP);
+	await b.call("Page.addScriptToEvaluateOnNewDocument", {
+		source: `globalThis.tracks = []; const ask = MediaDevices.prototype.getUserMedia; MediaDevices.prototype.getUserMedia = async function (of) {
+			const stream = await ask.call(this, of); tracks.push(...stream.getTracks()); return stream; };`,
+	});
+	await p.open(path);
+	const button = "document.querySelector('[data-talk]')";
+	const before = (await answers()).length;
+	const open = "tracks.filter((one) => one.readyState === 'live').length";
+	const start = async () => {
+		await b.wait(`${button}?.ariaLabel === "Talk live"`);
+		await b.evaluate(`${button}.click()`);
+		// The first press on this device tells of it first.
+		const box = "document.querySelector('[data-voice-details] button')";
+		await b.wait(`document.querySelector('[data-live]') !== null || ${box} !== null`);
+		await b.evaluate(`${box}?.click()`);
+		await b.wait("document.querySelector('[data-live=listening]') !== null");
+		await b.wait(`${open} === 1`);
+		assert.equal(helpers().length, 1);
+	};
+	const over = async (why: string) => {
+		await b.wait("document.querySelector('[data-live]') === null");
+		await b.wait(`document.querySelector('[data-voice]')?.textContent.includes(${JSON.stringify(why)})`);
+		assert.equal(await b.evaluate(open), 0, why);
+		await gone(() => helpers().length === 0);
+	};
+	const visible = (state: string) =>
+		b.evaluate(
+			`Object.defineProperty(document, "visibilityState", { value: "${state}", configurable: true }); document.dispatchEvent(new Event("visibilitychange"))`,
+		);
+
+	await start();
+	await visible("hidden");
+	await over("Ended, as the page was hidden");
+	await visible("visible");
+
+	await start();
+	await b.evaluate("for (const one of tracks) one.dispatchEvent(new Event('ended'))");
+	await over("Ended, as the microphone was taken away");
+
+	await start();
+	await (await p.server.client(p.as, context)).root(async (ctx) => {
+		const elsewhere = await ctx.get(LiveVoice, { session, tab: "elsewhere" });
+		await elsewhere.begin({ names: [] }, ctx);
+		await b.wait("document.querySelector('[data-live]') === null");
+		assert.equal(helpers().length, 1, "one for a person");
+		await elsewhere.end(ctx);
+	}, context);
+	await over("Ended, as you started it elsewhere");
+
+	// To another session without loading the page again.
+	await start();
+	await b.evaluate(`document.querySelector('a[href*="${other.split("/").at(-1)}"]').click()`);
+	await b.wait("document.querySelector('[data-live]') === null");
+	await gone(() => helpers().length === 0);
+	assert.equal(await b.evaluate(open), 0);
+	await b.evaluate("history.back()");
+
+	// A helper that crashes: the button records from then on.
+	await start();
+	process.kill(helperPid(), "SIGKILL");
+	await over("Talking live failed");
+	assert.equal(await b.evaluate(`${button}.ariaLabel`), "Talk");
+	await b.screenshot(join(SHOTS, "live-failed-1280.png"));
+	assert.equal((await answers()).length, before, "nothing was sent by an end");
+	assert.deepEqual(b.errors, []);
+});
+
+const helperPid = () =>
+	Number(
+		execFileSync("/bin/ps", ["-axo", "pid=,ppid=,args="], { encoding: "utf8" })
+			.split("\n")
+			.map((line) => /^\s*(\d+)\s+(\d+) .*\/live-[0-9a-f]{16} /.exec(line))
+			.find((found) => Number(found?.[2]) === process.pid)![1],
+	);
 
 async function gone(is: () => boolean) {
 	for (let tries = 0; !is(); tries++) {
