@@ -457,6 +457,16 @@ async function finish(job: JobRow, host: Server, ctx: Call): Promise<void> {
 	if (!(await (await ctx.get(DreamWork, { session })).idle({}, ctx))) return;
 	const above = withTicks(await ctx.get(Workspace, { workspace: row.parent }), "move");
 	if (above === undefined) throw new Error(`the session of a job in ${project} can't be archived`);
+	// Followed until it is archived, as nobody can ask that of it afterwards. Pi makes one change at a time and tells of
+	// each before the next, so what came before the archiving is known once that has answered.
+	const { info } = await ctx.get(Workspace, { workspace: asWorkspace(session) });
+	const watch = await info.watch(ctx);
+	let stayed = true;
+	watch.start(async (call) => {
+		if (call.kind !== "value") return;
+		const { value } = call;
+		if (!value.present || value.private || value.parent !== row.parent) stayed = false;
+	});
 	const wasSeen = await isSeen(job, ctx);
 	await store.archiving({ id, at: wasSeen ? epochNow() : null }, ctx);
 	try {
@@ -466,7 +476,8 @@ async function finish(job: JobRow, host: Server, ctx: Call): Promise<void> {
 		await store.archiving({ id, at: null }, ctx);
 		throw error;
 	}
-	await store.done({ id, archivedAt: wasSeen ? await archivedAtOf(session, project, host, ctx) : null }, ctx);
+	const isOpen = wasSeen && stayed;
+	await store.done({ id, archivedAt: isOpen ? await archivedAtOf(session, project, host, ctx) : null }, ctx);
 }
 
 /** When `session` was archived in `project`; null: it isn't. An archive list is a person's: read as the machine's owner. */

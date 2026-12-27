@@ -560,6 +560,83 @@ it("keeps an accepted job's report open to its coordinator when the server ends 
 	assert.deepEqual([seen!.report?.summary, seen!.detail], ["Fixed.", ""]);
 });
 
+/** `of`, but for what `own` has instead. */
+const over = <T extends object>(of: T, own: Partial<T>): T =>
+	new Proxy({} as T, {
+		get: (_, key) => {
+			if (key in own) return Reflect.get(own, key);
+			const value = Reflect.get(of, key);
+			// Its private fields are the real one's.
+			return typeof value === "function" ? value.bind(of) : value;
+		},
+	});
+type Between = (project: App, session: SessionId) => Promise<unknown>;
+const between: Record<string, [act: Between, report: string | undefined]> = {
+	"nothing happens": [async () => {}, "Fixed."],
+	"a person renames the session": [
+		(_, session) =>
+			asOwner(async (ctx) =>
+				withTicks(await ctx.get(Workspace, { workspace: place(session) }), "rename")!.setName(
+					{ name: "Cart" },
+					ctx,
+				),
+			),
+		"Fixed.",
+	],
+	"a person makes the session Private": [(_, session) => setPrivate(place(session), true), undefined],
+	"a person moves the session to another project": [
+		async (project, session) => {
+			const { app: to } = await newProject();
+			await asOwner(async (ctx) =>
+				withTicks(await ctx.get(Workspace, { workspace: project.app }), "move")!.moveWorkspace(
+					{ workspace: place(session), to },
+					ctx,
+				),
+			);
+		},
+		undefined,
+	],
+	"a person makes the session Private and archives it": [
+		async (project, session) => {
+			await setPrivate(place(session), true);
+			await archiveIn(project.app, session);
+		},
+		undefined,
+	],
+};
+for (const [what, [act, report]] of Object.entries(between))
+	it(`gives an accepted job's report only of a session that stayed open until Bots archived it: ${what}`, async () => {
+		const { project, boss, job, session } = await acceptedAtWork(3);
+		let held = 0;
+		// Bots found the session open and is about to archive it.
+		const holding = (ctx: Call): Call =>
+			over(ctx, {
+				get: (async (type: never, params: never) => {
+					const got = await ctx.get(type, params);
+					if ((type as unknown) !== JobStore) return got;
+					const store = got as unknown as { archiving(...args: unknown[]): Promise<unknown> };
+					return over(store, {
+						archiving: async (...args) => {
+							const answer = await store.archiving(...args);
+							if (held++ === 0) await act(project, session);
+							return answer;
+						},
+					});
+				}) as never,
+			});
+		for (let tries = 0; tries < 1_000 && held === 0; tries++) {
+			await asServer((ctx) => followJob(job, t.host, holding(ctx))).catch((error: unknown) => {
+				// Moved away, it can't be archived from there: the next look finds it where it is.
+				if (held === 0) throw error;
+			});
+			if (held === 0) await sleep(10);
+		}
+		assert.ok(held > 0, "something came between");
+		await becomes(job, ({ todo }) => todo === "none", "done");
+		assert.equal(await isArchived(session), true);
+		assert.equal((await seeJobs(boss))[0]!.report?.summary, report);
+	});
+
 it("closes an accepted job's report to its coordinator when a person archives the session before Bots does", async () => {
 	const { project, boss, job, session } = await acceptedAtWork(20);
 	await archiveIn(project.app, session);
