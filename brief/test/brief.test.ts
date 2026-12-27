@@ -15,6 +15,8 @@ import {
 	idOf,
 	type PiRoamPrincipal,
 	Question,
+	Request,
+	type RequestId,
 	type SessionId,
 	sessionOf,
 	ThingsList,
@@ -456,6 +458,15 @@ it("says the same as the page of jobs that 0.6.0 opened while Stop all work held
 	// Asked for before the press, approved and opened only under 0.6.0.
 	const works = await newJob(boss, shop, "Works there", { state: "asked" });
 	const halted = await newJob(boss, shop, "Halted there", { state: "asked" });
+	// The server's own loop raises their requests at any time: here they are there before the press.
+	const requests: RequestId[] = [];
+	for (const id of [works, halted])
+		requests.push(
+			await asServer(async (ctx) => {
+				await followJob(id, t.host, ctx);
+				return (await (await ctx.get(JobStore, {})).jobs.one.page({ id }, 1, ctx)).items[0]!.request!;
+			}),
+		);
 	await turnOn(boss);
 	await stopAll();
 	const openedAt = (Date.now() + 5 * 60_000) as EpochMs;
@@ -465,6 +476,11 @@ it("says the same as the page of jobs that 0.6.0 opened while Stop all work held
 		await store.step({ id: works, from: ["asked"], to: { state: "running", session: there, openedAt } }, ctx);
 		await store.step({ id: halted, from: ["asked"], to: { ...stop, session: by_hand, openedAt } }, ctx);
 	});
+	// After the steps: this version's loop would end an approved job as paused.
+	for (const request of requests)
+		await asOwner(async (ctx) =>
+			withTicks(await ctx.get(Request, { request }), "respond")!.answer({ answer: { choice: "approve" } }, ctx),
+		);
 	// Other tests leave jobs at work.
 	const own = [cut, works, halted];
 	const page = (job: string) =>
@@ -497,7 +513,8 @@ it("says the same as the page of jobs that 0.6.0 opened while Stop all work held
 
 	// Go on, while something of the press still ends.
 	await pressed("goOn");
-	const ends = await newJob(boss, shop, "Still ending", { state: "stopping", stoppedBy: owner.person });
+	// Its session can't say that it rests, as no time of the stop is stored: the server's own loop goes on asking.
+	const ends = await newJob(boss, shop, "Still ending", { state: "stopping", stoppedBy: owner.person }, at);
 	await asServer(async (ctx) => {
 		const store = await ctx.get(StopStore, {});
 		await store.begin({ by: owner.person, held: [] }, ctx);
@@ -517,6 +534,83 @@ it("says the same as the page of jobs that 0.6.0 opened while Stop all work held
 		["Still ending", true],
 		["Works there", false],
 	]);
+	// It would hold up the end of every later stop.
+	await asServer(async (ctx) =>
+		(await ctx.get(JobStore, {})).step({ id: ends, from: ["stopping"], to: { state: "stopped" } }, ctx),
+	);
+});
+
+it("names as stopped by Stop all work only what its person stopped with it, and nothing after Go on", async () => {
+	const boss = await newBoss();
+	const shop = await asServer((ctx) => projectIn(boss.place, "Shop", ctx));
+	const other = await person(t, { name: "Olga" }, context);
+	const later = (Date.now() + 5 * 60_000) as EpochMs;
+	const stopped = { state: "stopped", why: "run-stopped", stoppedBy: owner.person, stopAt: later } as const;
+	await newJob(boss, shop, "With it", stopped);
+	await newJob(boss, shop, "By another", { ...stopped, stoppedBy: other.person });
+	await newJob(boss, shop, "Before it", { ...stopped, stopAt: (Date.now() - 60_000) as EpochMs });
+	const now = () =>
+		asServer(async (ctx) => {
+			const about = { person: owner.person, zone: ZONE, language: "en", session: boss.session } as const;
+			const times = { since: Date.now() - DAY, until: Date.now() };
+			const { brief } = await briefOf(
+				(await coordinatorAt(boss.coordinator, ctx))!,
+				{ ...about, ...times },
+				t.host,
+				ctx,
+			);
+			return { brief: brief as Brief, stop: await stopNow(ctx) };
+		});
+	const titles = (rows: readonly { title: string }[] | undefined) => rows?.map(({ title }) => title).sort();
+	const ending = async (title: string, to: Step) => {
+		// Asked for before the press.
+		const { now } = Date;
+		Date.now = () => now() - 60 * 60_000;
+		try {
+			return await newJob(boss, shop, title, { ...stopped, state: "stopping", ...to });
+		} finally {
+			Date.now = now;
+		}
+	};
+	const isStopping = async (id: string) =>
+		(await asServer(async (ctx) => (await (await ctx.get(JobStore, {})).jobs.one.page({ id }, 1, ctx)).items[0]!))
+			.state === "stopping";
+	await stopAll();
+	try {
+		const { brief } = await now();
+		assert.deepEqual(titles(brief.stopped?.jobs), ["With it"]);
+		assert.deepEqual(titles(brief.needs), ["Before it", "By another"]);
+		// The server's own loop may end one at any time: then another one is made.
+		for (let tries = 0; ; tries++) {
+			assert.ok(tries < 20, "never seen while it was dropped");
+			const drop = { outcome: "dropped", by: { kind: "plugin" }, note: "" } as const;
+			const id = await ending("Dropped since", { closed: drop });
+			const { brief } = await now();
+			if (!(await isStopping(id))) continue;
+			assert.deepEqual(titles(brief.stopped?.jobs), ["With it"]);
+			assert.deepEqual(titles(brief.working), ["Dropped since"]);
+			break;
+		}
+	} finally {
+		await pressed("goOn");
+	}
+	for (let tries = 0; ; tries++) {
+		assert.ok(tries < 20, "never seen lifted while something of it still ended");
+		const ends = await ending("Still ending", {});
+		await asServer(async (ctx) => {
+			const store = await ctx.get(StopStore, {});
+			await store.begin({ by: owner.person, held: [] }, ctx);
+			const { at } = (await stopNow(ctx))!;
+			await store.found({ at, jobs: [ends], sessions: [] }, ctx);
+			await store.lift({ opened: [] }, ctx);
+		});
+		const { brief } = await now();
+		const { stop } = await now();
+		if (stop?.lifted !== true) continue;
+		assert.equal(brief.stopped, undefined);
+		assert.ok(titles(brief.needs)!.includes("With it"));
+		break;
+	}
 });
 
 it("stays silent for a pause of a person's own beside Stop all work, and after Go on", async () => {

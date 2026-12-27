@@ -21,14 +21,14 @@ import { RECORDING_SECONDS } from "./wav.ts";
 /** `onText`: puts a transcript into the composer's draft, which only the person sends. */
 export type VoiceProps = { readonly session: SessionId; readonly onText: (text: string) => void };
 
-const NOTHING = [] as const;
+const HEX = ["hex"] as const;
 const ACTIVITY = ["activity"] as const;
 /** A press longer than this is a hold: letting go ends the recording. */
 const HOLD_MS = 400;
 const AGAIN_MS = 3_000;
 
 function useVoice() {
-	const hold = useHeld(Voice, {}, NOTHING);
+	const hold = useHeld(Voice, {}, HEX);
 	return hold.kind === "ready" ? hold.held : undefined;
 }
 type VoiceHeld = NonNullable<ReturnType<typeof useVoice>>;
@@ -58,7 +58,7 @@ function SessionVoice({ session, onText }: VoiceProps) {
 		if (result.kind === "done" && looks.current === mine) setState(result.value);
 	}, [held, overlap, session]);
 	const set = useSettings(session as unknown as WorkspaceId)?.voice;
-	const chosen = set && `${set.listen} ${set.speak} ${set.language}`;
+	const chosen = set && `${set.listen} ${set.speak} ${set.language} ${held?.data.hex}`;
 	// biome-ignore lint/correctness/useExhaustiveDependencies: other settings ask for another look
 	useEffect(() => {
 		if (held !== undefined) void look();

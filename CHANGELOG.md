@@ -4,6 +4,7 @@
 
 - An answer read aloud no longer fails after a silent minute because macOS's `say` hung: it is ended after 10 seconds and
   tried again, up to three times in all.
+- When an Admin turns Hex on or off, an open coordinator's sheet says at once who hears you and whether the microphone works.
 
 ## [0.8.0]
 

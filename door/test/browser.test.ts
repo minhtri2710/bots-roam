@@ -300,7 +300,9 @@ it(
 			const draft = `(${field}.value ?? ${field}.innerText).trim()`;
 			const phase = (name: string) =>
 				b.wait(`document.querySelector("${SHEET} [data-talk]")?.dataset.talk === "${name}"`);
-			const recorded = () => b.wait(`/0:03/.test(document.querySelector("${SHEET} [role=timer]")?.textContent)`);
+			// From the third second on: a busy page can skip one.
+			const recorded = () =>
+				b.wait(`Number(/0:(\\d\\d)/.exec(document.querySelector("${SHEET} [role=timer]")?.textContent)?.[1]) >= 3`);
 			const TALK = `${SHEET} [data-talk]`;
 			const SAID = "check the build of the shop";
 			for (const [at, [size, viewport]] of VIEWPORTS.entries()) {
