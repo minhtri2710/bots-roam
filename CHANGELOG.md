@@ -9,6 +9,16 @@
   sessions, nor in memories, dreams, jobs and proposals. They can't let such a session go or remove its role either.
 - The card of a held call says when a subagent changes only its own settings.
 
+## [0.8.0]
+
+- A coordinator can wait for a pull request to be merged or closed, a CI run to finish or one of its jobs to be closed. The
+  server checks it without a model and wakes the coordinator once, when it happens or when the deadline passes. Its page lists
+  the waits, each with Cancel. A job that such a wake leads to waits for your yes.
+- A reminder, off at first: under Coordinator each person picks how long a request may wait for them. Then a notice on any page
+  of Pi names it, once for each request.
+- Under Coordinator, the lists no longer move when Stop all work, what runs or the looks are read after them: what stands
+  below such a part comes once it is read, at the latest 3 seconds after opening.
+
 ## [0.7.0]
 
 - Daily brief: once a day, at a time you pick, a coordinator tells its owner what needs him, what finished, what is still at

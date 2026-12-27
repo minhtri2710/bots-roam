@@ -72,6 +72,7 @@ import { looksGone, looksMembers, serveLooks } from "./looks/server.ts";
 import { serveNotices } from "./notices/server.ts";
 import { botsPlugin } from "./plugin.ts";
 import { isPreset } from "./presets.ts";
+import { serveRemind } from "./remind/server.ts";
 import { changeMemory, type Kept, NO_MEMORY, undoMemory } from "./src/memory.ts";
 import { inspect, overview } from "./src/overview.ts";
 import { OwnPause } from "./src/pause.ts";
@@ -83,6 +84,7 @@ import { changeShown, entryShown, plain, refused, shortId, storedChange } from "
 import { serveStopAll } from "./stopall/server.ts";
 import { StopStore } from "./stopall/store.ts";
 import { serveVoice } from "./voice/server.ts";
+import { serveWaits, waitsMembers } from "./waits/server.ts";
 
 type Call = Ctx<PiRoamPrincipal>;
 
@@ -262,6 +264,8 @@ export default defineFacet((host, self) => {
 	// A plugin adds its request types in one call.
 	serveRequestTypes(self, [JobRequest, ProfileRequest, CallRequest, PersonRequest]);
 	serveLooks(host);
+	serveWaits(host);
+	serveRemind(host);
 	serveAbout(host);
 	serveBriefs(host);
 	serveDoor(host);
@@ -355,6 +359,7 @@ export default defineFacet((host, self) => {
 				...gateMembers(self, { thing, reader: () => reader() }),
 				...removeMembers(self, { thing, reader: () => reader() }),
 				...looksMembers(self, { thing, caller, reader: () => reader() }),
+				...waitsMembers(self, { thing, caller, reader: () => reader() }),
 				...aboutMembers(self, { reader: () => reader() }),
 				sessions: () => self.follow(attachTaken(() => runtime.value.host, { thing, caller, stored: taken })),
 				changeMemory: (edit, ctx) => {

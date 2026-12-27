@@ -1,0 +1,18 @@
+/* Below the title bar, clear of the message box at the bottom; as wide as a notice reads well. */
+.place {
+	position: fixed;
+	inset-inline: 0;
+	inset-block-start: calc(var(--safe-area-inset-top, env(safe-area-inset-top, 0px)) + 3.5rem);
+	z-index: var(--semantic-number-layer-overlay);
+	display: flex;
+	justify-content: center;
+	padding-inline: var(--semantic-dimension-space-padding-medium);
+	pointer-events: none;
+}
+
+.notice {
+	inline-size: 100%;
+	max-inline-size: var(--semantic-dimension-size-max-width-modal);
+	pointer-events: auto;
+	box-shadow: var(--semantic-shadow-popup);
+}

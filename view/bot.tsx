@@ -19,6 +19,7 @@ import {
 import { type ReactNode, useState } from "react";
 import { BotKind, CoordinatorKind, type Look, PERSONAL, type Proposal } from "../contract.ts";
 import { Few } from "../door/fold.tsx";
+import { WaitsPart } from "../waits/waits.tsx";
 import { Avatar } from "./avatar.tsx";
 import {
 	type AnyHeld,
@@ -41,6 +42,8 @@ import { InboxLink, Part, SessionLink } from "./parts.tsx";
 import { RolesPart } from "./roles.tsx";
 import styles from "./view.module.css";
 import { WaitingSessions } from "./waiting.tsx";
+
+const WAITS_READ = [...FOLLOW_READ, "waits"] as const;
 
 export function BotPage({
 	held,
@@ -68,11 +71,13 @@ export function CoordinatorPage({
 	thing,
 	workspace,
 }: Pick<ThingViewProps<typeof CoordinatorKind, typeof COORDINATOR_READ>, "held" | "thing" | "workspace">) {
-	const follow = useThing(CoordinatorKind, workspace, thing, FOLLOW_READ);
+	const follow = useThing(CoordinatorKind, workspace, thing, WAITS_READ);
+	const allPaused = useAllPaused(workspace);
 	const proposal = follow.kind === "ready" ? follow.held.data.proposal : null;
 	return (
 		<Page held={held} id={thing} proposal={proposal} workspace={workspace}>
 			<JobsPart hold={follow} names="project" />
+			<WaitsPart held={held} hold={follow} paused={held.data.paused || allPaused} />
 			<TakenPart held={held} workspace={workspace} />
 		</Page>
 	);

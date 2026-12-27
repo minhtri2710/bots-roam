@@ -26,6 +26,7 @@ import { botsPlugin } from "./plugin.ts";
 import { MoveDown, MoveUp } from "./rail/arranging.tsx";
 import { messages as railMessages } from "./rail/messages.ts";
 import { BotsRail } from "./rail/rail.tsx";
+import { messages as remindMessages } from "./remind/messages.ts";
 import { messages as sideMessages } from "./side/messages.ts";
 import { BotSide, BotSideView, ComposerVoice, HeaderButton, SideName, sideRoute, TitleButton } from "./side/side.tsx";
 import { messages as stopMessages } from "./stopall/messages.ts";
@@ -44,12 +45,13 @@ import {
 } from "./view/requests.tsx";
 import { MakeSettings, SETTINGS_READ, Settings } from "./view/settings.tsx";
 import { messages as voiceMessages } from "./voice/messages.ts";
+import { messages as waitsMessages } from "./waits/messages.ts";
 
 export default defineFacet((_host, self) => {
 	// A plugin adds its translations in one call.
 	const parts = [
 		...[messages, viewMessages, doorMessages, looksMessages, voiceMessages, sideMessages, railMessages],
-		...[noticesMessages, stopMessages, gateMessages],
+		...[noticesMessages, stopMessages, gateMessages, waitsMessages, remindMessages],
 	];
 	self.contribute(Translations, [...parts.flatMap(({ translations }) => translations), vietnamese, doorVietnamese]);
 	appView(self, {

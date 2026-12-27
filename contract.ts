@@ -2,7 +2,7 @@
 // A coordinator lives outside projects, and sessions take it on. The settings, seeded in Pi, hold the pause, Dream Mode
 // and the archiving of idle sessions; a place that wants them different makes its own. Jobs, the work a coordinator hands
 // out, and the texts agents propose for a bot are in the kinds' second version; a coordinator's looks, its reading of a
-// project's repository and what it knows of its person in the third. What only one part uses is in that part's contract.ts.
+// project's repository and what it knows of its person in the third, what it waits for in the fourth. What only one part uses is in that part's contract.ts.
 import {
 	admin,
 	arr,
@@ -35,6 +35,7 @@ import { LOOK_AT, LookedAt, REF_MAX } from "./gate/contract.ts";
 import { Asked, Looks, Mute, PersonAsk } from "./looks/contract.ts";
 import { messages } from "./messages.ts";
 import { botsPlugin } from "./plugin.ts";
+import { WaitAnswer, WaitAsk, WaitCancel, Waits } from "./waits/contract.ts";
 
 export { messages } from "./messages.ts";
 
@@ -688,9 +689,30 @@ const CoordinatorKindV4 = CoordinatorKindV3.evolve((e) =>
 		}),
 );
 
-export const CoordinatorKind = CoordinatorKindV4.evolve(
+const CoordinatorKindV5 = CoordinatorKindV4.evolve(
 	(e) => e.state("profile", Profile).method("editProfile", ProfileEdit, Profile),
 	{ input: INPUT },
+);
+
+export const CoordinatorKind = CoordinatorKindV5.evolve((e) =>
+	e
+		.addMembers({
+			state: { waits: Waits },
+			methods: {
+				cancelWait: method(WaitCancel),
+				/** For the agents of a session that took it on. */
+				waitFor: method(obj(WaitAsk), WaitAnswer),
+			},
+		})
+		.changeTick("follow", { gives: [...FOLLOW.tick.gives, "looks", "waits"] })
+		.changeTick("work", {
+			gives: [
+				...["read", "changeMemory", "overview", "inspect", "openJob", "seeJobs", "closeOwnJob", "propose"],
+				...["askPerson", "lookAt", "aboutPerson", "rememberPerson", "pauseBot", "checkRemoval", "removeProject"],
+				"waitFor",
+			] as const,
+		})
+		.changeTick("edit", { gives: [...EDIT, "takeOn", "letGo", "mute", "cancelWait"] }),
 );
 
 /** The jobs of all projects that wait for the reader: waiting, failed, stopped or reported, where they are Editor. */

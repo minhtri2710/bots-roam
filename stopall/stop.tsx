@@ -14,7 +14,7 @@ import {
 } from "@earendil-works/pi-roam/v1/web";
 import type { ReactNode } from "react";
 import door from "../door/door.module.css";
-import { Few } from "../door/fold.tsx";
+import { Few, Late } from "../door/fold.tsx";
 import view from "../view/view.module.css";
 import { StopAll, type StopShown } from "./contract.ts";
 import { messages } from "./messages.ts";
@@ -27,6 +27,7 @@ export function StopPart() {
 	const held = hold.kind === "ready" ? hold.held : undefined;
 	const sheet = useSheet();
 	const action = useAction(held);
+	if (hold.kind === "loading") return <Late />;
 	if (hold.kind === "failed") return <ErrorLine text={hold.error} />;
 	if (held === undefined) return null;
 	const { now } = held.data;

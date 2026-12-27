@@ -25,6 +25,7 @@ import {
 import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { AboutPart } from "../about/about.tsx";
 import { BotsApp, type CoordinatorId, type Job } from "../contract.ts";
+import { ReminderPart } from "../remind/remind.tsx";
 import { StopPart } from "../stopall/stop.tsx";
 import { JobRow } from "../view/jobs.tsx";
 import { messages as viewMessages } from "../view/messages.ts";
@@ -35,7 +36,7 @@ import { VoicePart } from "../voice/voice.tsx";
 import { Picked, type Talk, Talks, Today, talkKey } from "./contract.ts";
 import { useDoneToday } from "./done.ts";
 import styles from "./door.module.css";
-import { Few, Fold } from "./fold.tsx";
+import { Few, Fold, Late } from "./fold.tsx";
 import { LooksPart } from "./looks.tsx";
 import { messages } from "./messages.ts";
 import { DoorShown } from "./shown.ts";
@@ -48,6 +49,8 @@ const INFO = ["info"] as const;
 const NO_READ = [] as const;
 const NO_JOBS: readonly Job[] = [];
 const SLOW_MS = 10_000;
+/** How long after the sheet opens its lists wait for what stands above them. */
+const WAITED_MS = 3000;
 
 export function DoorSheet({
 	picked,
@@ -69,6 +72,11 @@ export function DoorSheet({
 		setShown(true);
 		return () => setShown(false);
 	}, [setShown]);
+	const [hasWaited, setWaited] = useState(false);
+	useEffect(() => {
+		const timer = setTimeout(() => setWaited(true), WAITED_MS);
+		return () => clearTimeout(timer);
+	}, []);
 	const action = useAction();
 	const isLoading = told.kind === "loading" || (told.kind === "ready" && !isPickRead && mine.kind === "loading");
 	const talks = told.kind === "ready" && isPickRead ? told.held.data.talks : [];
@@ -78,10 +86,11 @@ export function DoorSheet({
 	}, [picked, talk]);
 	return (
 		<div className={styles.door} data-door-sheet="">
-			<div className={styles.now}>
+			<div className={styles.now} data-waited={hasWaited || undefined}>
 				<StopPart />
 				<Now />
-				{talk === undefined ? null : <LooksPart key={talk.coordinator} talk={talk} />}
+				{talk !== undefined ? <LooksPart key={talk.coordinator} talk={talk} /> : isLoading ? <Late /> : null}
+				<ReminderPart />
 				<Fold title={t("about")}>
 					<AboutPart />
 				</Fold>
@@ -177,7 +186,9 @@ export function Now({ coordinator }: { readonly coordinator?: CoordinatorId }) {
 				<NeedsList {...needs} none={t("nothingNeeds")} />
 			</Block>
 			<Block inline={running?.length === 0} title={t("running")}>
-				{running === undefined ? (
+				{today.kind === "loading" ? (
+					<Late />
+				) : running === undefined ? (
 					<Waiting hold={today as Unready} />
 				) : (
 					<Jobs jobs={running} none={t("nothingRuns")} />
