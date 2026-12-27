@@ -254,7 +254,11 @@ function Talk({
 						const began = phase === "idle";
 						press.current = { at: Date.now(), began };
 						if (!began) return;
-						event.currentTarget.setPointerCapture(event.pointerId);
+						try {
+							event.currentTarget.setPointerCapture(event.pointerId);
+						} catch {
+							// The browser no longer knows this pointer: the press counts all the same.
+						}
 						void begin();
 					}}
 					onPointerUp={() => {

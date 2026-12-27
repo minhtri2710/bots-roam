@@ -213,7 +213,7 @@ export type SpecialRole = Static<typeof SpecialRole>;
  */
 export const RoleSet = obj({ session: SessionId, rev: opt(Rev), ...ROLE });
 
-/** Dream Mode's runs on one bot: the one under way, and the last ones, the newest first. */
+/** Dream Mode's runs on one bot: the one under way, and the last ones, the newest first; `PERSONAL` ones count apart. */
 export const DREAMS_KEPT = 20;
 export const DreamRun = obj({
 	/** Also the id of the memory change it made (`undoMemory` takes it back), if it made one. */

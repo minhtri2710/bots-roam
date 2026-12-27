@@ -311,6 +311,28 @@ it("adds, confirms, removes and clears memory, and takes a change back", async (
 	assert.deepEqual((await now()).map(({ text }) => text).sort(), left.map(({ text }) => text).sort());
 });
 
+it("says why an undo is refused that would make the memory too large, and what to do", async () => {
+	const at = await world();
+	const long = { ...FRESH, text: "x".repeat(2_000) };
+	const { memory } = await remember(bot(at.shop), { add: Array.from({ length: 12 }, () => long) });
+	await remember(bot(at.shop), { remove: memory.entries.map(({ id, rev }) => ({ id, rev })) });
+	await remember(bot(at.shop), { add: [FRESH] });
+	await opened(at, at.inShop);
+	await at.user.click(await button(at, "Changes"));
+	await at.screen.findAllByRole("button", { name: "Undo" });
+	await at.loaded();
+	await at.user.click(at.screen.getAllByRole("button", { name: "Undo" })[1]!);
+	await at.screen.findByText(
+		"Not undone: the memory would be larger than 24,000 characters. Shorten or remove entries first, then undo this.",
+	);
+	const { entries, changes } = await memoryOf(bot(at.shop));
+	assert.deepEqual(
+		entries.map(({ text }) => text),
+		[FRESH.text],
+	);
+	assert.deepEqual([changes.length, changes[1]!.removed.length, changes[1]!.undone], [3, 12, false]);
+});
+
 const run = (id: string, at: number): DreamRun => ({
 	id,
 	at: at as EpochMs,

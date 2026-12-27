@@ -40,3 +40,19 @@ it("shows the reader what is known about them, and lets them take a change back,
 	assert.ok(await screen.findByRole("button", { name: "Add an entry" }));
 	assert.ok(await screen.findByRole("button", { name: "Clear memory" }));
 });
+
+it("says why an undo is refused that would make it too large", async () => {
+	const page = await componentPage();
+	const long = { ...LIKES, text: "x".repeat(2_000) };
+	const { memory } = await know(page.person, { add: Array.from({ length: 12 }, () => long) });
+	await know(page.person, { remove: memory.entries.map(({ id, rev }) => ({ id, rev })) });
+	await know(page.person, { add: [WORKS] });
+	page.render(<AboutPart />);
+	const { screen, user } = page;
+	await user.click(await screen.findByRole("button", { name: "Changes" }));
+	await screen.findAllByRole("button", { name: "Undo" });
+	await page.loaded();
+	await user.click(screen.getAllByRole("button", { name: "Undo" })[1]!);
+	await screen.findByText(/^Not undone: the memory would be larger than 24,000 characters\./);
+	assert.equal(screen.getAllByRole("button", { name: "Undo" }).length, 3, "it can be undone later");
+});

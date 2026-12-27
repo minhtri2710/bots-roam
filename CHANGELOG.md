@@ -37,6 +37,14 @@
 - Talk goes away, and a recording is dropped, when listening is turned off in the settings while the page is open.
 - A server that closes ends the Swift compiler it started for the microphone.
 - The sheet and the rail know every coordinator, not only the first 50.
+- The looks' summary names the newest branches and tags when it can't name all. Before, it named the newest or the oldest,
+  depending on how many looks had gone by, and of more than 100 changes held back it could lose the newest.
+- A coordinator that asks about many matters at once is held to 20 in 24 hours too.
+- Dreams that read nothing because the sessions may hold what is known about a person no longer push the others out of the
+  last 20 that are kept.
+- A press on Talk records also when the browser refuses to follow the finger or the mouse.
+- An undo that would make a memory larger than 24,000 characters is refused and says so: shorten the memory, then undo. Before,
+  it went through. This holds for what coordinators know about you too.
 
 ## [0.6.0]
 

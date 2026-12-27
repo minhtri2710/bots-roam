@@ -337,7 +337,8 @@ Only a session's main agent can send. The receiver may answer each message once;
   the provider's cache, so it costs more.
 - Of the agents, only those of a session that took a coordinator on change its memory.
 - A session has one role and one coordinator at most. A memory holds 24,000 characters and its last 50 changes,
-  fewer when they are large (200,000 characters together); an older change can't be undone.
+  fewer when they are large (200,000 characters together); an older change can't be undone. An
+  undo that would make the memory larger than that is refused: shorten the memory, then undo.
 - Tags and line ends in names, roles and memory are changed for the agents (`<` reads `&lt;`), so that no text can pass for
   another part of the prompt; an entry an agent sends back as it read it stays as it was. It still is text agents read: what
   an agent wrote into a memory reaches the whole project.

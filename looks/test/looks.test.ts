@@ -24,6 +24,7 @@ import {
 	until,
 	Workspace,
 	type WorkspaceId,
+	withCancel,
 	withTicks,
 } from "@earendil-works/pi-roam/v1";
 import { Project } from "@earendil-works/pi-roam/v1/coding";
@@ -45,7 +46,7 @@ import {
 import { BotKind, type CoordinatorId, CoordinatorKind, FIRST_SETTINGS, SettingsKind } from "../../contract.ts";
 import { rowNow } from "../../dream/places.ts";
 import { DAY_MS, look } from "../look.ts";
-import { ASKS_A_DAY } from "../matters.ts";
+import { ASKS_A_DAY, askPerson } from "../matters.ts";
 import { LookStore } from "../store.ts";
 import { AUTHOR, newsText } from "../text.ts";
 
@@ -699,6 +700,69 @@ it("asks its person once for each matter, brings the answer back, and drops a di
 	await assert.rejects(ask(boss, "one too many"), /20 matters at most/);
 	const stranger = await newBoss();
 	await assert.rejects(ask({ ...boss, session: stranger.session }, "theirs"));
+});
+
+it("holds a coordinator to its matters a day also when it asks about many at once", async () => {
+	const boss = await newBoss();
+	const asked = await Promise.allSettled(
+		Array.from({ length: ASKS_A_DAY + 10 }, (_one, at) => ask(boss, `at once ${at}`)),
+	);
+	assert.equal(asked.filter(({ status }) => status === "fulfilled").length, ASKS_A_DAY);
+	for (const one of asked) if (one.status === "rejected") assert.match(String(one.reason), /20 matters at most/);
+	await assert.rejects(ask(boss, "one more"), /20 matters at most/);
+});
+
+it("takes the same matter asked twice at once for one, also when it is the last of the day", async () => {
+	const boss = await newBoss();
+	for (let at = 1; at < ASKS_A_DAY; at++) await ask(boss, `other ${at}`);
+	const both = await Promise.all([ask(boss, "the same"), ask(boss, "the same", "In other words")]);
+	assert.deepEqual(both.map(({ state }) => state).sort(), ["asked", "open"]);
+	const rows = await asServer(async (ctx) =>
+		(await ctx.get(LookStore, {})).matters.of.page({ coordinator: boss.coordinator }, 50, ctx),
+	);
+	assert.deepEqual([rows.items.length, rows.items[0]!.matter, rows.items[0]!.times], [ASKS_A_DAY, "the same", 1]);
+	await assert.rejects(ask(boss, "one more"), /20 matters at most/);
+});
+
+it("lets a question that hangs hold up no other coordinator's, and one cut off while it waits never come", async () => {
+	const [boss, other] = [await newBoss(), await newBoss()];
+	const [hangs, goes] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
+	const put = ({ coordinator, session }: Boss, matter: string, ctx: Call) =>
+		askPerson({ coordinator, name: "Goat", asker: session }, { matter, what: "Look?", why: "It blocks." }, ctx);
+	/** Raising needs `Things`, which don't come before `goes`. */
+	const slow = (ctx: Call) =>
+		new Proxy(ctx, {
+			get: (target, name) => {
+				const own = Reflect.get(target, name, target);
+				if (name !== "get") return typeof own === "function" ? own.bind(target) : own;
+				return async (...args: Parameters<Call["get"]>) => {
+					if (args[0].name === Things.name) {
+						hangs.resolve();
+						await goes.promise;
+					}
+					return target.get(...args);
+				};
+			},
+		});
+	const first = asServer((ctx) => put(boss, "first", slow(ctx)));
+	await hangs.promise;
+	const { context: caller, cancel } = withCancel(context);
+	const cut = t.host.root((ctx) => put(boss, "cut off", ctx), caller);
+	const isCut = assert.rejects(cut);
+	const behind = asServer((ctx) => put(boss, "behind", ctx));
+	const theirs = asServer((ctx) => put(other, "theirs", ctx));
+	await sleep(200);
+	cancel();
+	const soon = await Promise.race([theirs, sleep(5_000, "held up")]);
+	goes.resolve();
+	assert.deepEqual(soon, { state: "asked" });
+	await isCut;
+	assert.deepEqual(await Promise.all([first, behind]), [{ state: "asked" }, { state: "asked" }]);
+	await sleep(200);
+	const { items } = await asServer(async (ctx) =>
+		(await ctx.get(LookStore, {})).matters.of.page({ coordinator: boss.coordinator }, 50, ctx),
+	);
+	assert.deepEqual(items.map(({ matter }) => matter).sort(), ["behind", "first"]);
 });
 
 it("shows a project's looks only to those who see the project", async () => {
