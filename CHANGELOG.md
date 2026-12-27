@@ -7,6 +7,7 @@
 - A coordinator that asks about many matters at once is held to 20 in 24 hours too.
 - Dreams that read nothing because the sessions may hold what is known about a person no longer push the others out of the
   last 20 that are kept.
+- A press on Talk records also when the browser refuses to follow the finger or the mouse.
 
 ## [0.6.0]
 

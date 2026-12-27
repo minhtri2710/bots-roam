@@ -231,6 +231,19 @@ it("records while it is held, and by the keyboard", async () => {
 	assert.deepEqual(tracks, { opened: 2, stopped: 2 });
 });
 
+it("records while it is held also when the browser won't capture the pointer", async () => {
+	const on = await opened({});
+	put(Element.prototype, "setPointerCapture", () => {
+		throw new DOMException("No active pointer", "NotFoundError");
+	});
+	await on.user.mouse.move(await talk(on));
+	await on.user.mouse.down();
+	await recorded(on);
+	await on.user.mouse.up();
+	await waitFor(() => assert.deepEqual(texts, ["Chào Goat"]));
+	assert.deepEqual(tracks, { opened: 1, stopped: 1 });
+});
+
 it("sends nothing of a discarded recording, or of one the sheet was closed on", async () => {
 	const on = await opened({});
 	await tap(on);
