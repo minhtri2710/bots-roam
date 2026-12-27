@@ -657,7 +657,8 @@ it("says in a failed job's row why it failed and how long ago, with the full dat
 	row.getByText("Its run failed.");
 	row.getByText(detail);
 	jobs.getByText("The disk is full.");
-	const age = row.getByText("12m");
+	// Pi's clock stands at the start of the minute.
+	const age = row.getByText(/^1[12]m$/);
 	const full = age.closest("[title]")!.getAttribute("title")!;
 	assert.match(full, /\d{4}.*\d:\d\d/);
 	assert.ok(age.closest("[aria-hidden]") !== null);

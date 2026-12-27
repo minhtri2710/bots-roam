@@ -177,8 +177,12 @@ export function JobRow({ job, name, linked = false }: { job: Job; name: string; 
 					<span className={styles.unseen}>{changed}</span>
 				</span>
 			</p>
-			{why === undefined ? null : <p className={styles.quiet}>{why}</p>}
-			{reason === "" ? null : <p className={open ? styles.text : styles.clamped}>{reason}</p>}
+			{why === undefined ? null : (
+				<p className={open ? styles.quiet : `${styles.quiet} ${styles.clamped}`}>
+					{why}
+					{reason === "" ? null : <span className={styles.text}> {reason}</span>}
+				</p>
+			)}
 			{job.hidden ? <p className={styles.quiet}>{t("jobHidden")}</p> : null}
 			{report === null ? null : (
 				<div className={styles.said}>
