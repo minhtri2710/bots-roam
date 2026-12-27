@@ -2,6 +2,7 @@
 import { Button } from "@earendil-works/elanor-react";
 import { ExpandLessIcon, ExpandMoreIcon, useMessages } from "@earendil-works/pi-roam/v1/web";
 import { createContext, type ReactNode, useContext, useEffect, useRef, useState } from "react";
+import { messages as viewMessages } from "../view/messages.ts";
 import view from "../view/view.module.css";
 import styles from "./door.module.css";
 import { messages } from "./messages.ts";
@@ -9,6 +10,12 @@ import { messages } from "./messages.ts";
 const FEW = 5;
 /** Set in a session's side view, where the parts of a bot's page fold and its lists are short: how the parts start. */
 export const Beside = createContext<"open" | "folded" | undefined>(undefined);
+
+/** Stands in the sheet for a part that isn't read yet: what is below comes after it, or it would move under a press. */
+export function Late() {
+	const { t } = useMessages(viewMessages);
+	return <p className={`${view.quiet} ${styles.late}`}>{t("loading")}</p>;
+}
 
 /** `note`: what to see without opening it. `actions`: what can be done while it is open. */
 export function Fold({

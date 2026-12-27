@@ -43,6 +43,11 @@
 	flex: 0 1 auto;
 }
 
+/* Not before what stands above them is read: they would move under a press. */
+.now > :is(.late, :has(> .late)) ~ * {
+	display: none;
+}
+
 .line {
 	display: flex;
 	flex-wrap: wrap;

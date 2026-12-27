@@ -36,7 +36,7 @@ import { VoicePart } from "../voice/voice.tsx";
 import { Picked, type Talk, Talks, Today, talkKey } from "./contract.ts";
 import { useDoneToday } from "./done.ts";
 import styles from "./door.module.css";
-import { Few, Fold } from "./fold.tsx";
+import { Few, Fold, Late } from "./fold.tsx";
 import { LooksPart } from "./looks.tsx";
 import { messages } from "./messages.ts";
 import { DoorShown } from "./shown.ts";
@@ -82,7 +82,7 @@ export function DoorSheet({
 			<div className={styles.now}>
 				<StopPart />
 				<Now />
-				{talk === undefined ? null : <LooksPart key={talk.coordinator} talk={talk} />}
+				{talk !== undefined ? <LooksPart key={talk.coordinator} talk={talk} /> : isLoading ? <Late /> : null}
 				<ReminderPart />
 				<Fold title={t("about")}>
 					<AboutPart />
@@ -179,7 +179,9 @@ export function Now({ coordinator }: { readonly coordinator?: CoordinatorId }) {
 				<NeedsList {...needs} none={t("nothingNeeds")} />
 			</Block>
 			<Block inline={running?.length === 0} title={t("running")}>
-				{running === undefined ? (
+				{today.kind === "loading" ? (
+					<Late />
+				) : running === undefined ? (
 					<Waiting hold={today as Unready} />
 				) : (
 					<Jobs jobs={running} none={t("nothingRuns")} />

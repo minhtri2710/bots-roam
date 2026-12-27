@@ -7,6 +7,8 @@
   the waits, each with Cancel. A job that such a wake leads to waits for your yes.
 - A reminder, off at first: under Coordinator each person picks how long a request may wait for them. Then a notice on any page
   of Pi names it, once for each request.
+- Under Coordinator, the lists no longer move when Stop all work, what runs or the looks are read after them: what stands
+  below such a part comes once it is read.
 
 ## [0.7.0]
 

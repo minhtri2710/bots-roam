@@ -25,6 +25,7 @@ import { wordsIn } from "../../brief/text.ts";
 import { type CoordinatorId, CoordinatorKind, FIRST_SETTINGS, JobsForMe } from "../../contract.ts";
 import type { Step } from "../../jobs/store.ts";
 import { BotsRail } from "../../rail/rail.tsx";
+import { StopAll } from "../../stopall/contract.ts";
 import { clockOfPage } from "../../test/clock.ts";
 import { unfollowed } from "../../test/unfollowed.ts";
 import { ask, newCoordinator, newJob, newProject, newSession, stepJob } from "../../test/world.node.ts";
@@ -596,6 +597,50 @@ it("keeps what needs the reader and the conversation when today's jobs can't be 
 	for (const name of ["Running", "Done today"]) await (await part(at, name)).findByText("Today can't be read.");
 	await button(at, "Looks at projects");
 });
+
+for (const viewport of [
+	{ width: 1280, height: 900, phone: false },
+	{ width: 390, height: 844, phone: true },
+])
+	for (const [what, Late, as] of [
+		["whether an owner may stop all work", StopAll, "owner"],
+		["that an editor may not stop all work", StopAll, "editor"],
+		["what runs", Today, "owner"],
+		["whom to talk to", Talks, "owner"],
+	] as const)
+		it(`moves no list once it knows ${what}, at ${viewport.width}`, async () => {
+			const at = await doorPage({ as, viewport });
+			await asked(at, "Speed up the cart");
+			// The rest is there first.
+			const today = Late === Today ? undefined : await at.host.get(Today, {}, context);
+			const talks = Late === Talks ? undefined : await at.host.get(Talks, {}, context);
+			const stop = Late === StopAll ? undefined : await at.host.get(StopAll, {}, context);
+			await waitFor(() => assert.ok(today?.running.value.length !== 0 && talks?.talks.value.length !== 0));
+			const tops = () =>
+				["Done today", "Reminder"].map((name) => {
+					const list = document.querySelector<HTMLElement>(`[data-door-sheet] section[aria-label="${name}"]`);
+					return list?.offsetParent == null ? undefined : list.offsetTop;
+				});
+			at.render(null);
+			const door = await button(at, "Coordinator: 1 waiting for you");
+			await at.loaded();
+			at.frames.gate(Late.name);
+			await at.user.click(door);
+			await at.screen.findByRole("dialog", { name: "Coordinator" });
+			await new Promise((resolve) => setTimeout(resolve, 300));
+			assert.ok(at.frames.held().length > 0);
+			const early = tops();
+			at.frames.release();
+			await waitFor(() => assert.ok(tops().every((top) => top !== undefined)));
+			await talksTo(at, "Otto");
+			await at.loaded();
+			const late = tops();
+			for (const [i, top] of early.entries())
+				assert.ok(top === undefined || top === late[i], `${early} then ${late}`);
+			const first = document.querySelector("[data-door-sheet]")!.firstElementChild!.firstElementChild!;
+			assert.equal(first.getAttribute("aria-label"), as === "owner" ? "Stop all work" : "Needs you", "no gap stays");
+			for (const one of [today, talks, stop]) one?.release();
+		});
 
 it("stops all work after one confirmation, says what ends and what goes on, and goes on again", async () => {
 	const at = await doorPage({ as: "owner" });
