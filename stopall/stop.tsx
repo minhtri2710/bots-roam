@@ -1,4 +1,4 @@
-// "Stop all work" in the door: the button, and once it was pressed what still ends, what it left alone, and Go on. Only an
+// "Stop all work": the button beside what runs, and once it was pressed what still ends, what it left alone, and Go on. Only an
 // owner of this Pi is given `StopAll`; for anyone else nothing is here.
 import { Button } from "@earendil-works/elanor-react";
 import type { SessionId } from "@earendil-works/pi-roam/v1";
@@ -21,40 +21,48 @@ import { messages } from "./messages.ts";
 
 const NOW = ["now"] as const;
 
-export function StopPart() {
+/** What "Stop all work" did, and Go on; nothing before it was pressed. */
+export function StoppedPart() {
+	const { t } = useMessages(messages);
+	const hold = useHeld(StopAll, {}, NOW);
+	const held = hold.kind === "ready" ? hold.held : undefined;
+	const action = useAction(held);
+	if (hold.kind === "loading") return <Late />;
+	if (hold.kind === "failed") return <ErrorLine text={hold.error} />;
+	const now = held?.data.now ?? null;
+	if (held === undefined || now === null) return null;
+	return (
+		<section aria-label={t("stopAll")} className={`${door.block} ${door.stopped}`} data-stopped="">
+			<Stopped now={now}>
+				{now.lifted ? null : (
+					<div className={view.jobActs}>
+						<Button disabled={action.pending} onClick={() => void action.run((ctx) => held.plain.goOn(ctx))}>
+							{t("goOn")}
+						</Button>
+					</div>
+				)}
+				{action.error === undefined ? null : <ErrorLine text={action.error} />}
+			</Stopped>
+		</section>
+	);
+}
+
+/** Not there while all work is stopped. */
+export function StopButton() {
 	const { t } = useMessages(messages);
 	const hold = useHeld(StopAll, {}, NOW);
 	const held = hold.kind === "ready" ? hold.held : undefined;
 	const sheet = useSheet();
-	const action = useAction(held);
-	if (hold.kind === "loading") return <Late />;
-	if (hold.kind === "failed") return <ErrorLine text={hold.error} />;
 	if (held === undefined) return null;
 	const { now } = held.data;
 	return (
-		<section
-			aria-label={t("stopAll")}
-			className={now === null ? door.block : `${door.block} ${door.stopped}`}
-			data-stop-all=""
-		>
-			{now === null ? null : (
-				<Stopped now={now}>
-					{now.lifted ? null : (
-						<div className={view.jobActs}>
-							<Button disabled={action.pending} onClick={() => void action.run((ctx) => held.plain.goOn(ctx))}>
-								{t("goOn")}
-							</Button>
-						</div>
-					)}
-					{action.error === undefined ? null : <ErrorLine text={action.error} />}
-				</Stopped>
-			)}
+		<>
 			{now === null || now.lifted ? (
-				<div className={view.jobActs}>
-					<Button hierarchy="secondary" onClick={() => sheet.open("stop")}>
+				<span className={door.stop} data-stop-all="">
+					<Button density="compact" hierarchy="tertiary" onClick={() => sheet.open("stop")}>
 						{t("stopAll")}
 					</Button>
-				</div>
+				</span>
 			) : null}
 			{sheet.isOpen("stop") ? (
 				<ConfirmSheet
@@ -65,7 +73,7 @@ export function StopPart() {
 					title={t("title")}
 				/>
 			) : null}
-		</section>
+		</>
 	);
 }
 

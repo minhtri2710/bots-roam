@@ -1,8 +1,3 @@
-/* No box where there is no bot: it would take a gap. */
-.bots:not(:has(li)) {
-	display: contents;
-}
-
 /* On the rail's own grid where it gives one: a face starts where the rows' icons do. */
 .list,
 .jobs {
@@ -84,6 +79,22 @@ button.chat[aria-disabled="true"] {
 .time {
 	color: var(--semantic-color-text-secondary);
 	font: var(--semantic-typography-ui-secondary);
+}
+
+/* The reader has to do something there. */
+.line[data-needs] {
+	color: var(--semantic-color-text-primary);
+	font-weight: 600;
+}
+
+.line[data-needs]::before {
+	display: inline-block;
+	margin-inline-end: 0.4em;
+	inline-size: 0.5em;
+	block-size: 0.5em;
+	border-radius: 50%;
+	background: var(--semantic-color-background-fill-primary-information);
+	content: "";
 }
 
 .time {

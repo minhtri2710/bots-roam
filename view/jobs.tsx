@@ -56,7 +56,9 @@ export function JobsPart({
 	hold,
 	names,
 	held,
+	title,
 }: {
+	title?: string;
 	hold: Unready | { readonly kind: "ready"; readonly held: { readonly data: { readonly jobs: readonly Job[] } } };
 	names: "project" | "coordinator";
 	held?: BotHeld;
@@ -78,7 +80,7 @@ export function JobsPart({
 		</Few>
 	);
 	return (
-		<Part line={t(names === "project" ? "jobsLineCoordinator" : "jobsLine")} title={t("jobs")}>
+		<Part line={t(names === "project" ? "jobsLineCoordinator" : "jobsLine")} title={title ?? t("jobs")}>
 			{held === undefined ? null : <JobRules held={held} />}
 			{hold.kind !== "ready" ? <Waiting hold={hold} /> : open.length === 0 ? <p>{t("noJobs")}</p> : list(open)}
 			{closed.length === 0 ? null : (

@@ -56,6 +56,19 @@
 	min-inline-size: 0;
 }
 
+.head {
+	display: flex;
+	flex: 1;
+	flex-wrap: wrap;
+	align-items: baseline;
+	gap: var(--semantic-dimension-space-gap-small);
+	min-inline-size: 0;
+}
+
+.stop {
+	margin-inline-start: auto;
+}
+
 .block {
 	display: grid;
 	grid-template-columns: minmax(0, 1fr);

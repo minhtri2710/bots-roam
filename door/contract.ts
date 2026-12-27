@@ -36,3 +36,6 @@ export const Today = botsPlugin.remote("today", {
 export const Picked = botsPlugin.preference<string>("door", { version: 1, schema: str({ max: 200 }), default: "" });
 export const talkKey = ({ session, coordinator }: Pick<Talk, "session" | "coordinator">): string =>
 	session ?? coordinator;
+/** The coordinator the door shows: the number of all that waits for the reader stands at it. */
+export const chiefOf = (talks: readonly Talk[], picked: string) =>
+	(talks.find((one) => talkKey(one) === picked) ?? talks[0])?.coordinator;

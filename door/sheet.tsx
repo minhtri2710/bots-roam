@@ -30,7 +30,7 @@ import { messages as chatMessages } from "../chat/messages.ts";
 import { InDoor } from "../chat/shown.ts";
 import { BotsApp, type CoordinatorId, type Job } from "../contract.ts";
 import { ReminderPart } from "../remind/remind.tsx";
-import { StopPart } from "../stopall/stop.tsx";
+import { StopButton, StoppedPart } from "../stopall/stop.tsx";
 import { JobRow } from "../view/jobs.tsx";
 import { messages as viewMessages } from "../view/messages.ts";
 import { NeedsList, useNeeds } from "../view/needs.tsx";
@@ -90,7 +90,7 @@ export function DoorSheet({
 	return (
 		<div className={styles.door} data-door-sheet="">
 			<div className={styles.now} data-waited={hasWaited || undefined}>
-				<StopPart />
+				<StoppedPart />
 				<Now />
 				{talk !== undefined ? <LooksPart key={talk.coordinator} talk={talk} /> : isLoading ? <Late /> : null}
 				<ReminderPart />
@@ -188,7 +188,7 @@ export function Now({ coordinator }: { readonly coordinator?: CoordinatorId }) {
 			>
 				<NeedsList {...needs} none={t("nothingNeeds")} />
 			</Block>
-			<Block inline={running?.length === 0} title={t("running")}>
+			<Block action={<StopButton />} inline={running?.length === 0} title={t("running")}>
 				{today.kind === "loading" ? (
 					<Late />
 				) : running === undefined ? (
@@ -214,16 +214,22 @@ const nameOf = ({ name, sessionName, coordinator }: Talk, all: readonly Talk[]):
 function Block({
 	title,
 	inline = false,
+	action,
 	children,
 }: {
+	readonly action?: ReactNode;
 	readonly title: string;
 	readonly inline?: boolean;
 	readonly children: ReactNode;
 }) {
 	return (
 		<section aria-label={title} className={inline ? styles.line : styles.block}>
-			<h3 className={view.sideTitle}>{title}</h3>
-			{children}
+			<div className={styles.head}>
+				<h3 className={view.sideTitle}>{title}</h3>
+				{inline ? children : null}
+				{action}
+			</div>
+			{inline ? null : children}
 		</section>
 	);
 }

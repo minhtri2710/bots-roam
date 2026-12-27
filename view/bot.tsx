@@ -7,7 +7,9 @@ import {
 	CloseIcon,
 	ErrorLine,
 	PickerShell,
+	type Read,
 	RowList,
+	type ThingSettingsProps,
 	type ThingViewProps,
 	useAction,
 	useMessages,
@@ -17,7 +19,7 @@ import {
 	useWorkspace,
 } from "@earendil-works/pi-roam/v1/web";
 import { type ReactNode, useState } from "react";
-import { BotKind, CoordinatorKind, type Look, PERSONAL, type Proposal } from "../contract.ts";
+import { BotKind, type CoordinatorId, CoordinatorKind, type Look, PERSONAL, type Proposal } from "../contract.ts";
 import { Few } from "../door/fold.tsx";
 import { WaitsPart } from "../waits/waits.tsx";
 import { Avatar } from "./avatar.tsx";
@@ -43,7 +45,9 @@ import { RolesPart } from "./roles.tsx";
 import styles from "./view.module.css";
 import { WaitingSessions } from "./waiting.tsx";
 
-const WAITS_READ = [...FOLLOW_READ, "waits"] as const;
+const WAITS_READ = ["proposal", "waits"] as const;
+const MEMORY_READ = ["memory"] as const;
+const JOBS_READ = ["jobs"] as const;
 
 export function BotPage({
 	held,
@@ -66,17 +70,57 @@ export function BotPage({
 	);
 }
 
+type SettingsOf<K extends typeof BotKind | typeof CoordinatorKind, R extends readonly string[]> = ThingSettingsProps<
+	K,
+	R extends Read<K["contract"]> ? R : never
+>;
+const readOnlyOf = <H extends AnyHeld>(held: H, readOnly: boolean): H =>
+	readOnly ? { ...held, can: { ...held.can, edit: undefined } } : held;
+
+/** Where a link to the bot itself leads. */
+export function BotSettings({ held, readOnly, ...at }: SettingsOf<typeof BotKind, typeof BOT_READ>) {
+	return <BotPage held={readOnlyOf(held, readOnly)} thing={at.thing} workspace={at.workspace} />;
+}
+
+export function CoordinatorSettings({
+	held,
+	readOnly,
+	...at
+}: SettingsOf<typeof CoordinatorKind, typeof COORDINATOR_READ>) {
+	return <CoordinatorPage held={readOnlyOf(held, readOnly)} thing={at.thing} workspace={at.workspace} />;
+}
+
+/** A coordinator's memory by itself; nothing where it can't be read, which its page says. */
+export function CoordinatorMemory({
+	thing,
+	workspace,
+}: {
+	readonly thing: CoordinatorId;
+	readonly workspace: WorkspaceId;
+}) {
+	const hold = useThing(CoordinatorKind, workspace, thing, MEMORY_READ);
+	return hold.kind === "ready" ? <MemoryPart held={hold.held} /> : null;
+}
+
+function CoordinatorJobs({ thing, workspace }: { readonly thing: CoordinatorId; readonly workspace: WorkspaceId }) {
+	return <JobsPart hold={useThing(CoordinatorKind, workspace, thing, JOBS_READ)} names="project" />;
+}
+
+/** `short`: its memory and its jobs stand elsewhere on the screen. */
 export function CoordinatorPage({
 	held,
 	thing,
 	workspace,
-}: Pick<ThingViewProps<typeof CoordinatorKind, typeof COORDINATOR_READ>, "held" | "thing" | "workspace">) {
+	short = false,
+}: Pick<ThingViewProps<typeof CoordinatorKind, typeof COORDINATOR_READ>, "held" | "thing" | "workspace"> & {
+	readonly short?: boolean;
+}) {
 	const follow = useThing(CoordinatorKind, workspace, thing, WAITS_READ);
 	const allPaused = useAllPaused(workspace);
 	const proposal = follow.kind === "ready" ? follow.held.data.proposal : null;
 	return (
-		<Page held={held} id={thing} proposal={proposal} workspace={workspace}>
-			<JobsPart hold={follow} names="project" />
+		<Page held={held} id={thing} proposal={proposal} short={short} workspace={workspace}>
+			{short ? null : <CoordinatorJobs thing={thing} workspace={workspace} />}
 			<WaitsPart held={held} hold={follow} paused={held.data.paused || allPaused} />
 			<TakenPart held={held} workspace={workspace} />
 		</Page>
@@ -88,8 +132,10 @@ function Page({
 	id,
 	proposal,
 	workspace,
+	short = false,
 	children,
 }: {
+	readonly short?: boolean;
 	readonly held: AnyHeld;
 	readonly id: string;
 	readonly proposal: Proposal | null;
@@ -150,7 +196,7 @@ function Page({
 					) : null}
 				</Part>
 				{children}
-				<MemoryPart held={held} />
+				{short ? null : <MemoryPart held={held} />}
 				<DreamPart held={held} paused={paused || allPaused} workspace={workspace} />
 				{edit !== undefined && sheet.isOpen("edit") ? (
 					<EditBot edit={edit.editProfile} held={held} look={look} onClose={sheet.close} />

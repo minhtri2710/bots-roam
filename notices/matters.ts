@@ -177,7 +177,7 @@ export async function waitingFor(person: PersonId, talks: readonly Row[], host: 
 			...{ at: changedAt, due: changedAt + JOB_HOLD_MS, place: project },
 			shownAt: session === null ? [] : [session],
 			inInbox: false,
-			path: at(project, BotsApp),
+			path: at(session === null || job.hidden ? project : asWorkspace(session), CodingApp),
 			...{ title: ENDED[job.state], body: short(`${title} (${projectName})`) },
 		});
 	}

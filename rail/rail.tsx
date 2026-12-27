@@ -34,7 +34,7 @@ import {
 	type Look,
 	RailBots,
 } from "../contract.ts";
-import { Picked, type Talk, Talks, Today, talkKey } from "../door/contract.ts";
+import { chiefOf, Picked, type Talk, Talks, Today, talkKey } from "../door/contract.ts";
 import { useDoneToday } from "../door/done.ts";
 import { botsPlugin } from "../plugin.ts";
 import { SIDE_PIECE } from "../side/side.tsx";
@@ -94,12 +94,9 @@ function Bots({ root, model }: RailProps) {
 	const talks = told.kind === "ready" ? told.held.data.talks : [];
 	const lists = today.kind === "ready" ? today.held.data : { running: [], done: [] };
 	const done = useDoneToday(lists.done);
-	/** The one the door shows has the number of all that waits: its chat's side view lists it. */
-	const chief = (talks.find((one) => talkKey(one) === picked) ?? talks[0])?.coordinator;
+	const chief = chiefOf(talks, picked);
 	const waits: Waits = { count: needs.length + asks.length, isUnread: unread !== undefined };
 	const waitsAt = (coordinator: CoordinatorId) => (coordinator === chief ? waits : undefined);
-	const at = useRef<HTMLDivElement>(null);
-	useTellRail(at, chief !== undefined);
 	const jobs = today.kind === "loading" ? undefined : { ...lists, done, needs };
 	const asked = [...new Set(requests.flatMap(({ conversation }) => conversation?.session ?? []))];
 	const asking = asked.flatMap((session) => places.get(session) ?? []);
@@ -131,7 +128,7 @@ function Bots({ root, model }: RailProps) {
 			/>
 		);
 	return (
-		<div className={styles.bots} ref={at}>
+		<>
 			{asked.map((session) => (
 				<PlaceOf
 					key={session}
@@ -162,7 +159,7 @@ function Bots({ root, model }: RailProps) {
 			{now.pinned.length + now.sections.length === 0 ? null : <GroupHead group={REST} />}
 			<Coordinators jobs={jobs} model={model} talks={talks} waitsAt={waitsAt} />
 			<BotsBelow asking={asking} jobs={jobs} model={model} busy={busy} path={model.rootPath} workspace={root} />
-		</div>
+		</>
 	);
 }
 
@@ -247,7 +244,7 @@ function SeenCoordinator({ talk, talks, jobs, model, waits }: CoordinatorProps &
 	const asks = talks.find((one) => one.session !== null && waiting.has(one.session));
 	const works = activity.kind === "ready" && activity.held.data.activity.attention === "working";
 	const line = (): Line | undefined => {
-		if (asks !== undefined) return { text: t("needsFor", asks.sessionName) };
+		if (asks !== undefined) return { text: t("needsFor", asks.sessionName), needs: true };
 		if (data === undefined || jobs === undefined) return undefined;
 		if (works) return { text: t("working") };
 		if (running.length > 0) {
@@ -325,7 +322,7 @@ function WorkingJob({ job }: { readonly job: Job }) {
 			/>
 			<span className={styles.words}>
 				<span className={styles.name}>{name}</span>
-				<span className={styles.line} data-rail-line="">
+				<span className={styles.line} data-needs={say === "waits" ? "" : undefined} data-rail-line="">
 					{line}
 				</span>
 			</span>
@@ -494,14 +491,14 @@ function BotRow({ bot, project, name, asking, jobs, model }: BotProps & { readon
 
 	const line = (): Line | undefined => {
 		const failed = jobs?.needs.find(its);
-		if (failed !== undefined) return { text: t("needsFor", failed.title), ...whereIs(failed) };
+		if (failed !== undefined) return { text: t("needsFor", failed.title), needs: true, ...whereIs(failed) };
 		const asks = asking.find((one) => one.project === project);
-		if (asks !== undefined) return { text: t("needsFor", asks.name), session: asks.session };
+		if (asks !== undefined) return { text: t("needsFor", asks.name), needs: true, session: asks.session };
 		// Of the project itself: it is answered in the Inbox, for it has no session that shows it.
 		const request = requests.find((one) => one.workspace === project && one.conversation === undefined);
 		if (request !== undefined) {
 			const to = { ...TO_CODING, piece: ["~inbox", request.request] };
-			return { text: t("needs"), href: links.href({ kind: "workspace", workspace: project }, to) };
+			return { text: t("needs"), needs: true, href: links.href({ kind: "workspace", workspace: project }, to) };
 		}
 		if (data === undefined || jobs === undefined || list.kind === "loading") return undefined;
 		if (running !== undefined) {
@@ -532,6 +529,8 @@ function BotRow({ bot, project, name, asking, jobs, model }: BotProps & { readon
 /** What a row says; `at`: since when. `session`, `href`: where that is; `beside`: in the view beside the chat. */
 type Line = {
 	readonly text: string;
+	/** The reader has to do something. */
+	readonly needs?: boolean;
 	readonly at?: EpochMs;
 	readonly session?: SessionId | undefined;
 	readonly href?: string;
@@ -587,6 +586,8 @@ function Row({
 	const { t: c } = useMessages(chatMessages);
 	const current = model.state.useSelected({ kind: "workspace", workspace: shows } as RailRow);
 	const moves = useMoves(one, name, openPage);
+	const at = useRef<HTMLLIElement>(null);
+	useTellRail(at, waits !== undefined);
 	const count = waits?.count ?? 0;
 	const number = count > MOST ? `${MOST}+` : String(count);
 	const link = {
@@ -603,7 +604,12 @@ function Row({
 					{name}
 				</span>
 				{line === undefined ? null : (
-					<span className={styles.line} data-rail-line="" title={line.text}>
+					<span
+						className={styles.line}
+						data-needs={line.needs ? "" : undefined}
+						data-rail-line=""
+						title={line.text}
+					>
 						{line.text}
 					</span>
 				)}
@@ -623,7 +629,7 @@ function Row({
 		</>
 	);
 	return (
-		<li data-rail-bot={name} data-rail-thing={thingOf(one)} data-rail-unread={moves.unread}>
+		<li data-rail-bot={name} data-rail-thing={thingOf(one)} data-rail-unread={moves.unread} ref={at}>
 			<div
 				{...moves.row}
 				className={styles.row}

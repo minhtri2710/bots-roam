@@ -166,7 +166,8 @@ it("says Stopping of the same job in the rail, the project list, the brief and t
 	await at.user.click(await button(at, wordsIn("en").show));
 	await at.screen.findByText(/“Fix the total”: stopping/);
 	await at.loaded();
-	await at.user.click(await button(at, "Coordinator"));
+	assert.equal(document.querySelector("[data-door]"), null, "the row in the rail stands in for the button");
+	await at.user.keyboard("{Meta>}{Shift>}j{/Shift}{/Meta}");
 	const running = await part(at, "Running");
 	running.getByText("Fix the total");
 	running.getByText(/^Stopping/);
@@ -211,13 +212,13 @@ it("stays with the picked coordinator when it is given a session, and when that 
 	const session: SessionId = await newSession(at.team, "Otto's");
 	await opened(at, "Coordinator");
 	await picks(at, "Otto");
-	await inSheet(at, /Otto has no session you can open/);
+	await inSheet(at, /Otto has no chat you can open/);
 	await (await held(at, otto)).takeOn({ session }, context);
-	await waitFor(() => assert.ok(at.screen.queryByText(/has no session you can open/) === null));
+	await waitFor(() => assert.ok(at.screen.queryByText(/has no chat you can open/) === null));
 	await at.loaded();
 	await talksTo(at, "Otto");
 	await (await held(at, otto)).letGo({ session }, context);
-	await inSheet(at, /Otto has no session you can open/);
+	await inSheet(at, /Otto has no chat you can open/);
 	assert.equal(saved(at).length, 1, "only the person picks");
 });
 
@@ -253,7 +254,7 @@ it("stays with the picked one when its session is let go and it comes after anot
 	await opened(at, "Coordinator");
 	await picks(at, "Otto");
 	await (await held(at, otto)).letGo({ session }, context);
-	await inSheet(at, /has no session you can open/);
+	await inSheet(at, /has no chat you can open/);
 	await at.loaded();
 	await talksTo(at, "Otto");
 });

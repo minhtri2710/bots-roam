@@ -13,7 +13,7 @@ import {
 	usePageSlot,
 	usePopup,
 } from "@earendil-works/pi-roam/v1/web";
-import { type ReactNode, type RefObject, useCallback, useEffect, useRef, useState } from "react";
+import { type MouseEvent, type ReactNode, type RefObject, useCallback, useEffect, useRef, useState } from "react";
 import { messages as chatMessages } from "../chat/messages.ts";
 import { botsPlugin } from "../plugin.ts";
 import { useSettings } from "../view/data.ts";
@@ -30,7 +30,7 @@ export type VoiceProps = { readonly session: SessionId; readonly onText: (text: 
 
 const AGAIN_MS = 3_000;
 /** Who hears the reader, as they were last told on this device. */
-const Told = plugin(botsPlugin.name).pageSlot<string>("voice-told", {
+export const Told = plugin(botsPlugin.name).pageSlot<string>("voice-told", {
 	initial: "",
 	stored: { version: 1, schema: str({ max: 20 }) },
 });
@@ -245,10 +245,11 @@ function Talk({ held, session, onText, onTalking, hex, line, noVoice, popup, row
 					<>
 						<p>{c("first")}</p>
 						<Button
-							onClick={(event) => {
+							onClick={() => {
 								setTold(hears);
 								popup.onOpenChange(false);
-								button.onClick(event);
+								// As a key does it: an earlier press of the button itself doesn't count here.
+								button.onClick({ detail: 0 } as MouseEvent);
 							}}
 						>
 							{c("start")}

@@ -12,7 +12,7 @@ import {
 } from "@earendil-works/pi-roam/v1/web";
 import { TitleBarItem } from "@earendil-works/pi-roam/v1/web/chrome";
 import { usePreference } from "@earendil-works/pi-roam/v1/web/preferences";
-import { RailShown } from "../chat/shown.ts";
+import { FaceCounts, RailShown } from "../chat/shown.ts";
 import { botsPlugin } from "../plugin.ts";
 import { ReminderNotice } from "../remind/remind.tsx";
 import { useNeeds } from "../view/needs.tsx";
@@ -42,6 +42,7 @@ function DoorButton() {
 	const { t } = useMessages(messages);
 	const sheet = useSheet();
 	const [hasRail] = usePageSlot(RailShown);
+	const [faces] = usePageSlot(FaceCounts);
 	const { error, jobs, requests } = useNeeds();
 	// Read for the page's life, so that the sheet never opens on another coordinator first.
 	const [picked, pick] = usePreference(Picked);
@@ -54,7 +55,7 @@ function DoorButton() {
 	const none = isUnread ? t("buttonUnread") : t("coordinator");
 	return (
 		<>
-			{hasRail ? null : (
+			{hasRail || faces > 0 ? null : (
 				<TitleBarItem id={botsPlugin.id("door")}>
 					<Button
 						aria-label={count === 0 ? none : needs}

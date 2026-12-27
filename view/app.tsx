@@ -138,7 +138,10 @@ function Shown({ path, focus, route }: AppProps<BotsRoute>) {
 
 export function ThingShown({
 	focus,
+	short,
 }: {
+	/** As `CoordinatorPage` has it. */
+	readonly short?: boolean;
 	readonly focus: { readonly workspace: WorkspaceId; readonly thing: ThingId };
 }) {
 	const { workspace, thing } = focus;
@@ -157,7 +160,7 @@ export function ThingShown({
 		);
 	if (coordinator === undefined) return <AppCannotShow app={BotsApp} target={{ kind: "thing", workspace, thing }} />;
 	return hold.kind === "ready" ? (
-		<CoordinatorPage held={hold.held} key={coordinator} thing={coordinator} workspace={workspace} />
+		<CoordinatorPage held={hold.held} key={coordinator} short={short} thing={coordinator} workspace={workspace} />
 	) : (
 		<Waiting hold={hold} />
 	);

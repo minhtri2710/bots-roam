@@ -13,6 +13,8 @@ const en = {
 	allBots: "All bots and coordinators",
 	allBotsLine: "See them on one page, and make a new coordinator there.",
 
+	otherJobs: "Other jobs",
+
 	details: "About the microphone",
 	first: "Your recording goes to the Mac Pi runs on, which turns it into text and deletes it. The text you send goes to the coordinator's model provider.",
 	start: "Start talking",
@@ -34,6 +36,8 @@ const vi: CatalogShape<typeof en> = {
 	noSession: (name) => `${name} chưa có cuộc trò chuyện nào bạn mở được.`,
 	allBots: "Mọi bot và điều phối viên",
 	allBotsLine: "Xem tất cả trên một trang và tạo điều phối viên mới ở đó.",
+
+	otherJobs: "Việc khác",
 
 	details: "Về micro",
 	first: "Bản ghi âm được gửi đến máy Mac chạy Pi, chuyển thành chữ ở đó rồi xoá. Phần chữ bạn gửi sẽ đến nhà cung cấp mô hình của điều phối viên.",

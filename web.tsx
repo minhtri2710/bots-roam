@@ -32,7 +32,7 @@ import { messages as sideMessages } from "./side/messages.ts";
 import { BotSide, BotSideView, ComposerVoice, HeaderButton, SideName, sideRoute, TitleButton } from "./side/side.tsx";
 import { messages as stopMessages } from "./stopall/messages.ts";
 import { BotsAppView, botsRoute } from "./view/app.tsx";
-import { BotPage, CoordinatorPage } from "./view/bot.tsx";
+import { BotSettings, CoordinatorSettings } from "./view/bot.tsx";
 import { BOT_READ, COORDINATOR_READ } from "./view/data.ts";
 import { vietnamese, messages as viewMessages } from "./view/messages.ts";
 import { RAIL_ACTIONS } from "./view/rail.tsx";
@@ -93,31 +93,18 @@ export default defineFacet((_host, self) => {
 		}),
 	]);
 	composerPart(self, { slot: "controls", part: botsPlugin.id("voice"), component: ComposerVoice });
+	// Without a view of its own a thing isn't in the rail's own list, where it would stand twice; its link opens its settings.
 	thingPage(self, BotKind, {
 		title: messages.message("bot"),
 		icon: SmartToyIcon,
-		views: [
-			{
-				id: botsPlugin.view("bot"),
-				title: messages.message("bot"),
-				area: "main",
-				component: BotPage,
-				read: BOT_READ,
-			},
-		],
+		views: [],
+		settings: { component: BotSettings, read: BOT_READ },
 	});
 	thingPage(self, CoordinatorKind, {
 		title: messages.message("coordinator"),
 		icon: GroupIcon,
-		views: [
-			{
-				id: botsPlugin.view("coordinator"),
-				title: messages.message("coordinator"),
-				area: "main",
-				component: CoordinatorPage,
-				read: COORDINATOR_READ,
-			},
-		],
+		views: [],
+		settings: { component: CoordinatorSettings, read: COORDINATOR_READ },
 	});
 	thingPage(self, SettingsKind, {
 		title: messages.message("settings"),
