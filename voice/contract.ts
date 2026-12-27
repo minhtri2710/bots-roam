@@ -54,10 +54,12 @@ export type VoiceState = Static<typeof VoiceState>;
  * transcript is an answer to its caller.
  */
 export const Voice = botsPlugin.remote("voice", {
-	version: 2,
+	version: 3,
 	params: {},
 	hostAddress: () => Server(),
 	admission: obj({}),
+	/** Hex is chosen: a change asks an open page for another `check`. */
+	state: { hex: bool() },
 	methods: {
 		check: method(obj({ session: SessionId }), VoiceState),
 		/** `hexFailed`: Hex was asked and couldn't, so the text is macOS's. */

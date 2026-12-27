@@ -1,5 +1,7 @@
 // Speech with a stand-in for macOS: its compiler, its transcriber and its speaker, and what is left behind.
 import assert from "node:assert/strict";
+import { type ChildProcess, execFileSync } from "node:child_process";
+import { subscribe, unsubscribe } from "node:diagnostics_channel";
 import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -225,14 +227,24 @@ it("kills a real program that takes too long, and reads what a failing one print
 		const file = join(dirname(folder), name);
 		return writeFile(file, `#!/bin/sh\n${body}\n`, { mode: 0o700 }).then(() => file);
 	};
-	const pid = join(dirname(folder), "pid");
-	const slow = await script("slow", `echo $$ > '${pid}'; exec sleep 60`);
+	const slow = await script("slow", "exec sleep 60");
 	const quiet = await script("quiet", `echo '{"status":"error","code":"no-speech"}'; exit 4`);
 	const as = (file: string, timeoutMs: number) =>
 		speech({ run: (_hex, args, { signal }) => runHere(file, args, { timeoutMs, signal }) });
-	assert.equal(await as(slow, 1_000).transcribeByHex("vi", SOUND), undefined);
-	const id = Number(await readFile(pid, "utf8"));
-	assert.throws(() => process.kill(id, 0), /ESRCH/);
+	// Told by Node: macOS may take longer than the limit to let a new program say its pid itself.
+	const started: ChildProcess[] = [];
+	const onStart = (message: unknown) => started.push((message as { process: ChildProcess }).process);
+	subscribe("child_process", onStart);
+	try {
+		assert.equal(await as(slow, 1_000).transcribeByHex("vi", SOUND), undefined);
+	} finally {
+		unsubscribe("child_process", onStart);
+	}
+	assert.deepEqual(
+		started.map(({ spawnfile, signalCode }) => [spawnfile, signalCode]),
+		[[slow, "SIGKILL"]],
+	);
+	assert.throws(() => process.kill(started[0]!.pid!, 0), /ESRCH/);
 	assert.equal(await as(quiet, 20_000).transcribeByHex("vi", SOUND), "");
 	assert.equal(await as(join(dirname(folder), "none"), 20_000).transcribeByHex("vi", SOUND), undefined);
 });
@@ -456,6 +468,69 @@ it(
 		await assert.rejects(stopped.say("en", text, stop.signal), quiet);
 	},
 );
+
+/** A `say` that never ends the first `hangs` times: a real program, ended by the limit given here in place of the asked one. */
+function hanging(hangs: number, limitMs = 300) {
+	const limits: number[] = [];
+	const seconds = `600.${process.pid}${Math.floor(Math.random() * 1e6)}`;
+	const running = () =>
+		execFileSync("/bin/ps", ["-axo", "args="], { encoding: "utf8" })
+			.split("\n")
+			.filter((line) => line === `/bin/sleep ${seconds}`).length;
+	const mac = speech({
+		run: (file, args, options) => {
+			assert.equal(running(), 0, "the one before still runs");
+			limits.push(options.timeoutMs);
+			if (limits.length > hangs) return machine().run(file, args, options);
+			return runHere("/bin/sleep", [seconds], { ...options, timeoutMs: limitMs });
+		},
+	});
+	return { mac, limits, running };
+}
+
+it("tries again when say never ends, each time with more time for one that is only slow", async () => {
+	for (const hangs of [1, 2]) {
+		const { mac, limits, running } = hanging(hangs);
+		assert.equal(new TextDecoder().decode(await mac.say("en", "Hello.")), "sound");
+		assert.deepEqual(limits, [10_000, 20_000, 30_000].slice(0, hangs + 1));
+		assert.equal(running(), 0);
+	}
+	const { mac, limits, running } = hanging(3);
+	assert.equal(await key(mac.say("en", "Hello.")), "notSpoken");
+	assert.deepEqual([limits, running()], [[10_000, 20_000, 30_000], 0]);
+	assert.equal(new TextDecoder().decode(await mac.say("en", "Hello.")), "sound", "and speaks the next answer");
+});
+
+it("doesn't try say again after a failure, nor for a reader who left", async () => {
+	let tries = 0;
+	const failing = speech({
+		run: (_file, _args, options) => {
+			tries++;
+			return runHere("/usr/bin/false", [], options);
+		},
+	});
+	assert.equal(await key(failing.say("en", "Hello.")), "notSpoken");
+	assert.equal(tries, 1);
+	const { mac, limits } = hanging(3, 60_000);
+	const stop = new AbortController();
+	const speaking = key(mac.say("en", "Hello.", stop.signal));
+	while (limits.length === 0) await sleep(5);
+	stop.abort();
+	assert.equal(await speaking, "notSpoken");
+	assert.equal(limits.length, 1);
+	// Left just as the time ran out.
+	const late = new AbortController();
+	let ranOut = 0;
+	const both = speech({
+		run: async () => {
+			ranOut++;
+			late.abort();
+			throw Object.assign(new Error("Command failed"), { killed: true, signal: "SIGKILL", code: null });
+		},
+	});
+	assert.equal(await key(both.say("en", "Hello.", late.signal)), "notSpoken");
+	assert.equal(ranOut, 1);
+});
 
 it("ends what a program started when it is stopped or takes too long", async () => {
 	for (const how of ["stopped", "too long"]) {

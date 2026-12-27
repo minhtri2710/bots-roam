@@ -8,6 +8,9 @@
 - The id of a Private session no longer reaches people who can't open it, nor other sessions' agents: not in a coordinator's
   sessions, nor in memories, dreams, jobs and proposals. They can't let such a session go or remove its role either.
 - The card of a held call says when a subagent changes only its own settings.
+- An answer read aloud no longer fails after a silent minute because macOS's `say` hung: it is ended after 10 seconds and
+  tried again, up to three times in all.
+- When an Admin turns Hex on or off, an open coordinator's sheet says at once who hears you and whether the microphone works.
 
 ## [0.8.0]
 

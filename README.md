@@ -466,6 +466,7 @@ Only a session's main agent can send. The receiver may answer each message once;
 - "You" is whoever is signed in to `gh` on the project's machine. Without `gh`, or signed out, a project on GitHub shows as
   broken; its branches are still looked at.
 - While the machine sleeps nothing is looked at; one look follows when it wakes.
+- Two coordinators above the same project both look at it and both tell.
 
 **Daily brief**
 
@@ -474,7 +475,6 @@ Only a session's main agent can send. The receiver may answer each message once;
 - Each part shows its first lines and how many more there are.
 - The words of a look about something of a kind the brief doesn't know stay in English.
 - Another owner's change of the time or language of a brief that is on keeps it with who turned it on.
-- Two coordinators above the same project both look at it and both tell.
 
 **Waits and the reminder**
 
@@ -497,10 +497,8 @@ Only a session's main agent can send. The receiver may answer each message once;
   given another shape in between. It doesn't know "Stop all work" either: what that paused is no longer paused there. Versions
   before 0.6.0 can't open the jobs that 0.6.0 or a newer one stored.
 
-**Dream Mode and archiving**
+**Notices**
 
-- A dream uses tokens on its own. The limit in the settings is on what it reads; the memory, the instructions and up to
-  16,000 tokens of answer come on top. It reads 8 sessions a run at most, the others next time.
 - If a push service refuses a notice that another of your devices got, that device alone is tried again: 8 times in all, 30
   seconds after the first and then twice as long each time, and only while the matter still waits unseen. A restart of Pi
   ends these tries. What no device got is tried on, at least once an hour.
@@ -512,6 +510,11 @@ Only a session's main agent can send. The receiver may answer each message once;
 - Safari on a page opened at localhost sends Apple no address to reach you at, which Apple may refuse; open Pi at its https
   address there.
 - An answer counts as seen by anyone who opened its session since, also in the coordinator's sheet.
+
+**Dream Mode and archiving**
+
+- A dream uses tokens on its own. The limit in the settings is on what it reads; the memory, the instructions and up to
+  16,000 tokens of answer come on top. It reads 8 sessions a run at most, the others next time.
 - A model you pick works only while one of the bot's sessions runs on it. Otherwise the run ends with an error, at no cost.
   Without a pick it is the model of the session read first.
 - A dream or the check before archiving starts a session's worker. A model call cut off by a restart may be paid twice; its
