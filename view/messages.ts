@@ -479,7 +479,7 @@ const vi: CatalogShape<typeof en> = {
 		"Các điều phối viên của bạn dùng chung. Ở đây chỉ bạn thấy, và chúng chỉ đọc trong phiên không ai khác mở được.",
 	noMemory: "Chưa nhớ gì.",
 	memorySize: (used, most) => `${formatNumber(used)} trên ${formatNumber(most)} ký tự`,
-	facts: "Sự thật",
+	facts: "Thông tin",
 	lessons: "Bài học",
 	preferences: "Sở thích",
 	section: "Phần",
@@ -565,8 +565,8 @@ const vi: CatalogShape<typeof en> = {
 	empty: "(trống)",
 	proposalStale: "Bot đã thay đổi sau đó, hoặc có đề xuất mới hơn. Không áp dụng được đề xuất này nữa.",
 	proposalOpen: "Một agent đề xuất nội dung mới.",
-	proposalChanged: "Đề xuất gần nhất chưa được áp dụng: bot đã thay đổi trong lúc đó.",
-	proposalRefused: "Đề xuất gần nhất chưa được áp dụng: người đồng ý không còn quyền sửa bot này.",
+	proposalChanged: "Đề xuất gần nhất đã không được áp dụng: bot đã thay đổi trong lúc đó.",
+	proposalRefused: "Đề xuất gần nhất đã không được áp dụng: người đồng ý không còn quyền sửa bot này.",
 
 	settingsPaused: "Tạm dừng mọi bot",
 	settingsPausedLine:
