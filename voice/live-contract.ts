@@ -1,5 +1,18 @@
 // Talking with a session in real time: what the page and this Mac's server say to each other while the mode is on.
-import { arr, bytes, method, nul, obj, oneOf, Server, SessionId, str, union } from "@earendil-works/pi-roam/v1";
+import {
+	arr,
+	bool,
+	bytes,
+	int,
+	method,
+	nul,
+	obj,
+	oneOf,
+	Server,
+	SessionId,
+	str,
+	union,
+} from "@earendil-works/pi-roam/v1";
 import { botsPlugin } from "../plugin.ts";
 import { SPOKEN_MAX } from "./text.ts";
 import { RATE } from "./wav.ts";
@@ -20,14 +33,18 @@ export const LiveVoice = botsPlugin.remote("live-voice", {
 	params: { session: SessionId, tab: str({ min: 1, max: 100 }) },
 	hostAddress: () => Server(),
 	admission: obj({}),
-	/** `words`: what was heard since the last `close`, still changing. */
-	state: { words: str(), ended: union([oneOf(...LIVE_ENDS), nul()]) },
+	/** `words`: what was heard since the last `close`, still changing; `turn` counts the closes before it. */
+	state: { words: obj({ turn: int({ min: 0 }), text: str() }), ended: union([oneOf(...LIVE_ENDS), nul()]) },
 	methods: {
+		/** Whether macOS can do it here in the language of the settings. */
+		can: method(obj({}), bool()),
 		/** `names`: words to expect, such as the names the reader sees. */
 		begin: method(obj({ names: arr(str({ max: 100 }), { max: 200 }) })),
 		hear: method(obj({ audio: bytes({ max: HEAR_BYTES }) })),
-		/** Ends what was said until here: its last text. */
-		close: method(obj({}), obj({ text: str() })),
+		/** Ends what was said until here: its last text, and which turn that was. */
+		close: method(obj({}), obj({ turn: int({ min: 0 }), text: str() })),
+		/** What Hex hears in the turn closed last; null when it isn't chosen or can't. */
+		hex: method(obj({}), union([str(), nul()])),
 		/** A sentence as sound (a WAV); null once `quiet` stopped it. */
 		say: method(obj({ text: str({ min: 1, max: SPOKEN_MAX }) }), union([bytes(), nul()])),
 		quiet: method(),

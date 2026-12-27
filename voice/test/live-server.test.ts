@@ -50,7 +50,7 @@ const asPerson = async <A>(who: PagePerson, act: (ctx: Call) => Promise<A>): Pro
 const helpers = () =>
 	execFileSync("/bin/ps", ["-axo", "pid=,ppid=,command="], { encoding: "utf8" })
 		.split("\n")
-		.filter((line) => line.includes("/live-") && Number(line.trim().split(/\s+/)[1]) === process.pid)
+		.filter((line) => /\/live-[0-9a-f]{16} /.test(line) && Number(line.trim().split(/\s+/)[1]) === process.pid)
 		.map((line) => Number(line.trim().split(/\s+/)[0]));
 const noneLeft = async () => {
 	for (let tries = 0; helpers().length > 0 && tries < 40; tries++) await sleep(50);
@@ -71,7 +71,15 @@ async function set(next: Partial<Settings["voice"]>) {
 }
 async function speech(voice: string, text: string): Promise<Uint8Array[]> {
 	const file = join(folder, "said.wav");
-	execFileSync("/usr/bin/say", ["-v", voice, "-o", file, "--data-format=LEI16@16000", "--", text]);
+	const args = ["-v", voice, "-o", file, "--data-format=LEI16@16000", "--", text];
+	// macOS's `say` now and then never ends, whatever it is given; it only makes what this test then plays.
+	for (let tries = 1; ; tries++)
+		try {
+			execFileSync("/usr/bin/say", args, { timeout: 10_000, killSignal: "SIGKILL" });
+			break;
+		} catch (error) {
+			if ((error as { code?: string }).code !== "ETIMEDOUT" || tries === 5) throw error;
+		}
 	const wav = await readFile(file);
 	const sound = wav.subarray(wav.indexOf("data") + 8);
 	const pieces: Uint8Array[] = [];
@@ -107,10 +115,16 @@ it("does nothing while voice is off, and nothing for who can't read the session"
 		await assert.rejects(live.hear({ audio: new Uint8Array(PIECE) }, ctx), /over/);
 	});
 	await set({ listen: true, speak: true, language: "en" });
+	await asPerson(owner, async (ctx) => {
+		const live = await ctx.get(LiveVoice, { session, tab: "one" });
+		assert.equal(await live.can({}, ctx), process.platform === "darwin");
+	});
 	const outsider = await person(t, { name: "Olaf" }, context);
 	await asPerson(outsider, async (ctx) => {
 		const live = await ctx.get(LiveVoice, { session, tab: "one" });
 		await assert.rejects(live.begin({ names: [] }, ctx), /no such session/);
+		await assert.rejects(live.can({}, ctx), /no such session/);
+		await assert.rejects(live.hex({}, ctx), /over/);
 	});
 });
 
@@ -128,10 +142,12 @@ it("tells the words while they come, closes turn after turn, expects names and s
 		for (const pieces of turns) {
 			for (const audio of pieces) {
 				await live.hear({ audio }, ctx);
-				seen.add(live.words.value);
+				seen.add(live.words.value.text);
 				await sleep(100);
 			}
-			texts.push((await live.close({}, ctx)).text);
+			const closed = await live.close({}, ctx);
+			assert.equal(closed.turn, texts.length);
+			texts.push(closed.text);
 		}
 		assert.ok(seen.size > 4, [...seen].join(" | "));
 		assert.match(texts[0]!, /Quillon.*Zephyrine/);

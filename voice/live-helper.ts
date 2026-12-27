@@ -8,22 +8,25 @@ const START_MS = 20_000;
 const CLOSE_MS = 5_000;
 const SAY_MS = 20_000;
 
+/** `turn`: how many closes came before. */
+type Words = { readonly turn: number; readonly text: string };
 type Said = { readonly parts: Buffer[]; rate: number; readonly done: (sound: Uint8Array | null) => void };
 
 export class LiveHelper {
 	readonly #child: ChildProcessWithoutNullStreams;
-	readonly #onWords: (words: string) => void;
+	readonly #onWords: (words: Words) => void;
 	readonly #onEnd: () => void;
 	readonly #ready = Promise.withResolvers<void>();
 	readonly #sayings = new Map<number, Said>();
-	#closing: ((text: string) => void)[] = [];
+	#closing: ((words: Words) => void)[] = [];
+	#turn = 0;
 	#line = "";
 	#closed = "";
 	#next = 0;
 	#over = false;
 
 	/** `onEnd`: it ended without being told to. */
-	constructor(file: string, language: Language, onWords: (words: string) => void, onEnd: () => void) {
+	constructor(file: string, language: Language, onWords: (words: Words) => void, onEnd: () => void) {
 		this.#onWords = onWords;
 		this.#onEnd = onEnd;
 		this.#ready.promise.catch(() => {});
@@ -52,8 +55,8 @@ export class LiveHelper {
 		this.#send("a", sound);
 	}
 
-	close(): Promise<string> {
-		const { promise, resolve } = Promise.withResolvers<string>();
+	close(): Promise<Words> {
+		const { promise, resolve } = Promise.withResolvers<Words>();
 		this.#closing.push(resolve);
 		this.#send("f");
 		return this.#within(promise, CLOSE_MS);
@@ -89,7 +92,7 @@ export class LiveHelper {
 	#settle(): void {
 		this.#ready.reject(new Error("the voice helper ended"));
 		this.#drop();
-		for (const done of this.#closing.splice(0)) done(this.#closed.trim());
+		for (const done of this.#closing.splice(0)) done({ turn: this.#turn, text: this.#closed.trim() });
 	}
 
 	#drop(): void {
@@ -132,17 +135,17 @@ export class LiveHelper {
 				this.#ready.resolve();
 				break;
 			case "part":
-				this.#onWords((this.#closed + one.text).trim());
+				this.#onWords({ turn: this.#turn, text: (this.#closed + one.text).trim() });
 				break;
 			case "text":
 				this.#closed += one.text;
-				this.#onWords(this.#closed.trim());
+				this.#onWords({ turn: this.#turn, text: this.#closed.trim() });
 				break;
 			case "final": {
-				const text = this.#closed.trim();
+				const closed = { turn: this.#turn++, text: this.#closed.trim() };
 				this.#closed = "";
-				this.#onWords("");
-				this.#closing.shift()?.(text);
+				this.#onWords({ turn: this.#turn, text: "" });
+				this.#closing.shift()?.(closed);
 				break;
 			}
 			case "sound": {
