@@ -1,15 +1,15 @@
-/* Above the whole message box, so that what is written there stays to be seen. */
+/* Above the whole message box and the line Pi has over it (Share, the subagents), so that both stay to be seen. */
 .panel {
 	position: absolute;
-	z-index: 1;
+	z-index: 4;
 	inset-inline: 0;
-	inset-block-end: calc(100% + var(--semantic-dimension-space-gap-small));
+	inset-block-end: calc(100% + var(--transcript-dock-overlap, var(--semantic-dimension-space-gap-small)));
 	display: grid;
 	gap: var(--semantic-dimension-space-gap-x-small);
 	box-sizing: border-box;
 	padding: var(--semantic-dimension-space-padding-medium);
 	border: 1px solid var(--semantic-color-border-secondary);
-	background: var(--semantic-color-background-surface-primary);
+	background: var(--semantic-color-background-surface);
 	color: var(--semantic-color-text-primary);
 	font: var(--semantic-typography-ui-primary);
 }
@@ -36,7 +36,7 @@
 	inline-size: 0.6rem;
 	block-size: 0.6rem;
 	border-radius: 50%;
-	background: var(--semantic-color-text-error);
+	background: var(--semantic-color-background-fill-primary-negative);
 }
 
 .state {
