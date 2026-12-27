@@ -188,7 +188,7 @@ const knownTo = (host: Reads, holds: Holds, { thing, caller }: Reader, live: Con
 			return home !== undefined && (await standingOf(home, session, infoIn(holds, host, live))).open;
 		}
 		const answers = await givenAt(holds, host, session, caller, live);
-		return answers === undefined ? opensArchived(host, session, caller, live) : Object.hasOwn(answers, session);
+		return (answers !== undefined && Object.hasOwn(answers, session)) || opensArchived(host, session, caller, live);
 	};
 	const looked = new Map<SessionId, Promise<boolean>>();
 	return (session: SessionId): Promise<boolean> => {

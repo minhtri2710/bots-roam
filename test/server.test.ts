@@ -229,6 +229,68 @@ it("tells a person of a role only when they see its session", async () => {
 	await share(false);
 });
 
+it("keeps an archived session in sight of who can open it, who can let it go", async () => {
+	const by = { kind: "person", person: owner.person } as const;
+	const asServer = <A>(act: (ctx: Call) => Promise<A>) => t.host.root(act, context);
+	const bot = await asOwner(async (ctx) => idOf(BotKind, (await rowsOf(ctx))[0]!)!);
+	const [old, secret, coordinator] = await asServer(async (ctx) => {
+		const things = await ctx.get(Things, {});
+		const make = async (name: string) =>
+			sessionOf(
+				(await makeWorkspace(things, SessionWorkspace, { workspace: project, name, input: {}, by }, ctx)).workspace,
+			);
+		const goat = { workspace: pi, name: "Goat", input: {}, by };
+		return [
+			await make("Old"),
+			await make("Secret"),
+			(await makeThing(things, CoordinatorKind, goat, ctx)).thing,
+		] as const;
+	});
+	const goatOf = (ctx: Call) => ctx.get(CoordinatorKind.contract, { workspace: pi, thing: coordinator });
+	await asOwner(async (ctx) => {
+		for (const session of [old, secret]) await withTicks(await goatOf(ctx), "edit")!.takeOn({ session }, ctx);
+		const secrets = withTicks(await ctx.get(Workspace, { workspace: secret }), "share")!;
+		await secrets.setPrivate({ private: true } as never, ctx);
+	});
+	await asServer(async (ctx) => {
+		const dreams = await ctx.get(DreamStore, {});
+		await dreams.start({ thing: coordinator, by }, ctx);
+		const { id } = (await dreams.rows.of.page({ thing: coordinator }, 1, ctx)).items[0]!.open!;
+		await dreams.finish({ thing: coordinator, id, sessions: [old, secret], tokens: 1, error: "", read: [] }, ctx);
+		const jobs = await ctx.get(JobStore, {});
+		const text = { role: "", soul: "" };
+		const said = { id: "p2", session: old, at: epochNow(), why: "", now: text, next: { ...text, soul: "Calm." } };
+		const proposal = { ...said, request: null, state: "closed", by: null, note: "" } as const;
+		await jobs.propose({ thing: bot, coordinator: false, name: "App", rev: 0, proposal }, ctx);
+	});
+	const seen = async (ctx: Call) => {
+		const { sessions, dreams } = withTicks(await goatOf(ctx), "read")!;
+		const { proposal } = withTicks(await ctx.get(BotKind.contract, { workspace: project, thing: bot }), "follow")!;
+		const { runs } = await until(dreams, (now) => now.runs.length > 0, within("the dream", ctx));
+		return [[...sessions.value].toSorted(), runs[0]!.sessions, proposal.value!.session];
+	};
+	const everything = [[old, secret].toSorted(), [old, secret], old];
+	assert.deepEqual(await asOwner(seen), everything);
+	await asOwner(async (ctx) => {
+		const place = withTicks(await ctx.get(Workspace, { workspace: project }), "move")!;
+		for (const workspace of [old, secret]) await place.archiveWorkspace({ workspace, archived: true }, ctx);
+	});
+	assert.deepEqual(await asOwner(seen), everything);
+	const editor = await person(t, { name: "Enid", in: [pi], role: "editor" }, context);
+	await (await t.client(editor, context)).root(async (ctx) => {
+		assert.deepEqual(await seen(ctx), [[old], [old, ""], old]);
+		const goat = withTicks(await goatOf(ctx), "edit")!;
+		await assert.rejects(goat.letGo({ session: secret }, ctx), /no such session/);
+		await goat.letGo({ session: old }, ctx);
+	}, context);
+	await asOwner(async (ctx) => {
+		const { sessions } = withTicks(await goatOf(ctx), "read")!;
+		await until(sessions, (now) => now.length === 1 && now[0] === secret, within("the first let go", ctx));
+		await withTicks(await goatOf(ctx), "edit")!.letGo({ session: secret }, ctx);
+		await until(sessions, (now) => now.length === 0, within("both let go", ctx));
+	});
+});
+
 it("gives the id of a Private session to nobody who can't open it, and lets them change nothing of it", async () => {
 	const by = { kind: "person", person: owner.person } as const;
 	const asServer = <A>(act: (ctx: Call) => Promise<A>, principal?: PiRoamPrincipal) =>

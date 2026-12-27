@@ -46,7 +46,7 @@ import {
 } from "@earendil-works/pi-roam/v1/testing";
 import { BotKind, type CoordinatorId, CoordinatorKind, type Removal } from "../../contract.ts";
 import { JobStore } from "../../jobs/store.ts";
-import { CallRequest, SUBAGENTS_OWN } from "../contract.ts";
+import { Approver, CallRequest, SUBAGENTS_OWN } from "../contract.ts";
 
 type Call = Ctx<PiRoamPrincipal>;
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
@@ -432,6 +432,24 @@ it("takes no project away on the yes of someone who may not archive it", async (
 	);
 	assert.match(await hears(one, "Done."), /only a person who may archive the project/);
 	assert.equal(await isArchived(), false);
+});
+
+it("tells who allowed a call to the worker of the session that asked, and to nobody else", async () => {
+	const one = await boss(callAnswer("bash", { command: "true" }), "Done.");
+	const other = await boss("Done.");
+	await go(one);
+	const [asked] = await held(one);
+	const { request } = asked!;
+	const askedBy = (session: Boss["session"]) =>
+		t.host.root(async (ctx) => (await ctx.get(Approver, {})).of({ request }, ctx), context, {
+			principal: { kind: "worker", session },
+		});
+	assert.equal(await askedBy(one.session), null, "nobody did yet");
+	await reply(asked!, true);
+	await hears(one, "Done.");
+	assert.equal(await askedBy(one.session), owner.person);
+	await assert.rejects(askedBy(other.session));
+	await assert.rejects(asOwner(async (ctx) => (await ctx.get(Approver, {})).of({ request }, ctx)));
 });
 
 it("takes no project away in a run nobody started", async () => {
