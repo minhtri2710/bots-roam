@@ -1,6 +1,6 @@
 // What the door's sheet holds.
 import { Button } from "@earendil-works/elanor-react";
-import { type Context, PI_WORKSPACE, type SessionId } from "@earendil-works/pi-roam/v1";
+import { type Context, PI_WORKSPACE, type RequestId, type SessionId } from "@earendil-works/pi-roam/v1";
 import { MyPreferences } from "@earendil-works/pi-roam/v1/preferences";
 import { AgentConversation } from "@earendil-works/pi-roam/v1/sessions";
 import {
@@ -34,6 +34,7 @@ import { StopButton, StoppedPart } from "../stopall/stop.tsx";
 import { JobRow } from "../view/jobs.tsx";
 import { messages as viewMessages } from "../view/messages.ts";
 import { NeedsList, useNeeds } from "../view/needs.tsx";
+import { useOver } from "../view/over.tsx";
 import { type Unready, Waiting } from "../view/parts.tsx";
 import view from "../view/view.module.css";
 import { firstOf, Picked, type Talk, Talks, Today, talkKey } from "./contract.ts";
@@ -183,6 +184,7 @@ export function Now({ coordinator }: { readonly coordinator?: CoordinatorId }) {
 	const { t: v } = useMessages(viewMessages);
 	const today = useHeld(Today, {}, TODAY);
 	const needs = useNeeds();
+	const over = useOver();
 	// A job that waits for the reader is under Needs you.
 	const own = new Set(needs.jobs.map(({ id }) => id));
 	const lists = today.kind === "ready" ? today.held.data : undefined;
@@ -196,7 +198,7 @@ export function Now({ coordinator }: { readonly coordinator?: CoordinatorId }) {
 				inline={needs.error === undefined && needs.jobs.length + needs.requests.length === 0}
 				title={v("needsYou")}
 			>
-				<NeedsList {...needs} none={t("nothingNeeds")} />
+				<NeedsList {...needs} none={t("nothingNeeds")} onAnswer={over.open} />
 			</Block>
 			<Block action={<StopButton />} inline={running?.length === 0} title={t("running")}>
 				{today.kind === "loading" ? (
@@ -204,12 +206,17 @@ export function Now({ coordinator }: { readonly coordinator?: CoordinatorId }) {
 				) : running === undefined ? (
 					<Waiting hold={today as Unready} />
 				) : (
-					<Jobs jobs={running} none={t("nothingRuns")} />
+					<Jobs jobs={running} none={t("nothingRuns")} onAnswer={over.open} />
 				)}
 			</Block>
 			<Fold count={done?.length} title={t("done")}>
-				{done === undefined ? <Waiting hold={today as Unready} /> : <Jobs jobs={done} none={t("nothingDone")} />}
+				{done === undefined ? (
+					<Waiting hold={today as Unready} />
+				) : (
+					<Jobs jobs={done} none={t("nothingDone")} onAnswer={over.open} />
+				)}
 			</Fold>
+			{over.sheet}
 		</>
 	);
 }
@@ -244,12 +251,20 @@ function Block({
 	);
 }
 
-function Jobs({ jobs, none }: { readonly jobs: readonly Job[]; readonly none: string }) {
+function Jobs({
+	jobs,
+	none,
+	onAnswer,
+}: {
+	readonly jobs: readonly Job[];
+	readonly none: string;
+	readonly onAnswer: (request: RequestId) => void;
+}) {
 	if (jobs.length === 0) return <p className={view.quiet}>{none}</p>;
 	return (
 		<Few always>
 			{jobs.map((job) => (
-				<JobRow job={job} key={job.id} linked name={job.projectName} />
+				<JobRow job={job} key={job.id} linked name={job.projectName} onAnswer={onAnswer} />
 			))}
 		</Few>
 	);

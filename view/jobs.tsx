@@ -1,5 +1,6 @@
 // Jobs coordinators opened: each with its state, its agent's report and what a person may do, and a project's rule for them.
 import { Button } from "@earendil-works/elanor-react";
+import type { RequestId } from "@earendil-works/pi-roam/v1";
 import { CodingApp } from "@earendil-works/pi-roam/v1/coding";
 import {
 	ConfirmSheet,
@@ -18,7 +19,8 @@ import { BotKind, JOB_MODES, JOBS_MAX, type Job } from "../contract.ts";
 import { Few } from "../door/fold.tsx";
 import { type BotHeld, isStopping } from "./data.ts";
 import { messages, type Words } from "./messages.ts";
-import { InboxLink, Part, type Unready, Waiting } from "./parts.tsx";
+import { useOver } from "./over.tsx";
+import { Part, type Unready, Waiting } from "./parts.tsx";
 import styles from "./view.module.css";
 
 const MODE = { ask: "jobsAsk", on: "jobsOn", off: "jobsOff" } as const;
@@ -66,6 +68,7 @@ export function JobsPart({
 }) {
 	const { t } = useMessages(messages);
 	const [showsClosed, setShowsClosed] = useState(false);
+	const over = useOver();
 	const jobs = hold.kind === "ready" ? hold.held.data.jobs : [];
 	const open = jobs.filter(({ state }) => state !== "closed");
 	const closed = jobs.filter(({ state }) => state === "closed");
@@ -76,6 +79,7 @@ export function JobsPart({
 					job={job}
 					key={job.id}
 					name={names === "project" ? job.projectName : job.coordinatorName || t("aCoordinator")}
+					onAnswer={over.open}
 				/>
 			))}
 		</Few>
@@ -92,6 +96,7 @@ export function JobsPart({
 					{showsClosed ? list(closed) : null}
 				</div>
 			)}
+			{over.sheet}
 		</Part>
 	);
 }
@@ -133,8 +138,20 @@ function JobRules({ held }: { readonly held: BotHeld }) {
 const NOTHING = [] as const;
 const DONE = ["reported", "failed", "stopped"];
 
-/** `linked`: its title leads to its project's bot. */
-export function JobRow({ job, name, linked = false }: { job: Job; name: string; linked?: boolean }) {
+/** `linked`: its title leads to its project's bot. `question`: what its session waits for, answered with `onAnswer`. */
+export function JobRow({
+	job,
+	name,
+	linked = false,
+	question,
+	onAnswer,
+}: {
+	job: Job;
+	name: string;
+	linked?: boolean;
+	question?: RequestId | undefined;
+	onAnswer: (request: RequestId) => void;
+}) {
 	const { t } = useMessages(messages);
 	const links = useLinks();
 	const sheet = useSheet();
@@ -153,6 +170,7 @@ export function JobRow({ job, name, linked = false }: { job: Job; name: string; 
 		: job.why === "none"
 			? undefined
 			: t(WHY[job.why]);
+	const asks = state === "asked" ? job.request : state === "waiting" ? question : undefined;
 	const unproven = state === "failed" || state === "stopped";
 	const reason = state === "failed" && !stopping ? job.detail : "";
 	const changed = t("when", job.changedAt);
@@ -204,10 +222,10 @@ export function JobRow({ job, name, linked = false }: { job: Job; name: string; 
 				</dl>
 			) : null}
 			<div className={styles.jobActs}>
-				{live && state === "asked" && job.request !== null ? (
-					<InboxLink place={job.project} request={job.request}>
+				{live && asks ? (
+					<Button data-ask={asks} hierarchy="tertiary" onClick={() => onAnswer(asks)}>
 						{t("answerRequest")}
-					</InboxLink>
+					</Button>
 				) : null}
 				{unproven ? openSession : null}
 				{edit !== undefined && DONE.includes(state) ? (

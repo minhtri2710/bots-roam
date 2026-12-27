@@ -29,7 +29,16 @@ import { BotsRail } from "../../rail/rail.tsx";
 import { StopAll } from "../../stopall/contract.ts";
 import { clockOfPage } from "../../test/clock.ts";
 import { unfollowed } from "../../test/unfollowed.ts";
-import { ask, newCoordinator, newJob, newProject, newSession, stepJob } from "../../test/world.node.ts";
+import {
+	ask,
+	askCall,
+	newCoordinator,
+	newJob,
+	newProject,
+	newSession,
+	stepJob,
+	withdraw,
+} from "../../test/world.node.ts";
 import { BotsAppView } from "../../view/app.tsx";
 import { Picked, Talks, Today } from "../contract.ts";
 import { isLifted, looked, stopNowIs } from "./page.node.ts";
@@ -193,6 +202,88 @@ it("counts and lists what needs the reader, what runs and what was done today", 
 	await at.user.click(done.getByRole("button", { name: "Done today: 1" }));
 	await done.findByText("Prices");
 	assert.ok(done.queryByText("Old") === null);
+});
+
+const over = async (at: ComponentPage) => within(await at.screen.findByRole("dialog", { name: "Needs you" }));
+const overGone = (at: ComponentPage) =>
+	waitFor(() => assert.ok(at.screen.queryByRole("dialog", { name: "Needs you" }) === null));
+const answers = (at: ComponentPage) =>
+	at.calls.log.filter(({ method }) => method === "answer").map(({ args }) => (args[0] as { answer: unknown }).answer);
+
+for (const viewport of [
+	{ width: 1280, height: 900, phone: false },
+	{ width: 390, height: 844, phone: true },
+])
+	it(`answers a question over the chat, once, at ${viewport.width}`, async () => {
+		const at = await doorPage({ viewport });
+		await asked(at, "Run A");
+		await opened(at, "Coordinator: 1 waiting for you");
+		const { href } = location;
+		const row = await (await part(at, "Needs you")).findByRole("button", { name: "Which cart?" });
+		await at.user.click(row);
+		const link = await (await over(at)).findByRole("link", { name: "Open the session that asks" });
+		assert.match(link.getAttribute("href")!, /\/w\//);
+		await at.user.keyboard("{Escape}");
+		await overGone(at);
+		await at.screen.findByRole("region", { name: "Conversation with Otto" });
+		await waitFor(() => assert.ok(document.activeElement === row, "back on the question"));
+		await at.user.click(row);
+		const sheet = await over(at);
+		await at.user.type(await sheet.findByRole("textbox"), "The shop's");
+		await at.user.dblClick(sheet.getByRole("button", { name: "Submit" }));
+		await overGone(at);
+		await waitFor(() => assert.ok(at.screen.queryByRole("button", { name: "Which cart?" }) === null));
+		assert.deepEqual(answers(at), [{ text: "The shop's" }]);
+		await at.screen.findByRole("region", { name: "Conversation with Otto" });
+		assert.equal(location.href, href);
+	});
+
+it("answers over the chat what a job waits for, by its choices", async () => {
+	const at = await doorPage();
+	const asker = await newSession(at.team, "Otto's");
+	const shop = await newProject(at.team, "Shop");
+	const by = { ...shop, asker, coordinatorName: "Otto", coordinator: await newCoordinator(at.team, "Otto", [asker]) };
+	const session = await newSession(shop.project, "Pay");
+	await ask(session, "Which bank?", ["The old one", "The new one"]);
+	await newJob(by, "Pay", { state: "waiting", session });
+	await opened(at, "Coordinator: 1 waiting for you");
+	await at.user.click(await (await part(at, "Needs you")).findByRole("button", { name: "Answer" }));
+	const sheet = await over(at);
+	await sheet.findByText("Which bank?");
+	await at.user.click(await sheet.findByRole("radio", { name: "The new one" }));
+	await at.user.click(sheet.getByRole("button", { name: "Submit" }));
+	await overGone(at);
+	assert.deepEqual(answers(at), [{ text: "The new one" }]);
+});
+
+it("shows a held call whole where it is allowed, and allows none from its row", async () => {
+	const at = await doorPage();
+	await askCall(await newSession(at.team, "Otto's"), "bash");
+	await opened(at, "Coordinator: 1 waiting for you");
+	const needs = await part(at, "Needs you");
+	const row = await needs.findByRole("button", { name: "A coordinator wants to use bash" });
+	assert.ok(needs.queryByRole("button", { name: /Allow/ }) === null);
+	await at.user.click(row);
+	const sheet = await over(at);
+	await sheet.findByRole("button", { name: /Allow/ });
+	sheet.getByText("bash");
+	sheet.getByText("{}");
+	assert.deepEqual(answers(at), []);
+});
+
+it("offers no answer once the question was taken back, and says so", async () => {
+	const at = await doorPage();
+	const session = await newSession(at.team, "Otto's");
+	const request = await ask(session, "Which cart?");
+	await opened(at, "Coordinator: 1 waiting for you");
+	await at.user.click(await (await part(at, "Needs you")).findByRole("button", { name: "Which cart?" }));
+	const sheet = await over(at);
+	await sheet.findByRole("textbox");
+	await withdraw(session, request);
+	await waitFor(() => assert.ok(sheet.queryByRole("textbox") === null));
+	assert.ok(sheet.queryByRole("button", { name: "Submit" }) === null);
+	await sheet.findByText(/closed/i);
+	assert.deepEqual(answers(at), []);
 });
 
 it("shows a job as done for 24 hours, also on a page that stays open", async () => {
@@ -442,7 +533,7 @@ it("goes to nobody, says so and keeps the lists, when the pick can't be read", a
 	at.calls.refuseHolds(MyPreferences, "No preferences here.");
 	await opened(at, "Coordinator: 1 waiting for you");
 	await inSheet(at, /couldn't be read, so none is shown. Reload the page to try again/);
-	(await part(at, "Needs you")).getByRole("link", { name: /Which cart/ });
+	(await part(at, "Needs you")).getByRole("button", { name: /Which cart/ });
 	const sheet = document.querySelector("[data-door-sheet]")!;
 	assert.equal(at.screen.queryByRole("region", { name: /^Conversation with/ }), null);
 	assert.doesNotMatch(sheet.textContent!, /no longer there/);

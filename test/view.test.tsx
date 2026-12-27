@@ -381,15 +381,13 @@ it("puts what needs the reader on top: requests with their place, and jobs to ac
 	const otto = await at.otto();
 	const fix = await at.session("Fix the cart");
 	await ask(fix, "Which cart?");
-	const may = await askJob(otto, "Speed");
+	await askJob(otto, "Speed");
 	const cut = await newJob(otto, "Job cut", STOPPED);
 	const done = await newJob(otto, "Job done", REPORTED);
 	await opened(at);
 	const needs = await region(at, "Needs you");
-	assert.match(hrefOf(await needs.findByRole("link", { name: "Which cart?" })), new RegExp(fix));
-	// At its own place: a guest of that project can't open Pi's root.
-	const open = needs.getByRole("link", { name: "Otto wants to open a job in Shop: Speed" });
-	assert.match(hrefOf(open), new RegExp(`${at.shop.project}.*~inbox/${may}`));
+	await needs.findByRole("button", { name: "Which cart?" });
+	needs.getByRole("button", { name: "Otto wants to open a job in Shop: Speed" });
 	needs.getByText(/^A question in .*Shop › Fix the cart$/);
 	needs.getByText(/^Reported done, not accepted yet · Shop/);
 	needs.getByText("The cart is fast.");
@@ -416,13 +414,16 @@ it("lists a bot's jobs with what can be done, the closed ones folded, and the pr
 	await newJob(otto, "Job old", dropped("accepted"));
 	await newJob(above, "Job theirs", { state: "running" });
 	const busy = await newJob(otto, "Job busy", { state: "running", session: await at.session("Busy") });
-	const { request } = await jobNow(await newJob(otto, "Job new", { state: "asked" }));
+	const asked = await newJob(otto, "Job new", { state: "asked" });
 	await opened(at, at.inShop);
 	const jobs = await region(at, "Jobs");
-	assert.match(
-		hrefOf(await jobs.findByRole("link", { name: "Answer" })),
-		new RegExp(`${at.shop.project}.*~inbox/${request}`),
-	);
+	await at.user.click(await jobs.findByRole("button", { name: "Answer" }));
+	const over = within(await at.screen.findByRole("dialog", { name: "Needs you" }));
+	await over.findByText("Make the cart fast.");
+	over.getByRole("button", { name: "Always allow in this project" });
+	await at.user.click(over.getByRole("button", { name: "Decline" }));
+	await waitFor(() => assert.ok(at.screen.queryByRole("dialog") === null));
+	await waitFor(async () => assert.notEqual((await jobNow(asked)).state, "asked"));
 	jobs.getByText(/^Working · Otto/);
 	jobs.getByText(/^Working · A coordinator/);
 	const own = jobs.getByText("Job busy").closest("li")!;
@@ -483,7 +484,7 @@ it("keeps the requests in sight when the jobs can't be read, and says so", async
 	at.calls.refuseHolds(JobsForMe, "The jobs can't be read.");
 	await opened(at);
 	const needs = await region(at, "Needs you");
-	await needs.findByRole("link", { name: "Which cart?" });
+	await needs.findByRole("button", { name: "Which cart?" });
 	needs.getByText("The jobs can't be read.");
 });
 
@@ -638,7 +639,7 @@ it("frames Open session, not Accept, for a job that nothing proves", async () =>
 	const order = [...all.querySelectorAll("[data-bot-job]")].map((row) =>
 		[...row.querySelectorAll("a, button")].map((x) => x.textContent).filter((x) => /Accept|Open session/.test(x!)),
 	);
-	assert.ok(jobs.queryByRole("link", { name: "Answer" }) === null, "its request was answered");
+	assert.ok(jobs.queryByRole("button", { name: "Answer" }) === null, "its request was answered");
 	const unproven = ["Open session", "Accept"];
 	assert.deepEqual(order, [unproven, unproven, ["Accept", "Open session"]]);
 });

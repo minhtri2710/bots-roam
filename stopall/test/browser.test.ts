@@ -226,9 +226,9 @@ it(
 				await b.wait("document.getAnimations().length === 0");
 				await shot(`confirm-${name}`);
 				await opened();
-				await b.click(`${SHEET} a[href*="~inbox"]`);
+				await b.click(`${SHEET} [data-ask]`);
 				await b.wait(`document.body.textContent.includes("${words.allows}")`);
-				await b.wait(`document.querySelector("${SHEET}") === null`);
+				await b.settled("[data-sheet-frame]");
 				await shot(`request-${name}`);
 			});
 			assert.equal((await becomes("running")).stoppedBy, null, "looking stops nothing");

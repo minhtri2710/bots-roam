@@ -224,9 +224,28 @@
 }
 
 .job a,
+.ask,
 .link {
 	color: var(--semantic-color-text-link);
 	overflow-wrap: anywhere;
+}
+
+/* A request's words, which open it over the page. */
+.ask {
+	justify-self: start;
+	padding: 0;
+	border: 0;
+	background: none;
+	font: inherit;
+	text-align: start;
+	text-decoration: underline;
+	cursor: pointer;
+}
+
+@media (hover: none) {
+	.ask {
+		min-block-size: 2.75rem;
+	}
 }
 
 .jobActs {

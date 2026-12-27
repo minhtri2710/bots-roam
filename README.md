@@ -14,9 +14,9 @@ their bots, what their sessions do in words, and the sessions; right is the one 
 changes and Undo, its special threads (sessions with a role) and its dreams. Everyone sees what they may see in Pi Roam;
 changing a bot needs Editor.
 
-**Needs you**, on top of the app, lists across projects the open requests you can answer, each a link to where you answer it,
-and the jobs that wait for you: waiting, failed, stopped, or reported and not accepted yet. Accept or drop them there, or open
-their session. A job's report is its agent's word; one whose run ended without a report shows its last answer, marked as without
+**Needs you**, on top of the app, lists across projects the open requests you can answer, each opening over the page you are on,
+with a link to the session that asks, and the jobs that wait for you: waiting, failed, stopped, or reported and not accepted yet.
+Accept or drop them there, or open their session. A job's report is its agent's word; one whose run ended without a report shows its last answer, marked as without
 evidence. It shows five, the rest with a press. All jobs of a bot or a coordinator are on its page, the closed ones folded.
 
 **Jobs** are how a coordinator hands out work. Its agent opens one in a project with a title, a goal and how to tell that it
