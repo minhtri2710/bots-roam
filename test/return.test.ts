@@ -31,14 +31,15 @@ import { makeThing, makeWorkspace, OneThing, Things } from "@earendil-works/pi-r
 import { SignIns } from "@earendil-works/pi-roam/v1/server/sign-in";
 import { AgentConversation, SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import { owner as machineOwner, testServer, within } from "@earendil-works/pi-roam/v1/testing";
-import { giveBriefs } from "../brief/brief.ts";
-import { BriefEntry } from "../brief/contract.ts";
+import { briefOf, coordinatorAt, giveBriefs } from "../brief/brief.ts";
+import { type Brief, BriefEntry } from "../brief/contract.ts";
 import { BriefStore, storedOf } from "../brief/store.ts";
 import { dayAt } from "../brief/time.ts";
 import * as now from "../contract.ts";
 import { rowNow } from "../dream/places.ts";
 import * as nowJobs from "../jobs/store.ts";
 import * as nowLooks from "../looks/store.ts";
+import { coordinatorSessions, waitingFor } from "../notices/matters.ts";
 import { NoticeStore } from "../notices/store.ts";
 import { type Arrangement, RailArrangement } from "../rail/contract.ts";
 import { StopAll } from "../stopall/contract.ts";
@@ -254,8 +255,10 @@ it("lets 0.6.0 go on after a return, and has its own again after that", { timeou
 		return asServer(async (ctx) => {
 			const notices = await ctx.get(NoticeStore, {});
 			const person = { person: owner.person };
+			// When it last looked for programs moves on by itself.
+			const { programsAt: _looked, ...stop } = (await stopNow(ctx))!;
 			return plain({
-				...{ kept, stop: await stopNow(ctx), brief: await storedOf(coordinator, ctx) },
+				...{ kept, stop, brief: await storedOf(coordinator, ctx) },
 				hex: await (await ctx.get(HearingStore, {})).hex({}, ctx),
 				devices: (await notices.devices.of.page(person, 9, ctx)).items,
 				details: (await notices.details.of.page(person, 9, ctx)).items,
@@ -277,7 +280,7 @@ it("lets 0.6.0 go on after a return, and has its own again after that", { timeou
 		[["held"], 1, 1],
 	);
 	assert.equal(news.brief!.day, dayAt(at, "UTC"));
-	assert.deepEqual([news.kept, news.stop!.lifted, news.hex], [arranged, false, true]);
+	assert.deepEqual([news.kept, news.stop.lifted, news.hex], [arranged, false, true]);
 	assert.deepEqual([news.devices.length, news.details, news.told.length], [1, [true], 1]);
 	assert.deepEqual(await pausedIn(HERE), [true, true]);
 	assert.deepEqual(t.errors, []);
@@ -295,6 +298,26 @@ it("lets 0.6.0 go on after a return, and has its own again after that", { timeou
 		await mara.changeMemory(fact("The cart is fast."), ctx);
 		await (await goatOf(old, ctx)).editProfile({ rev: 0, look: cloud }, ctx);
 	});
+	// Jobs opened there, where nothing holds: one is at work, one the same person stopped, one failed.
+	const [works, halted, broke] = await asServer(async (ctx) => {
+		const things = await ctx.get(Things, {});
+		const store = await ctx.get(old.jobs.JobStore, {});
+		const add = async (title: string, to: nowJobs.Step) => {
+			const args = { workspace: project, name: title, input: {}, by };
+			const session = sessionOf((await makeWorkspace(things, SessionWorkspace, args, ctx)).workspace);
+			const of = { bot, project, projectName: "App", coordinator, coordinatorName: "Goat", asker: chat, title };
+			const job = { ...of, goal: "Make it right.", doneWhen: "The tests pass." };
+			const { id } = await store.ask({ job, state: "opening", max: 9 }, ctx);
+			await store.step({ id, from: ["opening"], to: { ...to, session, openedAt: Date.now() as EpochMs } }, ctx);
+			return id;
+		};
+		const stop = { why: "run-stopped", stoppedBy: owner.person, stopAt: Date.now() as EpochMs } as const;
+		return [
+			await add("Works there", { state: "running" }),
+			await add("Halted there", { state: "stopped", ...stop }),
+			await add("Broke there", { state: "failed", why: "run-failed" }),
+		] as const;
+	});
 	const changed = await known(old);
 	assert.equal(changed.bot.memory.entries.length, 2);
 	assert.deepEqual(t.errors, []);
@@ -306,6 +329,34 @@ it("lets 0.6.0 go on after a return, and has its own again after that", { timeou
 	assert.deepEqual(await pausedIn(HERE), [true, true]);
 	await asServer((ctx) => giveBriefs(at, t.host, ctx));
 	assert.equal(await briefs(), 1, "today's isn't given twice");
+
+	// The hold counts again, and what is told of the jobs opened there is true.
+	const next = await asServer(async (ctx) => {
+		const its = (await coordinatorAt(coordinator, ctx))!;
+		const about = { person: owner.person, zone: "UTC", language: "en", since: at, session: chat, last: at } as const;
+		return (await briefOf(its, { ...about, until: Date.now() }, t.host, ctx)).brief as Brief;
+	});
+	assert.deepEqual(
+		next.stopped?.jobs.map(({ title }) => title),
+		["Stopped"],
+	);
+	assert.deepEqual(
+		next.needs
+			.filter(({ request }) => request === null)
+			.map(({ title, state }) => [title, state])
+			.sort(),
+		[
+			["Broke there", "failed"],
+			["Failed", "failed"],
+			["Halted there", "stopped"],
+		],
+	);
+	assert.deepEqual(next.working, [{ title: "Works there", project: "App" }]);
+	const waits = await asServer(async (ctx) =>
+		waitingFor(owner.person, await coordinatorSessions(t.host, ctx), t.host, ctx),
+	);
+	const isTold = (id: string) => waits.some(({ keys }) => keys.some((key) => key.includes(id)));
+	assert.deepEqual([works, halted, broke, jobs[2]!].map(isTold), [false, false, true, false]);
 
 	// Another shape takes the drawn one's place for good.
 	const edit = (rev: number, look: now.Look) =>

@@ -107,11 +107,15 @@ export async function briefOf(bot: Bot, about: About, host: Server, ctx: Call) {
 	const all = await allOf((options) => jobs.ofCoordinator.page({ coordinator, closed: false }, PAGE, ctx, options));
 	const stop = await stopNow(ctx);
 	const hold = stop?.lifted === false ? stop : undefined;
-	/** Whether "Stop all work" stopped it; one that was dropped since is only still ending. */
-	const isHeldBack = ({ state, closed, stoppedBy, stopAt }: JobRow) =>
+	/**
+	 * Whether "Stop all work" stopped it; one that was dropped since is only still ending. One asked for later was opened by
+	 * 0.6.0, which knows no hold, and stopped by hand.
+	 */
+	const isHeldBack = ({ state, closed, stoppedBy, stopAt, askedAt }: JobRow) =>
 		hold !== undefined &&
 		(state === "stopping" || state === "stopped" || state === "failed") &&
 		closed === null &&
+		askedAt <= hold.at &&
 		stoppedBy === hold.by &&
 		stopAt !== null &&
 		stopAt >= hold.at;
