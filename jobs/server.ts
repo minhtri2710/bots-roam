@@ -444,8 +444,9 @@ const NOT_OPEN = "Nothing shows that you may still read its session, so its repo
  * plugin did it: restored and archived anew, it may have been made Private in between.
  */
 async function isOpenTo(row: JobRow, host: Runtime["value"]["host"], root: Call): Promise<boolean> {
-	const { state, session, project, archivedAt } = row;
+	const { id, state, session, project } = row;
 	if (state !== "closed" || session === null || (await rowNow(session, root)) !== undefined) return isSeen(row, root);
+	const archivedAt = await (await storeOf(root)).archivedAt({ id }, root);
 	if (archivedAt === null || !(await isSeen({ ...row, session: null }, root))) return false;
 	return (await archivedAtOf(session, project, host, root)) === archivedAt;
 }

@@ -106,7 +106,7 @@ const ROW_V2 = {
 	stoppedBy: union([PersonId, nul()]),
 };
 const JobRowV2 = obj(ROW_V2);
-const ROW_V3 = {
+export const JobRow = obj({
 	...ROW_V2,
 	state: State,
 	/** When it was stopped or dropped: what others start in its session later isn't the job's. */
@@ -115,15 +115,6 @@ const ROW_V3 = {
 	approvedBy: union([PersonId, nul()]),
 	/** What still worked there after the last try to stop it; empty before the first. */
 	left: str(),
-};
-const JobRowV3 = obj(ROW_V3);
-export const JobRow = obj({
-	...ROW_V3,
-	/**
-	 * When this plugin archived its session, while nothing hid that from the coordinator; null: never, or before this was
-	 * kept. Nobody can ask of an archived session whether it is Private, nor make one so.
-	 */
-	archivedAt: TimeOrNull,
 });
 export type JobRow = Static<typeof JobRow>;
 /** What a step may change. */
@@ -189,8 +180,13 @@ export const JobStore = botsPlugin.local("job-store", {
 		told: method(obj({ id: JobId, tell: int() })),
 		/** A retry's message is sent, or not wanted any more. */
 		sent: method(obj({ id: JobId })),
-		/** Nothing is left to do with its session. `archivedAt`: as in the row. */
+		/** Nothing is left to do with its session. `archivedAt`: what the method of that name gives from now on. */
 		done: method(obj({ id: JobId, archivedAt: TimeOrNull })),
+		/**
+		 * When this plugin archived its session, while nothing hid that from the coordinator; null: never, or by a version
+		 * that didn't keep it. Nobody can ask of an archived session whether it is Private, nor make one so.
+		 */
+		archivedAt: method(obj({ id: JobId }), TimeOrNull),
 		/** Refused past the day's most. */
 		propose: method(obj(Proposed)),
 		/** Changes the thing's proposal while it is the one of `to.id` and open. */
@@ -237,10 +233,10 @@ const JobsV2 = evolveTable(JobsV1, (t) =>
 		.dropIndex("closed")
 		.index("ended", ["closed", "changedAt"]),
 );
-const JobsV3 = evolveTable(JobsV2, (t) =>
+const Jobs = evolveTable(JobsV2, (t) =>
 	t.json(
 		"row",
-		json(JobRowV3, {
+		json(JobRow, {
 			version: 3,
 			// Called alone, whichever version `old` has.
 			migrate: (old) => ({
@@ -251,20 +247,12 @@ const JobsV3 = evolveTable(JobsV2, (t) =>
 		}),
 	),
 );
-const Jobs = evolveTable(JobsV3, (t) =>
-	t.json(
-		"row",
-		json(JobRow, {
-			version: 4,
-			// As above: `old` may have any version before.
-			migrate: (old) => ({
-				...{ retries: 0, retrying: false, stoppedBy: null, stopAt: null, left: "", approvedBy: null },
-				...(old as Static<typeof JobRowV1> | Static<typeof JobRowV2> | Static<typeof JobRowV3>),
-				archivedAt: null,
-			}),
-		}),
-	),
-);
+/** Apart from the row: 0.6.0 refuses a newer version of the table above, and doesn't know this one. */
+const Archived = botsPlugin.table("jobs-archived", {
+	version: 1,
+	columns: { id: str(), archivedAt: EpochMs },
+	key: ["id"],
+});
 const Proposals = botsPlugin.table("proposals", {
 	version: 1,
 	columns: { thing: ThingId, open: bool(), row: json(ProposalRow, { version: 1 }) },
@@ -290,6 +278,7 @@ export function serveJobStore(host: FacetHost<PiRoamPrincipal>): void {
 	host.serve(JobStore, (_params, self) => {
 		const jobs = self.table(Jobs);
 		const proposals = self.table(Proposals);
+		const archived = self.table(Archived);
 		const put = (tx: Tx, row: JobRow) => {
 			const { id, bot, coordinator, project, askedAt, changedAt } = row;
 			tx.put(jobs, {
@@ -373,7 +362,7 @@ export function serveJobStore(host: FacetHost<PiRoamPrincipal>): void {
 						...job,
 						...{ id: uuidv7(), mark: uuidv7(), state, session: null, request: null, report: null },
 						...{ why: "none", detail: "", openedAt: null, closed: null, tries: 0, retries: 0, todo: "none" },
-						...{ retrying: false, stoppedBy: null, stopAt: null, left: "", approvedBy: null, archivedAt: null },
+						...{ retrying: false, stoppedBy: null, stopAt: null, left: "", approvedBy: null },
 						...{ rev: 0, tell: 0, askedAt: at, changedAt: at },
 					});
 				}, ctx),
@@ -402,7 +391,12 @@ export function serveJobStore(host: FacetHost<PiRoamPrincipal>): void {
 				self.tx((tx) => patch(tx, id, (row) => (row.tell === tell ? { ...row, tell: 0 } : row)), ctx),
 			sent: ({ id }, ctx) => self.tx((tx) => patch(tx, id, (row) => ({ ...row, retrying: false })), ctx),
 			done: ({ id, archivedAt }, ctx) =>
-				self.tx((tx) => patch(tx, id, (row) => ({ ...row, todo: "none", archivedAt })), ctx),
+				self.tx((tx) => {
+					if (archivedAt === null) tx.delete(archived, { id });
+					else tx.put(archived, { id, archivedAt });
+					return patch(tx, id, (row) => ({ ...row, todo: "none" }));
+				}, ctx),
+			archivedAt: ({ id }, ctx) => self.tx(async (tx) => (await tx.get(archived, { id }))?.archivedAt ?? null, ctx),
 			propose: (row, ctx) =>
 				self.tx(async (tx) => {
 					const { thing, proposal } = row;
@@ -433,7 +427,10 @@ export function serveJobStore(host: FacetHost<PiRoamPrincipal>): void {
 								? query(Jobs).where((row) => eq(row.coordinator, what.coordinator))
 								: query(Jobs).where((row) => eq(row.project, what.workspace));
 					for await (const { id } of tx.rows(jobs, found)) ids.push(id);
-					for (const id of ids) tx.delete(jobs, { id });
+					for (const id of ids) {
+						tx.delete(jobs, { id });
+						tx.delete(archived, { id });
+					}
 					if ("workspace" in what) return null;
 					const thing = ("bot" in what ? what.bot : what.coordinator) as unknown as ThingId;
 					if ((await tx.get(proposals, { thing })) !== undefined) tx.delete(proposals, { thing });
