@@ -191,8 +191,12 @@ it("stops all work after one confirmation, says what ends and what goes on, and 
 	await at.user.click(own.getByRole("button", { name: "Stop all work" }));
 	const confirm = within(await at.screen.findByRole("dialog", { name: "Stop all work?" }));
 	assert.equal(await stopNowIs(), false, "not before it is confirmed");
+	const apart =
+		/Sessions without a job or a coordinator go on, a bot made later isn't paused, and a job that waits for/;
+	confirm.getByText(apart);
 	await at.user.click(confirm.getByRole("button", { name: "Stop all work" }));
-	await own.findByText(/^All work was stopped/);
+	await own.findByText(/^Stop all work was pressed/);
+	await own.findByText(apart);
 	await own.findByText("Paused by this: 2. Pauses set before are kept.");
 	await own.findByText(/left running in the background/);
 	await at.user.click(await own.findByRole("button", { name: "Go on" }));
