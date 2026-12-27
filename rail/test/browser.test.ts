@@ -384,7 +384,7 @@ it(
 		timeout: 60_000,
 	},
 	async () => {
-		const { p, b, notes, path } = await world();
+		const { p, b, notes, projects, path } = await world();
 		try {
 			await p.open(path(notes));
 			await b.wait(`${lineOf("Dot")} === "Needs you: Count the orders"`);
@@ -392,6 +392,11 @@ it(
 			await b.wait("document.querySelector('[data-bot-side]')?.textContent.includes('Count the orders')");
 			await b.wait("document.querySelector('[data-composer-field]')?.checkVisibility() === true");
 			await b.screenshot(join(SHOTS, "rail-1280-failed-job.png"));
+			// Where a notice about such a job leads.
+			await p.open(`/at/w/${projects!.get("Data")!.project}?app=beowulf.bots.app`);
+			const row =
+				"[...document.querySelectorAll('[data-bot-page] [data-bot-job]')].find((e) => e.textContent.includes('Count the orders'))";
+			await b.wait(`[...(${row}?.querySelectorAll("button") ?? [])].some((e) => e.textContent.trim() === "Accept")`);
 			assert.deepEqual(b.errors, []);
 		} finally {
 			await p.close(context);

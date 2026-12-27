@@ -313,7 +313,7 @@ written into the message box, for you to correct and send. Voice never sends a m
 
 The microphone is a button in the message box, beside Send: in the door's sheet and in a session a coordinator took on. Before
 the first recording on a device, and again when Hex is turned on or off, it says where the recording goes and records only after
-"Start talking". Later a right click on it, or a press on the few words beside it, shows that and what went wrong. While the
+"Start talking". The "i" beside it shows that at any time, and what went wrong. While the
 sheet is open, only the sheet has it.
 
 **Answers** that finish while the coordinator is open are read aloud, their first sentences only and without code. Stop

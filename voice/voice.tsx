@@ -4,6 +4,7 @@ import { type SessionId, str, type WorkspaceId } from "@earendil-works/pi-roam/v
 import {
 	CloseIcon,
 	ErrorLine,
+	InfoIcon,
 	Popover,
 	type Popup,
 	plugin,
@@ -223,6 +224,18 @@ function Talk({ held, session, onText, onTalking, hex, line, noVoice, popup, row
 				</>
 			) : words === undefined ? null : (
 				line(words)
+			)}
+			{phase === "recording" ? null : (
+				<IconButton
+					aria-haspopup="dialog"
+					aria-label={c("details")}
+					data-voice-about=""
+					hierarchy="tertiary"
+					onClick={openDetails}
+					title={c("details")}
+				>
+					<InfoIcon />
+				</IconButton>
 			)}
 			<IconButton
 				aria-label={name}

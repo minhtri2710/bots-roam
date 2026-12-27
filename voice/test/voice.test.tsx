@@ -301,6 +301,22 @@ it("says where the recording goes before the first one, and records nothing when
 	await waitFor(() => assert.equal(texts.length, 2));
 });
 
+it("tells where a recording goes at any time, by mouse and by keyboard, and records nothing for that", async () => {
+	const on = await opened({ speak: "no-voice" as never });
+	const about = await on.screen.findByRole("button", { name: "About the microphone" });
+	const shows = () => waitFor(() => assert.match(details()?.textContent ?? "", /is then deleted.*model provider/));
+	await on.user.click(about);
+	await shows();
+	await closeDetails(on);
+	(await talk(on)).focus();
+	await on.user.keyboard("{Shift>}{Tab}{/Shift}");
+	assert.equal(document.activeElement, about);
+	await on.user.keyboard("{Enter}");
+	await shows();
+	await closeDetails(on);
+	assert.deepEqual([tracks.opened, phase()], [0, "idle"]);
+});
+
 it("logs why a recording couldn't be read, by the error's name and message alone", async () => {
 	const on = await opened({});
 	const { error } = console;
