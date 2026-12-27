@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased]
+## [0.8.0]
 
 - A coordinator can wait for a pull request to be merged or closed, a CI run to finish or one of its jobs to be closed. The
   server checks it without a model and wakes the coordinator once, when it happens or when the deadline passes. Its page lists
