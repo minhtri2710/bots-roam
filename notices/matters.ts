@@ -192,9 +192,11 @@ export async function waitingFor(person: PersonId, talks: readonly Row[], host: 
 		const { type, conversation, workspace, input } = one;
 		if (!OURS.includes(type) && !asking.has(conversation?.session ?? (workspace as unknown as SessionId))) continue;
 		const matter = ofRequest(one);
-		// A coordinator that asks about a job which ended: a matter of its own, whose notice does for the job too.
+		// A coordinator that asks about a job which ended: a matter of its own, whose notice does for the job too, but not
+		// for one that ended again since.
 		const job = type === PersonRequest.name ? (input as { matter: string }).matter : "";
-		const about = ended.get(job)?.keys[0];
+		const its = ended.get(job);
+		const about = its !== undefined && its.at <= matter.at ? its.keys[0] : undefined;
 		if (about !== undefined) asked.add(job);
 		matters.push(about === undefined ? matter : { ...matter, about });
 	}

@@ -3,6 +3,7 @@
 import assert from "node:assert/strict";
 import { mkdir, readdir, readFile, rename } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { after, before, beforeEach, it } from "node:test";
 import { fileURLToPath } from "node:url";
 import {
@@ -1165,4 +1166,143 @@ it("keeps no one's notices back for another person's error", async () => {
 		),
 	);
 	assert.deepEqual(done, ["one", "two"]);
+});
+
+/** The job `id`, which failed, runs again and ends as `to`. */
+const endAgain = async (id: string, to: Step) => {
+	await passing();
+	await asServer(async (ctx) => {
+		const store = await ctx.get(JobStore, {});
+		await store.step({ id, from: ["failed"], to: { state: "running" } }, ctx);
+		assert.ok(await store.step({ id, from: ["running"], to }, ctx));
+	});
+};
+/** Answers what the coordinator of `talk` asks. */
+const settle = async ({ session }: Awaited<ReturnType<typeof newTalk>>) => {
+	const open = await asServer(async (ctx) =>
+		waitingFor(owner.person, await coordinatorSessions(t.host, ctx), t.host, ctx),
+	);
+	const its = open.filter(({ path }) => path.startsWith(`/at/w/${session}/-/~inbox/`));
+	assert.equal(its.length, 1);
+	await answer(owner, its[0]!.keys[0]!.slice("request:".length) as RequestId);
+};
+
+it("tells of a job that ended again though a question about it is open, once, also after a restart", async () => {
+	const other = await guestOf("Ivo", shop.project, "editor");
+	const ends: Step[] = [
+		FAILED,
+		{ state: "reported", report: { outcome: "done", summary: "Fast.", evidence: "Timed." } },
+		{ state: "stopped", why: "run-stopped", stoppedBy: other.person },
+	];
+	for (const how of ["told", "seen"])
+		for (const to of ends) {
+			const phone = await device(owner);
+			const count = () => phone.notices().length;
+			const talk = await newTalk();
+			const id = (await newJob(talk, `Fix the cart, ${how}`, FAILED, true))!;
+			await askAbout(talk, id);
+			if (how === "seen") {
+				const waits = await asServer(async (ctx) =>
+					waitingFor(owner.person, await coordinatorSessions(t.host, ctx), t.host, ctx),
+				);
+				const keys = waits.filter(({ path }) => path.includes(talk.session)).flatMap((one) => one.keys);
+				await mine(owner, (held, ctx) => held.saw({ keys }, ctx));
+			}
+			await step(Date.now() + 12 * MINUTE);
+			const first = how === "told" ? 1 : 0;
+			assert.equal(count(), first);
+			await endAgain(id, to);
+			await step(Date.now() + 15 * MINUTE);
+			assert.equal(count(), first + 1, `${how}, then ${to.state}`);
+			assert.match(phone.notices().at(-1)!.path!, new RegExp(shop.project), "to the job, not the question");
+			if (to.state === "reported") t = await t.restart(context);
+			await step(Date.now() + HOUR);
+			await settle(talk);
+			await step(Date.now() + 2 * HOUR);
+			assert.equal(count(), first + 1, "told once");
+			await storeOf((store, ctx) => store.forget({ persons: [owner.person] }, ctx));
+		}
+});
+
+it("makes one notice of a question and its job's new end while both are new, for each device", async () => {
+	const phone = await device(owner);
+	const talk = await newTalk();
+	const id = (await newJob(talk, "Fix the cart", FAILED, true))!;
+	await askAbout(talk, id);
+	await passing();
+	const mac = await device(owner, "Chrome · Mac");
+	await endAgain(id, FAILED);
+	await step(Date.now() + 12 * MINUTE);
+	assert.deepEqual([phone.notices().length, mac.notices().length], [1, 1]);
+	await settle(talk);
+	await step(Date.now() + HOUR);
+	assert.deepEqual([phone.notices().length, mac.notices().length], [1, 1]);
+});
+
+it("doesn't tell of a job whose question was on screen, but of its new end", async () => {
+	const phone = await device(owner);
+	const talk = await newTalk();
+	const id = (await newJob(talk, "Fix the cart", FAILED, true))!;
+	await askAbout(talk, id);
+	await as(owner, async (ctx) => {
+		await ctx.get(OnScreen, { workspace: talk.session as unknown as WorkspaceId, inbox: true });
+		await new Promise((resolve) => setTimeout(resolve, 200));
+	});
+	await step(Date.now() + MINUTE);
+	await settle(talk);
+	await step(Date.now() + HOUR);
+	assert.equal(phone.notices().length, 0);
+	await endAgain(id, FAILED);
+	await step(Date.now() + HOUR);
+	assert.equal(phone.notices().length, 1);
+});
+
+it("doesn't tell of a job whose question was told and answered before the next step", async () => {
+	const phone = await device(owner);
+	const talk = await newTalk();
+	await askAbout(talk, (await newJob(talk, "Fix the cart", FAILED, true))!);
+	await step(Date.now() + MINUTE);
+	await settle(talk);
+	await step(Date.now() + HOUR);
+	assert.equal(phone.notices().length, 1);
+});
+
+it("owes a device no job whose question it got", async () => {
+	const [phone, mac] = [await device(owner), await device(owner, "Chrome · Mac")];
+	const talk = await newTalk();
+	const id = (await newJob(talk, "Fix the cart", FAILED, true))!;
+	statuses.set(mac.device.endpoint, 503);
+	await step(Date.now() + 11 * MINUTE);
+	statuses.delete(mac.device.endpoint);
+	await askAbout(talk, id);
+	await step(Date.now() + 13 * MINUTE);
+	const count = () => [phone, mac].map((one) => one.notices().length);
+	assert.deepEqual(count(), [2, 2]);
+	await settle(talk);
+	await step(Date.now() + HOUR);
+	assert.deepEqual(count(), [2, 2]);
+});
+
+it("gives others their notice on a real server while one person's step fails", async () => {
+	const other = await guestOf("Una", pi, "editor");
+	const [hers, phone] = [await device(other), await device(owner)];
+	await ask((await newTalk()).session);
+	const files = await readdir(t.dataDir, { recursive: true, withFileTypes: true });
+	const file = files.find((one) => one.name === "store.sqlite")!;
+	const db = new DatabaseSync(join(file.parentPath, file.name));
+	const named = "SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE '%notice-told'";
+	const { name } = db.prepare(named).get() as { name: string };
+	// Her rows alone break the table's own rule for numbers, which ends that one write and not the store.
+	db.exec(`CREATE TRIGGER broken AFTER INSERT ON "${name}" WHEN NEW.person = '${other.person}'
+		BEGIN UPDATE "${name}" SET "at" = 9007199254740992 WHERE person = NEW.person; END`);
+	try {
+		await step(Date.now() + MINUTE);
+	} finally {
+		db.exec("DROP TRIGGER broken");
+		db.close();
+	}
+	const told = (person: Who["person"]) =>
+		storeOf(async (store, ctx) => (await store.told.of.page({ person }, 1, ctx)).items.length);
+	assert.deepEqual([await told(other.person), await told(owner.person)], [0, 1], "hers failed");
+	assert.deepEqual([hers.notices().length, phone.notices().length], [1, 1]);
 });
