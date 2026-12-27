@@ -71,7 +71,8 @@ resumes a project's bot when you tell it to (`pause_bot`): only in a run your ow
 **Take a project away** by telling a coordinator to. It archives the project in Pi, with its sessions, its bot and the projects in
 it, and never touches a folder: what is on the machine stays as it is. Each time you get a request that names the project and the
 projects in it. The call is refused when these changed since, while a session or terminal is at work in the project or in one
-inside it, and in a run your own message didn't start: there the request still comes, and your yes does nothing. To take it back,
+inside it, and in a run your own message didn't start: there the request still comes, and your yes does nothing. Both who started
+the run and who says yes must be allowed to archive the project; a yes from anyone else does nothing. To take it back,
 press Restore in Pi's Archive.
 
 **The settings** are the thing "Bots" in Pi; what runs by itself, the notices and the microphone are off at first, but for the one retry of
@@ -107,8 +108,9 @@ their place, their last change and their id. It catches only common lookalikes, 
 place and the id on the card tell which one it is. A name the call will give stands on lines of its own, with every sign that doesn't
 plainly show written out by its number. Who can see a session or a project after the call is said where the call sets it; a
 model, a folder, a machine, a thinking level or a view is only named, and its value is in the full call below. Of any other
-call the card says nothing more, nor of settings that a subagent or a branch of the conversation changes, because those may
-be its own alone. A call that differs from the one shown when it comes to run is refused; what this can't notice is under
+call the card says nothing more. Where a subagent changes its own settings, the card says that only that one subagent's change,
+not the session's. Of settings that a branch of the conversation changes it says nothing, because those may be its own alone.
+A call that differs from the one shown when it comes to run is refused; what this can't notice is under
 [Limits](#limits). There is no "always". A call nobody answers doesn't run, and one too long to show
 whole (20,000 characters) is refused.
 
@@ -333,7 +335,9 @@ Only a session's main agent can send. The receiver may answer each message once;
 - A coordinator's session sees the names, bots, memories and sessions of every project below the coordinator's place, also
   for people in that session who can't open those projects; the looks' news and questions come there too. What is Private, or
   inside a Private place, never shows. Give a coordinator only to a session whose people may know this.
-- The role of a Private session is told to that session alone, and on the page to people who can open it.
+- The role of a Private session is told to that session alone, and on the page to people who can open it. So is that it took a
+  coordinator on, and only they can let it go or remove its role. In what others read of memories, dreams, jobs and proposals its
+  id is left out; that an agent wrote an entry, and how many sessions a dream read, stays.
 - What a person allows runs as it is: a `bash` command can change files.
 - A plugin that puts its own code in a tool's place can do something else with an allowed call than the card shows, and this
   plugin can't notice it where that code runs closer to the tool than its own check. The card of such a call has no sentence,

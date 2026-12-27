@@ -13,7 +13,6 @@ import {
 	type PiRoamPrincipal,
 	type RequestId,
 	str,
-	uuidv7,
 	Workspace,
 	WorkspaceId,
 } from "@earendil-works/pi-roam/v1";
@@ -43,12 +42,15 @@ import {
 	getThingWith,
 	HarnessPlugins,
 	type HeldThing,
+	SessionHarness,
 	SessionSettings,
+	topLevel,
 } from "@earendil-works/pi-roam/v1/worker/harness";
 import { BotKind, CoordinatorKind } from "../contract.ts";
 import { botsPlugin } from "../plugin.ts";
+import { ownExtension } from "../src/names.ts";
 import { block } from "../src/words.ts";
-import { CALL_MAX, CallRequest, Gate, LOOK_AT, LookedAt, REF_MAX } from "./contract.ts";
+import { Approver, CALL_MAX, CallRequest, Gate, LOOK_AT, LookedAt, REF_MAX, SUBAGENTS_OWN } from "./contract.ts";
 import { shownOf } from "./shown.ts";
 
 const of = (name: string, verbs: readonly string[]) => verbs.map((verb) => agentTool(name, verb));
@@ -80,8 +82,6 @@ const FREE: ReadonlyMap<string, readonly string[]> = new Map([
 		]),
 	],
 ]);
-/** The name of an extension of this plugin, new with each start: Pi leaves out the second of a name, so none may be taken. */
-const own = (name: string) => botsPlugin.id(`${name}-${uuidv7()}`);
 /** The extensions of this plugin that hold a tool to the arguments a person was shown. */
 const checks = new WeakSet<Extension>();
 /** Called by any conversation but the main one, it changes that conversation alone, with the same arguments. */
@@ -155,6 +155,13 @@ async function peopleAlone(api: HookApi, context: Context): Promise<PersonId[]> 
 export const startedBy = async (api: Pick<ToolExecutionApi, "memo">, context: Context): Promise<PersonId[]> =>
 	(await api.memo<PersonId[]>(STARTED, context)) ?? [];
 
+/** The person who allowed the call that asks; none where nobody was asked. */
+export async function approvedBy(api: Pick<ToolExecutionApi, "memo">, context: Context): Promise<PersonId | null> {
+	const asked = await api.memo<Asked>(ASKED, context);
+	if (asked === undefined) return null;
+	return chord(async (ctx) => (await ctx.get(Approver, {})).of({ request: asked.request }, ctx), context);
+}
+
 /**
  * Runs `tool` only with the arguments a person was shown: the hooks of the plugins after this one, and their wraps, may
  * change a call once the gate let it go.
@@ -178,6 +185,7 @@ const WRAPPED_MS = 50;
 const gate = (
 	isPlugins: (extension: string) => boolean,
 	isMain: (conversation: ConversationId) => boolean,
+	isSubagent: (conversation: ConversationId, context: Context) => Promise<boolean>,
 	wrap: (tool: string) => void,
 ) =>
 	hook(ToolTask, {
@@ -207,8 +215,9 @@ const gate = (
 			const whose: { from: string } | Record<never, never> = from === undefined ? {} : { from };
 			let receipt: Awaited<ReturnType<typeof raiseAsAgents>>;
 			try {
-				const isPlain = call.name !== CONFIGURE || isMain(api.conversationId);
-				const input = { tool: call.name, arguments: shown, ...(isPlain ? whose : {}) };
+				const isPlain = from === undefined || call.name !== CONFIGURE || isMain(api.conversationId);
+				const its = !isPlain && (await isSubagent(api.conversationId, context)) ? { from: SUBAGENTS_OWN } : {};
+				const input = { tool: call.name, arguments: shown, ...(isPlain ? whose : its) };
 				receipt = await raiseAsAgents(CallRequest, { input, why: WHY }, withRequestInvocation(gated, context));
 			} catch (error) {
 				if (asked === undefined) throw error;
@@ -230,18 +239,26 @@ export function gateWorker(host: FacetHost<PiRoamPrincipal>): void {
 	contribute(host, botsPlugin.id("gate"), (part) => {
 		const plugins = part.registry(HarnessPlugins);
 		const settings = part.registry(SessionSettings);
+		const harness = part.registry(SessionHarness);
 		const hooks = [
 			gate(
 				(extension) => plugins.value.has(extension),
 				(conversation) => settings.value?.known === true && settings.value.main === conversationKey(conversation),
+				async (conversationId, context) => {
+					const durable = harness.value?.durable;
+					return (
+						durable !== undefined &&
+						!(await topLevel({ commit: durable.commit.bind(durable), conversationId }, context))
+					);
+				},
 				(tool) => wrap(tool),
 			),
 		];
-		part.contribute(HarnessPlugins, [defineExtension({ name: own("gate"), hooks })]);
+		part.contribute(HarnessPlugins, [defineExtension({ name: ownExtension("gate"), hooks })]);
 	});
 	// Apart from the gate, whose place among the hooks must not depend on when this one comes.
 	contribute(host, botsPlugin.id("shown"), (part) => {
-		const name = own("shown");
+		const name = ownExtension("shown");
 		/** The tools of the calls held so far. */
 		const held = new Set<string>();
 		const extension = () => {

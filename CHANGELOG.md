@@ -1,5 +1,14 @@
 # Changelog
 
+## [Unreleased]
+
+- Another plugin can no longer switch off a Stop's hooks or Dream Mode by giving its own extension the name of this plugin's.
+- A project is taken out of Pi only when the person who allows the call may archive it. Before, it was enough that the person who
+  started the run may, and anyone with Participant in the session could say yes.
+- The id of a Private session no longer reaches people who can't open it, nor other sessions' agents: not in a coordinator's
+  sessions, nor in memories, dreams, jobs and proposals. They can't let such a session go or remove its role either.
+- The card of a held call says when a subagent changes only its own settings.
+
 ## [0.7.0]
 
 - Daily brief: once a day, at a time you pick, a coordinator tells its owner what needs him, what finished, what is still at

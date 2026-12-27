@@ -23,7 +23,7 @@ import { ThisDevice } from "@earendil-works/pi-roam/v1/environments";
 import { makeWorkspace, OneThing, Things } from "@earendil-works/pi-roam/v1/server";
 import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import { agentAsks, DESKTOP, openPage, owner, PHONE } from "@earendil-works/pi-roam/v1/testing";
-import { CallRequest } from "../contract.ts";
+import { CallRequest, SUBAGENTS_OWN } from "../contract.ts";
 import { shownOf } from "../shown.ts";
 
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
@@ -115,6 +115,7 @@ it("says in words what a held call does and to whom", { skip, timeout: 300_000 }
 				"pi.harness.places",
 			),
 			settings: await w.configure({ session: w.news, shared: true, name: "Tin tức", thinking: "low" }),
+			subagent: await w.ask("pi__sessions__session__configure", { thinking: "low" }, SUBAGENTS_OWN),
 			away: await w.takeAway({ project: w.shop, name: "Shop", inside: [] }),
 		};
 		const says: Record<string, Record<keyof typeof requests, RegExp>> = {
@@ -130,6 +131,7 @@ it("says in words what a held call does and to whom", { skip, timeout: 300_000 }
 					/^Renames Write the news \(.*Shop\)\.New name ?News” in Office\.U\+E0000U\+E001 U\+202EIt.*signs that/,
 				settings:
 					/^Changes the settings of Write the news \(.*New name ?Tin tức.*everyone with a role.*thinking level/,
+				subagent: /^Changes the settings of one subagent in Boss \(.*not the session's own\..*thinking level/,
 				away: /^Takes the project Shop \(.*with its sessions and the projects inside.*Its folder stays\./,
 			},
 			vi: {
@@ -142,6 +144,8 @@ it("says in words what a held call does and to whom", { skip, timeout: 300_000 }
 				move: /^Chuyển Write the news \(.*Shop\) vào Office/,
 				rename: /^Đổi tên Write the news \(.*Shop\)\.Tên mới ?News” in Office\.U\+E0000U\+E001 U\+202EIt.*ký tự/,
 				settings: /^Đổi cài đặt của Write the news \(.*Tên mới ?Tin tức.*ai có vai trò ở nơi chứa.*mức suy nghĩ/,
+				subagent:
+					/^Chỉ đổi cài đặt của một agent phụ trong Boss \(.*không đổi cài đặt của chính phiên đó\..*mức suy nghĩ/,
 				away: /^Đưa dự án Shop \(.*các phiên và các dự án bên trong.*Thư mục của nó vẫn còn\./,
 			},
 		};
