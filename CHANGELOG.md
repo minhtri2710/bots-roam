@@ -16,6 +16,9 @@
 - On a phone the "..." of a bot in the rail and the buttons of a job are larger.
 - With several coordinators and none picked, the sheet begins with the first that has a chat.
 - When an Admin turns Hex on or off, an open coordinator's sheet says at once who hears you and whether the microphone works.
+- A failed job says why in its row, and each job how long ago it changed; the full date shows when the pointer rests on it.
+- The settings hide how often to look, how often to dream and how long a session is idle while that part is off. What was set
+  stays.
 
 ## [0.8.0]
 

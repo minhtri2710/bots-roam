@@ -12,6 +12,7 @@ import {
 	useSheet,
 	useThing,
 } from "@earendil-works/pi-roam/v1/web";
+import { TimeAgo } from "@earendil-works/pi-roam/v1/web/sessions";
 import { useState } from "react";
 import { BotKind, JOB_MODES, JOBS_MAX, type Job } from "../contract.ts";
 import { Few } from "../door/fold.tsx";
@@ -153,6 +154,8 @@ export function JobRow({ job, name, linked = false }: { job: Job; name: string; 
 			? undefined
 			: t(WHY[job.why]);
 	const unproven = state === "failed" || state === "stopped";
+	const reason = state === "failed" && !stopping ? job.detail : "";
+	const changed = t("when", job.changedAt);
 	const toSession =
 		session === null || job.hidden
 			? undefined
@@ -167,8 +170,15 @@ export function JobRow({ job, name, linked = false }: { job: Job; name: string; 
 			<p className={styles.text}>
 				{linked && toSession !== undefined ? <a href={toSession}>{job.title}</a> : job.title}
 			</p>
-			<p className={styles.quiet}>{[stateOfJob(job, t), name, t("when", job.changedAt)].join(" · ")}</p>
+			<p className={styles.quiet}>
+				{`${stateOfJob(job, t)} · ${name} · `}
+				<span title={changed}>
+					<TimeAgo aria-hidden="true" at={job.changedAt} />
+					<span className={styles.unseen}>{changed}</span>
+				</span>
+			</p>
 			{why === undefined ? null : <p className={styles.quiet}>{why}</p>}
+			{reason === "" ? null : <p className={open ? styles.text : styles.clamped}>{reason}</p>}
 			{job.hidden ? <p className={styles.quiet}>{t("jobHidden")}</p> : null}
 			{report === null ? null : (
 				<div className={styles.said}>
@@ -179,7 +189,9 @@ export function JobRow({ job, name, linked = false }: { job: Job; name: string; 
 			{open ? (
 				<dl className={styles.facts}>
 					{report === null || report.evidence === "" ? null : <Fact name={t("evidence")} text={report.evidence} />}
-					{job.detail === "" || stopping ? null : <Fact name={t("jobDetail")} text={job.detail} />}
+					{job.detail === "" || reason !== "" || stopping ? null : (
+						<Fact name={t("jobDetail")} text={job.detail} />
+					)}
 					<Fact name={t("goal")} text={job.goal} />
 					<Fact name={t("doneWhen")} text={job.doneWhen} />
 					{job.closed === null || job.closed.note === "" ? null : (

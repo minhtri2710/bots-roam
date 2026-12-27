@@ -79,15 +79,17 @@ export function Settings({ held, readOnly, workspace }: Props) {
 					label={t("looks")}
 					{...(save && { onChange: (on: boolean) => save({ looks: { on } }) })}
 				/>
-				<PickRow
-					label={t("looksEvery")}
-					options={withNow(LOOK_EVERY, looks.everyMinutes).map((value) => ({
-						value,
-						label: t("minutes", Number(value)),
-					}))}
-					value={String(looks.everyMinutes)}
-					{...(save && { onPick: (value: string) => save({ looks: { everyMinutes: Number(value) } }) })}
-				/>
+				{looks.on ? (
+					<PickRow
+						label={t("looksEvery")}
+						options={withNow(LOOK_EVERY, looks.everyMinutes).map((value) => ({
+							value,
+							label: t("minutes", Number(value)),
+						}))}
+						value={String(looks.everyMinutes)}
+						{...(save && { onPick: (value: string) => save({ looks: { everyMinutes: Number(value) } }) })}
+					/>
+				) : null}
 				<PickRow
 					label={t("wakesPerDay")}
 					options={withNow(WAKES, looks.wakesPerDay).map((value) => ({ value, label: value }))}
@@ -155,12 +157,17 @@ export function Settings({ held, readOnly, workspace }: Props) {
 					label={t("dreamMode")}
 					{...(save && { onChange: (on: boolean) => save({ dream: { on } }) })}
 				/>
-				<PickRow
-					label={t("every")}
-					options={withNow(EVERY, dream.everyHours).map((value) => ({ value, label: t("hours", Number(value)) }))}
-					value={String(dream.everyHours)}
-					{...(save && { onPick: (value: string) => save({ dream: { everyHours: Number(value) } }) })}
-				/>
+				{dream.on ? (
+					<PickRow
+						label={t("every")}
+						options={withNow(EVERY, dream.everyHours).map((value) => ({
+							value,
+							label: t("hours", Number(value)),
+						}))}
+						value={String(dream.everyHours)}
+						{...(save && { onPick: (value: string) => save({ dream: { everyHours: Number(value) } }) })}
+					/>
+				) : null}
 				<PickRow
 					label={t("tokens")}
 					options={withNow(TOKENS, dream.maxTokens).map((value) => ({
@@ -195,12 +202,17 @@ export function Settings({ held, readOnly, workspace }: Props) {
 					label={t("archive")}
 					{...(save && { onChange: (on: boolean) => save({ archive: { on } }) })}
 				/>
-				<PickRow
-					label={t("idleFor")}
-					options={withNow(IDLE, archive.idleHours).map((value) => ({ value, label: t("hours", Number(value)) }))}
-					value={String(archive.idleHours)}
-					{...(save && { onPick: (value: string) => save({ archive: { idleHours: Number(value) } }) })}
-				/>
+				{archive.on ? (
+					<PickRow
+						label={t("idleFor")}
+						options={withNow(IDLE, archive.idleHours).map((value) => ({
+							value,
+							label: t("hours", Number(value)),
+						}))}
+						value={String(archive.idleHours)}
+						{...(save && { onPick: (value: string) => save({ archive: { idleHours: Number(value) } }) })}
+					/>
+				) : null}
 			</RowList>
 			{action.error === undefined ? null : <ErrorLine text={action.error} />}
 		</>

@@ -125,6 +125,16 @@
 	overflow-wrap: anywhere;
 }
 
+/* Read out, not shown. */
+.unseen {
+	position: absolute;
+	inline-size: 1px;
+	block-size: 1px;
+	overflow: hidden;
+	clip-path: inset(50%);
+	white-space: nowrap;
+}
+
 .stale {
 	color: var(--semantic-color-text-warning);
 	font-weight: inherit;

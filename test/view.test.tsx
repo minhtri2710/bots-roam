@@ -643,6 +643,35 @@ it("frames Open session, not Accept, for a job that nothing proves", async () =>
 	assert.deepEqual(order, [unproven, unproven, ["Accept", "Open session"]]);
 });
 
+it("says in a failed job's row why it failed and how long ago, with the full date for who asks", async () => {
+	const at = await world();
+	const otto = await at.otto();
+	const detail = "The model did not answer.";
+	const ago = 12 * 60_000 + 5_000;
+	await newJob(otto, "Job bad", { state: "failed", why: "run-failed", detail }, ago);
+	await newJob(otto, "Job unmade", { state: "failed", why: "not-made", detail: "The disk is full." });
+	const was = { ...(await jobNow(await newJob(otto, "Job hidden", { state: "failed", why: "run-failed" }))) };
+	await opened(at, at.inShop);
+	const jobs = await region(at, "Jobs");
+	const row = within((await jobs.findByText("Job bad")).closest("li")!);
+	row.getByText("Its run failed.");
+	row.getByText(detail);
+	jobs.getByText("The disk is full.");
+	const age = row.getByText("12m");
+	const full = age.closest("[title]")!.getAttribute("title")!;
+	assert.match(full, /\d{4}.*\d:\d\d/);
+	assert.ok(age.closest("[aria-hidden]") !== null);
+	assert.equal(row.getByText(full).closest("[aria-hidden]"), null, "read out in place of the age");
+	await at.user.click(row.getByRole("button", { name: "Details" }));
+	assert.equal(row.getAllByText(detail).length, 1, "not said twice");
+	// What the server gives of a job whose session the reader can't open.
+	const hidden = { ...was, state: "failed" as const, detail: "", canAct: false, hidden: true };
+	at.render(<JobsPart hold={{ kind: "ready", held: { data: { jobs: [hidden] } } }} names="coordinator" />);
+	const theirs = within((await at.screen.findByText("Job hidden")).closest("li")!);
+	theirs.getByText("Its run failed.");
+	theirs.getByText("You can't open its session, so its report isn't shown.");
+});
+
 it("says of a job closed because its session was taken away that nothing was stopped there", async () => {
 	const at = await world();
 	const session = await at.session("Landing");
@@ -816,6 +845,36 @@ it("sends only the setting that was changed, not the ones beside it", async () =
 		{ dream: { model: null } },
 		{ archive: { on: true } },
 	]);
+});
+
+it("hides the settings that count only while their part is on, and keeps what they were set to", async () => {
+	const at = await componentPage();
+	const sent: unknown[] = [];
+	const draw = (on: boolean) => {
+		const settings = {
+			...FIRST_SETTINGS,
+			looks: { ...FIRST_SETTINGS.looks, on, everyMinutes: 180 },
+			dream: { ...FIRST_SETTINGS.dream, on, everyHours: 72 },
+			archive: { on, idleHours: 336 },
+		};
+		const held = { data: { settings }, can: { edit: { set: async (next: unknown) => void sent.push(next) } } };
+		at.render(
+			<Settings {...({ held, readOnly: false, workspace: at.team } as unknown as Parameters<typeof Settings>[0])} />,
+		);
+	};
+	const only = [/^Look every/, /^How often/, /^Idle for/];
+	draw(false);
+	await at.screen.findByRole("switch", { name: /^Dream Mode/ });
+	await at.loaded();
+	for (const text of only) assert.equal(at.screen.queryByText(text), null, String(text));
+	// Notices keep to these too, and Dream now to those.
+	for (const text of ["Most wakes a day", "Quiet from", "Quiet until", "Most it reads in one run"])
+		at.screen.getByText(text);
+	at.screen.getByRole("switch", { name: /^Use the model of/ });
+	draw(true);
+	for (const text of only) await at.screen.findByText(text);
+	for (const text of ["3 hours", "3 days", "14 days"]) assert.ok(at.screen.getAllByText(text).length > 0, text);
+	assert.deepEqual(sent, []);
 });
 
 it("reads its piece of the address, and offers the rail's items where they apply", () => {
