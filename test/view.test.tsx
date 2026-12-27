@@ -353,6 +353,22 @@ it("says when the last five dreams changed nothing, and what to do", async () =>
 	await at.screen.findByText(/^The last 5 dreams changed nothing\. To save tokens, turn Dream Mode off/);
 });
 
+it("says that the last dreams failed and why, and doesn't advise to turn Dream Mode off for it", async () => {
+	const at = await world({ expectErrors: "the rest of the page speaks English alone" });
+	await setSettings({ dream: { on: true } });
+	await dreamt(at.shop.bot, [
+		{ sessions: ["s1" as SessionId], error: "" },
+		...Array.from({ length: 5 }, () => ({ sessions: ["s1" as SessionId], error: "no credit" })),
+	]);
+	await opened(at, at.inShop);
+	await at.screen.findByText(/Failed: no credit$/);
+	await at.screen.findByText("The last 5 dreams failed.");
+	assert.ok(at.screen.queryByText(/changed nothing|turn Dream Mode off/) === null);
+	at.setLanguage("vi");
+	await at.screen.findByText(/Thất bại: no credit$/);
+	await at.screen.findByText("5 lần Dream gần nhất đều thất bại.");
+});
+
 it("says why a dream read nothing where sessions may hold what is known about a person", async () => {
 	const at = await world();
 	await dreamt(
@@ -369,6 +385,8 @@ it("counts a dream as idle only when that is sure", () => {
 	const change = (id: string, at: number, undone = false) => ({ id, at: at as EpochMs, undone });
 	assert.equal(dreamsIdle(runs, [], 0), true);
 	assert.equal(dreamsIdle(runs.slice(1), [], 0), false, "only four");
+	const failed = runs.map((one, n) => (n === 2 ? { ...one, error: "no credit" } : one));
+	assert.equal(dreamsIdle(failed, [], 0), false, "one failed");
 	assert.equal(dreamsIdle(runs, [change("r12", 12)], 1), false, "one changed the memory");
 	assert.equal(dreamsIdle(runs, [change("r12", 12, true)], 2), false, "also when it was undone");
 	assert.equal(dreamsIdle(runs, [change("other", 13)], 1), true, "someone else did");

@@ -67,6 +67,7 @@ import {
 	STOPPED_IN_SESSION,
 	stopStep,
 } from "./follow.ts";
+import { LastSeen } from "./last-seen.ts";
 import { allOf, type JobRow, JobStore, serveJobStore } from "./store.ts";
 
 type Call = Ctx<PiRoamPrincipal>;
@@ -521,6 +522,11 @@ export function serveJobs(host: FacetHost<PiRoamPrincipal>): void {
 					reportError(`bots: ${what}`, error, live);
 				}
 			};
+			const lastSeen = new LastSeen(
+				({ session, project }) => work((ctx) => archivedAtOf(session!, project, runtime.value.host, ctx)),
+				ring,
+				live,
+			);
 			let lookedAtAll = 0;
 			for (;;) {
 				const rung = bell.promise;
@@ -529,6 +535,7 @@ export function serveJobs(host: FacetHost<PiRoamPrincipal>): void {
 				await attempt("looking at the jobs", async (ctx) => {
 					const store = await storeOf(ctx);
 					const jobs = await allOf((options) => store.jobs.active.page({}, PAGE, ctx, options));
+					lastSeen.follow(jobs, runtime.value.host);
 					const proposals = await allOf((options) => store.proposals.open.page({}, PAGE, ctx, options));
 					const all = Date.now() - lookedAtAll > LOOK_MS - BUSY_MS;
 					if (all) lookedAtAll = Date.now();
@@ -546,12 +553,14 @@ export function serveJobs(host: FacetHost<PiRoamPrincipal>): void {
 							const request = await openRequest(job.session!, runtime.value.host, ctx).catch(() => null);
 							return isDue(request);
 						}
-						if (isAtRest(job)) return all;
+						if (isAtRest(job)) return all || lastSeen.isGone(job.id);
 						return isDue(null);
 					};
 					for (const job of jobs)
 						if (await isJobDue(job))
-							await attempt(`following job ${job.id}`, (one) => followJob(job.id, runtime.value.host, one));
+							await attempt(`following job ${job.id}`, (one) =>
+								followJob(job.id, runtime.value.host, one, lastSeen),
+							);
 					for (const row of proposals)
 						if (await isDue(row.proposal.request))
 							await attempt("following a proposal", async (one) => void (await followProposal(row, one)));

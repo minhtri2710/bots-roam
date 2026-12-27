@@ -67,7 +67,7 @@ import { BotsStore } from "../../src/store.ts";
 import { StopAll, type StopShown } from "../../stopall/contract.ts";
 import { StopStore } from "../../stopall/store.ts";
 import { takenNames } from "../../test/taken.ts";
-import { followProposal, holds, mayEdit } from "../follow.ts";
+import { followJob, followProposal, holds, mayEdit } from "../follow.ts";
 import { type JobRow, JobStore } from "../store.ts";
 import { goalText } from "../text.ts";
 
@@ -503,6 +503,123 @@ it("keeps an accepted job's report from its coordinator where its session was ma
 	const [seen] = await seeJobs(boss);
 	assert.deepEqual([seen!.state, seen!.report], ["closed", null]);
 	assert.match(seen!.detail, /report is no longer open to you/);
+});
+
+const archiveIn = (project: WorkspaceId, session: SessionId, archived = true) =>
+	asOwner(async (ctx) =>
+		withTicks(await ctx.get(Workspace, { workspace: project }), "move")!.archiveWorkspace(
+			{ workspace: place(session), archived },
+			ctx,
+		),
+	);
+/** An accepted job whose agent still works, so Bots hasn't archived its session yet. */
+async function acceptedAtWork(seconds: number) {
+	const project = await newProject(
+		[REPORTS[0]!, callAnswer("bash", { command: `sleep ${seconds}` }), "All done."],
+		ON,
+	);
+	const boss = await newCoordinator();
+	const { job } = await openJob(boss, project);
+	const session = (await becomes(job, "reported")).session!;
+	await closeOwn(boss, job, "accepted");
+	await sleep(500);
+	assert.equal((await rowOf(job))!.todo, "archive", "its agent still works");
+	return { project, boss, job, session };
+}
+
+it("keeps an accepted job's report open to its coordinator when the server ends right after the archiving", async () => {
+	const { boss, job, session } = await acceptedAtWork(3);
+	const kept = () => asServer(async (ctx) => (await ctx.get(JobStore, {})).archivedAt({ id: job }, ctx));
+	let mark: Awaited<ReturnType<typeof kept>> = null;
+	// Ends the step where it looks up when the session was archived: nothing after the archiving is saved.
+	const ending = {
+		root: async () => {
+			mark = await kept();
+			throw new Error("the server ended");
+		},
+	} as never;
+	let ended = false;
+	for (let tries = 0; tries < 1_000 && !ended; tries++) {
+		await asServer((ctx) => followJob(job, ending, ctx)).catch((error: Error) => {
+			ended = /the server ended/.test(error.message);
+			if (!ended) throw error;
+		});
+		if (!ended) await sleep(10);
+	}
+	assert.ok(ended && (await isArchived(session)));
+	// This server goes on in the test and saves it after all: put back to what the one that ended had left.
+	await becomes(job, ({ todo }) => todo === "none", "done");
+	await asServer(async (ctx) => {
+		const store = await ctx.get(JobStore, {});
+		await store.archiving({ id: job, at: mark }, ctx);
+		await store.step({ id: job, from: ["closed"], to: { state: "closed", todo: "archive" } }, ctx);
+	});
+	t = await t.restart(context);
+	await becomes(job, ({ todo }) => todo === "none", "done");
+	const [seen] = await seeJobs(boss);
+	assert.deepEqual([seen!.report?.summary, seen!.detail], ["Fixed.", ""]);
+});
+
+it("keeps an accepted job's report open to its coordinator when a person archives the session before Bots does", async () => {
+	const { project, boss, job, session } = await acceptedAtWork(20);
+	await archiveIn(project.app, session);
+	await becomes(job, ({ todo }) => todo === "none", "done");
+	const summary = async () => (await seeJobs(boss))[0]!.report?.summary;
+	assert.equal(await summary(), "Fixed.");
+	t = await t.restart(context);
+	assert.equal(await summary(), "Fixed.", "after a restart");
+	await archiveIn(project.app, session, false);
+	await setPrivate(place(session), true);
+	await archiveIn(project.app, session);
+	await sleep(500);
+	assert.equal(await summary(), undefined, "archived anew, Private");
+});
+
+it("closes an accepted job's report to its coordinator when a person archives the session as Private or elsewhere", async () => {
+	const inner = async (project: App) =>
+		asServer(async (ctx) => {
+			const things = await ctx.get(Things, {});
+			const machine = await until(
+				(await ctx.get(OneThing, { kind: ThisDevice.name })).thing,
+				(id) => id !== "",
+				ctx,
+			);
+			const folder = join(t.home, `app-${++made}`);
+			await mkdir(folder);
+			const input = { machine, folder: folder as FolderPath } as never;
+			return (await makeWorkspace(things, Project, { workspace: project.app, name: "Inner", input, by: by() }, ctx))
+				.workspace;
+		});
+	const cases: Record<string, (project: App, session: SessionId) => Promise<unknown>> = {
+		"Private at the same moment": (project, session) =>
+			asOwner(async (ctx) => {
+				const own = withTicks(await ctx.get(Workspace, { workspace: place(session) }), "share")!;
+				const above = withTicks(await ctx.get(Workspace, { workspace: project.app }), "move")!;
+				await Promise.all([
+					own.setPrivate({ private: true }, ctx),
+					above.archiveWorkspace({ workspace: place(session), archived: true }, ctx),
+				]);
+			}),
+		"in a project further down": async (project, session) => {
+			const to = await inner(project);
+			await asOwner(async (ctx) =>
+				withTicks(await ctx.get(Workspace, { workspace: project.app }), "move")!.moveWorkspace(
+					{ workspace: place(session), to },
+					ctx,
+				),
+			);
+			await archiveIn(to, session);
+		},
+	};
+	for (const [what, act] of Object.entries(cases)) {
+		const { project, boss, job, session } = await acceptedAtWork(20);
+		await act(project, session);
+		assert.equal(await isArchived(session), true, what);
+		await becomes(job, ({ todo }) => todo === "none", "done");
+		const [seen] = await seeJobs(boss);
+		assert.equal(seen!.report, null, what);
+		assert.match(seen!.detail, /report is no longer open to you/, what);
+	}
 });
 
 it("archives an accepted job's session whose agent proposed a character that nobody answered", async () => {

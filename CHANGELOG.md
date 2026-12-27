@@ -11,6 +11,11 @@
 - An answer read aloud no longer fails after a silent minute because macOS's `say` hung: it is ended after 10 seconds and
   tried again, up to three times in all.
 - When an Admin turns Hex on or off, an open coordinator's sheet says at once who hears you and whether the microphone works.
+- An accepted job's report stays open to its coordinator also when the server ends just as the session is archived, and when
+  you archive the session yourself before Bots does. One of a session made Private or moved before that stays closed to it.
+- When a bot's last 5 dreams failed, its page says so and why the last one did. It no longer says that they changed nothing,
+  nor advises to turn Dream Mode off for it.
+- When two people change a bot's look at the same time, the later change decides the shape too.
 
 ## [0.8.0]
 

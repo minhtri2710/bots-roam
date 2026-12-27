@@ -4,6 +4,7 @@ import { epochNow } from "@earendil-works/pi-roam/v1";
 import { CHANGES_KEPT, CHANGES_SIZE, MEMORY_MAX, type MemoryEdit } from "../contract.ts";
 import { changeMemory, type Kept, NO_MEMORY, undoMemory } from "../src/memory.ts";
 import { memoryText } from "../src/prompt.ts";
+import { lastEdits } from "../src/stored.ts";
 
 let ids = 0;
 const edit = (kept: Kept, change: string, what: MemoryEdit) =>
@@ -129,4 +130,16 @@ it("keeps the newest changes that fit, by number and by size", () => {
 		["huge"],
 		"the newest stays, however large",
 	);
+});
+
+it("lets only the later of two crossing edits write what is stored apart", () => {
+	const edits = lastEdits();
+	edits.tell("bot", 1);
+	assert.equal(edits.isLast("bot", 1), true);
+	edits.tell("bot", 2);
+	edits.tell("other", 1);
+	assert.deepEqual([edits.isLast("bot", 1), edits.isLast("bot", 2), edits.isLast("other", 1)], [false, true, true]);
+	edits.tell("late", 2);
+	edits.tell("late", 1);
+	assert.deepEqual([edits.isLast("late", 1), edits.isLast("late", 2)], [false, true], "told in the other order");
 });
