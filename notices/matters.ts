@@ -35,6 +35,8 @@ export const JOB_HOLD_MS = 10 * 60_000;
 export type Matter = {
 	/** A person who was told of one of them, or saw it, knows the matter. */
 	readonly keys: string[];
+	/** Of the job a question is about: known with the question, but knowing the job isn't knowing what is asked. */
+	readonly about?: string;
 	/** When it began to wait, and when it is worth a notice. */
 	readonly at: number;
 	due: number;
@@ -81,6 +83,11 @@ export async function orElse<A, B>(act: () => Promise<A>, otherwise: B, ctx: Cal
 		return otherwise;
 	}
 }
+
+/** Does `act` for all at once; the error of one is reported and keeps no other back. */
+export const eachApart = async <A>(all: Iterable<A>, act: (one: A) => Promise<void>, ctx: Call): Promise<void> => {
+	await Promise.all([...all].map((one) => orElse(() => act(one), undefined, ctx)));
+};
 
 const READ_MS = 10_000;
 const limited = ({ abortSignal }: Call) =>
@@ -178,23 +185,19 @@ export async function waitingFor(person: PersonId, talks: readonly Row[], host: 
 		...talks.map(({ session }) => session),
 		...jobs.flatMap(({ state, session }) => (state === "waiting" && session !== null ? [session] : [])),
 	]);
-	const matters = [...ended.values()];
+	const matters: Matter[] = [];
+	const asked = new Set<string>();
 	for (const one of requests) {
 		const { type, conversation, workspace, input } = one;
 		if (!OURS.includes(type) && !asking.has(conversation?.session ?? (workspace as unknown as SessionId))) continue;
 		const matter = ofRequest(one);
-		// A coordinator that asks about a job which ended: one matter, answered where it asks.
-		const about = type === PersonRequest.name ? ended.get((input as { matter: string }).matter) : undefined;
-		if (about === undefined) {
-			matters.push(matter);
-			continue;
-		}
-		about.keys.push(...matter.keys);
-		about.shownAt.push(...matter.shownAt);
-		about.due = Math.min(about.due, matter.due);
-		Object.assign(about, { path: matter.path, title: matter.title, body: matter.body });
+		// A coordinator that asks about a job which ended: a matter of its own, whose notice does for the job too.
+		const job = type === PersonRequest.name ? (input as { matter: string }).matter : "";
+		const about = ended.get(job)?.keys[0];
+		if (about !== undefined) asked.add(job);
+		matters.push(about === undefined ? matter : { ...matter, about });
 	}
-	return matters;
+	return [...[...ended].flatMap(([id, matter]) => (asked.has(id) ? [] : [matter])), ...matters];
 }
 
 /** The answers that ended the runs of the sessions `talks`. */

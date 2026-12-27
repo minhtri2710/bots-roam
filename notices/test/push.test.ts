@@ -2,8 +2,9 @@
 // The push protocol against the RFCs' own examples, where the server may push, and until when a notice may arrive.
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
+import { globalAgent } from "node:https";
 import { createServer } from "node:net";
-import { it } from "node:test";
+import { it, mock } from "node:test";
 import { FIRST_SETTINGS } from "../../contract.ts";
 import { isPublicAddress, publicLookup, pushAddress } from "../push/address.ts";
 import { encrypt, PAYLOAD_MAX, validKeys } from "../push/encrypt.ts";
@@ -126,6 +127,16 @@ it("opens no connection to a name that points at a private address", async () =>
 		assert.equal(reached, 0);
 	} finally {
 		near.close();
+	}
+});
+
+it("uses no connection that was kept, whose address nobody checked", async () => {
+	const kept = mock.method(globalAgent, "createConnection");
+	try {
+		await assert.rejects(post(new URL("https://localhost:1/x"), Buffer.from("x"), {}), { code: "EPRIVATE" });
+		assert.equal(kept.mock.callCount(), 0);
+	} finally {
+		kept.mock.restore();
 	}
 });
 

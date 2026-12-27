@@ -360,7 +360,8 @@ Only a session's main agent can send. The receiver may answer each message once;
   seconds after the first and then twice as long each time, and only while the matter still waits unseen. A restart of Pi
   ends these tries. What no device got is tried on, at least once an hour.
 - Where Bots can't tell whether an answer was read, it counts as unread: a notice too many rather than one too few.
-- A notice may come twice after a crash between sending it and noting that; the second replaces the first on the device.
+- A notice may come twice when Pi crashes or restarts between sending it and noting that; the second replaces the first on
+  the device.
 - A notice on its way isn't taken back: a device that was offline can show one, up to 12 hours later but not in the quiet hours,
   for what was answered meanwhile.
 - Safari on a page opened at localhost sends Apple no address to reach you at, which Apple may refuse; open Pi at its https
