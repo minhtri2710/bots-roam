@@ -49,6 +49,8 @@ const INFO = ["info"] as const;
 const NO_READ = [] as const;
 const NO_JOBS: readonly Job[] = [];
 const SLOW_MS = 10_000;
+/** How long after the sheet opens its lists wait for what stands above them. */
+const WAITED_MS = 3000;
 
 export function DoorSheet({
 	picked,
@@ -70,6 +72,11 @@ export function DoorSheet({
 		setShown(true);
 		return () => setShown(false);
 	}, [setShown]);
+	const [hasWaited, setWaited] = useState(false);
+	useEffect(() => {
+		const timer = setTimeout(() => setWaited(true), WAITED_MS);
+		return () => clearTimeout(timer);
+	}, []);
 	const action = useAction();
 	const isLoading = told.kind === "loading" || (told.kind === "ready" && !isPickRead && mine.kind === "loading");
 	const talks = told.kind === "ready" && isPickRead ? told.held.data.talks : [];
@@ -79,7 +86,7 @@ export function DoorSheet({
 	}, [picked, talk]);
 	return (
 		<div className={styles.door} data-door-sheet="">
-			<div className={styles.now}>
+			<div className={styles.now} data-waited={hasWaited || undefined}>
 				<StopPart />
 				<Now />
 				{talk !== undefined ? <LooksPart key={talk.coordinator} talk={talk} /> : isLoading ? <Late /> : null}

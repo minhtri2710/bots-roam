@@ -43,8 +43,8 @@
 	flex: 0 1 auto;
 }
 
-/* Not before what stands above them is read: they would move under a press. */
-.now > :is(.late, :has(> .late)) ~ * {
+/* Not before what stands above them is read: they would move under a press. Only for a while, it may never be. */
+.now:not([data-waited]) > :is(.late, :has(> .late)) ~ * {
 	display: none;
 }
 

@@ -598,13 +598,19 @@ it("keeps what needs the reader and the conversation when today's jobs can't be 
 	await button(at, "Looks at projects");
 });
 
+/** Where a list of the sheet stands, where it shows. */
+const topOf = (name: string) => {
+	const list = document.querySelector<HTMLElement>(`[data-door-sheet] section[aria-label="${name}"]`);
+	return list?.offsetParent == null ? undefined : list.offsetTop;
+};
 for (const viewport of [
 	{ width: 1280, height: 900, phone: false },
 	{ width: 390, height: 844, phone: true },
-])
-	for (const [what, Late, as] of [
+]) {
+	for (const [what, Late, as, isStopped] of [
 		["whether an owner may stop all work", StopAll, "owner"],
 		["that an editor may not stop all work", StopAll, "editor"],
+		["that all work is stopped", StopAll, "owner", true],
 		["what runs", Today, "owner"],
 		["whom to talk to", Talks, "owner"],
 	] as const)
@@ -616,11 +622,12 @@ for (const viewport of [
 			const talks = Late === Talks ? undefined : await at.host.get(Talks, {}, context);
 			const stop = Late === StopAll ? undefined : await at.host.get(StopAll, {}, context);
 			await waitFor(() => assert.ok(today?.running.value.length !== 0 && talks?.talks.value.length !== 0));
-			const tops = () =>
-				["Done today", "Reminder"].map((name) => {
-					const list = document.querySelector<HTMLElement>(`[data-door-sheet] section[aria-label="${name}"]`);
-					return list?.offsetParent == null ? undefined : list.offsetTop;
-				});
+			if (isStopped) {
+				const all = await at.host.get(StopAll, {}, context);
+				await all.stop(context);
+				all.release();
+			}
+			const tops = () => ["Done today", "Reminder"].map(topOf);
 			at.render(null);
 			const door = await button(at, "Coordinator: 1 waiting for you");
 			await at.loaded();
@@ -639,8 +646,44 @@ for (const viewport of [
 				assert.ok(top === undefined || top === late[i], `${early} then ${late}`);
 			const first = document.querySelector("[data-door-sheet]")!.firstElementChild!.firstElementChild!;
 			assert.equal(first.getAttribute("aria-label"), as === "owner" ? "Stop all work" : "Needs you", "no gap stays");
+			assert.equal(at.screen.queryByRole("button", { name: "Go on" }) !== null, isStopped === true);
 			for (const one of [today, talks, stop]) one?.release();
 		});
+
+	for (const [what, Never] of [
+		["whether all work may be stopped", StopAll],
+		["whom to talk to", Talks],
+	] as const)
+		it(`shows every list after a while, also when it never knows ${what}, at ${viewport.width}`, async () => {
+			const at = await doorPage({ as: "owner", viewport });
+			await asked(at, "Speed up the cart");
+			const today = await at.host.get(Today, {}, context);
+			const other = await at.host.get(Never === StopAll ? Talks : StopAll, {}, context);
+			await waitFor(() => assert.equal(today.running.value.length, 1));
+			at.render(null);
+			const door = await button(at, "Coordinator: 1 waiting for you");
+			await at.loaded();
+			at.frames.gate(Never.name);
+			await at.user.click(door);
+			await at.screen.findByRole("dialog", { name: "Coordinator" });
+			await new Promise((resolve) => setTimeout(resolve, 300));
+			assert.equal(topOf("Reminder"), undefined, "not at once");
+			const lists = ["Running", "Done today", "Reminder"];
+			await waitFor(
+				() =>
+					assert.deepEqual(
+						lists.filter((name) => topOf(name) === undefined),
+						[],
+					),
+				{ timeout: 5000 },
+			);
+			assert.ok(at.frames.held().length > 0);
+			(await part(at, "Running")).getByText("Speed up the cart");
+			at.frames.release();
+			await at.loaded();
+			for (const one of [today, other]) one.release();
+		});
+}
 
 it("stops all work after one confirmation, says what ends and what goes on, and goes on again", async () => {
 	const at = await doorPage({ as: "owner" });
