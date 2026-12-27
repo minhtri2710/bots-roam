@@ -39,7 +39,8 @@ import { lookOf } from "../view/data.ts";
 import { type Unready, Waiting } from "../view/parts.tsx";
 import view from "../view/view.module.css";
 import { WaitingSessions } from "../view/waiting.tsx";
-import { useSummary, VoicePart } from "../voice/voice.tsx";
+import { useSummary } from "../voice/summary.ts";
+import { VoicePart } from "../voice/voice.tsx";
 import { messages } from "./messages.ts";
 import styles from "./side.module.css";
 
