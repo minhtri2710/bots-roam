@@ -42,7 +42,7 @@ import { botsPlugin } from "../plugin.ts";
 import { standingNow } from "../src/place.ts";
 import { BotsStore } from "../src/store.ts";
 import { stopNow } from "../stopall/store.ts";
-import { JobSession } from "./contract.ts";
+import { BACK_UNSENT, JobSession } from "./contract.ts";
 import { allOf, type Back, type JobRow, JobStore, type ProposalRow, type Step } from "./store.ts";
 import { goalText, newsText, retryText } from "./text.ts";
 
@@ -167,18 +167,26 @@ export async function followJob(id: string, host: Server, ctx: Call, since = epo
 	// Also where its session can't be seen any more: what was stopped has to end.
 	if (job.state === "stopping") await endStopped(job, ctx);
 	else if (job.state !== "closed" && !(await isSeen(job, ctx))) {
-		await store.step({ id, from: [job.state], to: dropped("gone", { report: null, detail: "" }) }, ctx);
+		const detail = (await lastBack(id, ctx))?.sent === false ? BACK_UNSENT : "";
+		await store.step({ id, from: [job.state], to: dropped("gone", { report: null, detail }) }, ctx);
 		return;
 	}
 	if (job.state === "asked") await followRequest(job, ctx);
 	job = await now();
 	if (job?.state === "opening") await open(job, ctx);
-	const back = job && (await lastBack(id, ctx));
-	if (job !== undefined && back?.sent === false) {
-		await goOnWith(back, job, ctx);
+	const unsent = job && (await lastBack(id, ctx));
+	if (unsent?.sent === false) {
+		// As it is since the press, which may have come after it was read.
+		job = await now();
+		if (job !== undefined) await goOnWith(unsent, job, ctx);
 		job = await now();
 	}
-	if (job?.state === "running" || job?.state === "waiting") await followRun(job, host, ctx, back !== undefined);
+	if (job?.state === "running" || job?.state === "waiting") {
+		const back = await lastBack(id, ctx);
+		// Sent back just now: the next look sends the note.
+		if (back?.sent === false) return;
+		await followRun(job, host, ctx, back);
+	}
 	job = await now();
 	if (job?.retrying) await retry(job, ctx);
 	job = await now();
@@ -400,8 +408,7 @@ export const lastBack = async (id: string, ctx: Call): Promise<Back | undefined>
 const backId = ({ id, reportedAt }: Pick<Back, "id" | "reportedAt">) => `${id}:back:${reportedAt}`;
 
 /** Whether the job was sent back with a note its agent hasn't read yet: what it reports now is no answer to that. */
-export async function isNoteUnread({ id, session }: JobRow, ctx: Call): Promise<boolean> {
-	const back = await lastBack(id, ctx);
+export async function isNoteUnread({ session }: JobRow, back: Back | undefined, ctx: Call): Promise<boolean> {
 	if (back === undefined || session === null) return false;
 	return !back.sent || (await ctx.get(JobSession, { session })).isQueued({ requestId: backId(back) }, ctx);
 }
@@ -422,13 +429,15 @@ export async function goOnWith({ id, reportedAt, note, person, name }: Back, job
 }
 
 /** `isBack`: a person sent it back at some time. */
-async function followRun(job: JobRow, host: Server, ctx: Call, isBack: boolean): Promise<void> {
+async function followRun(job: JobRow, host: Server, ctx: Call, last?: Back): Promise<void> {
 	const { id, state, session } = job;
+	const isBack = last !== undefined;
+	const back = last?.reportedAt ?? null;
 	if (job.retrying) return;
 	const row = await rowNow(session!, ctx);
 	if (!row?.summary) return;
 	const store = await ctx.get(JobStore, {});
-	const step = (to: Step, tell = false) => store.step({ id, from: ["running", "waiting"], to, tell }, ctx);
+	const step = (to: Step, tell = false) => store.step({ id, from: ["running", "waiting"], to, tell, back }, ctx);
 	const { run, busy, answeredAt, reason } = row.summary;
 	const isFresh = (job.retries > 0 || isBack) && Date.now() - job.changedAt < RETRY_MS;
 	// The run before it was sent back may have been stopped; a Stop since then is told by `JobRun`.

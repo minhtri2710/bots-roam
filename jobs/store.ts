@@ -198,8 +198,14 @@ export const JobStore = botsPlugin.local("job-store", {
 		ask: method(obj({ job: obj(ASKED), state: oneOf("asked", "opening"), max: int() }), JobRow),
 		/** From `asked` to `opening`: null when it isn't asked any more, `full` when the project has `max` opened ones. */
 		begin: method(obj({ id: JobId, max: int(), approvedBy: opt(PersonId) }), union([JobRow, nul(), oneOf("full")])),
-		/** Changes a job in one of the states `from`; null when it is in none of them. `tell`: the coordinator is told. */
-		step: method(obj({ id: JobId, from: arr(State), to: Step, tell: opt(bool()) }), union([JobRow, nul()])),
+		/**
+		 * Changes a job in one of the states `from`; null when it is in none of them. `tell`: the coordinator is told. `back`:
+		 * the `reportedAt` of the last report sent back that the caller knew of (null: none); null too when there is another.
+		 */
+		step: method(
+			obj({ id: JobId, from: arr(State), to: Step, tell: opt(bool()), back: opt(TimeOrNull) }),
+			union([JobRow, nul()]),
+		),
 		/** From `stopping` to stopped, or closed when it was dropped; null where it was stopped anew since `at`. */
 		rested: method(obj({ id: JobId, at: TimeOrNull }), union([JobRow, nul()])),
 		told: method(obj({ id: JobId, tell: int() })),
@@ -462,7 +468,18 @@ export function serveJobStore(host: FacetHost<PiRoamPrincipal>): void {
 					if (now !== undefined) tx.put(backs, { ...now, row: { ...now.row, sent: true } });
 					return null;
 				}, ctx),
-			step: ({ id, from, to, tell }, ctx) => self.tx((tx) => change(tx, id, from, to, tell), ctx),
+			step: ({ id, from, to, tell, back }, ctx) =>
+				self.tx(async (tx) => {
+					if (back !== undefined) {
+						let last: EpochMs | null = null;
+						for await (const { reportedAt } of tx.rows(backs, backsOf({ id }))) {
+							last = reportedAt;
+							break;
+						}
+						if (last !== back) return null;
+					}
+					return change(tx, id, from, to, tell);
+				}, ctx),
 			rested: ({ id, at }, ctx) =>
 				self.tx(async (tx) => {
 					const now = (await tx.get(jobs, { id }))?.row;

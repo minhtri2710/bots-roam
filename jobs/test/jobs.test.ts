@@ -69,8 +69,9 @@ import { BotsStore } from "../../src/store.ts";
 import { StopAll, type StopShown } from "../../stopall/contract.ts";
 import { StopStore } from "../../stopall/store.ts";
 import { takenNames } from "../../test/taken.ts";
-import { JobBack } from "../contract.ts";
+import { BACK_UNSENT, JobBack } from "../contract.ts";
 import { followJob, followProposal, goOnWith, holds, lastBack, mayEdit } from "../follow.ts";
+import { takeBack, takeReport } from "../server.ts";
 import { type JobRow, JobStore } from "../store.ts";
 import { goalText } from "../text.ts";
 
@@ -2621,6 +2622,141 @@ it("sends no job back while Stop all work holds or still ends it, and does once 
 	}
 	await back();
 	await reportedAs(job, "Second.");
+	await closeOwn(boss, job, "dropped");
+});
+
+/** `ctx` whose job store waits for `act` just before its first call of `member`. */
+function crossed(ctx: Call, member: "step" | "sendBack" | "backs", act: () => Promise<unknown>): Call {
+	type Fn = (...args: unknown[]) => Promise<unknown>;
+	let pending: (() => Promise<unknown>) | undefined = act;
+	const swap = <T extends object>(on: T, key: string, by: (now: unknown) => unknown): T =>
+		new Proxy(on, {
+			get: (of, name) => {
+				const now = Reflect.get(of, name, of);
+				return name === key ? by(now) : typeof now === "function" ? now.bind(of) : now;
+			},
+		});
+	const held = (of: object, name: string): Fn => {
+		const call = (Reflect.get(of, name, of) as Fn).bind(of);
+		return async (...args) => {
+			const now = pending;
+			pending = undefined;
+			await now?.();
+			return call(...args);
+		};
+	};
+	const get = ctx.get.bind(ctx) as unknown as Fn;
+	return swap(ctx, "get", () => async (token: unknown, ...rest: unknown[]) => {
+		const got = (await get(token, ...rest)) as object;
+		if (token !== JobStore) return got;
+		if (member !== "backs") return swap(got, member, () => held(got, member));
+		return swap(got, "backs", (backs) => ({ of: { page: held((backs as { of: object }).of, "page") } }));
+	});
+}
+const DONE = (summary: string) => ({ outcome: "done", summary, evidence: "npm test" }) as const;
+const pressOf = (id: string, reportedAt: number, note: string) => ({
+	...{ id, reportedAt: reportedAt as EpochMs, note },
+	...{ person: owner.person, name: "Ann" },
+});
+
+it("takes no report for the answer when the job is sent back just before it is stored", async () => {
+	const boss = await newCoordinator();
+	const project = await newProject([...reporting("First."), ...reporting("Second.")], ON);
+	const { job } = await openJob(boss, project);
+	const { changedAt, session } = await becomes(job, "reported");
+	const press = () => sendBack(job, changedAt, "Two carts are wrong.");
+	await assert.rejects(
+		asServer((ctx) => takeReport(session!, DONE("Stale."), crossed(ctx, "step", press))),
+		/read their message first/,
+	);
+	await reportedAs(job, "Second.");
+	assert.equal(count(await transcript(session!), "Two carts are wrong."), 1);
+	assert.deepEqual(
+		(await earlierOf(job)).map(({ report }) => report.summary),
+		["First."],
+	);
+	await closeOwn(boss, job, "dropped");
+});
+
+it("sends no job back when a new report comes just before the note is stored", async () => {
+	const boss = await newCoordinator();
+	const project = await newProject(reporting("First."), ON);
+	const { job } = await openJob(boss, project);
+	const { session } = await becomes(job, "reported");
+	const blocked = { outcome: "blocked", summary: "No key.", evidence: "" } as const;
+	await asServer(async (ctx) =>
+		(await ctx.get(JobStore, {})).step({ id: job, from: ["reported"], to: { report: blocked } }, ctx),
+	);
+	const { changedAt } = (await rowOf(job))!;
+	const report = () => asServer((ctx) => takeReport(session!, DONE("Newer."), ctx));
+	await assert.rejects(
+		asServer((ctx) => takeBack(pressOf(job, changedAt, "Get one."), crossed(ctx, "sendBack", report))),
+		/changed since you read it/,
+	);
+	const row = (await rowOf(job))!;
+	assert.deepEqual([row.state, row.report?.summary, await earlierOf(job)], ["reported", "Newer.", []]);
+	await closeOwn(boss, job, "dropped");
+});
+
+it("sends the note also when the job is sent back while the loop looks at it", async () => {
+	const boss = await newCoordinator();
+	const project = await newProject([...reporting("First."), ...reporting("Second.")], ON);
+	const { job } = await openJob(boss, project);
+	const { changedAt, session } = await becomes(job, "reported");
+	const press = () =>
+		asServer(async (ctx) =>
+			(await ctx.get(JobStore, {})).sendBack({ ...pressOf(job, changedAt, "Two carts are wrong."), max: 1 }, ctx),
+		);
+	await asServer((ctx) => followJob(job, t.host, crossed(ctx, "backs", press)));
+	await reportedAs(job, "Second.");
+	assert.equal(count(await transcript(session!), "Two carts are wrong."), 1);
+	await closeOwn(boss, job, "dropped");
+});
+
+it("sends no job back whose session the coordinator can't see any more, and says why", async () => {
+	const boss = await newCoordinator();
+	const project = await newProject(reporting("First."), ON);
+	const { job } = await openJob(boss, project);
+	const { changedAt, session } = await becomes(job, "reported");
+	await setPrivate(place(session!), true);
+	await assert.rejects(sendBack(job, changedAt, "Words for it."), /can't see its session any more/);
+	assert.deepEqual(await earlierOf(job), []);
+	assert.equal(count(await transcript(session!), "Words for it."), 0);
+});
+
+it("says that a note was not sent when the session was made Private first, to nobody who can't open it", async () => {
+	const boss = await newCoordinator();
+	const project = await newProject(reporting("First."), ON);
+	const { job } = await openJob(boss, project);
+	const { changedAt, session } = await becomes(job, "reported");
+	const editor = await person(t, { name: "Ed", in: [project.app], role: "editor" }, context);
+	await setPrivate(place(session!), true);
+	await asServer(async (ctx) => {
+		const store = await ctx.get(JobStore, {});
+		await store.sendBack({ ...pressOf(job, changedAt, "Words for it."), max: 1 }, ctx);
+		await followJob(job, t.host, ctx);
+		await followJob(job, t.host, ctx);
+	});
+	const row = (await rowOf(job))!;
+	assert.deepEqual([row.state, row.why, row.detail], ["closed", "gone", BACK_UNSENT]);
+	assert.equal(count(await transcript(session!), "Words for it."), 0);
+	assert.deepEqual(
+		(await earlierOf(job)).map(({ note }) => note),
+		["Words for it."],
+	);
+	assert.deepEqual(await earlierOf(job, editor), []);
+	assert.ok(!JSON.stringify(await seeJobs(boss)).includes("Words for it."));
+});
+
+it("refuses a plugin that sends a job back, and says why", async () => {
+	const boss = await newCoordinator();
+	const project = await newProject(reporting("First."), ON);
+	const { job } = await openJob(boss, project);
+	const { changedAt } = await becomes(job, "reported");
+	const press = async (ctx: Call) =>
+		(await heldBack(job, ctx)).send({ reportedAt: changedAt, note: "Not mine." }, ctx);
+	const principal = { kind: "plugin", plugin: "test.other" } as never;
+	await assert.rejects(t.host.root(press, context, { principal }), /people only|a person does this/);
 	await closeOwn(boss, job, "dropped");
 });
 

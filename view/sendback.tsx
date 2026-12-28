@@ -4,7 +4,7 @@ import { Button, ControlAndLabel, TextArea } from "@earendil-works/elanor-react"
 import { ErrorLine, SheetFrame, useAction, useHeld, useMessages, useSheet } from "@earendil-works/pi-roam/v1/web";
 import { useState } from "react";
 import type { Job } from "../contract.ts";
-import { BACK_NOTE_MAX, JobBack } from "../jobs/contract.ts";
+import { BACK_NOTE_MAX, BACK_UNSENT, JobBack } from "../jobs/contract.ts";
 import { messages } from "../jobs/messages.ts";
 import { messages as viewMessages } from "./messages.ts";
 import styles from "./view.module.css";
@@ -75,6 +75,12 @@ function BackForm({ job, onClose }: { readonly job: Job; readonly onClose: () =>
 			</form>
 		</SheetFrame>
 	);
+}
+
+/** Said of a job that was closed before the note could be sent. */
+export function BackUnsent({ job }: { readonly job: Job }) {
+	const { t } = useMessages(messages);
+	return job.detail === BACK_UNSENT ? <p className={styles.quiet}>{t("backUnsent")}</p> : null;
 }
 
 /** The reports of the job that were sent back, the last one first. */

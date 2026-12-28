@@ -15,10 +15,11 @@ import {
 import { useState } from "react";
 import { BotKind, BotsApp, JOB_MODES, JOBS_MAX, type Job } from "../contract.ts";
 import { Few } from "../door/fold.tsx";
+import { BACK_UNSENT } from "../jobs/contract.ts";
 import { type BotHeld, isStopping } from "./data.ts";
 import { messages, type Words } from "./messages.ts";
 import { InboxLink, Part, type Unready, Waiting } from "./parts.tsx";
-import { EarlierReports, SendBack } from "./sendback.tsx";
+import { BackUnsent, EarlierReports, SendBack } from "./sendback.tsx";
 import styles from "./view.module.css";
 
 const MODE = { ask: "jobsAsk", on: "jobsOn", off: "jobsOff" } as const;
@@ -170,6 +171,7 @@ export function JobRow({ job, name, linked = false }: { job: Job; name: string; 
 			<p className={styles.quiet}>{[stateOfJob(job, t), name, t("when", job.changedAt)].join(" · ")}</p>
 			{why === undefined ? null : <p className={styles.quiet}>{why}</p>}
 			{job.hidden ? <p className={styles.quiet}>{t("jobHidden")}</p> : null}
+			<BackUnsent job={job} />
 			{report === null ? null : (
 				<div className={styles.said}>
 					<p className={styles.label}>{t(report.outcome === "none" ? "lastAnswer" : "agentReport")}</p>
@@ -179,7 +181,9 @@ export function JobRow({ job, name, linked = false }: { job: Job; name: string; 
 			{open ? (
 				<dl className={styles.facts}>
 					{report === null || report.evidence === "" ? null : <Fact name={t("evidence")} text={report.evidence} />}
-					{job.detail === "" || stopping ? null : <Fact name={t("jobDetail")} text={job.detail} />}
+					{job.detail === "" || job.detail === BACK_UNSENT || stopping ? null : (
+						<Fact name={t("jobDetail")} text={job.detail} />
+					)}
 					<Fact name={t("goal")} text={job.goal} />
 					<Fact name={t("doneWhen")} text={job.doneWhen} />
 					{job.closed === null || job.closed.note === "" ? null : (

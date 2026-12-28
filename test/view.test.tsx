@@ -23,6 +23,7 @@ import {
 	PERSONAL,
 	type SpecialRole,
 } from "../contract.ts";
+import { BACK_UNSENT } from "../jobs/contract.ts";
 import type { Step } from "../jobs/store.ts";
 import { BotsAppView, type BotsRoute, botsRoute } from "../view/app.tsx";
 import { dreamsIdle, lookOf } from "../view/data.ts";
@@ -446,6 +447,16 @@ it("sends a reported job back with a note, and shows the earlier report under De
 	await jobs.findByText(/^Earlier report, sent back by/);
 	jobs.getByText("The cart is fast.");
 	jobs.getByText("It is still slow.");
+});
+
+it("says of a job closed before its note could be sent that the note was not sent", async () => {
+	const at = await world();
+	const gone: Step = { ...dropped("dropped"), why: "gone", detail: BACK_UNSENT };
+	await newJob(await at.otto(), "Job gone", { ...gone, session: await at.session("Gone") });
+	await opened(at, at.inShop);
+	const jobs = await region(at, "Jobs");
+	await at.user.click(await jobs.findByRole("button", { name: /closed/i }));
+	await jobs.findByText(/^The note this job was sent back with was not sent/);
 });
 
 it("keeps the note when the job changed while it was written, and says so", async () => {

@@ -12,6 +12,10 @@ const en = {
 	backWrote: "Note",
 	backEmpty: "Write what is still missing.",
 	backGone: "This job isn't there for you any more.",
+	backHidden:
+		"The coordinator can't see this job's session any more, so nothing was sent. You can write in that session yourself.",
+	backUnsent:
+		"The note this job was sent back with was not sent: the coordinator could no longer see the session. It is under Details.",
 	backLetGo: "The session that asked for this job no longer has the coordinator, so the job can't go on.",
 	backPaused: "The bot or the coordinator is paused. Resume it first, then send the job back.",
 	backOff: "Jobs are off in this project. Turn them on first, then send the job back.",
@@ -32,6 +36,10 @@ const vi: typeof en = {
 	backWrote: "Ghi chú",
 	backEmpty: "Hãy viết còn thiếu gì.",
 	backGone: "Bạn không còn thấy được việc này.",
+	backHidden:
+		"Điều phối viên không còn thấy được phiên của việc này, nên chưa gửi gì. Bạn có thể tự viết trong phiên đó.",
+	backUnsent:
+		"Ghi chú khi trả lại việc này chưa được gửi: điều phối viên không còn thấy được phiên. Ghi chú nằm trong Chi tiết.",
 	backLetGo: "Phiên đã giao việc này không còn điều phối viên, nên không thể làm tiếp.",
 	backPaused: "Bot hoặc điều phối viên đang tạm dừng. Hãy cho chạy lại trước, rồi trả lại việc.",
 	backOff: "Dự án này đang tắt việc. Hãy bật lên trước, rồi trả lại việc.",

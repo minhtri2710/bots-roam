@@ -15,6 +15,8 @@ import { JobId, JobReport } from "../contract.ts";
 import { botsPlugin } from "../plugin.ts";
 
 export const BACK_NOTE_MAX = 4_000;
+/** The detail of a job that was closed before the note it was sent back with was sent. */
+export const BACK_UNSENT = "The note it was sent back with was not sent.";
 /** A report a person sent back: what they wrote, their name then, and when. */
 export const EarlierReport = obj({ report: JobReport, reportedAt: EpochMs, note: str(), name: str(), at: EpochMs });
 export type EarlierReport = Static<typeof EarlierReport>;

@@ -66,6 +66,7 @@ import {
 	isUnanswered,
 	jobSettingsOf,
 	lastAnswer,
+	lastBack,
 	mayEdit,
 	openRequest,
 	STOPPED_IN_SESSION,
@@ -283,19 +284,8 @@ export function botMembers(
 			{ outcome, summary, evidence }: { outcome: "done" | "blocked"; summary: string; evidence: string },
 			ctx: Call,
 		) => {
-			const job = own === "" ? undefined : (await store.jobs.ofSession.page({ session: own }, 1, ctx)).items[0];
-			if (job === undefined) throw refused("only the session of a job reports on it");
-			if (outcome === "done" && evidence.trim() === "")
-				throw refused("done needs evidence: what you ran and what came out");
-			if (await runtime.value.host.root((root) => isNoteUnread(job, root), ctx))
-				throw refused("a person has just sent the job back: read their message first, it is on its way");
-			const from: JobRow["state"][] = ["running", "waiting", "failed", "stopped"];
-			// Blocked may become done once somebody helped; the same said twice wakes nobody.
-			if (job.report?.outcome === "blocked" && outcome === "done") from.push("reported");
-			const report = { outcome, summary: summary.slice(0, REPORT_MAX), evidence: evidence.slice(0, REPORT_MAX) };
-			const to = { state: "reported", why: "none", detail: "", report } as const;
-			if ((await store.step({ id: job.id, from, to, tell: true }, ctx)) === null)
-				throw refused("the job was reported or closed already");
+			if (own === "") throw refused("only the session of a job reports on it");
+			await runtime.value.host.root((root) => takeReport(own, { outcome, summary, evidence }, root), ctx);
 			ring();
 			return null;
 		},
@@ -475,9 +465,58 @@ async function mayWrite(person: PersonId, { bot, project, session }: JobRow, roo
 	return answer?.ticks.includes("rename") === true;
 }
 
+type Report = { outcome: "done" | "blocked"; summary: string; evidence: string };
+type Pressed = Pick<Back, "id" | "reportedAt" | "note" | "person" | "name">;
+const READ_FIRST = "a person has just sent the job back: read their message first, it is on its way";
+
 const NOT_BACK = { "let-go": "backLetGo", gone: "backGone", paused: "backPaused", off: "backOff" } as const;
 const notBack = (text: string, key: Parameters<typeof messages.message>[0]) =>
 	invalid("args", `bots: ${text}`, { message: messages.message(key) });
+
+/** Stores what the agent of the job's session reports. */
+export async function takeReport(session: SessionId, said: Report, ctx: Call): Promise<void> {
+	const { outcome, summary, evidence } = said;
+	const store = await storeOf(ctx);
+	const job = (await store.jobs.ofSession.page({ session }, 1, ctx)).items[0];
+	if (job === undefined) throw refused("only the session of a job reports on it");
+	if (outcome === "done" && evidence.trim() === "")
+		throw refused("done needs evidence: what you ran and what came out");
+	const last = await lastBack(job.id, ctx);
+	if (await isNoteUnread(job, last, ctx)) throw refused(READ_FIRST);
+	const from: JobRow["state"][] = ["running", "waiting", "failed", "stopped"];
+	// Blocked may become done once somebody helped; the same said twice wakes nobody.
+	if (job.report?.outcome === "blocked" && outcome === "done") from.push("reported");
+	const report = { outcome, summary: summary.slice(0, REPORT_MAX), evidence: evidence.slice(0, REPORT_MAX) };
+	const to = { state: "reported", why: "none", detail: "", report } as const;
+	const back = last?.reportedAt ?? null;
+	if ((await store.step({ id: job.id, from, to, tell: true, back }, ctx)) === null)
+		throw refused(
+			(await lastBack(job.id, ctx))?.reportedAt === last?.reportedAt
+				? "the job was reported or closed already"
+				: READ_FIRST,
+		);
+}
+
+/** Stores the note a person sends a reported job back with; refused with why it can't go on. */
+export async function takeBack({ id, person, ...said }: Pressed, ctx: Call): Promise<void> {
+	const store = await storeOf(ctx);
+	const job = (await store.jobs.one.page({ id }, 1, ctx)).items[0];
+	if (job === undefined || !(await mayWrite(person, job, ctx))) throw notBack("there is no such job here", "backGone");
+	const why = await hindrance(job, ctx);
+	if (why !== null) throw notBack(HINDERED[why], NOT_BACK[why]);
+	// Else it would be closed before the note is sent.
+	if (!(await isSeen(job, ctx)))
+		throw notBack("the coordinator can't see its session any more: write in that session yourself", "backHidden");
+	// Else the stop would end what the note starts.
+	const stop = await stopNow(ctx);
+	if (stop !== undefined && (stop.jobs === null || stop.jobs.includes(id)))
+		throw notBack("its work is still being stopped: look again in a moment", "backStopping");
+	const { max } = (await jobSettingsOf(job.project, job.bot, ctx)).jobSettings.value;
+	const done = await store.sendBack({ id, person, ...said, max }, ctx);
+	if (done === "changed") throw notBack("the job changed since you read it: look again", "backChanged");
+	if (done === "full") throw notBack("the project has as many open jobs as it may have", "backFull");
+	if (done === "day") throw notBack(`a coordinator may have ${COORDINATOR_JOBS_A_DAY} jobs in 24 hours`, "backDay");
+}
 
 const NEEDS: readonly JobRow["state"][] = ["waiting", "failed", "stopped", "reported"];
 
@@ -532,23 +571,10 @@ export function serveJobs(host: FacetHost<PiRoamPrincipal>): void {
 					const { person, name } = principal as Extract<PiRoamPrincipal, { kind: "person" }>;
 					const text = note.trim();
 					if (text === "") throw notBack("write what is still missing", "backEmpty");
-					await runtime.value.host.root(async (root) => {
-						const job = (await store.jobs.one.page({ id }, 1, root)).items[0];
-						if (job === undefined || !(await mayWrite(person, job, root)))
-							throw notBack("there is no such job here", "backGone");
-						const why = await hindrance(job, root);
-						if (why !== null) throw notBack(HINDERED[why], NOT_BACK[why]);
-						// Else the stop would end what the note starts.
-						const stop = await stopNow(root);
-						if (stop !== undefined && (stop.jobs === null || stop.jobs.includes(id)))
-							throw notBack("its work is still being stopped: look again in a moment", "backStopping");
-						const { max } = (await jobSettingsOf(job.project, job.bot, root)).jobSettings.value;
-						const done = await store.sendBack({ id, reportedAt, note: text, person, name, max }, root);
-						if (done === "changed") throw notBack("the job changed since you read it: look again", "backChanged");
-						if (done === "full") throw notBack("the project has as many open jobs as it may have", "backFull");
-						if (done === "day")
-							throw notBack(`a coordinator may have ${COORDINATOR_JOBS_A_DAY} jobs in 24 hours`, "backDay");
-					}, ctx);
+					await runtime.value.host.root(
+						(root) => takeBack({ id, reportedAt, note: text, person, name }, root),
+						ctx,
+					);
 					ring();
 					return null;
 				},
