@@ -31,6 +31,7 @@ import {
 	SECTIONS,
 } from "../contract.ts";
 import { Few } from "../door/fold.tsx";
+import { heldBack } from "../src/memory.ts";
 import { bare } from "../src/words.ts";
 import type { AnyHeld } from "./data.ts";
 import { messages } from "./messages.ts";
@@ -275,6 +276,8 @@ function Changes({ held }: { readonly held: MemoryHeld }) {
 	const forget = held.can.edit?.forgetText;
 	const sheet = useSheet();
 	const [picked, setPicked] = useState<KeptText>();
+	/** How many entries each undo pressed here left out. */
+	const [out, setOut] = useState<Readonly<Record<string, number>>>({});
 	// Each text once, where it stands first, and none that an entry still says.
 	const offered = new Set(held.data.memory.entries.map(({ text }) => bare(text)));
 	const forgetButton = (at: KeptText, text: string) => {
@@ -333,12 +336,17 @@ function Changes({ held }: { readonly held: MemoryHeld }) {
 							{isEmpty(change) ? <p className={styles.quiet}>{t("forgotten")}</p> : null}
 						</div>
 						{change.undone ? (
-							<span className={styles.quiet}>{t("undone")}</span>
+							<span className={styles.quiet}>
+								{out[change.id] ? t("undoneSecret", out[change.id]!) : t("undone")}
+							</span>
 						) : undo === undefined || isEmpty(change) ? null : (
 							<Button
 								disabled={action.pending}
 								hierarchy="secondary"
-								onClick={() => void action.run((ctx) => undo({ change: change.id }, ctx))}
+								onClick={() => {
+									setOut({ ...out, [change.id]: heldBack(change, held.data.memory.entries).length });
+									void action.run((ctx) => undo({ change: change.id }, ctx));
+								}}
 							>
 								{t("undo")}
 							</Button>

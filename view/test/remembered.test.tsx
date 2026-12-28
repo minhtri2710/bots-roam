@@ -11,7 +11,7 @@ import type { ToolCall } from "@earendil-works/pi-roam/v1/web/transcript";
 import { waitFor } from "@testing-library/dom";
 import { know } from "../../about/test/about.node.ts";
 import { BotKind, CoordinatorKind, type EntryDraft } from "../../contract.ts";
-import { memoryOf, newProject, newSession, remember, type Shop } from "../../test/world.node.ts";
+import { memoryOf, newProject, newSession, remember, rememberUnchecked, type Shop } from "../../test/world.node.ts";
 import { rememberCard } from "../remembered.tsx";
 
 const CENTS: EntryDraft = { text: "Prices are in cents.", section: "facts", confidence: "high" };
@@ -87,6 +87,20 @@ it("names one of several and opens to all, and says what an undo left", async ()
 		(await memoryOf(of)).entries.map(({ text }) => text),
 		["Use any cart."],
 	);
+});
+
+it("says how many entries an undo left out because they look like a secret, and why", async () => {
+	const at = await world();
+	const of = bot(at.shop);
+	const PIN = "Pin: 2600";
+	const { memory } = await rememberUnchecked(of, { add: [CENTS, { ...CENTS, text: PIN }, CART] }, PIN);
+	const { change } = await remember(of, { remove: memory.entries.map(only) });
+	at.draw({ thing: at.shop.bot, change });
+	const undo = await at.screen.findByRole("button", { name: "Undo" });
+	await at.loaded();
+	await at.user.click(undo);
+	await at.screen.findByText("Undone, except 1 that looks like a secret: a memory keeps none");
+	assert.deepEqual((await memoryOf(of)).entries.map(({ text }) => text).sort(), [CENTS.text, CART.text].sort());
 });
 
 it("gives who may only read the memory no undo", async () => {

@@ -14,6 +14,7 @@ import {
 	type Entry,
 	type MemoryChange,
 } from "../contract.ts";
+import { heldBack } from "../src/memory.ts";
 import { type MemoryHeld, useChanges } from "./memory.tsx";
 import styles from "./remembered.module.css";
 import { messages } from "./remembered-messages.ts";
@@ -100,6 +101,7 @@ function Line({ held, id }: { readonly held: MemoryHeld; readonly id: string }) 
 	const action = useAction(held);
 	const [isOpen, setOpen] = useState(false);
 	const [isPart, setPart] = useState(false);
+	const [out, setOut] = useState(0);
 	const change = useChanges(held, action)?.find((one) => one.id === id);
 	if (change === undefined) return null;
 	const [first, ...others] = saidOf(change);
@@ -118,7 +120,9 @@ function Line({ held, id }: { readonly held: MemoryHeld; readonly id: string }) 
 					{isOpen && change.note !== "" ? <div>{t("why", change.note)}</div> : null}
 				</div>
 				{change.undone ? (
-					<span className={styles.end}>{t(isPart ? "undonePart" : "undone")}</span>
+					<span className={styles.end}>
+						{out > 0 ? t("undoneSecret", out) : t(isPart ? "undonePart" : "undone")}
+					</span>
 				) : left === 0 ? (
 					<span className={styles.end}>{t("changedSince")}</span>
 				) : undo === undefined ? null : (
@@ -127,6 +131,7 @@ function Line({ held, id }: { readonly held: MemoryHeld; readonly id: string }) 
 						hierarchy="tertiary"
 						onClick={() => {
 							setPart(left < others.length + 1);
+							setOut(heldBack(change, held.data.memory.entries).length);
 							void action.run((ctx) => undo({ change: id }, ctx));
 						}}
 					>

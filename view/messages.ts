@@ -177,6 +177,8 @@ const en = {
 	noChanges: "No changes yet.",
 	undo: "Undo",
 	undone: "Undone",
+	undoneSecret: (out: number) =>
+		`Undone, except ${out} that ${out === 1 ? "looks" : "look"} like a secret: a memory keeps none`,
 	added: "Added",
 	removed: "Removed",
 	forget: "Forget for good",
@@ -326,6 +328,7 @@ export const messages = botsPlugin.messages<typeof en, "view">({ en }, "view");
  * is English alone.
  */
 const vi: Partial<typeof en> = {
+	undoneSecret: (out) => `Đã hoàn tác, trừ ${out} mục có vẻ là bí mật: bộ nhớ không giữ bí mật`,
 	forget: "Quên hẳn",
 	forgetText:
 		"Nội dung này sẽ bị xoá khỏi mọi thay đổi được giữ ở đây, cùng ghi chú của các thay đổi đó, và không thể hoàn tác. Cuộc trò chuyện nơi nó xuất hiện vẫn còn nội dung này, và một lần Dream sau đọc cuộc trò chuyện đó có thể ghi nhớ lại.",

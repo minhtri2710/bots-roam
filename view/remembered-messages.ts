@@ -12,6 +12,8 @@ const en = {
 	undo: "Undo",
 	undone: "Undone",
 	undonePart: "Undone, except what changed since",
+	undoneSecret: (out: number) =>
+		`Undone, except ${out} that ${out === 1 ? "looks" : "look"} like a secret: a memory keeps none`,
 	changedSince: "Changed since",
 };
 const vi: CatalogShape<typeof en> = {
@@ -24,6 +26,7 @@ const vi: CatalogShape<typeof en> = {
 	undo: "Hoàn tác",
 	undone: "Đã hoàn tác",
 	undonePart: "Đã hoàn tác, trừ phần đã thay đổi sau đó",
+	undoneSecret: (out) => `Đã hoàn tác, trừ ${out} mục có vẻ là bí mật: bộ nhớ không giữ bí mật`,
 	changedSince: "Đã thay đổi sau đó",
 };
 

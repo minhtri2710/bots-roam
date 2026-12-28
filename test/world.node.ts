@@ -309,3 +309,16 @@ export async function memoryOf(of: Bot) {
 export async function remember(of: Bot, edit: MemoryEdit, agoMs = 0) {
 	return earlier(agoMs, () => asServer(async (ctx) => (await botAt(of, ctx)).changeMemory(edit, ctx)));
 }
+
+/** As `remember`, but as before the check for secrets, which reads every text normalized: it finds none in `text`. */
+export async function rememberUnchecked(of: Bot, edit: MemoryEdit, text: string) {
+	const { normalize } = String.prototype;
+	String.prototype.normalize = function (this: string, form?: string) {
+		return String(this) === text ? "" : normalize.call(this, form);
+	};
+	try {
+		return await remember(of, edit);
+	} finally {
+		String.prototype.normalize = normalize;
+	}
+}

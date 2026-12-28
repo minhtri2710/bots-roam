@@ -81,7 +81,8 @@ or low, and never calls a preference stale. What a person adds is high; when the
 gives it as notes, below what a person says and what the code shows. A memory, also the one about you, takes no private keys,
 access keys, passwords, PINs and one-time codes, card numbers or links with a sign-in in them, whoever writes them: nothing is
 saved then, and the refusal says of what kind it is without repeating it. Entries from before that check stay as they are,
-but once removed, an undo doesn't bring one with a secret back.
+but once removed, an undo doesn't bring one with a secret back: it brings back the others and says how many it left out. If there
+are no others, it is refused.
 
 Under Changes, a text that no entry says any more has "Forget for good", for who may edit the memory. After one question it goes
 from every change kept, with the notes of those changes, and can't be undone. Undo still takes back the rest of such a change.

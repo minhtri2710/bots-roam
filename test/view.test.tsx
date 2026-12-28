@@ -59,6 +59,7 @@ import {
 	pauseCoordinator,
 	propose,
 	remember,
+	rememberUnchecked,
 	type Shop,
 	sendBackToNobody,
 	setRole,
@@ -320,6 +321,23 @@ it("adds, confirms, removes and clears memory, and takes a change back", async (
 	await waitFor(() => assert.ok(at.screen.queryByText("Nothing remembered yet.") === null));
 	assert.deepEqual(calls(at, "undoMemory"), [{ change: cleared!.id }]);
 	assert.deepEqual((await now()).map(({ text }) => text).sort(), left.map(({ text }) => text).sort());
+});
+
+it("says after the undo of a clear how many entries stay out because they look like a secret, and why", async () => {
+	const at = await world();
+	const PIN = "Pin: 2600";
+	const { memory } = await rememberUnchecked(bot(at.shop), { add: [OLD, { ...FRESH, text: PIN }, FRESH] }, PIN);
+	await remember(bot(at.shop), { remove: memory.entries.map(({ id, rev }) => ({ id, rev })) });
+	await opened(at, at.inShop);
+	await at.user.click(await button(at, "Changes"));
+	const undo = (await at.screen.findAllByRole("button", { name: "Undo" }))[0]!;
+	await at.loaded();
+	await at.user.click(undo);
+	await at.screen.findByText("Undone, except 1 that looks like a secret: a memory keeps none");
+	assert.deepEqual(
+		(await memoryOf(bot(at.shop))).entries.map(({ text }) => text).sort(),
+		[OLD.text, FRESH.text].sort(),
+	);
 });
 
 it("says how sure an entry is only when it isn't, never calls a preference stale, and keeps an entry's confidence", async () => {

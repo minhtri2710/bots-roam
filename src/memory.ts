@@ -141,23 +141,40 @@ export function changeMemory(
 	};
 }
 
-/** Takes a change back; an entry changed or removed since stays as it is. Refused, it is kept to be undone later. */
+/** Which entries an undo of `change` can't bring back: from before the check, with a secret in them. */
+export function heldBack({ added, removed }: MemoryChange, entries: readonly Entry[]): Entry[] {
+	const made = new Map(added.map(({ id, rev }) => [id, rev]));
+	const now = new Map(entries.map((entry) => [entry.id, entry]));
+	return removed.filter(
+		({ id, text }) => now.get(id)?.rev === made.get(id) && now.get(id)?.text !== text && secretIn(text) !== undefined,
+	);
+}
+
+/**
+ * Takes a change back; an entry changed or removed since stays as it is, and one from before the check with a secret in it
+ * stays out. Refused, also when only such ones would come back, it is kept to be undone later.
+ */
 export function undoMemory(kept: Kept, id: string): Kept {
 	const change = kept.changes.find((one) => one.id === id);
 	if (change === undefined) throw new MemoryError("this change is no longer kept", messages.message("changeGone"));
 	if (change.undone) throw new MemoryError("this change was undone already", messages.message("changeUndone"));
 	const next = kept.memory.rev + 1;
 	const added = new Map(change.added.map((entry) => [entry.id, entry.rev]));
-	const before = new Map(change.removed.map((entry) => [entry.id, { ...entry, rev: next }]));
+	const now = new Map(kept.memory.entries.map((entry) => [entry.id, entry]));
+	const out = heldBack(change, kept.memory.entries);
+	const outIds = new Set(out.map(({ id }) => id));
+	const before = new Map(
+		change.removed.filter(({ id }) => !outIds.has(id)).map((entry) => [entry.id, { ...entry, rev: next }]),
+	);
 	const entries = kept.memory.entries.flatMap((entry) => {
-		if (added.get(entry.id) !== entry.rev) return [entry];
+		if (added.get(entry.id) !== entry.rev || outIds.has(entry.id)) return [entry];
 		const old = before.get(entry.id);
 		return old === undefined ? [] : [old];
 	});
 	const there = new Set(entries.map((entry) => entry.id));
 	for (const entry of before.values()) if (!added.has(entry.id) && !there.has(entry.id)) entries.push(entry);
-	const said = new Map(kept.memory.entries.map(({ id, text }) => [id, text]));
-	for (const { id, text } of entries) if (said.get(id) !== text) refuseSecret(text);
+	const isSame = entries.length === now.size && entries.every((entry) => now.get(entry.id) === entry);
+	if (isSame && out.length > 0) refuseSecret(out[0]!.text);
 	const length = size(entries);
 	if (length > MEMORY_MAX && length > size(kept.memory.entries))
 		throw new MemoryError(

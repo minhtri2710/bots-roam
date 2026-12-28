@@ -211,14 +211,23 @@ it("brings no old secret back by an undo, and says why", () => {
 	const old = JSON.parse(JSON.stringify(clean).replaceAll('"one"', JSON.stringify(secret))) as Kept;
 	const [first, second] = old.memory.entries;
 	const removed = edit(old, "b", { remove: [first!, second!] });
+	const undone = undoMemory(removed, "b");
+	assert.deepEqual([texts(undone), undone.changes[0]!.undone], [["two"], true], "the others come back");
+	const alone = edit(old, "b", { remove: [first!] });
 	assert.throws(
-		() => undoMemory(removed, "b"),
+		() => undoMemory(alone, "b"),
 		(error: Error) =>
 			/looks like a password/.test(error.message) && !JSON.stringify([error, error.message]).includes(word),
 	);
 	// Without the secret the rest comes back.
 	const gone = forgetText(removed, { change: "b", entry: first!.id, side: "removed" });
 	assert.deepEqual(texts(undoMemory(gone, "b")), ["two"]);
+	// What replaced it stays, and the rest of that change is taken back.
+	const both = edit(old, "d", {
+		update: [{ id: first!.id, rev: first!.rev, text: "In 1Password." }],
+		remove: [second!],
+	});
+	assert.deepEqual(texts(undoMemory(both, "d")).sort(), ["In 1Password.", "two"]);
 	// One that is still there may stay when something else of it is undone.
 	const sorted = edit(old, "c", { update: [{ id: first!.id, rev: first!.rev, section: "lessons" }] });
 	assert.deepEqual(
