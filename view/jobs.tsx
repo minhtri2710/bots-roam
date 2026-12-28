@@ -10,14 +10,16 @@ import {
 	useAction,
 	useLinks,
 	useMessages,
+	useNarrowViewport,
 	useSheet,
 	useThing,
 } from "@earendil-works/pi-roam/v1/web";
 import { TimeAgo } from "@earendil-works/pi-roam/v1/web/sessions";
-import { useState } from "react";
+import { useContext, useState } from "react";
 import { BotKind, BotsApp, JOB_MODES, JOBS_MAX, type Job } from "../contract.ts";
 import { Few } from "../door/fold.tsx";
 import { type BotHeld, isStopping } from "./data.ts";
+import { ListedJobs } from "./listed.ts";
 import { messages, type Words } from "./messages.ts";
 import { useOver } from "./over.tsx";
 import { Part, type Unready, Waiting } from "./parts.tsx";
@@ -70,7 +72,12 @@ export function JobsPart({
 	const [showsClosed, setShowsClosed] = useState(false);
 	const over = useOver();
 	const jobs = hold.kind === "ready" ? hold.held.data.jobs : [];
-	const open = jobs.filter(({ state }) => state !== "closed");
+	const [listed] = useContext(ListedJobs);
+	// A phone shows the page without that list.
+	const narrow = useNarrowViewport();
+	const all = jobs.filter(({ state }) => state !== "closed");
+	const open = narrow ? all : all.filter(({ id }) => !listed.includes(id));
+	const others = all.length - open.length;
 	const closed = jobs.filter(({ state }) => state === "closed");
 	const list = (rows: readonly Job[]) => (
 		<Few>
@@ -87,7 +94,14 @@ export function JobsPart({
 	return (
 		<Part line={t(names === "project" ? "jobsLineCoordinator" : "jobsLine")} title={title ?? t("jobs")}>
 			{held === undefined ? null : <JobRules held={held} />}
-			{hold.kind !== "ready" ? <Waiting hold={hold} /> : open.length === 0 ? <p>{t("noJobs")}</p> : list(open)}
+			{hold.kind !== "ready" ? (
+				<Waiting hold={hold} />
+			) : all.length === 0 ? (
+				<p>{t("noJobs")}</p>
+			) : open.length === 0 ? null : (
+				list(open)
+			)}
+			{others === 0 ? null : <p className={styles.quiet}>{t("jobsUnderNeeds", others)}</p>}
 			{closed.length === 0 ? null : (
 				<div>
 					<Button aria-expanded={showsClosed} hierarchy="tertiary" onClick={() => setShowsClosed(!showsClosed)}>
@@ -236,7 +250,7 @@ export function JobRow({
 						hierarchy={unproven ? "tertiary" : "secondary"}
 						onClick={() => void action.run((ctx) => edit.closeJob({ job: job.id, outcome: "accepted" }, ctx))}
 					>
-						{t("accept")}
+						{t(session === null ? "accept" : "acceptArchive")}
 					</Button>
 				) : null}
 				{edit !== undefined && !stopping && (state === "running" || state === "waiting") ? (

@@ -23,7 +23,7 @@ import {
 	TranscriptDock,
 	useMarkRead,
 } from "@earendil-works/pi-roam/v1/web/transcript";
-import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { type ReactNode, type RefObject, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { AboutPart } from "../about/about.tsx";
 import { useMakeChat, useMakeCoordinator } from "../chat/make.ts";
 import { messages as chatMessages } from "../chat/messages.ts";
@@ -185,6 +185,7 @@ export function Now({ coordinator }: { readonly coordinator?: CoordinatorId }) {
 	const today = useHeld(Today, {}, TODAY);
 	const needs = useNeeds();
 	const over = useOver();
+	const runs = useRef<HTMLElement>(null);
 	// A job that waits for the reader is under Needs you.
 	const own = new Set(needs.jobs.map(({ id }) => id));
 	const lists = today.kind === "ready" ? today.held.data : undefined;
@@ -192,15 +193,34 @@ export function Now({ coordinator }: { readonly coordinator?: CoordinatorId }) {
 	const its = (job: Job) => coordinator === undefined || job.coordinator === coordinator;
 	const running = lists?.running.filter((job) => its(job) && !own.has(job.id));
 	const done = lists && doneToday.filter(its);
+	const hasNeeds = needs.error !== undefined || needs.jobs.length + needs.requests.length > 0;
 	return (
 		<>
 			<Block
-				inline={needs.error === undefined && needs.jobs.length + needs.requests.length === 0}
+				action={
+					// Up here, as what needs the reader may be long.
+					<>
+						{hasNeeds && running !== undefined && running.length > 0 ? (
+							<Button
+								density="compact"
+								hierarchy="tertiary"
+								onClick={() => {
+									runs.current?.focus({ preventScroll: true });
+									runs.current?.scrollIntoView({ block: "start" });
+								}}
+							>
+								{t("runs", running.length)}
+							</Button>
+						) : null}
+						<StopButton />
+					</>
+				}
+				inline={!hasNeeds}
 				title={v("needsYou")}
 			>
 				<NeedsList {...needs} none={t("nothingNeeds")} onAnswer={over.open} />
 			</Block>
-			<Block action={<StopButton />} inline={running?.length === 0} title={t("running")}>
+			<Block at={runs} inline={running?.length === 0} title={t("running")}>
 				{today.kind === "loading" ? (
 					<Late />
 				) : running === undefined ? (
@@ -232,15 +252,22 @@ function Block({
 	title,
 	inline = false,
 	action,
+	at,
 	children,
 }: {
+	readonly at?: RefObject<HTMLElement | null>;
 	readonly action?: ReactNode;
 	readonly title: string;
 	readonly inline?: boolean;
 	readonly children: ReactNode;
 }) {
 	return (
-		<section aria-label={title} className={inline ? styles.line : styles.block}>
+		<section
+			aria-label={title}
+			className={inline ? styles.line : styles.block}
+			ref={at}
+			tabIndex={at === undefined ? undefined : -1}
+		>
 			<div className={styles.head}>
 				<h3 className={view.sideTitle}>{title}</h3>
 				{inline ? children : null}

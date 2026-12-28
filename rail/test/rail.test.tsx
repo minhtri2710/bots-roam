@@ -205,7 +205,7 @@ it("opens the project bot's last active session, and where there is none the pro
 	await leadsTo("Mara", second);
 });
 
-it("marks the bot whose chat is open by its name alone: the page's own row is the rail's", async () => {
+it("marks the bot whose chat is open by a bar and its name, without the fill of the rail's own row", async () => {
 	const { at, chat } = await world();
 	const model = {
 		...(MODEL as object),
@@ -218,6 +218,10 @@ it("marks the bot whose chat is open by its name alone: the page's own row is th
 	await leadsTo("Otto", chat);
 	await says("Mara", "Keeper of the shop");
 	assert.ok(weight("Otto") > weight("Mara"), `${weight("Otto")} and ${weight("Mara")}`);
+	const bar = (name: string) => getComputedStyle(link(name).parentElement!, "::before");
+	assert.equal(bar("Otto").width, "3px");
+	assert.notEqual(bar("Otto").backgroundColor, "rgba(0, 0, 0, 0)");
+	assert.equal(bar("Mara").content, "none");
 	assert.equal(document.querySelector("[aria-current]"), null);
 	assert.equal(link("Otto").getAttribute("aria-description"), "Open now");
 	assert.equal(link("Mara").getAttribute("aria-description"), null);

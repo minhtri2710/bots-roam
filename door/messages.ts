@@ -14,6 +14,7 @@ const en = {
 	buttonUnread: "Coordinator: what waits for you couldn't be read",
 	nothingNeeds: "Nothing waits for you.",
 	running: "Running",
+	runs: (n: number) => `${n} running`,
 	nothingRuns: "No job is running.",
 	done: "Done today",
 	nothingDone: "No job was closed in the last 24 hours.",

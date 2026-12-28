@@ -868,7 +868,7 @@ it("stops all work after one confirmation, says what ends and what goes on, and 
 	await asked(at, "Speed up the cart");
 	await opened(at, "Coordinator: 1 waiting for you");
 	assert.ok(at.screen.queryByRole("region", { name: "Stop all work" }) === null);
-	await at.user.click(await (await part(at, "Running")).findByRole("button", { name: "Stop all work" }));
+	await at.user.click(await (await part(at, "Needs you")).findByRole("button", { name: "Stop all work" }));
 	const confirm = within(await at.screen.findByRole("dialog", { name: "Stop all work?" }));
 	assert.equal(await stopNowIs(), false, "not before it is confirmed");
 	const apart =
@@ -883,7 +883,22 @@ it("stops all work after one confirmation, says what ends and what goes on, and 
 	await at.user.click(await own.findByRole("button", { name: "Go on" }));
 	await waitFor(() => assert.ok(at.screen.queryByRole("button", { name: "Go on" }) === null));
 	assert.equal(await isLifted(), true);
-	await (await part(at, "Running")).findByRole("button", { name: "Stop all work" });
+	await (await part(at, "Needs you")).findByRole("button", { name: "Stop all work" });
+});
+
+it("has what runs and Stop all work above a long list of what needs the reader", async () => {
+	const at = await doorPage({ as: "owner" });
+	await asked(at, "Speed up the cart");
+	const session = await newSession(at.team, "Many");
+	for (const n of [1, 2, 3, 4, 5]) await ask(session, `Question ${n}?`);
+	await opened(at, "Coordinator: 6 waiting for you");
+	const needs = await part(at, "Needs you");
+	const stop = await needs.findByRole("button", { name: "Stop all work" });
+	const first = await needs.findByRole("button", { name: "Question 5?" });
+	assert.ok(stop.getBoundingClientRect().bottom <= first.getBoundingClientRect().top);
+	await at.user.click(needs.getByRole("button", { name: "1 running" }));
+	assert.equal(document.activeElement?.getAttribute("aria-label"), "Running");
+	assert.equal(at.screen.getAllByRole("button", { name: "Stop all work" }).length, 1);
 });
 
 it("has no Stop all work for a person who doesn't own this Pi", async () => {

@@ -422,6 +422,8 @@ function BotRow({ bot, project, name, asking, jobs, model }: BotProps & { readon
 	const requests = useRequests();
 	const hold = useThing(BotKind, project, bot, PROFILE);
 	const pausedHere = useAllPaused(project);
+	const home = useWorkspace(project, INFO);
+	const projectName = home.kind === "ready" ? home.held.data.info.name : name;
 	const list = useSelection(BotSessions, { workspace: project, ...SCREEN });
 	const data = hold.kind === "ready" ? hold.held.data : undefined;
 	const paused = data?.paused === true || pausedHere;
@@ -467,6 +469,7 @@ function BotRow({ bot, project, name, asking, jobs, model }: BotProps & { readon
 			name={name}
 			one={{ bot, project }}
 			openPage={() => links.open({ kind: "workspace", workspace: project }, TO_BOTS)}
+			projectName={projectName === name ? undefined : projectName}
 			shows={said?.href === undefined ? (session ?? project) : undefined}
 			working={working !== undefined || running?.state === "running"}
 		/>
@@ -506,6 +509,7 @@ function restOf(
 function Row({
 	one,
 	name,
+	projectName,
 	look,
 	line,
 	chat,
@@ -518,6 +522,8 @@ function Row({
 }: {
 	readonly one: ArrangedBot;
 	readonly name: string;
+	/** Its project's, where that has another name. */
+	readonly projectName?: string | undefined;
 	readonly look: Look;
 	readonly line: Line | undefined;
 	readonly chat: string | (() => Promise<void>) | undefined;
@@ -546,8 +552,9 @@ function Row({
 		<>
 			<Avatar look={look} size={large ? 44 : 28} working={working} />
 			<span className={styles.words}>
-				<span className={styles.name} title={name}>
+				<span className={styles.name} title={projectName === undefined ? name : `${name} · ${projectName}`}>
 					{name}
+					{projectName === undefined ? null : <span className={styles.project}> · {projectName}</span>}
 				</span>
 				{line === undefined ? null : (
 					<span

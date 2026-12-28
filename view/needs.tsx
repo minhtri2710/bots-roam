@@ -2,12 +2,13 @@
 import { Button } from "@earendil-works/elanor-react";
 import type { RequestId } from "@earendil-works/pi-roam/v1";
 import { ErrorLine, useHeld, useMessages } from "@earendil-works/pi-roam/v1/web";
-import { useState } from "react";
+import { useContext, useEffect, useState } from "react";
 import { JobsForMe, ProfileRequest } from "../contract.ts";
 import { messages as doorMessages } from "../door/messages.ts";
 import { jobKey, requestKey } from "../notices/contract.ts";
 import { useSaw } from "../notices/hold.tsx";
 import { JobRow } from "./jobs.tsx";
+import { ListedJobs } from "./listed.ts";
 import { messages } from "./messages.ts";
 import { useOver } from "./over.tsx";
 import styles from "./view.module.css";
@@ -76,6 +77,12 @@ export function NeedsList({
 	const count = requests.length + jobs.length;
 	const shown = all ? requests : requests.slice(0, FEW);
 	const shownJobs = all ? jobs : jobs.slice(0, FEW - shown.length);
+	const [, setListed] = useContext(ListedJobs);
+	const listed = shownJobs.map(({ id }) => id).join();
+	useEffect(() => {
+		setListed(listed === "" ? [] : listed.split(","));
+		return () => setListed([]);
+	}, [listed, setListed]);
 	// What is folded away has not been seen: its notice still comes.
 	useSaw([
 		...[...shown, ...shownJobs.map(({ id }) => questions.get(id))].flatMap((one) =>
