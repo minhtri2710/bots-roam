@@ -13,7 +13,7 @@ const en = {
 	backNotSent: "Note, not sent",
 	changed: (branch: string) => (branch ? `Changes on ${branch}` : "Changes, on no branch"),
 	changesApart:
-		"What it changed can't be told apart: its session works in no git worktree of its own, so other changes may be there too.",
+		"What it changed can't be told apart: its session works in no git worktree known to be made for it, so other changes may be there too.",
 	changesUnread: "What it changed can't be read now.",
 	backEmpty: "Write what is still missing.",
 	backGone: "This job isn't there for you any more.",
@@ -41,7 +41,7 @@ const vi: typeof en = {
 	backNotSent: "Ghi chú, chưa được gửi",
 	changed: (branch) => (branch ? `Thay đổi trên ${branch}` : "Thay đổi, không có nhánh"),
 	changesApart:
-		"Không tách riêng được những gì việc này đã đổi: phiên của nó không làm trong git worktree riêng, nên ở đó có thể có cả thay đổi khác.",
+		"Không tách riêng được những gì việc này đã đổi: không rõ phiên của nó có làm trong git worktree tạo riêng cho việc này hay không, nên ở đó có thể có cả thay đổi khác.",
 	changesUnread: "Hiện không đọc được những gì việc này đã đổi.",
 	backEmpty: "Hãy viết còn thiếu gì.",
 	backGone: "Bạn không còn thấy được việc này.",

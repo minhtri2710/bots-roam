@@ -31,6 +31,7 @@ import {
 import { callerOfPrincipal, ServerRuntime, Things } from "@earendil-works/pi-roam/v1/server";
 import { MachineConnections, type MachineKeep, reachMachine } from "@earendil-works/pi-roam/v1/server/environments";
 import { inFolders, placeReachNow, reachablePath } from "@earendil-works/pi-roam/v1/server/files";
+import { nearestDefaults } from "@earendil-works/pi-roam/v1/server/sessions";
 import {
 	type BotId,
 	COORDINATOR_JOBS_A_DAY,
@@ -533,10 +534,16 @@ async function changesOf(job: JobRow, caller: Caller, keep: MachineKeep, root: C
 	const reach = await placeReachNow(things, { workspace, machine: at.machine }, caller, root);
 	const on = reach.kind === "none" ? undefined : await reachMachine(things, keep, workspace, at.machine, root);
 	if (reach.kind === "none" || on === undefined) return { kind: "unread" };
+	const start = await nearestDefaults(job.project, root).catch(() => {
+		root.abortSignal?.throwIfAborted();
+		return undefined;
+	});
+	const location = start?.location?.kind === "folder" ? start.location.location : undefined;
 	return readChanges(
 		on.env,
 		{
 			folder: await reachablePath(on, reach, workspace, at.folder, root),
+			project: location?.machine === at.machine ? location.folder : null,
 			since: job.askedAt,
 			mayRead: (repository) => reach.kind === "use" || inFolders(reach.folders, repository),
 		},

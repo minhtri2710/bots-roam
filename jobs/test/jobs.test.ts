@@ -30,7 +30,7 @@ import {
 } from "@earendil-works/pi-roam/v1";
 import { Project } from "@earendil-works/pi-roam/v1/coding";
 import { ThisDevice } from "@earendil-works/pi-roam/v1/environments";
-import { makeThing, makeWorkspace, OneThing, Things } from "@earendil-works/pi-roam/v1/server";
+import { makeThing, makeWorkspace, NodeExecutionEnv, OneThing, Things } from "@earendil-works/pi-roam/v1/server";
 import {
 	AgentConversation,
 	AgentKind,
@@ -71,6 +71,7 @@ import { BotsStore } from "../../src/store.ts";
 import { StopAll, type StopShown } from "../../stopall/contract.ts";
 import { StopStore } from "../../stopall/store.ts";
 import { takenNames } from "../../test/taken.ts";
+import { readChanges } from "../changes.ts";
 import { BACK_UNSENT, type Changes, JobBack, JobChanges } from "../contract.ts";
 import { followJob, followProposal, goOnWith, holds, lastBack, mayEdit, stopStep } from "../follow.ts";
 import { takeBack, takeReport } from "../server.ts";
@@ -2977,6 +2978,77 @@ it("names no branch where a job's session stands in a checkout that others work 
 	await inside.moveTo(old);
 	assert.deepEqual(await inside.changes(), APART, "a worktree older than the job");
 	await inside.end();
+});
+
+it("names no branch of another repository than the project's, and runs nothing that one configures", async () => {
+	const { own, folder, project, changes, moveTo, end } = await jobInWorktree();
+	const viewer = await person(t, { name: "Vera", in: [project.app], role: "viewer" }, context);
+	const ran = join(t.home, `ran-${++made}`);
+	const program = join(t.home, `program-${made}`);
+	await writeFile(program, `#!/bin/sh\necho x >> '${ran}'\n`, { mode: 0o755 });
+	for (const key of ["core.fsmonitor", "core.pager", "diff.external"]) git(folder, "config", key, program);
+	const seen = async () => [await changes(owner), await changes(viewer)];
+	const branch = { kind: "branch", branch: "job-fix" };
+	assert.deepEqual(await seen(), [branch, branch]);
+
+	const other = join(t.home, `other-${++made}`);
+	await mkdir(other);
+	git(other, "init", "-q", "-b", "main");
+	git(other, "commit", "-q", "--allow-empty", "-m", "First");
+	const theirs = join(t.home, `theirs-${made}`);
+	git(other, "worktree", "add", "-q", "-b", "theirs", theirs);
+	await moveTo(theirs);
+	// Pi lets a viewer read only the project's folders.
+	assert.deepEqual(await seen(), [APART, { kind: "unread" }], "another repository's worktree");
+
+	await moveTo(own);
+	const none = join(t.home, `none-${made}`);
+	await mkdir(none);
+	for (const [start, what] of [
+		[none, "the project's folder is in no repository"],
+		[other, "the project's folder is in another one now"],
+	] as const) {
+		await startsIn(project, start);
+		assert.deepEqual(await seen(), [APART, APART], what);
+	}
+	await startsIn(project, folder);
+	assert.deepEqual(await seen(), [branch, branch]);
+	await assert.rejects(stat(ran), "nothing ran");
+	await end();
+});
+/** Has new sessions of the project start in `folder`. */
+const startsIn = (project: App, folder: string) =>
+	asServer(async (ctx) => {
+		const { list } = await ctx.get(ThingsList, { workspace: project.app, kind: SessionDefaultsKind.name, from: "" });
+		const { rows } = await until(list, (now) => now.rows.some(({ from }) => from === null), ctx);
+		const thing = idOf(SessionDefaultsKind, rows.find(({ from }) => from === null)!)!;
+		const machine = await until((await ctx.get(OneThing, { kind: ThisDevice.name })).thing, (id) => id !== "", ctx);
+		const location = { kind: "folder", location: { machine, folder: folder as FolderPath } } as never;
+		const held = await ctx.get(SessionDefaultsKind.contract, { workspace: project.app, thing });
+		await withTicks(held, "edit")!.setFields({ location }, ctx);
+	});
+
+it("says that changes can't be told apart when the look at the project's folder fails or takes too long", async () => {
+	const { own, folder, end } = await jobInWorktree();
+	const env = new NodeExecutionEnv({ cwd: own });
+	const limits: unknown[] = [];
+	const exec: typeof env.exec = async (command, options, ctx) => {
+		if (options?.cwd !== folder) return env.exec(command, options, ctx);
+		limits.push(options.timeout);
+		return { ok: false, error: new Error(`${folder} took too long`) } as never;
+	};
+	const slow = new Proxy(env, {
+		get: (of, name) => {
+			const now = Reflect.get(of, name, of);
+			return name === "exec" ? exec : typeof now === "function" ? now.bind(of) : now;
+		},
+	});
+	const where = { folder: own, project: folder, since: 0, mayRead: () => true };
+	assert.deepEqual(await readChanges(env, where, context), { kind: "branch", branch: "job-fix" });
+	assert.deepEqual(await readChanges(slow, where, context), APART);
+	assert.deepEqual(await readChanges(env, { ...where, project: null }, context), APART, "none on that machine");
+	assert.deepEqual(limits, [15], "it has a time limit");
+	await end();
 });
 
 it("says of a job's folder that is gone only that it can't be read, with no path", async () => {
