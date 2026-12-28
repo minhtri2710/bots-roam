@@ -389,9 +389,8 @@ the description only when it asks for it.
   After a yes everyone who can open the project sees these words in those places, and the job's session is named after the title.
   The request says so. Where jobs are always allowed, such a session's job still waits for a yes; only a job of a session without
   this rule opens, and shows, at once.
-- **A job dropped before a yes** leaves its request in the Inbox, with these words, for those who may answer it, also after a
-  restart. Its card offers only **Decline**. A yes that still arrives opens nothing: the job stays closed, its words stay hidden in
-  the lists, and "Always allow" changes no setting.
+- **A job dropped before a yes** leaves its request in the Inbox, with these words for those who may answer it, until someone
+  answers it. A yes no longer opens the job.
 - **A notice carries none of it**, also with **Show details** on: where a session under this rule or the lighter one below asks,
   answers, or asked for, worked on or closed the job it is about, the notice says only that something waits and links there. It
   names no session, question or job, whoever wrote them, also once that session is deleted. The same where Bots can't tell. The
