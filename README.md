@@ -262,8 +262,8 @@ the request to open a job and the lines on failed dreams are also in Vietnamese,
 
 ### In the coding rail
 
-Below the pins the rail has the bots: the coordinators with a larger face, then the projects' bots by name, until you arrange
-them. Without a bot nothing is there.
+Below the pins the rail has the bots under the heading "Bots": the coordinators with a larger face, then the projects' bots by
+name, until you arrange them. Without a bot nothing is there, no heading either.
 
 - **The name** of a project's bot has the project beside it where the two differ. The bot whose chat is open has a bar at its
   start and a bold name.

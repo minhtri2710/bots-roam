@@ -19,7 +19,18 @@ import {
 import type { CodingRailSection, RailRow } from "@earendil-works/pi-roam/v1/web/coding";
 import { usePreference } from "@earendil-works/pi-roam/v1/web/preferences";
 import { TimeAgo } from "@earendil-works/pi-roam/v1/web/sessions";
-import { type ComponentProps, Fragment, useEffect, useEffectEvent, useRef, useState } from "react";
+import {
+	type ComponentProps,
+	createContext,
+	Fragment,
+	type ReactNode,
+	useContext,
+	useEffect,
+	useEffectEvent,
+	useLayoutEffect,
+	useRef,
+	useState,
+} from "react";
 import { useMakeChat } from "../chat/make.ts";
 import { messages as chatMessages } from "../chat/messages.ts";
 import { useTellRail } from "../chat/shown.ts";
@@ -70,9 +81,27 @@ export function BotsRail(props: RailProps) {
 	return (
 		<WaitingSessions>
 			<Arranging>
-				<Bots {...props} />
+				<Titled>
+					<Bots {...props} />
+				</Titled>
 			</Arranging>
 		</WaitingSessions>
+	);
+}
+
+const CountRow = createContext<(by: number) => void>(() => {});
+
+/** The group's heading, once it has a row or a section. The rail's own `title` would also stand where there is no bot. */
+function Titled({ children }: { readonly children: ReactNode }) {
+	const { t } = useMessages(chatMessages);
+	const { now } = useArranging();
+	const [rows, setRows] = useState(0);
+	const [count] = useState(() => (by: number) => setRows((had) => had + by));
+	return (
+		<CountRow value={count}>
+			{rows + now.sections.length === 0 ? null : <h3 className={styles.title}>{t("bots")}</h3>}
+			{children}
+		</CountRow>
 	);
 }
 
@@ -539,6 +568,11 @@ function Row({
 	const moves = useMoves(one, name, openPage);
 	const at = useRef<HTMLLIElement>(null);
 	useTellRail(at, waits !== undefined);
+	const countRow = useContext(CountRow);
+	useLayoutEffect(() => {
+		countRow(1);
+		return () => countRow(-1);
+	}, [countRow]);
 	const count = waits?.count ?? 0;
 	const number = count > MOST ? `${MOST}+` : String(count);
 	const link = {

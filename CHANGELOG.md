@@ -15,6 +15,7 @@
 - The button that opens a bot beside the chat is gone while that view is in sight.
 - Accept says that it archives the job's session.
 - A job that waits for an answer has "Answer" on its bot's page too.
+- The bots in the coding rail stand under the heading "Bots".
 
 ## [0.9.0]
 
