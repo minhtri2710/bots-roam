@@ -722,5 +722,5 @@ Only a session's main agent can send. The receiver may answer each message once;
 `npm ci`, `npm run link`, then `npm run check` and `npm test`. The page tests need a Chromium (`CHROMIUM_BIN`, an installed
 Chrome or Chromium, or Playwright's) and fail without one. The tests of the whole app in a browser are run by themselves; the
 heads of `brief/test/browser.test.ts`, `door/test/browser.test.ts`, `notices/test/browser.test.ts`,
-`side/test/browser.test.ts`, `stopall/test/browser.test.ts`, `voice/test/browser.test.ts`,
+`side/test/browser.test.ts`, `stopall/test/browser.test.ts`, `view/test/memory-browser.test.ts`, `voice/test/browser.test.ts`,
 `voice/test/live-browser.test.ts` and `waits/test/browser.test.ts` say how.

@@ -1,6 +1,6 @@
 .line {
 	display: flex;
-	align-items: flex-start;
+	align-items: baseline;
 	gap: var(--semantic-dimension-space-gap-small);
 	max-inline-size: 100%;
 	color: var(--semantic-color-text-secondary);
