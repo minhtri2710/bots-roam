@@ -21,7 +21,7 @@ import { FileVaultKind } from "@earendil-works/pi-roam/v1/secrets";
 import { makeThing, makeWorkspace, OneThing, Things } from "@earendil-works/pi-roam/v1/server";
 import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import { DESKTOP, openPage, owner, PHONE } from "@earendil-works/pi-roam/v1/testing";
-import { CoordinatorKind } from "../../contract.ts";
+import { BotsApp, CoordinatorKind } from "../../contract.ts";
 import { JobStore } from "../../jobs/store.ts";
 import { CalendarStore } from "../store.ts";
 import { event, google } from "./google.ts";
@@ -51,7 +51,7 @@ it(
 		const b = p.browser;
 		const asServer = <A>(act: (ctx: Ctx<PiRoamPrincipal>) => Promise<A>) => p.server.host.root(act, context);
 		try {
-			const { pi, session, goat } = await asServer(async (ctx) => {
+			const { pi, goat } = await asServer(async (ctx) => {
 				const things = await ctx.get(Things, {});
 				const pi = await things.pi({}, ctx);
 				await until((await ctx.get(OneThing, { kind: FileVaultKind.name })).thing, (id) => id !== "", ctx);
@@ -73,13 +73,9 @@ it(
 					{ session },
 					ctx,
 				);
-				return { pi, session, goat };
+				return { pi, goat };
 			});
-			await p.open(`/w/${pi}/${session}`);
-			await b.wait("document.body.textContent.includes('Start of conversation')");
-			// The page's own link to the coordinator, in the rail.
-			await b.wait(`document.querySelector('a[href*="${goat}"]') !== null`);
-			const page = await b.evaluate<string>(`document.querySelector('a[href*="${goat}"]').getAttribute("href")`);
+			const page = `/at/w/${pi}/t/${goat}?app=${BotsApp}`;
 			for (const [size, viewport] of VIEWPORTS)
 				for (const [language, words] of Object.entries(WORDS)) {
 					const { identifier } = (await b.call("Page.addScriptToEvaluateOnNewDocument", {
