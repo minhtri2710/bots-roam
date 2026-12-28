@@ -111,10 +111,10 @@ a job that failed, which is on. Changing them needs Admin. A project may have it
 
 **Dream Mode** reads, at an interval or on "Dream now", what was said in a bot's sessions since the last time, asks a model
 once what is worth keeping, and changes the memory. It has no tools, never changes an entry a person wrote, and never reads
-Private sessions. If a session it read is made Private, moved or archived before the memory changes, the answer is dropped
-and the run says so. It also leaves out every session whose agent was ever told what is known about a person, and every
-session with a coordinator that only one person can open. The same goes for a session that read a calendar, or was given words
-of one that did. Others can read a bot's memory, so nothing personal may get there.
+Private sessions. If a session it read is made Private, moved or archived before the model is asked, it is not asked; before the
+memory changes, the answer is dropped. The run says so. It also leaves out every session whose agent was ever told what is
+known about a person, and every session with a coordinator that only one person can open. The same goes for a session that read
+a calendar, or was given words of one that did. Others can read a bot's memory, so nothing personal may get there.
 This holds for a coordinator's dreams and for a project bot's. So where you are the only person, a coordinator's own dreams
 read nothing of its sessions. If nothing else has news, the run reads nothing, asks no
 model, and the page says why. Each run shows what it read, its tokens and what it changed, and can be undone. When a bot's

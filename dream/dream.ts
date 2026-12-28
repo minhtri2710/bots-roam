@@ -21,7 +21,9 @@ const PAGES_MAX = 20;
 /** A run begun this often without an end is given up; the next one reads the same again. */
 export const TRIES_MAX = 4;
 const PAUSED = "the bot is paused";
-const LEFT = "a session it read was made private, moved, archived or personal meanwhile, so its answer was dropped";
+const LEFT = "a session it read was made private, moved, archived or personal meanwhile, so";
+const DROPPED = `${LEFT} its answer was dropped`;
+const UNASKED = `${LEFT} the model was not asked`;
 
 const isFresh = (read: readonly Bookmark[], { session, touchedAt, summary }: Row) =>
 	(summary?.answeredAt ?? 0) > 0 && touchedAt > (read.find((one) => one.session === session)?.at ?? 0);
@@ -146,6 +148,8 @@ export async function dream(bot: Bot, run: OpenRun, bookmarks: readonly Bookmark
 		await store.reading({ thing, id, sessions }, ctx);
 		const { entries } = held.memory.value;
 		const work = await ctx.get(DreamWork, { session: on.session });
+		// Asked again, as what was read may be newer than the first look. Where that can't be told it throws, and nothing is sent.
+		if (!(await stillOpen(bot, sessions, ctx))) return void (await finish(UNASKED, sessions));
 		const said = await work.ask(
 			{
 				conversation: on.conversation,
@@ -172,7 +176,7 @@ export async function dream(bot: Bot, run: OpenRun, bookmarks: readonly Bookmark
 	const applied = (await held.memoryChanges({}, ctx)).some((change) => change.id === id);
 	if (!applied) {
 		if (await isPaused(bot, ctx)) return void (await finish(PAUSED, sessions, tokens));
-		if (!(await stillOpen(bot, sessions, ctx))) return void (await finish(LEFT, sessions, tokens));
+		if (!(await stillOpen(bot, sessions, ctx))) return void (await finish(DROPPED, sessions, tokens));
 		await held.changeMemory({ ...stillFits(edit, held.memory.value.entries), id }, ctx);
 	}
 	await finish("", sessions, tokens, seen);

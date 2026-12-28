@@ -43,6 +43,8 @@
 - The card of a held call in the chat says what the call does, or shows its start, and says when that is only a part. Where the
   full view has a warning, about a similar name for one, the card says that there is one. You still allow it only where the
   whole call is shown. Of a session with the calendar's rule the card shows nothing of the call.
+- Dream Mode looks again right before it asks the model: if a session it read was made Private, moved or archived by then, was told
+  something personal or read a calendar, nothing is sent.
 - The request to open a job and the one to apply a proposed role or character write out hidden characters in their text.
 - Talk live with a coordinator: press the microphone once and speak. Your words appear while you speak, a pause sends them after
   a second to cancel, and the answer is read aloud while it is still being written. Press again to end. Speech stays on the Mac
