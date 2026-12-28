@@ -18,6 +18,7 @@ import { Few } from "../door/fold.tsx";
 import { type BotHeld, isStopping } from "./data.ts";
 import { messages, type Words } from "./messages.ts";
 import { InboxLink, Part, type Unready, Waiting } from "./parts.tsx";
+import { EarlierReports, SendBack } from "./sendback.tsx";
 import styles from "./view.module.css";
 
 const MODE = { ask: "jobsAsk", on: "jobsOn", off: "jobsOff" } as const;
@@ -186,6 +187,7 @@ export function JobRow({ job, name, linked = false }: { job: Job; name: string; 
 					)}
 				</dl>
 			) : null}
+			{open && !job.hidden ? <EarlierReports job={job.id} /> : null}
 			<div className={styles.jobActs}>
 				{live && state === "asked" && job.request !== null ? (
 					<InboxLink place={job.project} request={job.request}>
@@ -202,6 +204,7 @@ export function JobRow({ job, name, linked = false }: { job: Job; name: string; 
 						{t("accept")}
 					</Button>
 				) : null}
+				<SendBack job={job} />
 				{edit !== undefined && !stopping && (state === "running" || state === "waiting") ? (
 					<Button
 						disabled={action.pending}
