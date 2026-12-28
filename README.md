@@ -700,7 +700,7 @@ Only a session's main agent can send. The receiver may answer each message once;
   missed: a password with no such word before it ("admin/...", "ann / ... is the login", `ann:...@h.com`), or in the next sentence;
   one that is itself a word such sentences often have there ("the password is temporary", "the password is default"); after "pass"
   alone, four or five digits or a word with digits ("pass 4821", "pass hunter22"), and digits before a word like "users" or "rows";
-  what a password is for and then the password without a colon, after "pass" ("pass for the tablet 24681012") and, for one of small
+  a year from 2020 to 2039 right after "mk" ("mk 2026"), which is mostly marketing's; what a password is for and then the password without a colon, after "pass" ("pass for the tablet 24681012") and, for one of small
   letters and digits, after "mk" or "mật khẩu" too ("mk két hunter22"); digits, or small letters and digits, after "pass", what it
   is for and "=" ("pass laptop=24681012"); a plain word where the text says what it is for ("mk email: sunflower") or who has it
   ("Password: sunflower has it"), and a password on the line after that ("Password: Lan has it", then the password);
