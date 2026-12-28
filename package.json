@@ -1,6 +1,10 @@
 {
 	"name": "bots-roam",
 	"version": "0.9.0",
+	"description": "A bot per project with a name, a role and a memory its sessions share, coordinators across projects, and sessions with a standing role such as Reviewer.",
+	"keywords": [
+		"pi-roam-plugin"
+	],
 	"private": true,
 	"type": "module",
 	"license": "MIT",
