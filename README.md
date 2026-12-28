@@ -700,6 +700,8 @@ Only a session's main agent can send. The receiver may answer each message once;
   missed: a password with no such word before it ("admin/...", "ann / ... is the login", `ann:...@h.com`), or in the next sentence;
   one that is itself a word such sentences often have there ("the password is temporary", "the password is default"); after "pass"
   alone, four or five digits or a word with digits ("pass 4821", "pass hunter22"), and digits before a word like "users" or "rows";
+  after every short word for a password, also with a colon, digits before a currency or another short counted word ("mk email:
+  24681012 đồng", "wifi pass 24681012 k", "pass laptop: 24681012 events"), and before "đồng ý" ("mk két: 24681012 đồng ý nhé");
   a year from 2020 to 2039 right after "mk" ("mk 2026"), which is mostly marketing's; what a password is for and then the password without a colon, after "pass" ("pass for the tablet 24681012") and, for one of small
   letters and digits, after "mk" or "mật khẩu" too ("mk két hunter22"); digits, or small letters and digits, after "pass", what it
   is for and "=" ("pass laptop=24681012"); a plain word where the text says what it is for ("mk email: sunflower") or who has it
@@ -713,7 +715,8 @@ Only a session's main agent can send. The receiver may answer each message once;
   right before it, or one whose check digit is wrong; an IBAN; a PuTTY key file; and a secret in the path of a link.
 - In doubt it refuses, since a refused text can be written again without the value. In our tests it also refused these harmless ones:
   "Pin: 2600", "PIN 5432 is used", "The confirmation code for booking is ..." with a number, "Pass: node26", "Pass 200000 as the limit", "Pass this to the runner: node26",
-  "Pass threshold for e2e: 1200", "Wifi in the office: WPA2 / WPA3", "MK: Mekong2",
+  "Pass threshold for e2e: 1200", settings and amounts in that form ("pw timeout: 30000", "pw tests: chrome130",
+  "mk ngân sách: 50000000"), "Wifi in the office: WPA2 / WPA3", "MK: Mekong2",
   "Mã cổng 8080 là của web", "Kubernetes secret: shop-prod-tls-2026", "The password is Ann's job" and other sentences that go on
   after "password is" with a word it doesn't know, "Sign in with GitHub and Google2FA", order and tracking numbers that are also valid
   card numbers, links with `key=`, `auth=` or `token=` and a value, and "Bearer" or "key" before a long word with digits.
