@@ -1,6 +1,7 @@
 // What the page tests need on their case's server, written there as server code: projects with their bots, sessions,
 // coordinators, jobs and requests, through the plugin's own stores. The loops leave these alone: no session here ran.
-import { mkdir } from "node:fs/promises";
+import { execFileSync } from "node:child_process";
+import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import {
 	type Ctx,
@@ -24,7 +25,7 @@ import {
 import { Project } from "@earendil-works/pi-roam/v1/coding";
 import { ThisDevice } from "@earendil-works/pi-roam/v1/environments";
 import { makeThing, makeWorkspace, OneThing, raiseAsServer, Things } from "@earendil-works/pi-roam/v1/server";
-import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
+import { AgentKind, SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import { agentAsks, caseServer } from "@earendil-works/pi-roam/v1/testing";
 import {
 	type BotId,
@@ -77,6 +78,39 @@ export async function newProject(workspace: WorkspaceId, name: string): Promise<
 		const own = ({ from }: { from: unknown }) => from === null;
 		const { rows } = await until(bots.list, (now) => now.rows.some(own), ctx);
 		return { project: made.workspace, projectName: name, bot: idOf(BotKind, rows.find(own)!)! };
+	});
+}
+
+/** Makes the folder of `newProject(workspace, name)` a git repository with somebody else's file in it, and a worktree with two changed files. */
+export async function newWorktree(workspace: WorkspaceId, name: string): Promise<FolderPath> {
+	const folder = join(caseServer().home, `${name}-${workspace}`);
+	const git = (cwd: string, ...args: string[]) =>
+		execFileSync("git", ["-c", "user.name=T", "-c", "user.email=t@example.invalid", ...args], {
+			cwd,
+			encoding: "utf8",
+		});
+	git(folder, "init", "-q", "-b", "main");
+	git(folder, "commit", "-q", "--allow-empty", "-m", "First");
+	await writeFile(join(folder, "someone-elses.txt"), "not the job's\n");
+	const own = `${folder}-own`;
+	git(folder, "worktree", "add", "-q", "-b", "job-fix", own);
+	await writeFile(join(own, "cart.txt"), "a\nb\n");
+	git(own, "add", ".");
+	git(own, "commit", "-qm", "Fix it");
+	await writeFile(join(own, "price.txt"), "c\n");
+	return own as FolderPath;
+}
+
+/** Moves the session to `folder` on its machine, as its agent does. */
+export async function moveSession(session: SessionId, folder: FolderPath): Promise<void> {
+	await asServer(async (ctx) => {
+		const workspace = session as unknown as WorkspaceId;
+		const { list } = await ctx.get(ThingsList, { workspace, kind: AgentKind.name, from: "" });
+		const own = ({ from }: { from: unknown }) => from === null;
+		const { rows } = await until(list, (now) => now.rows.some(own), ctx);
+		const agent = await ctx.get(AgentKind.contract, { workspace, thing: idOf(AgentKind, rows.find(own)!)! });
+		const { machine } = (await until(agent.location, (at) => at !== null, ctx))!;
+		await withTicks(agent, "configure")!.moveLocation({ location: { machine, folder } }, ctx);
 	});
 }
 

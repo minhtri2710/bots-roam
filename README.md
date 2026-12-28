@@ -46,6 +46,12 @@ If that happens after the press and before your note is sent, the job is closed,
 under Details for who may open the session. It counts like a new job: not while the bot or the coordinator
 is paused, jobs are off or the project is full, and it is one of the coordinator's 20 jobs of the day.
 
+**What a job changed** stands on its row until it is closed: the branch, how many files, and the lines added and removed, with a
+link to the diff in Pi's Changes pane. Details names the files. It is read from the folder the job's session works in, when the
+job changes and when you open Details; only who may open the session sees it. A job's agent is told to move its session to
+its own worktree. While the session still stands in the project's own checkout, the row says that its changes can't be told apart
+there, and shows none. Pull requests and checks aren't shown.
+
 **A job that fails, or ends without a report**, is tried once more by itself, in the same session and with a message that
 says so. Only if it ends that way again is its coordinator told, once, and asks you one question. One that somebody stopped,
 on the Bots page or in its session, is never tried again, nor one that was dropped or declined. "Try a failed job once more"

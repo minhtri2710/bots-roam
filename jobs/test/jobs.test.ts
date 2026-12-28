@@ -1,6 +1,7 @@
 // Jobs on a real server with real session workers and the test model: from asking to closing, through crashes and through
 // everything that may change between two steps.
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { mkdir, mkdtemp, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -32,6 +33,7 @@ import { ThisDevice } from "@earendil-works/pi-roam/v1/environments";
 import { makeThing, makeWorkspace, OneThing, Things } from "@earendil-works/pi-roam/v1/server";
 import {
 	AgentConversation,
+	AgentKind,
 	SessionControl,
 	SessionDefaultsKind,
 	SessionWorkspace,
@@ -48,6 +50,7 @@ import {
 	testServer,
 	within,
 } from "@earendil-works/pi-roam/v1/testing";
+import { Vcs } from "@earendil-works/pi-roam/v1/vcs";
 import {
 	type BotId,
 	BotKind,
@@ -69,6 +72,7 @@ import { BotsStore } from "../../src/store.ts";
 import { StopAll, type StopShown } from "../../stopall/contract.ts";
 import { StopStore } from "../../stopall/store.ts";
 import { takenNames } from "../../test/taken.ts";
+import { type Changes, readChanges } from "../../view/changes.ts";
 import { BACK_UNSENT, JobBack } from "../contract.ts";
 import { followJob, followProposal, goOnWith, holds, lastBack, mayEdit } from "../follow.ts";
 import { takeBack, takeReport } from "../server.ts";
@@ -2832,4 +2836,75 @@ it("goes on with a job sent back whose last run a person had stopped after its r
 	await sendBack(job, first.changedAt, "Go on.");
 	await reportedAs(job, "Second.");
 	await closeOwn(boss, job, "dropped");
+});
+
+const git = (cwd: string, ...args: string[]) =>
+	execFileSync("git", ["-c", "user.name=T", "-c", "user.email=t@example.invalid", ...args], { cwd, encoding: "utf8" });
+/** A job in a git repository where somebody else's work lies uncommitted; its agent runs `command`, then `more`. */
+async function jobInRepository(command: string, more: string[] = []) {
+	const run = code(`return await tools.bash({ command: ${JSON.stringify(command)} })`);
+	const project = await newProject([run, ...more, ...REPORTS], ON);
+	const folder = join(t.home, `app-${made}`);
+	git(folder, "init", "-q", "-b", "main");
+	await writeFile(join(folder, "a.txt"), "one\n");
+	git(folder, "add", ".");
+	git(folder, "commit", "-qm", "First");
+	await writeFile(join(folder, "someone-elses.txt"), "not the job's\n");
+	const boss = await newCoordinator();
+	const { job } = await openJob(boss, project);
+	const { session } = await becomes(job, "reported");
+	const standsAt = (who = owner) =>
+		asPerson(who, async (ctx) => {
+			const { list } = await ctx.get(ThingsList, { workspace: place(session!), kind: AgentKind.name, from: "" });
+			const { rows } = await until(list, (now) => now.rows.some(({ from }) => from === null), ctx);
+			const thing = idOf(AgentKind, rows.find(({ from }) => from === null)!)!;
+			const agent = await ctx.get(AgentKind.contract, { workspace: place(session!), thing });
+			return agent.location.value!;
+		});
+	const changes = async (who = owner): Promise<Changes> => {
+		const at = await standsAt();
+		const start = { machine: at.machine, folder: folder as FolderPath };
+		return asPerson(who, async (ctx) =>
+			readChanges(await ctx.get(Vcs, { session: session! }), { at, project: start }, ctx),
+		);
+	};
+	const standsIn = async () => (await standsAt()).folder;
+	return { standsIn, project, session: session!, folder, changes, end: () => closeOwn(boss, job, "dropped") };
+}
+const worktree = (path: string) =>
+	`git worktree add -q -b job-fix ${path} && cd ${path} && printf 'a\\nb\\nc\\n' > fixed.txt && git add . && git -c user.name=T -c user.email=t@example.invalid commit -qm 'Fix it' && printf 'd\\n' >> fixed.txt`;
+const movedTo = (folder: string) =>
+	code(`return await tools.pi__sessions__session__configure({ location: { folder: ${JSON.stringify(folder)} } })`);
+
+it("reads what a job changed in its own worktree, and nothing of the project's folder", async () => {
+	const path = join(t.home, `own-${made}`);
+	const { project, session, changes, end } = await jobInRepository(worktree(path), [movedTo(path)]);
+	const read = await changes();
+	assert.equal(read.kind, "read");
+	if (read.kind !== "read") return;
+	assert.equal(read.branch, "job-fix");
+	assert.deepEqual(
+		read.files.map(({ path, additions, deletions }) => [path, additions, deletions]),
+		[["fixed.txt", 4, 0]],
+	);
+	const outsider = await person(t, { name: "Olaf" }, context);
+	await assert.rejects(changes(outsider));
+	await setPrivate(place(session), true);
+	const editor = await person(t, { name: "Ed", in: [project.app], role: "editor" }, context);
+	await assert.rejects(changes(editor), "nor who can't open its session");
+	await end();
+});
+
+it("shows no changes as a job's own while its session stands in the project's checkout, also in a folder of it", async () => {
+	const stays = await jobInRepository(worktree(join(t.home, `stays-${made}`)));
+	assert.deepEqual(await stays.changes(), { kind: "shared" });
+	await stays.end();
+	const inside = await jobInRepository(`mkdir -p sub && echo x > sub/y.txt && pwd`, [
+		code(
+			'const { output } = await tools.bash({ command: "cd sub && pwd" }); return await tools.pi__sessions__session__configure({ location: { folder: output.trim() } })',
+		),
+	]);
+	assert.match(await inside.standsIn(), /\/sub$/);
+	assert.deepEqual(await inside.changes(), { kind: "shared" });
+	await inside.end();
 });

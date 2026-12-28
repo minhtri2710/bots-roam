@@ -16,6 +16,7 @@ import { useState } from "react";
 import { BotKind, BotsApp, JOB_MODES, JOBS_MAX, type Job } from "../contract.ts";
 import { Few } from "../door/fold.tsx";
 import { BACK_UNSENT } from "../jobs/contract.ts";
+import { Changed } from "./changed.tsx";
 import { type BotHeld, isStopping } from "./data.ts";
 import { messages, type Words } from "./messages.ts";
 import { InboxLink, Part, type Unready, Waiting } from "./parts.tsx";
@@ -171,6 +172,7 @@ export function JobRow({ job, name, linked = false }: { job: Job; name: string; 
 			<p className={styles.quiet}>{[stateOfJob(job, t), name, t("when", job.changedAt)].join(" · ")}</p>
 			{why === undefined ? null : <p className={styles.quiet}>{why}</p>}
 			{job.hidden ? <p className={styles.quiet}>{t("jobHidden")}</p> : null}
+			<Changed job={job} open={open} />
 			<BackUnsent job={job} />
 			{report === null ? null : (
 				<div className={styles.said}>

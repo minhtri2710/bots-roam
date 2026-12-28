@@ -4,6 +4,8 @@
 
 - A reported job can be sent back with a note: it goes on in its session, reports anew, and keeps the earlier report under
   Details.
+- A job's row shows what it changed: branch, files and lines, with a link to the diff. A job's agent is told to move its session
+  to its own worktree, so that these are its changes only.
 
 ## [0.9.0]
 
