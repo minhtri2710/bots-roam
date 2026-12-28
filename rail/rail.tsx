@@ -19,7 +19,18 @@ import {
 import type { CodingRailSection, RailRow } from "@earendil-works/pi-roam/v1/web/coding";
 import { usePreference } from "@earendil-works/pi-roam/v1/web/preferences";
 import { TimeAgo } from "@earendil-works/pi-roam/v1/web/sessions";
-import { type ComponentProps, Fragment, useEffect, useEffectEvent, useRef, useState } from "react";
+import {
+	type ComponentProps,
+	createContext,
+	Fragment,
+	type ReactNode,
+	useContext,
+	useEffect,
+	useEffectEvent,
+	useLayoutEffect,
+	useRef,
+	useState,
+} from "react";
 import { useMakeChat } from "../chat/make.ts";
 import { messages as chatMessages } from "../chat/messages.ts";
 import { useTellRail } from "../chat/shown.ts";
@@ -70,9 +81,27 @@ export function BotsRail(props: RailProps) {
 	return (
 		<WaitingSessions>
 			<Arranging>
-				<Bots {...props} />
+				<Titled>
+					<Bots {...props} />
+				</Titled>
 			</Arranging>
 		</WaitingSessions>
+	);
+}
+
+const CountRow = createContext<(by: number) => void>(() => {});
+
+/** The group's heading, once it has a row or a section. The rail's own `title` would also stand where there is no bot. */
+function Titled({ children }: { readonly children: ReactNode }) {
+	const { t } = useMessages(chatMessages);
+	const { now } = useArranging();
+	const [rows, setRows] = useState(0);
+	const [count] = useState(() => (by: number) => setRows((had) => had + by));
+	return (
+		<CountRow value={count}>
+			{rows + now.sections.length === 0 ? null : <h3 className={styles.title}>{t("bots")}</h3>}
+			{children}
+		</CountRow>
 	);
 }
 
@@ -422,6 +451,8 @@ function BotRow({ bot, project, name, asking, jobs, model }: BotProps & { readon
 	const requests = useRequests();
 	const hold = useThing(BotKind, project, bot, PROFILE);
 	const pausedHere = useAllPaused(project);
+	const home = useWorkspace(project, INFO);
+	const projectName = home.kind === "ready" ? home.held.data.info.name : name;
 	const list = useSelection(BotSessions, { workspace: project, ...SCREEN });
 	const data = hold.kind === "ready" ? hold.held.data : undefined;
 	const paused = data?.paused === true || pausedHere;
@@ -467,6 +498,7 @@ function BotRow({ bot, project, name, asking, jobs, model }: BotProps & { readon
 			name={name}
 			one={{ bot, project }}
 			openPage={() => links.open({ kind: "workspace", workspace: project }, TO_BOTS)}
+			projectName={projectName === name ? undefined : projectName}
 			shows={said?.href === undefined ? (session ?? project) : undefined}
 			working={working !== undefined || running?.state === "running"}
 		/>
@@ -506,6 +538,7 @@ function restOf(
 function Row({
 	one,
 	name,
+	projectName,
 	look,
 	line,
 	chat,
@@ -518,6 +551,8 @@ function Row({
 }: {
 	readonly one: ArrangedBot;
 	readonly name: string;
+	/** Its project's, where that has another name. */
+	readonly projectName?: string | undefined;
 	readonly look: Look;
 	readonly line: Line | undefined;
 	readonly chat: string | (() => Promise<void>) | undefined;
@@ -533,6 +568,11 @@ function Row({
 	const moves = useMoves(one, name, openPage);
 	const at = useRef<HTMLLIElement>(null);
 	useTellRail(at, waits !== undefined);
+	const countRow = useContext(CountRow);
+	useLayoutEffect(() => {
+		countRow(1);
+		return () => countRow(-1);
+	}, [countRow]);
 	const count = waits?.count ?? 0;
 	const number = count > MOST ? `${MOST}+` : String(count);
 	const link = {
@@ -546,8 +586,9 @@ function Row({
 		<>
 			<Avatar look={look} size={large ? 44 : 28} working={working} />
 			<span className={styles.words}>
-				<span className={styles.name} title={name}>
-					{name}
+				<span className={styles.name} title={projectName === undefined ? name : `${name} · ${projectName}`}>
+					<span>{name}</span>
+					{projectName === undefined ? null : <span className={styles.project}>{` · ${projectName}`}</span>}
 				</span>
 				{line === undefined ? null : (
 					<span

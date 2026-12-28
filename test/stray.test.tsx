@@ -278,11 +278,11 @@ it("lets no click on Send back or its sheet press another job's button", async (
 		within(
 			at.screen
 				.getAllByText(title)
-				.find((one: HTMLElement) => one.checkVisibility() && one.closest("[data-bot-page]") !== null)!
+				.find((one: HTMLElement) => one.checkVisibility())!
 				.closest("li")!,
 		).getByRole("button", { name });
 	await waitFor(() => of("Done A", "Send back"));
-	const accept = of("Done B", "Accept");
+	const accept = of("Done B", "Accept and archive session");
 	press(of("Done A", "Send back"));
 	press(accept, { detail: 2 });
 	const sheet = within(await at.screen.findByRole("dialog"));
@@ -324,12 +324,12 @@ for (const width of [1280, 390])
 			</>,
 		);
 		await at.loaded();
-		// On a phone the list lies hidden behind the bot's page, with the same jobs.
+		// A wide page has the jobs that need the reader in the list alone; on a phone that lies hidden behind the bot's page.
 		const rowOf = (title: string) =>
 			within(
 				at.screen
 					.getAllByText(title)
-					.find((one: HTMLElement) => one.checkVisibility() && one.closest("[data-bot-page]") !== null)!
+					.find((one: HTMLElement) => one.checkVisibility())!
 					.closest("li")!,
 			);
 		const of = (title: string, name: string) => rowOf(title).getByRole("button", { name });

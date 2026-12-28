@@ -12,6 +12,11 @@
 	font: var(--semantic-typography-ui-primary);
 }
 
+/* It takes the focus from the button that opened it, not by Tab. */
+.side:focus {
+	outline: none;
+}
+
 .side p,
 .side h3 {
 	margin: 0;

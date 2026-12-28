@@ -6,17 +6,19 @@ across projects, and a session can have a standing role such as Reviewer that th
 ## Use
 
 **The chat** is where you work with bots: a press on one in the coding rail opens its chat, and what there is to know and change
-about it opens beside that. **The Bots app** has all of them on one page, and is where you make a coordinator. It is in Switch
+about it opens beside that. **The Bots app** has all of them on one page, and is where you make a coordinator; the first one you
+can also make in the Coordinator sheet, with "Make a coordinator", which starts its chat too. The app is in Switch
 app, and opens from "Whole page" in the "..." menu of a bot in the rail, "Bot" in a project's menu and the settings of Bots.
 "Special thread" in a session's menu opens the view beside its chat. In the app, left are the coordinators and the projects with
 their bots, what their sessions do in words, and the sessions; right is the one you picked: who it is, its memory with the
 changes and Undo, its special threads (sessions with a role) and its dreams. Everyone sees what they may see in Pi Roam;
 changing a bot needs Editor.
 
-**Needs you**, on top of the app, lists across projects the open requests you can answer, each a link to where you answer it,
-and the jobs that wait for you: waiting, failed, stopped, or reported and not accepted yet. Accept or drop them there, or open
-their session. A job's report is its agent's word; one whose run ended without a report shows its last answer, marked as without
-evidence. It shows five, the rest with a press. All jobs of a bot or a coordinator are on its page, the closed ones folded.
+**Needs you**, on top of the app, lists across projects the open requests you can answer, each opening over the page you are on,
+with a link to the session that asks, and the jobs that wait for you: waiting, failed, stopped, or reported and not accepted yet.
+Accept or drop them there, or open their session. A job's report is its agent's word; one whose run ended without a report
+shows its last answer, marked as without evidence. It shows five, the rest with a press. All jobs of a bot or a coordinator are
+on its page, the closed ones folded; beside "Needs you" the page only counts those that stand there.
 
 **Jobs** are how a coordinator hands out work. Its agent opens one in a project with a title, a goal and how to tell that it
 is done (`beowulf__bots__coordinator__open_job`). A person with Editor in the project approves it in Pi's Inbox, declines it,
@@ -281,7 +283,7 @@ notice stays until you close it or answer. It is silent in the quiet hours of Pi
 many reminders in 24 hours as the wakes a day set there. It calls no model, and a pause doesn't hold it.
 Where [a calendar](#google-calendar) may be behind a request, it says only that something waits, with the link.
 
-**Stop all work**, beside "Running" in that sheet and beside a coordinator's chat, is for the owners of this Pi alone; no agent
+**Stop all work**, at the top beside "Needs you" in that sheet and beside a coordinator's chat, is for the owners of this Pi alone; no agent
 can press or lift it. After one confirmation it pauses every coordinator and bot you may pause and stops every open job you may
 stop, its subagents too. The sheet shows the jobs that still end, and what it leaves alone: jobs it didn't stop, sessions where
 an agent still works, such as a coordinator's own, and sessions with a program in a terminal. **Go on** lifts these pauses and
@@ -292,9 +294,10 @@ the request to open a job and the lines on failed dreams are also in Vietnamese,
 
 ### In the coding rail
 
-Below the pins the rail has the bots: the coordinators with a larger face, then the projects' bots by name, until you arrange
-them. Without a bot nothing is there.
+Below the pins the rail has the bots under the heading "Bots": the coordinators with a larger face, then the projects' bots by
+name, until you arrange them. Without a bot nothing is there, no heading either.
 
+- **The name** of a project's bot has the project beside it where the two differ.
 - **The line** below a name says the first of these that is true: needs you, and for what; what it works on, a job with the
   time since ("Stopping" until a stopped one has ended), or of a coordinator how many of its jobs are at work and how
   many stopping; paused; the last job of the last 24 hours that was accepted; its role. If none is, there is no line.
@@ -303,7 +306,7 @@ them. Without a bot nothing is there.
   beside its last active chat, else beside the coordinator's, which has the job. If one of them waits for your answer, it opens
   where you answer. A coordinator without a session gets one with that press, if you may give it one; a project without one
   opens the project, where you start one.
-- **The name in bold** is the bot whose chat is open. The rail's own row of that session is the one that is filled.
+- **The bar and the bold name** mark the bot whose chat is open. The rail's own row of that session is the one that is filled.
 - **The number** at a coordinator counts what waits for you over all projects. With several it stands at the one the door shows;
   "?" says that not all of it could be read.
 - **Each bot is there once.** The number of jobs in a coordinator's line is of all its jobs at work, also a second one of the same
@@ -333,7 +336,7 @@ shows no bots, as it shows no pins and projects.
 ### Beside the chat
 
 In a session a coordinator took on, and in every session of a project with a bot, a button with its face and name opens it
-beside the chat. On a phone it is a tab of the session.
+beside the chat. On a phone it is a tab of the session. While that view is in sight, the button is gone.
 
 - A coordinator's session shows what needs you, its own jobs at work and those closed in the last 24 hours, its memory, what
   it knows about you, who it is, its other jobs and its looks. In a project, the project's bot is folded below.

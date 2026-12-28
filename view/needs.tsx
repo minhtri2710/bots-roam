@@ -1,16 +1,18 @@
 // What waits for the reader across all projects: open requests, which are answered in their session or the Inbox, and jobs.
 import { Button } from "@earendil-works/elanor-react";
+import type { RequestId } from "@earendil-works/pi-roam/v1";
 import { ErrorLine, useHeld, useMessages } from "@earendil-works/pi-roam/v1/web";
-import { useState } from "react";
-import { JobsForMe, ProfileRequest } from "../contract.ts";
+import { useContext, useEffect, useState } from "react";
+import { JobsForMe } from "../contract.ts";
 import { messages as doorMessages } from "../door/messages.ts";
 import { jobKey, requestKey } from "../notices/contract.ts";
 import { useSaw } from "../notices/hold.tsx";
 import { JobRow } from "./jobs.tsx";
+import { ListedJobs } from "./listed.ts";
 import { messages } from "./messages.ts";
-import { InboxLink } from "./parts.tsx";
+import { useOver } from "./over.tsx";
 import styles from "./view.module.css";
-import { useInboxUnread, useRequests } from "./waiting.tsx";
+import { questionOf, useInboxUnread, useRequests } from "./waiting.tsx";
 
 const JOBS = ["jobs"] as const;
 const FEW = 5;
@@ -22,15 +24,8 @@ export function useNeeds() {
 	const hold = useHeld(JobsForMe, {}, JOBS);
 	const jobs = hold.kind === "ready" ? hold.held.data.jobs : [];
 	const all = useRequests();
-	// The question a job waits for is the job's row: the first its session asked. No job waits for its proposals.
-	const questions = new Map(
-		jobs
-			.filter(({ state }) => state === "waiting")
-			.map(({ id, session }) => [
-				id,
-				all.findLast(({ type, conversation }) => conversation?.session === session && type !== ProfileRequest.name),
-			]),
-	);
+	// The question a job waits for is the job's row.
+	const questions = new Map(jobs.map((job) => [job.id, questionOf(job, all)]));
 	const own = [...questions.values()];
 	const requests = all.filter((one) => !own.includes(one));
 	const errors = [...(hold.kind === "failed" ? [hold.error] : []), ...(unread ? [t("inboxUnread")] : [])];
@@ -45,29 +40,42 @@ export function useNeeds() {
 export function NeedsYou() {
 	const { t } = useMessages(messages);
 	const needs = useNeeds();
-	if (needs.error === undefined && needs.jobs.length === 0 && needs.requests.length === 0) return null;
+	const over = useOver();
+	const isEmpty = needs.error === undefined && needs.jobs.length === 0 && needs.requests.length === 0;
 	return (
-		<section aria-label={t("needsYou")} className={styles.needs}>
-			<h2 className={styles.sideTitle}>{t("needsYou")}</h2>
-			<NeedsList {...needs} />
-		</section>
+		<div ref={over.at} tabIndex={-1}>
+			{isEmpty ? null : (
+				<section aria-label={t("needsYou")} className={styles.needs}>
+					<h2 className={styles.sideTitle}>{t("needsYou")}</h2>
+					<NeedsList {...needs} onAnswer={over.open} />
+				</section>
+			)}
+			{over.sheet}
+		</div>
 	);
 }
 
-/** Its first rows, the rest with a press. `none`: what it says when nothing waits. */
+/** Its first rows, the rest with a press. `onAnswer`: opens a request. `none`: what it says when nothing waits. */
 export function NeedsList({
 	error,
 	jobs,
 	requests,
 	questions,
+	onAnswer,
 	none,
-}: ReturnType<typeof useNeeds> & { readonly none?: string }) {
+}: ReturnType<typeof useNeeds> & { readonly onAnswer: (request: RequestId) => void; readonly none?: string }) {
 	const { t } = useMessages(messages);
 	const { t: d } = useMessages(doorMessages);
 	const [all, setAll] = useState(false);
 	const count = requests.length + jobs.length;
 	const shown = all ? requests : requests.slice(0, FEW);
 	const shownJobs = all ? jobs : jobs.slice(0, FEW - shown.length);
+	const [, setListed] = useContext(ListedJobs);
+	const listed = shownJobs.map(({ id }) => id).join();
+	useEffect(() => {
+		setListed(listed === "" ? [] : listed.split(","));
+		return () => setListed([]);
+	}, [listed, setListed]);
 	// What is folded away has not been seen: its notice still comes.
 	useSaw([
 		...[...shown, ...shownJobs.map(({ id }) => questions.get(id))].flatMap((one) =>
@@ -80,16 +88,23 @@ export function NeedsList({
 		<>
 			{error === undefined ? null : <ErrorLine text={error} />}
 			<ul className={styles.list}>
-				{shown.map(({ request, conversation, description, place, workspace }) => (
+				{shown.map(({ request, description, place }) => (
 					<li className={styles.job} key={request}>
-						<InboxLink place={workspace} request={request} session={conversation?.session}>
+						<button className={styles.ask} data-ask={request} onClick={() => onAnswer(request)} type="button">
 							{description}
-						</InboxLink>
+						</button>
 						<p className={styles.quiet}>{t("requestIn", place.replace(/^Root › /, ""))}</p>
 					</li>
 				))}
 				{shownJobs.map((job) => (
-					<JobRow job={job} key={job.id} linked name={job.projectName} />
+					<JobRow
+						job={job}
+						key={job.id}
+						linked
+						name={job.projectName}
+						onAnswer={onAnswer}
+						question={questions.get(job.id)?.request}
+					/>
 				))}
 			</ul>
 			{count > FEW ? (

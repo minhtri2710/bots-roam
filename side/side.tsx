@@ -22,7 +22,7 @@ import {
 	type SideTabNameProps,
 	useSessionSide,
 } from "@earendil-works/pi-roam/v1/web/transcript";
-import { useContext, useEffect, useMemo } from "react";
+import { useContext, useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { AboutPart } from "../about/about.tsx";
 import { messages as chatMessages } from "../chat/messages.ts";
 import { FaceCounts, InDoor, RailShown } from "../chat/shown.ts";
@@ -62,6 +62,9 @@ export const sideRoute: RouteShape<undefined> = {
 /** The session areas whose header shows the button, so that the title bar doesn't show it too. */
 const InHeader = botsWeb.pageSlot<boolean>("side-in-header", { initial: false });
 
+/** The session areas in which the view is in sight. */
+const InSight = botsWeb.pageSlot<boolean>("side-in-sight", { initial: false });
+
 const MOST = 99;
 const TALKS = ["talks"] as const;
 const TODAY = ["running", "done"] as const;
@@ -93,39 +96,54 @@ function useWhose(session: SessionId): Whose {
 }
 
 export function BotSideView({ session }: Pick<SidePartProps<undefined>, "session">) {
-	const { t } = useMessages(messages);
 	const whose = useWhose(session);
-	if (whose.kind !== "ready")
-		return (
-			<div className={styles.side}>
-				<Waiting hold={whose} />
-			</div>
-		);
-	const { talk, project } = whose;
+	const [, setInSight] = usePageSlot(InSight, useSessionSide()?.area ?? "");
+	const view = useRef<HTMLDivElement>(null);
+	// The button that opened it goes: the focus comes here, not to the page's start.
+	useLayoutEffect(() => {
+		if (document.activeElement?.matches("[data-open-bot-side]")) view.current?.focus({ preventScroll: true });
+	}, []);
+	useEffect(() => {
+		setInSight(true);
+		return () => setInSight(false);
+	}, [setInSight]);
+	return (
+		<div className={styles.side} data-bot-side={whose.kind === "ready" ? "" : undefined} ref={view} tabIndex={-1}>
+			{whose.kind === "ready" ? <SideOf session={session} whose={whose} /> : <Waiting hold={whose} />}
+		</div>
+	);
+}
+
+function SideOf({
+	session,
+	whose: { talk, project },
+}: {
+	readonly session: SessionId;
+	readonly whose: Extract<Whose, { kind: "ready" }>;
+}) {
+	const { t } = useMessages(messages);
 	const bot = project === undefined ? null : <ProjectShown here={session} project={project} />;
 	return (
 		<WaitingSessions>
-			<div className={styles.side} data-bot-side="">
-				{talk === undefined ? (
-					<Beside value="open">{bot ?? <Nobody />}</Beside>
-				) : (
-					<Beside value="folded">
-						<StoppedPart />
-						<Now coordinator={talk.coordinator} />
-						<CoordinatorMemory thing={talk.coordinator} workspace={talk.place} />
-						<AboutPart />
-						<ThingShown focus={{ workspace: talk.place, thing: talk.coordinator }} short />
-						<OtherJobs talk={talk} />
-						<LooksPart key={talk.coordinator} talk={talk} />
-						<ReminderPart />
-						{bot === null ? null : (
-							<Fold title={t("projectBot")}>
-								<Beside value="open">{bot}</Beside>
-							</Fold>
-						)}
-					</Beside>
-				)}
-			</div>
+			{talk === undefined ? (
+				<Beside value="open">{bot ?? <Nobody />}</Beside>
+			) : (
+				<Beside value="folded">
+					<StoppedPart />
+					<Now coordinator={talk.coordinator} />
+					<CoordinatorMemory thing={talk.coordinator} workspace={talk.place} />
+					<AboutPart />
+					<ThingShown focus={{ workspace: talk.place, thing: talk.coordinator }} short />
+					<OtherJobs talk={talk} />
+					<LooksPart key={talk.coordinator} talk={talk} />
+					<ReminderPart />
+					{bot === null ? null : (
+						<Fold title={t("projectBot")}>
+							<Beside value="open">{bot}</Beside>
+						</Fold>
+					)}
+				</Beside>
+			)}
 		</WaitingSessions>
 	);
 }
@@ -176,6 +194,7 @@ function OpenButton({ session, open, counts = false }: OpenProps) {
 	const count = jobs.length + requests.length;
 	const number = count > MOST ? `${MOST}+` : String(count);
 	const face = useFace(session);
+	const [inSight] = usePageSlot(InSight, useSessionSide()?.area ?? "");
 	const [, setFaces] = usePageSlot(FaceCounts);
 	const isShown = counts && face !== undefined;
 	useEffect(() => {
@@ -183,7 +202,8 @@ function OpenButton({ session, open, counts = false }: OpenProps) {
 		setFaces((now) => now + 1);
 		return () => setFaces((now) => now - 1);
 	}, [isShown, setFaces]);
-	if (face === undefined) return null;
+	// Its view has what the number counts, so the door's button isn't needed then either.
+	if (face === undefined || inSight) return null;
 	const label = [
 		t("open", face.name),
 		counts && count > 0 && c("waits", number),

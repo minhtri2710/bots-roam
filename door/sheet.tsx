@@ -1,6 +1,6 @@
 // What the door's sheet holds.
 import { Button } from "@earendil-works/elanor-react";
-import { type Context, PI_WORKSPACE, type SessionId } from "@earendil-works/pi-roam/v1";
+import { type Context, PI_WORKSPACE, type RequestId, type SessionId } from "@earendil-works/pi-roam/v1";
 import { MyPreferences } from "@earendil-works/pi-roam/v1/preferences";
 import { AgentConversation } from "@earendil-works/pi-roam/v1/sessions";
 import {
@@ -23,9 +23,9 @@ import {
 	TranscriptDock,
 	useMarkRead,
 } from "@earendil-works/pi-roam/v1/web/transcript";
-import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { type ReactNode, type RefObject, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { AboutPart } from "../about/about.tsx";
-import { useMakeChat } from "../chat/make.ts";
+import { useMakeChat, useMakeCoordinator } from "../chat/make.ts";
 import { messages as chatMessages } from "../chat/messages.ts";
 import { InDoor } from "../chat/shown.ts";
 import { BotsApp, type CoordinatorId, type Job } from "../contract.ts";
@@ -34,6 +34,7 @@ import { StopButton, StoppedPart } from "../stopall/stop.tsx";
 import { JobRow } from "../view/jobs.tsx";
 import { messages as viewMessages } from "../view/messages.ts";
 import { NeedsList, useNeeds } from "../view/needs.tsx";
+import { useOver } from "../view/over.tsx";
 import { type Unready, Waiting } from "../view/parts.tsx";
 import view from "../view/view.module.css";
 import { firstOf, Picked, type Talk, Talks, Today, talkKey } from "./contract.ts";
@@ -84,9 +85,15 @@ export function DoorSheet({
 	const isLoading = told.kind === "loading" || (told.kind === "ready" && !isPickRead && mine.kind === "loading");
 	const talks = told.kind === "ready" && isPickRead ? told.held.data.talks : [];
 	const talk = talkFor(talks, picked, had);
+	// Here, as what stands below changes once the coordinator is there and its session isn't.
+	const first = useMakeCoordinator(told.kind === "ready" && (talk === undefined || talk.session === null));
+	const isFirst = talk !== undefined && talk.coordinator === first.coordinator;
+	/** The coordinator made here was shown with its session: without one later, it was let go. */
+	const hasTalked = useRef(false);
 	useLayoutEffect(() => {
 		if (talk !== undefined) last.current = { picked, talk };
-	}, [picked, talk]);
+		if (isFirst && talk.session !== null) hasTalked.current = true;
+	}, [picked, talk, isFirst]);
 	return (
 		<div className={styles.door} data-door-sheet="">
 			<div className={styles.now} data-waited={hasWaited || undefined}>
@@ -128,12 +135,16 @@ export function DoorSheet({
 						<ErrorLine text={t("pickUnread")} />
 					) : talk === undefined ? (
 						talks.length === 0 ? (
-							<None />
+							<None first={first} isComing={first.isDone === true && had === undefined} />
 						) : (
 							<p className={view.quiet}>{t("pickedGone")}</p>
 						)
 					) : talk.session === null ? (
-						<NoSession talk={talk} />
+						isFirst && !hasTalked.current ? (
+							<Start {...first} name={talk.name} pending={first.pending || first.isDone === true} />
+						) : (
+							<NoSession talk={talk} />
+						)
 					) : (
 						<Conversation key={talk.session} session={talk.session} />
 					)}
@@ -173,6 +184,8 @@ export function Now({ coordinator }: { readonly coordinator?: CoordinatorId }) {
 	const { t: v } = useMessages(viewMessages);
 	const today = useHeld(Today, {}, TODAY);
 	const needs = useNeeds();
+	const over = useOver<HTMLElement>();
+	const runs = useRef<HTMLElement>(null);
 	// A job that waits for the reader is under Needs you.
 	const own = new Set(needs.jobs.map(({ id }) => id));
 	const lists = today.kind === "ready" ? today.held.data : undefined;
@@ -180,26 +193,51 @@ export function Now({ coordinator }: { readonly coordinator?: CoordinatorId }) {
 	const its = (job: Job) => coordinator === undefined || job.coordinator === coordinator;
 	const running = lists?.running.filter((job) => its(job) && !own.has(job.id));
 	const done = lists && doneToday.filter(its);
+	const hasNeeds = needs.error !== undefined || needs.jobs.length + needs.requests.length > 0;
 	return (
 		<>
 			<Block
-				inline={needs.error === undefined && needs.jobs.length + needs.requests.length === 0}
+				action={
+					// Up here, as what needs the reader may be long.
+					<>
+						{hasNeeds && running !== undefined && running.length > 0 ? (
+							<Button
+								density="compact"
+								hierarchy="tertiary"
+								onClick={() => {
+									runs.current?.focus({ preventScroll: true });
+									runs.current?.scrollIntoView({ block: "start" });
+								}}
+							>
+								{t("runs", running.length)}
+							</Button>
+						) : null}
+						<StopButton />
+					</>
+				}
+				at={over.at}
+				inline={!hasNeeds}
 				title={v("needsYou")}
 			>
-				<NeedsList {...needs} none={t("nothingNeeds")} />
+				<NeedsList {...needs} none={t("nothingNeeds")} onAnswer={over.open} />
 			</Block>
-			<Block action={<StopButton />} inline={running?.length === 0} title={t("running")}>
+			<Block at={runs} inline={running?.length === 0} title={t("running")}>
 				{today.kind === "loading" ? (
 					<Late />
 				) : running === undefined ? (
 					<Waiting hold={today as Unready} />
 				) : (
-					<Jobs jobs={running} none={t("nothingRuns")} />
+					<Jobs jobs={running} none={t("nothingRuns")} onAnswer={over.open} />
 				)}
 			</Block>
 			<Fold count={done?.length} title={t("done")}>
-				{done === undefined ? <Waiting hold={today as Unready} /> : <Jobs jobs={done} none={t("nothingDone")} />}
+				{done === undefined ? (
+					<Waiting hold={today as Unready} />
+				) : (
+					<Jobs jobs={done} none={t("nothingDone")} onAnswer={over.open} />
+				)}
 			</Fold>
+			{over.sheet}
 		</>
 	);
 }
@@ -215,15 +253,23 @@ function Block({
 	title,
 	inline = false,
 	action,
+	at,
 	children,
 }: {
+	/** Given where the focus may be sent to it. */
+	readonly at?: RefObject<HTMLElement | null>;
 	readonly action?: ReactNode;
 	readonly title: string;
 	readonly inline?: boolean;
 	readonly children: ReactNode;
 }) {
 	return (
-		<section aria-label={title} className={inline ? styles.line : styles.block}>
+		<section
+			aria-label={title}
+			className={inline ? styles.line : styles.block}
+			ref={at}
+			tabIndex={at === undefined ? undefined : -1}
+		>
 			<div className={styles.head}>
 				<h3 className={view.sideTitle}>{title}</h3>
 				{inline ? children : null}
@@ -234,25 +280,44 @@ function Block({
 	);
 }
 
-function Jobs({ jobs, none }: { readonly jobs: readonly Job[]; readonly none: string }) {
+function Jobs({
+	jobs,
+	none,
+	onAnswer,
+}: {
+	readonly jobs: readonly Job[];
+	readonly none: string;
+	readonly onAnswer: (request: RequestId) => void;
+}) {
 	if (jobs.length === 0) return <p className={view.quiet}>{none}</p>;
 	return (
 		<Few always>
 			{jobs.map((job) => (
-				<JobRow job={job} key={job.id} linked name={job.projectName} />
+				<JobRow job={job} key={job.id} linked name={job.projectName} onAnswer={onAnswer} />
 			))}
 		</Few>
 	);
 }
 
-function None() {
+type First = ReturnType<typeof useMakeCoordinator>;
+
+/** `isComing`: one was just made and isn't in the list yet. */
+function None({ first, isComing }: { readonly first: First; readonly isComing: boolean }) {
 	const { t } = useMessages(messages);
+	const { t: c } = useMessages(chatMessages);
+	const { start, pending, error } = first;
 	const links = useLinks();
 	const home = useWorkspace(PI_WORKSPACE, INFO);
 	const at = home.kind === "ready" ? home.held.data.info.workspace : undefined;
 	return (
 		<div className={styles.none}>
-			<p>{t("none")}</p>
+			<p>{start === undefined ? t("none") : c("noCoordinator")}</p>
+			{start === undefined ? null : (
+				<Button onClick={start} pending={pending || isComing}>
+					{c("makeCoordinator")}
+				</Button>
+			)}
+			{error === undefined ? null : <ErrorLine text={error} />}
 			{at === undefined ? null : (
 				<a className={view.link} href={links.href({ kind: "workspace", workspace: at }, TO_BOTS)}>
 					{t("openBots")}
@@ -263,11 +328,19 @@ function None() {
 }
 
 function NoSession({ talk }: { readonly talk: Talk }) {
+	return <Start {...useMakeChat(talk.place, talk.coordinator, talk.name, true)} name={talk.name} />;
+}
+
+function Start({
+	name,
+	start,
+	pending,
+	error,
+}: Pick<First, "pending" | "error"> & { readonly name: string; readonly start: (() => unknown) | undefined }) {
 	const { t } = useMessages(chatMessages);
-	const { start, pending, error } = useMakeChat(talk.place, talk.coordinator, talk.name, true);
 	return (
 		<div className={styles.none}>
-			<p>{t("noSession", talk.name)}</p>
+			<p>{t("noSession", name)}</p>
 			{start === undefined ? null : (
 				<Button onClick={() => void start()} pending={pending}>
 					{t("giveChat")}

@@ -439,7 +439,7 @@ for (const [size, viewport] of VIEWPORTS)
 			const question = "CI failed on main. Shall I have it fixed?";
 			const ask = { matter: RUN, what: question, why: "The release waits.", choices: ["Yes, fix it", "Leave it"] };
 			const touch = (name: string) => callAnswer("bash", { command: `touch ${join(bin, name)}` });
-			const { p, b, asServer, pi, shown, closed, shot, sent, fits } = await world([
+			const { p, b, asServer, pi, shown, shot, sent, fits } = await world([
 				callAnswer("codemode", {
 					code: `return await tools.beowulf__bots__coordinator__ask_person(${JSON.stringify(ask)})`,
 				}),
@@ -569,13 +569,14 @@ for (const [size, viewport] of VIEWPORTS)
 				await picture("question");
 				await fits();
 				await press(NEEDS, `Goat: ${question}`);
-				await closed();
 				await has("body", "Leave it");
-				await press("body", "Leave it");
+				await picture("question-over");
+				await press("[data-sheet-frame]", "Leave it");
 				await eventually(
 					() => sent("understood, i leave it."),
 					(all) => all.length === 1,
 				);
+				await b.wait('document.querySelectorAll("[data-sheet-frame]").length === 1');
 				await picture("question-answered");
 
 				await open();
@@ -599,11 +600,9 @@ for (const [size, viewport] of VIEWPORTS)
 				await send("Once more.");
 				await has(NEEDS, "bash");
 				assert.ok(!existsSync(join(bin, "second")));
-				await b.click(`${NEEDS} a`);
-				await closed();
-				await has("body", "Look at it");
-				await picture("held-link");
-				await press("body", "Look at it");
+				await b.click(`${NEEDS} [data-ask]`);
+				await b.wait('document.querySelectorAll("[data-sheet-frame]").length === 2');
+				await picture("held-over");
 				await press("[data-sheet-frame]", "Allow this call");
 				await eventually(
 					() => sent("the second call ran."),

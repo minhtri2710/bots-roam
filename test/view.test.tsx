@@ -49,6 +49,7 @@ import {
 	editCoordinator,
 	type JobOf,
 	jobNow,
+	lookAtJob,
 	memoryOf,
 	moveSession,
 	newCoordinator,
@@ -410,15 +411,13 @@ it("puts what needs the reader on top: requests with their place, and jobs to ac
 	const otto = await at.otto();
 	const fix = await at.session("Fix the cart");
 	await ask(fix, "Which cart?");
-	const may = await askJob(otto, "Speed");
+	await askJob(otto, "Speed");
 	const cut = await newJob(otto, "Job cut", STOPPED);
 	const done = await newJob(otto, "Job done", REPORTED);
 	await opened(at);
 	const needs = await region(at, "Needs you");
-	assert.match(hrefOf(await needs.findByRole("link", { name: "Which cart?" })), new RegExp(fix));
-	// At its own place: a guest of that project can't open Pi's root.
-	const open = needs.getByRole("link", { name: "Otto wants to open a job in Shop: Speed" });
-	assert.match(hrefOf(open), new RegExp(`${at.shop.project}.*~inbox/${may}`));
+	await needs.findByRole("button", { name: "Which cart?" });
+	needs.getByRole("button", { name: "Otto wants to open a job in Shop: Speed" });
 	needs.getByText(/^A question in .*Shop › Fix the cart$/);
 	needs.getByText(/^Reported done, not accepted yet · Shop/);
 	needs.getByText("The cart is fast.");
@@ -443,8 +442,8 @@ it("sends a reported job back with a note, and shows the earlier report under De
 	const done = await newJob(otto, "Job done", { ...REPORTED, session: await at.session("Done") });
 	const { changedAt } = await jobNow(done);
 	await opened(at, at.inShop);
-	const jobs = await region(at, "Jobs");
-	await at.user.click(await jobs.findByRole("button", { name: "Send back" }));
+	const needs = await region(at, "Needs you");
+	await at.user.click(await needs.findByRole("button", { name: "Send back" }));
 	const sheet = within(await at.screen.findByRole("dialog"));
 	const send = sheet.getByRole<HTMLButtonElement>("button", { name: "Send back" });
 	assert.ok(send.disabled || send.getAttribute("aria-disabled") === "true", "without a note nothing is sent");
@@ -452,8 +451,10 @@ it("sends a reported job back with a note, and shows the earlier report under De
 	await at.user.click(send);
 	await closedSheet(at);
 	assert.deepEqual(calls(at, "send"), [{ reportedAt: changedAt, note: "It is still slow." }]);
-	await waitFor(() => assert.ok(jobs.queryByRole("button", { name: "Send back" }) === null));
-	await at.user.click(jobs.getByRole("button", { name: "Details" }));
+	const jobs = await region(at, "Jobs");
+	const details = await jobs.findByRole("button", { name: "Details" });
+	await waitFor(() => assert.ok(at.screen.queryByRole("button", { name: "Send back" }) === null));
+	await at.user.click(details);
 	await jobs.findByText(/^Earlier report, sent back by/);
 	jobs.getByText("The cart is fast.");
 	jobs.getByText("It is still slow.");
@@ -465,14 +466,14 @@ it("names the branch of a job's own worktree, with a link to the diff", async ()
 	const job = await newJob(await at.otto(), "Job done", { ...REPORTED, session });
 	const own = await newWorktree(at.team, "Shop");
 	await opened(at, at.inShop);
-	const jobs = await region(at, "Jobs");
+	const jobs = await region(at, "Needs you");
 	await jobs.findByText(/^What it changed can't be told apart/);
 	assert.equal(jobs.queryByRole("link", { name: /^Changes/ }), null);
 	await moveSession(session, own);
 	const link = await jobs.findByRole("link", { name: "Changes on job-fix" });
 	assert.match(hrefOf(link), /~side\/pi\.vcs\.changes/);
 	await stepJob(job, dropped("accepted"));
-	await waitFor(() => assert.equal(jobs.queryByRole("link", { name: /^Changes on/ }), null));
+	await waitFor(() => assert.ok(at.screen.queryByRole("link", { name: /^Changes on/ }) === null));
 });
 
 it("says of a job closed before its note could be sent that the note was not sent", async () => {
@@ -520,7 +521,7 @@ it("keeps the note when the job changed while it was written, and says so", asyn
 	const at = await world();
 	const done = await newJob(await at.otto(), "Job done", { ...REPORTED, session: await at.session("Done") });
 	await opened(at, at.inShop);
-	const jobs = await region(at, "Jobs");
+	const jobs = await region(at, "Needs you");
 	await at.user.click(await jobs.findByRole("button", { name: "Send back" }));
 	const sheet = within(await at.screen.findByRole("dialog"));
 	const note = sheet.getByLabelText<HTMLTextAreaElement>("What is still missing?");
@@ -541,22 +542,28 @@ it("lists a bot's jobs with what can be done, the closed ones folded, and the pr
 	await newJob(otto, "Job old", dropped("accepted"));
 	await newJob(above, "Job theirs", { state: "running" });
 	const busy = await newJob(otto, "Job busy", { state: "running", session: await at.session("Busy") });
-	const { request } = await jobNow(await newJob(otto, "Job new", { state: "asked" }));
+	const asked = await newJob(otto, "Job new", { state: "asked" });
 	await opened(at, at.inShop);
 	const jobs = await region(at, "Jobs");
-	assert.match(
-		hrefOf(await jobs.findByRole("link", { name: "Answer" })),
-		new RegExp(`${at.shop.project}.*~inbox/${request}`),
-	);
+	await at.user.click(await jobs.findByRole("button", { name: "Answer" }));
+	const over = within(await at.screen.findByRole("dialog", { name: "Needs you" }));
+	await over.findByText("Make the cart fast.");
+	over.getByRole("button", { name: "Always allow in this project" });
+	await at.user.click(over.getByRole("button", { name: "Decline" }));
+	await waitFor(() => assert.ok(at.screen.queryByRole("dialog") === null));
+	await lookAtJob(asked);
+	assert.equal((await jobNow(asked)).why, "declined");
+	await jobs.findByRole("button", { name: "2 closed jobs" });
 	jobs.getByText(/^Working · Otto/);
 	jobs.getByText(/^Working · A coordinator/);
 	const own = jobs.getByText("Job busy").closest("li")!;
 	await at.user.click(within(own).getByRole("button", { name: "Stop" }));
-	await jobs.findByText(/^Stopped/);
+	await (await region(at, "Needs you")).findByText(/^Stopped/);
 	assert.deepEqual(calls(at, "stopJob"), [{ job: busy }]);
 	assert.ok(jobs.queryByText("Job old") === null);
-	await at.user.click(jobs.getByRole("button", { name: "1 closed job" }));
+	await at.user.click(jobs.getByRole("button", { name: "2 closed jobs" }));
 	await jobs.findByText("Job old");
+	jobs.getByText("Job new");
 	jobs.getByText("Ask first");
 });
 
@@ -602,6 +609,18 @@ it("shows a job that was stopped or dropped as stopping, with the agents still a
 	);
 });
 
+it("says once why a job failed and once that its note was not sent", async () => {
+	const at = await world();
+	const row = await jobNow(await newJob(await at.otto(), "Job failed", { state: "running" }));
+	const failed = { state: "failed", why: "run-failed", canAct: true, hidden: false } as const;
+	const jobs = [{ ...row, ...failed, detail: `No credit left.\n${BACK_UNSENT}` }];
+	at.render(<JobsPart hold={{ kind: "ready", held: { data: { jobs } } }} names="coordinator" />);
+	await at.loaded();
+	const text = at.screen.getByText("Job failed").closest("li")!.textContent!;
+	assert.equal(text.split("No credit left.").length, 2);
+	assert.equal(text.split("not sent").length, 2);
+});
+
 it("says of a job still stopping that its note was not sent apart from what still works", async () => {
 	const at = await world();
 	const otto = await at.otto();
@@ -643,7 +662,7 @@ it("keeps the requests in sight when the jobs can't be read, and says so", async
 	at.calls.refuseHolds(JobsForMe, "The jobs can't be read.");
 	await opened(at);
 	const needs = await region(at, "Needs you");
-	await needs.findByRole("link", { name: "Which cart?" });
+	await needs.findByRole("button", { name: "Which cart?" });
 	needs.getByText("The jobs can't be read.");
 });
 
@@ -809,15 +828,111 @@ it("frames Open session, not Accept, for a job that nothing proves", async () =>
 	await newJob(otto, "Job bad", { state: "failed", why: "run-failed", request: "q2" as never, session });
 	await newJob(otto, "Job cut", { ...STOPPED, session });
 	await opened(at, at.inShop);
-	const all = await at.screen.findByRole("region", { name: "Jobs" });
+	const all = await at.screen.findByRole("region", { name: "Needs you" });
 	const jobs = within(all);
-	await waitFor(() => assert.equal(jobs.getAllByRole("button", { name: "Accept" }).length, 3));
-	const order = [...all.querySelectorAll("[data-bot-job]")].map((row) =>
-		[...row.querySelectorAll("a, button")].map((x) => x.textContent).filter((x) => /Accept|Open session/.test(x!)),
+	await waitFor(() => assert.equal(jobs.getAllByRole("button", { name: "Accept and archive session" }).length, 3));
+	const order = ["Job bad", "Job cut", "Job done"].map((title) =>
+		[...jobs.getByText(title).closest("li")!.querySelectorAll("a, button")]
+			.map((x) => x.textContent)
+			.filter((x) => /Accept|Open session/.test(x!)),
 	);
-	assert.ok(jobs.queryByRole("link", { name: "Answer" }) === null, "its request was answered");
-	const unproven = ["Open session", "Accept"];
-	assert.deepEqual(order, [unproven, unproven, ["Accept", "Open session"]]);
+	assert.ok(jobs.queryByRole("button", { name: "Answer" }) === null, "its request was answered");
+	const accept = "Accept and archive session";
+	const unproven = ["Open session", accept];
+	assert.deepEqual(order, [unproven, unproven, [accept, "Open session"]]);
+});
+
+for (const [width, isPhone] of [
+	[1280, false],
+	[390, true],
+] as const)
+	it(`has a job that needs the reader in one list at ${width}, and says where the others are`, async () => {
+		const at = await world({ viewport: { width, height: 844, phone: isPhone } });
+		const otto = await at.otto();
+		await newJob(otto, "Job bad", { state: "failed", why: "run-failed" });
+		await newJob(otto, "Job busy", { state: "running" });
+		for (const place of [
+			at.inShop,
+			{ focus: { kind: "thing", workspace: at.team, thing: otto.coordinator } } as Place,
+		]) {
+			await opened(at, place);
+			const jobs = await region(at, "Jobs");
+			await jobs.findByText("Job busy");
+			const inSight = () =>
+				at.screen.getAllByText("Job bad").filter((one: HTMLElement) => one.checkVisibility()).length;
+			await waitFor(() => assert.equal(inSight(), 1));
+			assert.equal(jobs.queryByText("Job bad") !== null, isPhone, "a phone shows the page alone");
+			assert.equal(jobs.queryByText("1 job is under Needs you.") === null, isPhone);
+		}
+	});
+
+it("answers over the page what a job on its bot's own page waits for", async () => {
+	// A phone shows the page without the list of what needs the reader.
+	const at = await world({ viewport: { width: 390, height: 844, phone: true } });
+	const session = await at.session("Pay");
+	await ask(session, "Which bank?", ["The old one", "The new one"]);
+	await newJob(await at.otto(), "Pay", { state: "waiting", session });
+	await opened(at, at.inShop);
+	const jobs = await region(at, "Jobs");
+	await at.user.click(await jobs.findByRole("button", { name: "Answer" }));
+	const over = within(await at.screen.findByRole("dialog", { name: "Needs you" }));
+	await at.user.click(await over.findByRole("radio", { name: "The new one" }));
+	await at.user.click(over.getByRole("button", { name: "Submit" }));
+	await closedSheet(at);
+	await at.loaded();
+	const list = jobs.getByText("Pay").closest("[tabindex]");
+	assert.ok(list !== null && document.activeElement === list, "the focus is at the jobs");
+	assert.deepEqual(
+		calls(at, "answer").map((one) => (one as { answer: unknown }).answer),
+		[{ text: "The new one" }],
+	);
+});
+
+it("keeps a job on its bot's page that is folded away under Needs you", async () => {
+	const at = await world();
+	const otto = await at.otto();
+	for (const [ago, name] of ["A", "B", "C", "D", "E", "F"].entries())
+		await newJob(otto, `Bad ${name}`, { state: "failed", why: "run-failed" }, ago * 1_000);
+	await opened(at, at.inShop);
+	const jobs = await region(at, "Jobs");
+	await jobs.findByText("5 jobs are under Needs you.");
+	jobs.getByText("Bad F");
+	await at.user.click((await region(at, "Needs you")).getByRole("button", { name: "1 more" }));
+	await jobs.findByText("6 jobs are under Needs you.");
+	assert.ok(jobs.queryByText("Bad F") === null);
+	assert.ok(jobs.queryByText("No open jobs.") === null);
+});
+
+it("says in a failed job's row why it failed and how long ago, with the full date for who asks", async () => {
+	const at = await world();
+	const otto = await at.otto();
+	const detail = "The model did not answer.";
+	const ago = 12 * 60_000 + 5_000;
+	await newJob(otto, "Job bad", { state: "failed", why: "run-failed", detail }, ago);
+	await newJob(otto, "Job unmade", { state: "failed", why: "not-made", detail: "The disk is full." });
+	const was = { ...(await jobNow(await newJob(otto, "Job hidden", { state: "failed", why: "run-failed" }))) };
+	await opened(at, at.inShop);
+	const jobs = await region(at, "Needs you");
+	const row = within((await jobs.findByText("Job bad")).closest("li")!);
+	row.getByText("Its run failed.");
+	row.getByText(detail);
+	jobs.getByText("The disk is full.");
+	// Pi's clock stands at the start of the minute.
+	const age = row.getByText(/^1[12]m$/);
+	const full = age.closest("[title]")!.getAttribute("title")!;
+	assert.match(full, /\d{4}.*\d:\d\d/);
+	assert.ok(age.closest("[aria-hidden]") !== null);
+	assert.equal(row.getByText(full).closest("[aria-hidden]"), null, "read out in place of the age");
+	await at.user.click(row.getByRole("button", { name: "Details" }));
+	assert.equal(row.getAllByText(detail).length, 1, "not said twice");
+	// What the server gives of a job whose session the reader can't open.
+	const hidden = { ...was, state: "failed" as const, detail: "", canAct: false, hidden: true };
+	at.render(<JobsPart hold={{ kind: "ready", held: { data: { jobs: [hidden] } } }} names="coordinator" />);
+	// By its note: the page before had a row of that title too.
+	const note = await at.screen.findByText("You can't open its session, so its report isn't shown.");
+	const theirs = within(note.closest("li")!);
+	theirs.getByText("Job hidden");
+	theirs.getByText("Its run failed.");
 });
 
 it("says of a job closed because its session was taken away that nothing was stopped there", async () => {
@@ -1003,6 +1118,36 @@ it("sends only the setting that was changed, not the ones beside it", async () =
 		{ dream: { model: null } },
 		{ archive: { on: true } },
 	]);
+});
+
+it("hides the settings that count only while their part is on, and keeps what they were set to", async () => {
+	const at = await componentPage();
+	const sent: unknown[] = [];
+	const draw = (on: boolean) => {
+		const settings = {
+			...FIRST_SETTINGS,
+			looks: { ...FIRST_SETTINGS.looks, on, everyMinutes: 180 },
+			dream: { ...FIRST_SETTINGS.dream, on, everyHours: 72 },
+			archive: { on, idleHours: 336 },
+		};
+		const held = { data: { settings }, can: { edit: { set: async (next: unknown) => void sent.push(next) } } };
+		at.render(
+			<Settings {...({ held, readOnly: false, workspace: at.team } as unknown as Parameters<typeof Settings>[0])} />,
+		);
+	};
+	const only = [/^Look every/, /^How often/, /^Idle for/];
+	draw(false);
+	await at.screen.findByRole("switch", { name: /^Dream Mode/ });
+	await at.loaded();
+	for (const text of only) assert.equal(at.screen.queryByText(text), null, String(text));
+	// Notices keep to these too, and Dream now to those.
+	for (const text of ["Most wakes a day", "Quiet from", "Quiet until", "Most it reads in one run"])
+		at.screen.getByText(text);
+	at.screen.getByRole("switch", { name: /^Use the model of/ });
+	draw(true);
+	for (const text of only) await at.screen.findByText(text);
+	for (const text of ["3 hours", "3 days", "14 days"]) assert.ok(at.screen.getAllByText(text).length > 0, text);
+	assert.deepEqual(sent, []);
 });
 
 it("reads its piece of the address, and offers the rail's items where they apply", () => {

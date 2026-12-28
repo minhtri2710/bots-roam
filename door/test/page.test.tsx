@@ -6,6 +6,7 @@ import {
 	BACKGROUND_CONTEXT as context,
 	RequestInbox,
 	type SessionId,
+	Workspace,
 	type WorkspaceId,
 	withTicks,
 } from "@earendil-works/pi-roam/v1";
@@ -16,7 +17,7 @@ import {
 	type ComponentPageOptions,
 	componentPage,
 } from "@earendil-works/pi-roam/v1/testing/component";
-import { componentOf } from "@earendil-works/pi-roam/v1/web";
+import { componentOf, RequestSheet, useRequest } from "@earendil-works/pi-roam/v1/web";
 import { TitleBarItem } from "@earendil-works/pi-roam/v1/web/chrome";
 import { waitFor, within } from "@testing-library/dom";
 import type { ReactNode } from "react";
@@ -28,8 +29,18 @@ import { BotsRail } from "../../rail/rail.tsx";
 import { StopAll } from "../../stopall/contract.ts";
 import { clockOfPage } from "../../test/clock.ts";
 import { unfollowed } from "../../test/unfollowed.ts";
-import { ask, newCoordinator, newJob, newProject, newSession, stepJob } from "../../test/world.node.ts";
+import {
+	ask,
+	askCall,
+	newCoordinator,
+	newJob,
+	newProject,
+	newSession,
+	stepJob,
+	withdraw,
+} from "../../test/world.node.ts";
 import { BotsAppView } from "../../view/app.tsx";
+import { ofBots } from "../../view/stray.tsx";
 import { Picked, Talks, Today } from "../contract.ts";
 import { isLifted, looked, stopNowIs } from "./page.node.ts";
 
@@ -39,10 +50,11 @@ const MOD = /^Mac/.test(navigator.platform) ? "Meta" : "Control";
 const KEY = `{${MOD}>}{Shift>}j{/Shift}{/${MOD}}`;
 const closed = { state: "closed", closed: { outcome: "accepted", by: { kind: "plugin" }, note: "" } } as const;
 
+const BUILT_INS = ["things", "transcript", "mentions", "preferences", "sessions", "providers", "coding"];
 /** No title bar here: the button shows where it is declared. */
 const doorPage = (options: ComponentPageOptions = {}) =>
 	componentPage({
-		builtIns: ["things", "transcript", "mentions", "preferences", "sessions", "providers", "coding"],
+		builtIns: BUILT_INS,
 		components: [componentOf(TitleBarItem, ({ children }: { children: ReactNode }) => children)],
 		...options,
 	});
@@ -105,6 +117,57 @@ it("says how to make a coordinator, and opens and closes by key too", async () =
 	await gone(at);
 });
 
+const made = (at: ComponentPage) =>
+	["makeThing", "makeWorkspace", "takeOn"].map((name) => at.calls.log.filter(({ method }) => method === name).length);
+
+it("makes a coordinator and starts its chat with one press, once also when pressed twice", async () => {
+	const at = await doorPage({ as: "owner" });
+	await opened(at, "Coordinator");
+	const make = await button(at, "Make a coordinator");
+	assert.deepEqual(made(at), [0, 0, 0], "nothing without a press");
+	await at.user.dblClick(make);
+	await waitFor(() => assert.deepEqual(made(at), [1, 1, 1]));
+	await at.loaded();
+	assert.deepEqual(made(at), [1, 1, 1]);
+	assert.equal(at.screen.queryByRole("button", { name: "Make a coordinator" }), null);
+	await talksTo(at, "Coordinator");
+	assert.equal(at.screen.queryByText(/has no chat you can open/), null);
+	const { thing } = at.calls.log.find(({ method }) => method === "takeOn")!.params as { thing: CoordinatorId };
+	const { session } = at.calls.log.find(({ method }) => method === "takeOn")!.args[0] as { session: SessionId };
+	const own = await at.host.get(CoordinatorKind.contract, { workspace: at.pi, thing }, context);
+	await withTicks(own, "edit")!.letGo({ session }, context);
+	const again = await button(at, "Start a chat");
+	await at.loaded();
+	assert.equal((again as HTMLButtonElement).disabled, false, "a new one can be started once it was let go");
+});
+
+it("goes on with the coordinator it made when its chat couldn't be started", async () => {
+	const at = await doorPage({ as: "owner" });
+	at.calls.refuse(Workspace, "makeWorkspace", new Error("no room"));
+	await opened(at, "Coordinator");
+	await at.user.click(await button(at, "Make a coordinator"));
+	const start = await button(at, "Start a chat");
+	await at.loaded();
+	assert.deepEqual(made(at), [1, 1, 0], "it isn't tried again by itself");
+	await at.user.click(start);
+	await waitFor(() => assert.deepEqual(made(at), [1, 2, 1]));
+});
+
+it("offers to make a coordinator only to who may make one", async () => {
+	const at = await doorPage();
+	await opened(at, "Coordinator");
+	await inSheet(at, /There is no coordinator yet/);
+	await at.loaded();
+	assert.equal(at.screen.queryByRole("button", { name: "Make a coordinator" }), null);
+});
+
+it("offers to make a coordinator in Vietnamese too", async () => {
+	const at = await doorPage({ as: "owner", language: "vi", expectErrors: "most texts here have no Vietnamese" });
+	await opened(at, "Coordinator");
+	await button(at, "Tạo điều phối viên");
+	await inSheet(at, /^Chưa có điều phối viên nào/);
+});
+
 it("counts and lists what needs the reader, what runs and what was done today", async () => {
 	const at = await doorPage();
 	const asker = await newSession(at.team, "Otto's");
@@ -118,7 +181,9 @@ it("counts and lists what needs the reader, what runs and what was done today", 
 	await ask(await newSession(shop.project, "Fix the cart"), "Which cart?");
 	await newJob(otto, "Pay", { state: "waiting" });
 	await newJob(otto, "Ship", { state: "failed", why: "run-failed" });
-	for (const name of ["F", "E", "D", "C", "B", "A"]) await newJob(ann, `Run ${name}`, { state: "running" });
+	// Each a second older than the next: the list shows the latest first.
+	for (const [at, name] of ["A", "B", "C", "D", "E", "F"].entries())
+		await newJob(ann, `Run ${name}`, { state: "running" }, at * 1_000);
 	await newJob(otto, "Old", closed, 23.5 * HOUR);
 	await newJob(otto, "Prices", closed);
 	// The server's list began while Old was a day's, and the page has been open since.
@@ -141,6 +206,204 @@ it("counts and lists what needs the reader, what runs and what was done today", 
 	await at.user.click(done.getByRole("button", { name: "Done today: 1" }));
 	await done.findByText("Prices");
 	assert.ok(done.queryByText("Old") === null);
+});
+
+const over = async (at: ComponentPage) => within(await at.screen.findByRole("dialog", { name: "Needs you" }));
+const overGone = (at: ComponentPage) =>
+	waitFor(() => assert.ok(at.screen.queryByRole("dialog", { name: "Needs you" }) === null));
+const answers = (at: ComponentPage) =>
+	at.calls.log.filter(({ method }) => method === "answer").map(({ args }) => (args[0] as { answer: unknown }).answer);
+
+for (const viewport of [
+	{ width: 1280, height: 900, phone: false },
+	{ width: 390, height: 844, phone: true },
+])
+	it(`answers a question over the chat, once, at ${viewport.width}`, async () => {
+		const at = await doorPage({ viewport });
+		await asked(at, "Run A");
+		await opened(at, "Coordinator: 1 waiting for you");
+		const { href } = location;
+		const row = await (await part(at, "Needs you")).findByRole("button", { name: "Which cart?" });
+		await at.user.click(row);
+		const link = await (await over(at)).findByRole("link", { name: "Open the session that asks" });
+		assert.match(link.getAttribute("href")!, /\/w\//);
+		await at.user.keyboard("{Escape}");
+		await overGone(at);
+		await at.screen.findByRole("region", { name: "Conversation with Otto" });
+		await waitFor(() => assert.ok(document.activeElement === row, "back on the question"));
+		await at.user.click(row);
+		const sheet = await over(at);
+		await at.user.type(await sheet.findByRole("textbox"), "The shop's");
+		await at.user.dblClick(sheet.getByRole("button", { name: "Submit" }));
+		await overGone(at);
+		await waitFor(() => assert.ok(at.screen.queryByRole("button", { name: "Which cart?" }) === null));
+		await at.loaded();
+		assert.equal(document.activeElement?.getAttribute("aria-label"), "Needs you", "not behind the sheet");
+		assert.deepEqual(answers(at), [{ text: "The shop's" }]);
+		await at.screen.findByRole("region", { name: "Conversation with Otto" });
+		assert.equal(location.href, href);
+	});
+
+it("answers over the chat what a job waits for, by its choices", async () => {
+	const at = await doorPage();
+	const asker = await newSession(at.team, "Otto's");
+	const shop = await newProject(at.team, "Shop");
+	const by = { ...shop, asker, coordinatorName: "Otto", coordinator: await newCoordinator(at.team, "Otto", [asker]) };
+	const session = await newSession(shop.project, "Pay");
+	await ask(session, "Which bank?", ["The old one", "The new one"]);
+	await newJob(by, "Pay", { state: "waiting", session });
+	await opened(at, "Coordinator: 1 waiting for you");
+	await at.user.click(await (await part(at, "Needs you")).findByRole("button", { name: "Answer" }));
+	const sheet = await over(at);
+	await sheet.findByText("Which bank?");
+	await at.user.click(await sheet.findByRole("radio", { name: "The new one" }));
+	await at.user.click(sheet.getByRole("button", { name: "Submit" }));
+	await overGone(at);
+	assert.deepEqual(answers(at), [{ text: "The new one" }]);
+});
+
+/** Whatever the reader decides or stops. */
+const decided = (at: ComponentPage) =>
+	at.calls.log
+		.map(({ method }) => method)
+		.filter((name) => ["answer", "decline", "closeJob", "stopJob", "stop", "pause"].includes(name));
+/** Longer than any double click. */
+const apart = () => new Promise((done) => setTimeout(done, 700));
+
+/** The door with all that opens the answer sheet: a question, a held call, a job that asks and one that waits. */
+async function asking(viewport: { width: number; height: number; phone: boolean }) {
+	// The page reports what waits for the commands' menu for longer than 10 seconds.
+	const at = await doorPage({ as: "owner", viewport, builtIns: [...BUILT_INS, "commands"] });
+	const asker = await newSession(at.team, "Otto's");
+	const shop = await newProject(at.team, "Shop");
+	const by = { ...shop, asker, coordinatorName: "Otto", coordinator: await newCoordinator(at.team, "Otto", [asker]) };
+	const pay = await newSession(shop.project, "Pay");
+	await ask(pay, "Which bank?", ["The old one", "The new one"]);
+	await newJob(by, "Pay", { state: "waiting", session: pay });
+	const report = { outcome: "done", summary: "Fast.", evidence: "12 passed" } as const;
+	await newJob(by, "Speed", { state: "reported", report });
+	await newJob(by, "Ship", { state: "asked" });
+	const held = await askCall(asker, "bash");
+	await ask(await newSession(shop.project, "Cart"), "Which cart?");
+	await opened(at, "Coordinator: 5 waiting for you");
+	const needs = await part(at, "Needs you");
+	const row = (name: string | RegExp) => needs.findByRole("button", { name });
+	return {
+		...{ at, needs, held, question: await row("Which cart?"), call: await row("A coordinator wants to use bash") },
+		...{ job: await row(/Ship/), waits: await row("Answer") },
+	};
+}
+
+for (const viewport of [
+	{ width: 1280, height: 900, phone: false },
+	{ width: 390, height: 844, phone: true },
+]) {
+	it(`decides nothing by a double press that opens the answer sheet, whatever of it comes there, at ${viewport.width}`, async () => {
+		const { at, question, call, job, waits } = await asking(viewport);
+		for (const [row, ...names] of [
+			[question, "Decline"],
+			[call, "Allow this call", "Decline"],
+			[job, "Approve", "Always allow in this project", "Decline"],
+			[waits, "Decline"],
+		] as const)
+			for (const name of names) {
+				await apart();
+				await at.user.click(row);
+				const box = (await (await over(at)).findByRole("button", { name })).getBoundingClientRect();
+				await apart();
+				await at.user.keyboard("{Escape}");
+				await overGone(at);
+				// The row where that button will be.
+				const { cssText } = row.style;
+				row.style.cssText = `position: fixed; z-index: 9; inset: 0 auto auto 0; margin: 0; width: ${box.width}px; height: ${box.height}px`;
+				const { x, y } = row.getBoundingClientRect();
+				row.style.translate = `${box.x - x}px ${box.y - y}px`;
+				const spot = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+				const there = () => document.elementFromPoint(spot.x, spot.y)?.closest("button")?.textContent;
+				assert.equal(there(), row.textContent);
+				await at.user.mouse.move(spot);
+				await at.user.mouse.down();
+				await at.user.mouse.up();
+				await waitFor(() => assert.equal(there(), name), { timeout: 500 });
+				await at.user.mouse.down();
+				await at.user.mouse.up();
+				await at.loaded();
+				assert.deepEqual(decided(at), [], name);
+				row.style.cssText = cssText;
+				await apart();
+				await at.user.keyboard("{Escape}");
+				await overGone(at);
+			}
+	});
+
+	it(`decides nothing behind the answer sheet that the first press closes, at ${viewport.width}`, async () => {
+		const { at, needs, held, question, job, waits } = await asking(viewport);
+		// Pi's own form of the held call, as in the session that asks.
+		const PiForm = () => <RequestSheet state={useRequest(held)} />;
+		at.render(
+			<section aria-label="Pi's">
+				<PiForm />
+			</section>,
+		);
+		// The door's sheet hides it from who reads by role.
+		const pis = await at.screen.findByRole("region", { name: "Pi's", hidden: true });
+		const behind = await within(pis).findByRole("button", { name: "Decline", hidden: true });
+		const accept = needs.getByRole("button", { name: /^Accept/ });
+		const stop = needs.getByRole("button", { name: "Stop all work" });
+		const expected: string[] = [];
+		for (const [row, name, does] of [
+			[question, "Decline", "decline"],
+			[waits, "Submit", "answer"],
+			[job, "Approve", "answer"],
+		] as const) {
+			await at.user.click(row);
+			const sheet = await over(at);
+			const button = await sheet.findByRole("button", { name });
+			const choice = sheet.queryByRole("radio", { name: "The new one" });
+			if (choice !== null) await at.user.click(choice);
+			await apart();
+			clickAt(button, 1);
+			for (const second of [accept, stop, behind]) clickAt(second, 2);
+			expected.push(does);
+			await overGone(at);
+			await at.loaded();
+			assert.deepEqual(decided(at), expected, `${name}, then what is behind`);
+			assert.ok(at.screen.queryByRole("dialog", { name: "Stop all work?" }) === null);
+			await apart();
+		}
+		clickAt(accept, 1);
+		await waitFor(() => assert.deepEqual(decided(at), [...expected, "closeJob"], "by itself"));
+	});
+}
+
+it("shows a held call whole where it is allowed, and allows none from its row", async () => {
+	const at = await doorPage();
+	await askCall(await newSession(at.team, "Otto's"), "bash");
+	await opened(at, "Coordinator: 1 waiting for you");
+	const needs = await part(at, "Needs you");
+	const row = await needs.findByRole("button", { name: "A coordinator wants to use bash" });
+	assert.ok(needs.queryByRole("button", { name: /Allow/ }) === null);
+	await at.user.click(row);
+	const sheet = await over(at);
+	await sheet.findByRole("button", { name: /Allow/ });
+	sheet.getByText("bash");
+	sheet.getByText("{}");
+	assert.deepEqual(answers(at), []);
+});
+
+it("offers no answer once the question was taken back, and says so", async () => {
+	const at = await doorPage();
+	const session = await newSession(at.team, "Otto's");
+	const request = await ask(session, "Which cart?");
+	await opened(at, "Coordinator: 1 waiting for you");
+	await at.user.click(await (await part(at, "Needs you")).findByRole("button", { name: "Which cart?" }));
+	const sheet = await over(at);
+	await sheet.findByRole("textbox");
+	await withdraw(session, request);
+	await waitFor(() => assert.ok(sheet.queryByRole("textbox") === null));
+	assert.ok(sheet.queryByRole("button", { name: "Submit" }) === null);
+	await sheet.findByText(/closed/i);
+	assert.deepEqual(answers(at), []);
 });
 
 it("shows a job as done for 24 hours, also on a page that stays open", async () => {
@@ -390,7 +653,7 @@ it("goes to nobody, says so and keeps the lists, when the pick can't be read", a
 	at.calls.refuseHolds(MyPreferences, "No preferences here.");
 	await opened(at, "Coordinator: 1 waiting for you");
 	await inSheet(at, /couldn't be read, so none is shown. Reload the page to try again/);
-	(await part(at, "Needs you")).getByRole("link", { name: /Which cart/ });
+	(await part(at, "Needs you")).getByRole("button", { name: /Which cart/ });
 	const sheet = document.querySelector("[data-door-sheet]")!;
 	assert.equal(at.screen.queryByRole("region", { name: /^Conversation with/ }), null);
 	assert.doesNotMatch(sheet.textContent!, /no longer there/);
@@ -723,7 +986,7 @@ it("stops all work after one confirmation, says what ends and what goes on, and 
 	await asked(at, "Speed up the cart");
 	await opened(at, "Coordinator: 1 waiting for you");
 	assert.ok(at.screen.queryByRole("region", { name: "Stop all work" }) === null);
-	await at.user.click(await (await part(at, "Running")).findByRole("button", { name: "Stop all work" }));
+	await at.user.click(await (await part(at, "Needs you")).findByRole("button", { name: "Stop all work" }));
 	const confirm = within(await at.screen.findByRole("dialog", { name: "Stop all work?" }));
 	assert.equal(await stopNowIs(), false, "not before it is confirmed");
 	const apart =
@@ -738,7 +1001,128 @@ it("stops all work after one confirmation, says what ends and what goes on, and 
 	await at.user.click(await own.findByRole("button", { name: "Go on" }));
 	await waitFor(() => assert.ok(at.screen.queryByRole("button", { name: "Go on" }) === null));
 	assert.equal(await isLifted(), true);
-	await (await part(at, "Running")).findByRole("button", { name: "Stop all work" });
+	await (await part(at, "Needs you")).findByRole("button", { name: "Stop all work" });
+});
+
+it("has what runs and Stop all work above a long list of what needs the reader", async () => {
+	const at = await doorPage({ as: "owner" });
+	await asked(at, "Speed up the cart");
+	const session = await newSession(at.team, "Many");
+	for (const n of [1, 2, 3, 4, 5]) await ask(session, `Question ${n}?`);
+	await opened(at, "Coordinator: 6 waiting for you");
+	const needs = await part(at, "Needs you");
+	const stop = await needs.findByRole("button", { name: "Stop all work" });
+	const first = await needs.findByRole("button", { name: "Question 5?" });
+	assert.ok(stop.getBoundingClientRect().bottom <= first.getBoundingClientRect().top);
+	await at.user.click(needs.getByRole("button", { name: "1 running" }));
+	assert.equal(document.activeElement?.getAttribute("aria-label"), "Running");
+	assert.equal(at.screen.getAllByRole("button", { name: "Stop all work" }).length, 1);
+});
+
+for (const [language, name] of [
+	["en", "Stop all work"],
+	["vi", "Dừng mọi việc"],
+] as const)
+	it(`has Stop all work on the line that says that nothing waits, on a wide page, in ${language}`, async () => {
+		const at = await doorPage({
+			...{ as: "owner", language, viewport: { width: 1280, height: 900, phone: false } },
+			...(language === "vi" ? { expectErrors: "most texts here have no Vietnamese" } : {}),
+		});
+		await newCoordinator(at.team, "Otto", [await newSession(at.team, "Otto's")]);
+		await opened(at, "Coordinator");
+		const needs = await part(at, "Needs you");
+		const stop = (await needs.findByRole("button", { name })).getBoundingClientRect();
+		const says = needs.getByText("Nothing waits for you.").getBoundingClientRect();
+		assert.ok(stop.top < says.bottom, `the button starts at ${stop.top}, the line ends at ${says.bottom}`);
+	});
+
+/** A mouse's click at a fixed point, whatever lies there by then: `detail` 2 is the second of a double click. */
+const clickAt = (target: Element, detail: number) => {
+	const at = { bubbles: true, cancelable: true, button: 0, clientX: 200, clientY: 200 };
+	target.dispatchEvent(new PointerEvent("pointerdown", { ...at, isPrimary: true, pointerType: "mouse" }));
+	target.dispatchEvent(new PointerEvent("click", { ...at, detail, pointerType: "mouse" }));
+};
+
+it("lets the second click of a double click press nothing that came under the pointer", async () => {
+	const at = await doorPage({ as: "owner" });
+	await asked(at, "Speed up the cart");
+	await opened(at, "Coordinator: 1 waiting for you");
+	const needs = await part(at, "Needs you");
+	const running = await part(at, "Running");
+	const stops = () => at.calls.log.filter(({ method }) => method === "stopJob").length;
+	const stop = await running.findByRole("button", { name: "Stop" });
+	// The list scrolls to where the pointer is.
+	clickAt(needs.getByRole("button", { name: "1 running" }), 1);
+	clickAt(stop, 2);
+	await at.loaded();
+	assert.equal(stops(), 0, "after 1 running");
+	// The page a title leads to is not of Bots.
+	let pressed = 0;
+	const decline = document.createElement("button");
+	decline.addEventListener("click", () => pressed++);
+	document.body.append(decline);
+	try {
+		const title = running.getByRole("link", { name: "Speed up the cart" });
+		title.addEventListener("click", (event) => event.preventDefault());
+		clickAt(title, 1);
+		clickAt(decline, 2);
+		assert.equal(pressed, 0, "after a title");
+		clickAt(decline, 1);
+		assert.equal(pressed, 0, "nor where the system doesn't count the clicks");
+		decline.click();
+		assert.equal(pressed, 1, "a key's press does, at once");
+		await new Promise((done) => setTimeout(done, 700));
+		clickAt(decline, 1);
+		assert.equal(pressed, 2, "and a click of its own");
+		clickAt(decline, 2);
+		assert.equal(pressed, 3, "and a double click on one button");
+	} finally {
+		decline.remove();
+	}
+	await new Promise((done) => setTimeout(done, 700));
+	clickAt(stop, 1);
+	await waitFor(() => assert.equal(stops(), 1));
+});
+
+it("drops a stray click of a real mouse, and no click that a label passes on", async () => {
+	const at = await doorPage();
+	const Part = ofBots(() => (
+		<div style={{ position: "fixed", insetBlockStart: 200, insetInlineStart: 200 }}>
+			<label>
+				<input type="checkbox" /> Tick
+			</label>
+			<div data-place="" />
+		</div>
+	));
+	at.render(<Part />);
+	await button(at, "Coordinator");
+	const box = await at.screen.findByRole<HTMLInputElement>("checkbox");
+	await at.user.click(at.screen.getByText("Tick"));
+	assert.equal(box.checked, true);
+	const place = document.querySelector("[data-place]")!;
+	const pressed: string[] = [];
+	const put = (name: string, then: () => void) => {
+		const one = document.createElement(name === "" ? "p" : "button");
+		one.style.cssText = "display: block; inline-size: 100px; block-size: 40px; margin: 0";
+		one.addEventListener("click", () => {
+			pressed.push(name);
+			then();
+		});
+		place.replaceChildren(one);
+		return one;
+	};
+	// The first click brings an empty place, the second one Decline.
+	const first = put("Open", () => put("", () => put("Decline", () => {})));
+	await at.user.mouse.move(first);
+	for (let n = 0; n < 3; n++) {
+		await at.user.mouse.down();
+		await at.user.mouse.up();
+	}
+	assert.deepEqual(pressed, ["Open", ""]);
+	await new Promise((done) => setTimeout(done, 700));
+	await at.user.mouse.down();
+	await at.user.mouse.up();
+	assert.deepEqual(pressed, ["Open", "", "Decline"]);
 });
 
 it("has no Stop all work for a person who doesn't own this Pi", async () => {

@@ -73,6 +73,22 @@ it("takes no room where there is no bot", async () => {
 	assert.equal(document.querySelector("[data-group]")!.childElementCount, 0);
 });
 
+it("has the heading Bots over them, no link, once there is a bot", async () => {
+	const at = await componentPage();
+	await newSession(at.team, "Alone");
+	draw(at);
+	await at.loaded();
+	assert.equal(at.screen.queryByRole("heading"), null);
+	await newProject(at.team, "Shop");
+	const heading = await at.screen.findByRole("heading", { name: "Bots" });
+	assert.equal(heading.closest("a, button") ?? heading.querySelector("a, button"), null);
+	assert.ok(heading.compareDocumentPosition(rowOf("Shop")!) & Node.DOCUMENT_POSITION_FOLLOWING);
+	await newCoordinator(at.team, "Otto");
+	await waitFor(() => assert.deepEqual(names(), ["Otto", "Shop"]));
+	assert.equal(at.screen.getAllByRole("heading").length, 1);
+	assert.ok(heading.compareDocumentPosition(rowOf("Otto")!) & Node.DOCUMENT_POSITION_FOLLOWING);
+});
+
 it("has the coordinators first, with the larger face, then the projects' bots by name", async () => {
 	const { at } = await world();
 	await newProject(at.team, "Atlas");
@@ -80,6 +96,36 @@ it("has the coordinators first, with the larger face, then the projects' bots by
 	await waitFor(() => assert.deepEqual(names(), ["Otto", "Atlas", "Mara"]));
 	const size = (name: string) => rowOf(name)!.querySelector("[data-bot-avatar]")!.getBoundingClientRect().width;
 	assert.ok(size("Otto") > size("Mara"));
+});
+
+it("says a bot's project beside its name where the two differ", async () => {
+	const { at } = await world();
+	await newProject(at.team, "Atlas");
+	draw(at);
+	const nameOf = (name: string) => rowOf(name)?.querySelector<HTMLElement>("[data-rail-chat] [title]")?.textContent;
+	await waitFor(() => assert.deepEqual(["Mara", "Atlas", "Otto"].map(nameOf), ["Mara · Shop", "Atlas", "Otto"]));
+});
+
+it("cuts a long bot name off so that its project stays readable", async () => {
+	const { at, shop } = await world();
+	const name = "Looks after every customer and follows each order in the country";
+	await editBot({ workspace: shop.project, bot: shop.bot }, { rev: 1, name });
+	at.render(
+		<section style={{ inlineSize: "18rem" }}>
+			<BotsRail model={MODEL} root={at.team} />
+		</section>,
+	);
+	const project = await at.screen.findByText("· Shop");
+	const whole = project.closest("[title]")!;
+	assert.equal(whole.textContent, `${name} · Shop`);
+	assert.ok(
+		project.getBoundingClientRect().right <= whole.getBoundingClientRect().right + 1,
+		"its project is in sight",
+	);
+	assert.ok(project.scrollWidth <= project.clientWidth + 1, "and whole");
+	const cut = whole.firstElementChild!;
+	assert.ok(cut.scrollWidth > cut.clientWidth, "the name gives way");
+	assert.equal(getComputedStyle(cut).textOverflow, "ellipsis");
 });
 
 it("says of a project's bot the first that is true: needs you, works, paused, last done, its role", async () => {
@@ -197,7 +243,7 @@ it("opens the project bot's last active session, and where there is none the pro
 	await leadsTo("Mara", second);
 });
 
-it("marks the bot whose chat is open by its name alone: the page's own row is the rail's", async () => {
+it("marks the bot whose chat is open by a bar and its name, without the fill of the rail's own row", async () => {
 	const { at, chat } = await world();
 	const model = {
 		...(MODEL as object),
@@ -205,11 +251,14 @@ it("marks the bot whose chat is open by its name alone: the page's own row is th
 	} as never;
 	at.render(<BotsRail model={model} root={at.team} />);
 	const link = (name: string) => rowOf(name)!.querySelector<HTMLElement>("[data-rail-chat]")!;
-	const weight = (name: string) =>
-		Number(getComputedStyle(within(link(name)).getByText(name, { selector: "[title]" })).fontWeight);
+	const weight = (name: string) => Number(getComputedStyle(link(name).querySelector("[title]")!).fontWeight);
 	await leadsTo("Otto", chat);
 	await says("Mara", "Keeper of the shop");
 	assert.ok(weight("Otto") > weight("Mara"), `${weight("Otto")} and ${weight("Mara")}`);
+	const bar = (name: string) => getComputedStyle(link(name).parentElement!, "::before");
+	assert.equal(bar("Otto").width, "3px");
+	assert.notEqual(bar("Otto").backgroundColor, "rgba(0, 0, 0, 0)");
+	assert.equal(bar("Mara").content, "none");
 	assert.equal(document.querySelector("[aria-current]"), null);
 	assert.equal(link("Otto").getAttribute("aria-description"), "Open now");
 	assert.equal(link("Mara").getAttribute("aria-description"), null);

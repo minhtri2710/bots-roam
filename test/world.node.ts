@@ -14,6 +14,7 @@ import {
 	Question,
 	type RequestId,
 	type SessionId,
+	SessionRequestWrites,
 	type Static,
 	sessionOf,
 	ThingsList,
@@ -150,6 +151,11 @@ export async function newJob({ projectName, project, bot, ...of }: JobOf, title:
 	);
 }
 
+/** Looks at the job as Bots' loop does, which nobody wakes for a job stored here. */
+export async function lookAtJob(id: string): Promise<void> {
+	await asServer((ctx) => followJob(id, caseServer().host, ctx));
+}
+
 export async function stepJob(id: string, to: Step): Promise<void> {
 	await asServer(async (ctx) => {
 		const store = await ctx.get(JobStore, {});
@@ -175,8 +181,16 @@ export async function jobNow(id: string) {
 }
 
 /** A question the session's agent asks. */
-export async function ask(session: SessionId, question: string): Promise<RequestId> {
-	return agentAsks(caseServer().host, session, Question, { input: { question }, why: "It has to know." }, context);
+export async function ask(session: SessionId, question: string, choices?: string[]): Promise<RequestId> {
+	const input = { question, ...(choices && { choices }) };
+	return agentAsks(caseServer().host, session, Question, { input, why: "It has to know." }, context);
+}
+
+/** The session's agent takes its question back. */
+export async function withdraw(session: SessionId, request: RequestId): Promise<void> {
+	const principal = { kind: "worker", session } as const;
+	const act = async (ctx: Call) => (await ctx.get(SessionRequestWrites, { session })).withdraw({ request }, ctx);
+	await caseServer().host.root(act as never, context, { principal } as never);
 }
 
 /** A call the session's agent wants to make. */

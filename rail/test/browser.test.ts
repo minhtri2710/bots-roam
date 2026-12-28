@@ -390,7 +390,7 @@ it(
 			// Where a notice about such a job leads.
 			await p.open(`/at/w/${projects!.get("Data")!.project}?app=beowulf.bots.app`);
 			const row =
-				"[...document.querySelectorAll('[data-bot-page] [data-bot-job]')].find((e) => e.textContent.includes('Count the orders'))";
+				"[...document.querySelectorAll('[data-bot-job]')].find((e) => e.textContent.includes('Count the orders'))";
 			await b.wait(`[...(${row}?.querySelectorAll("button") ?? [])].some((e) => e.textContent.trim() === "Accept")`);
 			assert.deepEqual(b.errors, []);
 		} finally {
