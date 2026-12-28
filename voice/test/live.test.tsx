@@ -422,16 +422,16 @@ for (const [why, happens] of Object.entries(UNSEEN))
 		assert.deepEqual([made("hear").length, made("submit"), texts], [heard, [], ["Check the shop."]]);
 	});
 
-it("keeps the words in the message box when another page takes over and the server takes them back", async () => {
+it("puts the words into the message box when another page takes over, also those that come with the end", async () => {
 	const on = await opened();
 	await start(on);
 	loud(true);
 	words.set({ turn: 0, text: "Check the" });
 	await on.screen.findByText("Check the");
+	words.set({ turn: 0, text: "Check the shop" });
 	ended.set("taken");
-	words.set({ turn: 0, text: "" });
 	await button(on, "Ended, as you started it elsewhere");
-	assert.deepEqual([open(), texts, made("submit")], [0, ["Check the"], []]);
+	assert.deepEqual([open(), texts, made("submit")], [0, ["Check the shop"], []]);
 });
 
 it("reads nothing aloud while the reader talks live on another page, and stops what it was reading", async () => {
@@ -457,6 +457,11 @@ const OUT_OF_VIEW: Readonly<Record<string, () => () => void>> = {
 		window.scrollTo(0, 2_000);
 		return () => window.scrollTo(0, 0);
 	},
+	"an on-screen keyboard covers it and the page keeps its size": () => {
+		const seen = { offsetLeft: 0, offsetTop: 40, width: innerWidth, height: 120 };
+		Object.defineProperty(window, "visualViewport", { configurable: true, value: seen });
+		return () => Reflect.deleteProperty(window, "visualViewport");
+	},
 	"a small window leaves no room for it": () => {
 		const { style } = document.querySelector<HTMLElement>("[data-voice]")!.parentElement!;
 		Object.assign(style, { height: "0", overflow: "hidden" });
@@ -470,8 +475,11 @@ for (const [why, happens] of Object.entries(OUT_OF_VIEW))
 		assert.equal(bar(), null);
 		const back = happens();
 		await waitFor(() => assert.match(bar()?.textContent ?? "", /Microphone on/));
-		const { top, bottom } = bar()!.getBoundingClientRect();
-		assert.ok(top >= 0 && bottom <= innerHeight, "in the window");
+		const { offsetTop, height } = visualViewport!;
+		await waitFor(() => {
+			const { top, bottom } = bar()!.getBoundingClientRect();
+			assert.ok(top >= offsetTop && bottom <= offsetTop + height, "in what is seen of the window");
+		});
 		await sleep(800);
 		assert.deepEqual([open(), state()], [1, "listening"]);
 		back();

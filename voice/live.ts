@@ -214,15 +214,15 @@ export function useLive(of: LiveOf) {
 		told.current = isOn && view !== undefined ? { id, done, partial, busy } : undefined;
 		if (told.current !== undefined) now.current?.mode?.answer(told.current);
 	}, [isOn, view, id, done, partial, busy]);
-	// Before the words: the server takes those back with the end, and what is shown then goes into the box.
-	const why = held?.data.ended;
-	useEffect(() => {
-		if (why !== null && why !== undefined && now.current?.mode !== undefined) end(why);
-	}, [why, end]);
+	// Before the end: words that come with it go into the box too.
 	const words = held?.data.words;
 	useEffect(() => {
 		if (words !== undefined) now.current?.mode?.heard(words);
 	}, [words]);
+	const why = held?.data.ended;
+	useEffect(() => {
+		if (why !== null && why !== undefined && now.current?.mode !== undefined) end(why);
+	}, [why, end]);
 	useEffect(() => {
 		if (connection !== "connected") end("connection");
 	}, [connection, end]);

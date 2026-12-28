@@ -76,9 +76,9 @@ export function serveLiveVoice(
 					tell(key);
 				}
 				if (gone) return;
-				// First, as the page keeps the words it shows when it hears of the end.
+				// Ended from here, the words stay as told: the page puts them into the message box when it hears of the end.
 				if (why !== null) ended.set(why);
-				words.set({ turn: 0, text: "" });
+				else words.set({ turn: 0, text: "" });
 			};
 			const taken = () => end("taken");
 			const alive = () => {

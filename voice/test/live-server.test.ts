@@ -225,9 +225,9 @@ it(
 				await assert.rejects(live.hex({}, ctx), why);
 				await until(live.ended, (now) => now === "off", within("off", ctx));
 				await noneLeft();
-				await until(live.words, ({ text }) => text === "", within("no words", ctx));
-				await sleep(300);
-				assert.equal(live.words.value.text, "", why);
+				const told = live.words.value;
+				await sleep(500);
+				assert.deepEqual(live.words.value, told, why);
 			});
 		}
 		await set({ listen: true, speak: true, language: "en" });
@@ -260,7 +260,7 @@ it("ends one that is ended in the same moment as it begins", MAC, async () => {
 	});
 });
 
-it("says that it ended before it takes the words back, so that the page can keep them", MAC, async () => {
+it("leaves the words it told when another page takes over, and begins again without them", MAC, async () => {
 	await set({ listen: true, speak: true, language: "en" });
 	const sound = await speech("Samantha", "Please check the build of the shop.");
 	await asPerson(owner, async (ctx) => {
@@ -269,16 +269,18 @@ it("says that it ended before it takes the words back, so that the page can keep
 		for (const audio of sound) await live.hear({ audio }, ctx);
 		await until(live.words, ({ text }) => /check/i.test(text), within("words", ctx));
 		const news: string[] = [];
-		const [words, ended] = [await live.words.watch(ctx), await live.ended.watch(ctx)];
-		words.start(async (call) => void (call.kind === "value" && call.value.text === "" && news.push("no words")));
-		ended.start(async (call) => void (call.kind === "value" && call.value !== null && news.push(call.value)));
+		const words = await live.words.watch(ctx);
+		words.start(async (call) => void (call.kind === "value" && news.push(call.value.text)));
 		const other = await ctx.get(LiveVoice, { session, tab: "other" });
 		await other.begin({ names: [] }, ctx);
+		await until(live.ended, (why) => why === "taken", within("taken", ctx));
+		await sleep(300);
+		assert.ok(!news.includes(""), "the page puts what it shows into the message box");
+		assert.match(live.words.value.text, /check/i);
+		await live.begin({ names: [] }, ctx);
 		await until(live.words, ({ text }) => text === "", within("no words", ctx));
-		await sleep(50);
-		assert.deepEqual(news, ["taken", "no words"]);
-		await Promise.all([words.stop(), ended.stop()]);
-		await other.end(ctx);
+		await words.stop();
+		await live.end(ctx);
 	});
 });
 

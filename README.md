@@ -489,7 +489,8 @@ Only a session's main agent can send. The receiver may answer each message once;
   for the language, the page offers its Download only while Hex isn't chosen, isn't there or doesn't start.
 - An answer that finishes while you record isn't read aloud.
 - Anyone who can read the session can hear its answers and use the microphone there.
-- Talk live is tested with generated speech in Chromium only. A real room with loudspeakers, Safari and an iPhone are untested.
+- Talk live is tested with generated speech in Chromium only. A real room with loudspeakers, Safari and an iPhone, also with its
+  keyboard open, are untested.
 - Talk live understands the one language of the settings. macOS often mishears names, above all in Vietnamese.
 
 **Looks**

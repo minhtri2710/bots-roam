@@ -19,11 +19,15 @@ type LivePanelProps = {
 };
 
 const LOOK_MS = 200;
-/** Whether its middle can be seen and pressed: not scrolled away, cut off, covered or hidden. */
+/** Whether its middle can be seen and pressed: not scrolled away, cut off, covered, hidden or behind a phone's keyboard. */
 function isReachable(of: Element | null | undefined): boolean {
 	if (!of) return false;
 	const { left, top, width, height } = of.getBoundingClientRect();
-	const at = width > 0 && height > 0 ? document.elementFromPoint(left + width / 2, top + height / 2) : null;
+	const [x, y] = [left + width / 2, top + height / 2];
+	const seen = window.visualViewport;
+	if (seen && (x < seen.offsetLeft || x > seen.offsetLeft + seen.width)) return false;
+	if (seen && (y < seen.offsetTop || y > seen.offsetTop + seen.height)) return false;
+	const at = width > 0 && height > 0 ? document.elementFromPoint(x, y) : null;
 	return at !== null && of.contains(at);
 }
 
@@ -39,6 +43,11 @@ export function LivePanel({ shown, speaks, onCancel, onInterrupt, onEnd, onUnsee
 		const timer = setInterval(() => {
 			const isHere = isReachable(head.current) && isReachable(row.current?.querySelector("[data-talk]"));
 			setIsAway(!isHere);
+			const seen = window.visualViewport;
+			if (seen && bar.current !== null) {
+				bar.current.style.left = `${seen.offsetLeft + seen.width / 2}px`;
+				bar.current.style.marginTop = `${seen.offsetTop}px`;
+			}
 			if (!isHere && bar.current !== null && !isReachable(bar.current)) unseen.current();
 		}, LOOK_MS);
 		return () => clearInterval(timer);
