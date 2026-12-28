@@ -15,6 +15,7 @@ import { waitFor, within } from "@testing-library/dom";
 import {
 	BotKind,
 	type CoordinatorId,
+	CoordinatorKind,
 	type DreamRun,
 	type EntryDraft,
 	FIRST_SETTINGS,
@@ -315,6 +316,59 @@ it("goes on with the new coordinator when its chat couldn't be made, as it is wr
 	assert.equal((calls(at, "editProfile")[0] as { name: string }).name, "Anna");
 	assert.equal((calls(at, "makeWorkspace")[1] as { name: string }).name, "Anna");
 	await at.screen.findByRole("link", { name: /^Anna/ });
+});
+
+/** A new coordinator Ann whose chat was refused: its form is still open. */
+async function halfway(at: At): Promise<CoordinatorId> {
+	at.calls.refuse(Workspace, "makeWorkspace", invalid("args", "bots: no room"));
+	await at.user.click(await button(at, "New coordinator"));
+	await nameIt(at, "Ann");
+	await at.user.click(await button(at, "Save"));
+	await at.screen.findByText(/no room/);
+	const link = await at.screen.findByRole("link", { name: /^Ann/, hidden: true });
+	return /\/t\/([0-9a-f-]{36})/.exec(hrefOf(link))![1] as CoordinatorId;
+}
+
+it("goes on after the answer to a changed name was lost, also when the name is changed back", async () => {
+	const at = await opened(await world());
+	await halfway(at);
+	const call = at.calls.holdAnswer(CoordinatorKind, "editProfile");
+	await nameIt(at, "a");
+	await at.user.click(await button(at, "Save"));
+	await call.answered;
+	call.refuse(invalid("args", "bots: the link broke"));
+	await at.screen.findByText(/the link broke/);
+	await at.user.clear(await at.screen.findByRole("textbox", { name: "Name" }));
+	await nameIt(at, "Ann");
+	await at.user.click(await button(at, "Save"));
+	await closedSheet(at);
+	assert.deepEqual(madeBy(at), [1, 2, 1]);
+	await at.screen.findByRole("link", { name: /^Ann(?!a)/ });
+});
+
+it("shows what another person changed on the half made coordinator before it writes over it", async () => {
+	const at = await opened(await world());
+	const coordinator = await halfway(at);
+	await editCoordinator(at.team, coordinator, { rev: 0, soul: "Theirs." });
+	await nameIt(at, "a");
+	await at.user.click(await button(at, "Save"));
+	await at.screen.findByText(/changed Ann meanwhile.*Nothing of yours was saved/);
+	await at.screen.findByText("Theirs.");
+	assert.deepEqual([madeBy(at), calls(at, "editProfile").length], [[1, 1, 0], 0]);
+	assert.equal((at.screen.getByRole("textbox", { name: "Name" }) as HTMLInputElement).value, "Anna");
+	await at.user.click(await button(at, "Save"));
+	await closedSheet(at);
+	const [edit] = calls(at, "editProfile") as { rev: number; name: string }[];
+	assert.deepEqual([edit!.rev, edit!.name, madeBy(at)], [1, "Anna", [1, 2, 1]]);
+});
+
+it("keeps what another person changed when nothing was changed in the form", async () => {
+	const at = await opened(await world());
+	const coordinator = await halfway(at);
+	await editCoordinator(at.team, coordinator, { rev: 0, soul: "Theirs." });
+	await at.user.click(await button(at, "Save"));
+	await closedSheet(at);
+	assert.deepEqual([madeBy(at), calls(at, "editProfile")], [[1, 2, 1], []]);
 });
 
 it("opens the page of a new coordinator where its maker can make no session", async () => {

@@ -32,7 +32,7 @@ import {
 	useWorkspace,
 } from "@earendil-works/pi-roam/v1/web";
 import { type ReactNode, useState } from "react";
-import { useMakeAt } from "../chat/make.ts";
+import { type There, useMakeAt } from "../chat/make.ts";
 import {
 	BotKind,
 	BotProjects,
@@ -46,6 +46,7 @@ import { Avatar } from "./avatar.tsx";
 import { BotPage, CoordinatorPage, Taken } from "./bot.tsx";
 import { BOT_READ, COORDINATOR_READ, lookOf, summaryOf, useAllPaused, useStopping } from "./data.ts";
 import { BotForm } from "./editor.tsx";
+import { Fact } from "./jobs.tsx";
 import { ListedJobs } from "./listed.ts";
 import { lookFrom, randomLook } from "./look.ts";
 import { messages } from "./messages.ts";
@@ -292,11 +293,12 @@ function NewCoordinator({
 			first={{ name: "", role: "", soul: "", look }}
 			onClose={onClose}
 			folds
+			note={made.theirs && !pending ? <Theirs there={made.theirs} /> : null}
 			onSave={async (draft) => {
 				// The sheet may still be there for a moment.
 				if (made.isDone) return;
 				const done = await start(at, draft);
-				if (done.kind !== "done") return;
+				if (done.kind !== "done" || done.value === null) return;
 				onClose();
 				const { coordinator, session } = done.value;
 				if (session === null) links.open({ kind: "thing", workspace: at, thing: coordinator }, TO_BOTS);
@@ -304,6 +306,24 @@ function NewCoordinator({
 			}}
 			title={t("newCoordinator")}
 		/>
+	);
+}
+
+/** What someone else made of a coordinator whose form is still open. */
+function Theirs({ there: { name, role, soul, look } }: { readonly there: There }) {
+	const { t } = useMessages(messages);
+	return (
+		<section aria-label={t("thereNow")} className={styles.form}>
+			<output>{t("theirs", name)}</output>
+			<div className={styles.lookHead}>
+				<Avatar look={look} size={32} />
+				<span>{name}</span>
+			</div>
+			<div className={styles.compare}>
+				<Fact name={t("fieldNow", t("role"))} text={role || t("empty")} />
+				<Fact name={t("fieldNow", t("soul"))} text={soul || t("empty")} />
+			</div>
+		</section>
 	);
 }
 

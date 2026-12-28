@@ -55,6 +55,9 @@ const en = {
 	cancel: "Cancel",
 	changedMeanwhile:
 		"This was changed while you were editing. Nothing was saved, and what you typed is still here. Copy what you want to keep, then close this and open it again.",
+	thereNow: "What is there now",
+	theirs: (name: string) =>
+		`Someone changed ${name} meanwhile. Nothing of yours was saved. This is there now; Save replaces it with what is written above.`,
 	remove: "Remove",
 	name: "Name",
 	role: "Role",

@@ -1,7 +1,7 @@
 // Who a bot is: name, role, soul and look, in one form for editing a bot and making a coordinator.
 import { Button, ControlAndLabel, Input, TextArea } from "@earendil-works/elanor-react";
 import { SheetFrame, useMessages } from "@earendil-works/pi-roam/v1/web";
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import { EXPRESSIONS, type Look, MOTIONS, NAME_MAX, SHAPES, SOUL_MAX } from "../contract.ts";
 import { Fold } from "../door/fold.tsx";
 import { Avatar } from "./avatar.tsx";
@@ -18,6 +18,7 @@ export function BotForm({
 	action,
 	changed = false,
 	folds = false,
+	note = null,
 	onSave,
 	onClose,
 }: {
@@ -28,6 +29,8 @@ export function BotForm({
 	readonly changed?: boolean;
 	/** Whether all but the name and the look as a whole is behind a press. */
 	readonly folds?: boolean;
+	/** What there is to know before the next Save. */
+	readonly note?: ReactNode;
 	readonly onSave: (draft: Draft) => void;
 	readonly onClose: () => void;
 }) {
@@ -129,6 +132,7 @@ export function BotForm({
 					looks
 				)}
 				<SaveError changed={changed} error={action.error} />
+				{note}
 				<div className={styles.ends}>
 					<Button hierarchy="secondary" onClick={onClose}>
 						{t("cancel")}

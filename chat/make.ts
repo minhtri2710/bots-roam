@@ -5,6 +5,7 @@ import {
 	PI_WORKSPACE,
 	reportWarning,
 	sessionOf,
+	until,
 	type WorkspaceId,
 	withTicks,
 } from "@earendil-works/pi-roam/v1";
@@ -20,7 +21,7 @@ import {
 	useWorkspace,
 } from "@earendil-works/pi-roam/v1/web";
 import { useRef, useState } from "react";
-import { type CoordinatorId, CoordinatorKind, type Look } from "../contract.ts";
+import { type CoordinatorId, CoordinatorKind, type Look, type Profile } from "../contract.ts";
 import { Greeter } from "./contract.ts";
 import { messages } from "./messages.ts";
 
@@ -84,21 +85,38 @@ export function useMakeChat(place: WorkspaceId, coordinator: CoordinatorId, name
 }
 
 const HOME = ["makes", "info"] as const;
+const isRead = () => true;
 
 type New = { readonly name: string; readonly role?: string; readonly soul?: string; readonly look?: Look };
+/** A coordinator as it is on the server now. */
+export type There = Pick<Profile, "rev" | "role" | "soul" | "look"> & { readonly name: string };
 type Made = {
 	readonly coordinator?: CoordinatorId;
-	/** What it was made with, or changed to since, and its profile's revision. */
+	/** What was asked for when it was made, or changed last. */
 	readonly as?: New;
-	readonly rev?: number;
+	/** Its name and its profile's revision as the reader knows them. */
+	readonly known?: Pick<There, "rev" | "name">;
+	/** A change that was sent, until its answer comes. */
+	readonly sent?: New | undefined;
+	/** What someone else made of it, which the reader is shown before it is written over. */
+	readonly theirs?: There | undefined;
 	readonly session?: WorkspaceId;
 	readonly isDone?: boolean;
 };
 
+const isSame = (one: unknown, other: unknown) => JSON.stringify(one) === JSON.stringify(other);
+/** Whether `there` is what the change `sent` made of it, whose answer was lost. Its name is written last. */
+const isSent = ({ rev, name, role, soul, look }: There, { sent, known }: Made): boolean =>
+	sent !== undefined &&
+	rev === known!.rev + 1 &&
+	[sent.name.trim(), known!.name.trim()].includes(name.trim()) &&
+	isSame([role, soul, look], [sent.role, sent.soul, sent.look]);
+
 /**
  * Makes a coordinator at `at` and, where the reader may make one there, gives it a session. What a press got done is kept,
- * so the next one goes on from there, with what is asked for then. `chats`: it gets a session. `isDone`: nothing is left
- * to do, and another press makes another one.
+ * so the next one goes on from there, with what is asked for then. It reads the coordinator again: where someone else
+ * changed what it would write over, `start` answers null and `made.theirs` is what is there; the press after that writes.
+ * `chats`: it gets a session. `isDone`: nothing is left to do, and another press makes another one.
  */
 export function useMakeAt(at: WorkspaceId | undefined) {
 	const host = useHost();
@@ -109,7 +127,7 @@ export function useMakeAt(at: WorkspaceId | undefined) {
 	const held = home.kind === "ready" ? home.held : undefined;
 	const makes = held?.data.makes ?? [];
 	const make = makes.includes(SessionWorkspace.name) ? held?.can.make?.makeWorkspace : undefined;
-	/** Answers the session, null where it gets none. */
+	/** Answers the session, null where it gets none; null alone: see `made.theirs`. */
 	const start = (workspace: WorkspaceId, asked: New) =>
 		action.run(async (ctx) => {
 			let now = made.isDone ? {} : made;
@@ -120,20 +138,33 @@ export function useMakeAt(at: WorkspaceId | undefined) {
 			if (now.coordinator === undefined) {
 				const { name, ...input } = asked;
 				const { thing } = await makeIn(workspace, CoordinatorKind, { name, input }, ctx);
-				keep({ coordinator: thing as CoordinatorId, as: asked, rev: 0 });
+				keep({ coordinator: thing as CoordinatorId, as: asked, known: { rev: 0, name } });
 			}
 			const coordinator = now.coordinator!;
 			const ref = await host.get(CoordinatorKind.contract, { workspace, thing: coordinator }, ctx);
 			try {
 				const edit = withTicks(ref, "edit")!;
-				if (JSON.stringify(now.as) !== JSON.stringify(asked)) {
-					const { rev } = await edit.editProfile({ rev: now.rev!, ...asked }, ctx);
-					keep({ as: asked, rev });
+				const there: There = {
+					...(await until(edit.profile, isRead, ctx)),
+					name: await until(edit.name, isRead, ctx),
+				};
+				if (isSent(there, now)) keep({ as: { ...now.sent!, name: there.name }, known: there });
+				keep({ sent: undefined });
+				let { name } = there;
+				if (now.theirs !== undefined || !isSame(now.as, asked)) {
+					if (there.rev !== now.known!.rev || name.trim() !== now.known!.name.trim()) {
+						keep({ known: there, theirs: there });
+						return null;
+					}
+					keep({ sent: asked });
+					const { rev } = await edit.editProfile({ rev: there.rev, ...asked }, ctx);
+					name = asked.name;
+					keep({ as: asked, known: { rev, name }, sent: undefined, theirs: undefined });
 				}
 				if (make !== undefined) {
 					if (now.session === undefined)
 						keep({
-							session: (await make({ kind: SessionWorkspace.name, name: asked.name, input: {} }, ctx)).workspace,
+							session: (await make({ kind: SessionWorkspace.name, name, input: {} }, ctx)).workspace,
 						});
 					await edit.takeOn({ session: sessionOf(now.session!) }, ctx);
 					void greet(host, coordinator, now.session!);
