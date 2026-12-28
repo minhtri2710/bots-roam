@@ -693,6 +693,25 @@ for (const [width, isPhone] of [
 		}
 	});
 
+it("answers over the page what a job on its bot's own page waits for", async () => {
+	// A phone shows the page without the list of what needs the reader.
+	const at = await world({ viewport: { width: 390, height: 844, phone: true } });
+	const session = await at.session("Pay");
+	await ask(session, "Which bank?", ["The old one", "The new one"]);
+	await newJob(await at.otto(), "Pay", { state: "waiting", session });
+	await opened(at, at.inShop);
+	const jobs = await region(at, "Jobs");
+	await at.user.click(await jobs.findByRole("button", { name: "Answer" }));
+	const over = within(await at.screen.findByRole("dialog", { name: "Needs you" }));
+	await at.user.click(await over.findByRole("radio", { name: "The new one" }));
+	await at.user.click(over.getByRole("button", { name: "Submit" }));
+	await closedSheet(at);
+	assert.deepEqual(
+		calls(at, "answer").map((one) => (one as { answer: unknown }).answer),
+		[{ text: "The new one" }],
+	);
+});
+
 it("keeps a job on its bot's page that is folded away under Needs you", async () => {
 	const at = await world();
 	const otto = await at.otto();

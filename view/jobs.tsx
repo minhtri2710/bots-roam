@@ -24,6 +24,7 @@ import { messages, type Words } from "./messages.ts";
 import { useOver } from "./over.tsx";
 import { Part, type Unready, Waiting } from "./parts.tsx";
 import styles from "./view.module.css";
+import { questionOf, useRequests } from "./waiting.tsx";
 
 const MODE = { ask: "jobsAsk", on: "jobsOn", off: "jobsOff" } as const;
 const STATE = {
@@ -71,6 +72,7 @@ export function JobsPart({
 	const { t } = useMessages(messages);
 	const [showsClosed, setShowsClosed] = useState(false);
 	const over = useOver();
+	const requests = useRequests();
 	const jobs = hold.kind === "ready" ? hold.held.data.jobs : [];
 	const [listed] = useContext(ListedJobs);
 	// A phone shows the page without that list.
@@ -87,6 +89,7 @@ export function JobsPart({
 					key={job.id}
 					name={names === "project" ? job.projectName : job.coordinatorName || t("aCoordinator")}
 					onAnswer={over.open}
+					question={questionOf(job, requests)?.request}
 				/>
 			))}
 		</Few>

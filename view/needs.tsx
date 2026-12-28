@@ -3,7 +3,7 @@ import { Button } from "@earendil-works/elanor-react";
 import type { RequestId } from "@earendil-works/pi-roam/v1";
 import { ErrorLine, useHeld, useMessages } from "@earendil-works/pi-roam/v1/web";
 import { useContext, useEffect, useState } from "react";
-import { JobsForMe, ProfileRequest } from "../contract.ts";
+import { JobsForMe } from "../contract.ts";
 import { messages as doorMessages } from "../door/messages.ts";
 import { jobKey, requestKey } from "../notices/contract.ts";
 import { useSaw } from "../notices/hold.tsx";
@@ -12,7 +12,7 @@ import { ListedJobs } from "./listed.ts";
 import { messages } from "./messages.ts";
 import { useOver } from "./over.tsx";
 import styles from "./view.module.css";
-import { useInboxUnread, useRequests } from "./waiting.tsx";
+import { questionOf, useInboxUnread, useRequests } from "./waiting.tsx";
 
 const JOBS = ["jobs"] as const;
 const FEW = 5;
@@ -24,15 +24,8 @@ export function useNeeds() {
 	const hold = useHeld(JobsForMe, {}, JOBS);
 	const jobs = hold.kind === "ready" ? hold.held.data.jobs : [];
 	const all = useRequests();
-	// The question a job waits for is the job's row: the first its session asked. No job waits for its proposals.
-	const questions = new Map(
-		jobs
-			.filter(({ state }) => state === "waiting")
-			.map(({ id, session }) => [
-				id,
-				all.findLast(({ type, conversation }) => conversation?.session === session && type !== ProfileRequest.name),
-			]),
-	);
+	// The question a job waits for is the job's row.
+	const questions = new Map(jobs.map((job) => [job.id, questionOf(job, all)]));
 	const own = [...questions.values()];
 	const requests = all.filter((one) => !own.includes(one));
 	const errors = [...(hold.kind === "failed" ? [hold.error] : []), ...(unread ? [t("inboxUnread")] : [])];

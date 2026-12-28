@@ -14,6 +14,7 @@
 - In the Bots app a job under "Needs you" is no longer on the bot's page a second time; the page says how many are there.
 - The button that opens a bot beside the chat is gone while that view is in sight.
 - Accept says that it archives the job's session.
+- A job that waits for an answer has "Answer" on its bot's page too.
 
 ## [0.9.0]
 
