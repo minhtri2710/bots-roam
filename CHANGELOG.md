@@ -19,6 +19,8 @@
 - The bots in the coding rail stand under the heading "Bots".
 - When either click of a double click is on a part of Bots, its sheets and menus too, and the two land on different buttons, the
   second one is dropped, so it no longer stops a job or declines a question that came under the pointer.
+- A quick tap on Talk goes on recording also when the page is busy: whether it was a tap or a hold is told by when you pressed
+  and let go, not by when the page came to it.
 - A reported job can be sent back with a note: it goes on in its session, reports anew, and keeps the earlier report under
   Details.
 - A job's row names the branch it works on, with a link to its diff. A job's agent is told to move its session to a worktree of
