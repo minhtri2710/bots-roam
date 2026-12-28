@@ -2945,6 +2945,34 @@ it("tells each writer of their own note that was not sent, also when another sen
 	}
 });
 
+for (const [what, back] of [
+	["in the same millisecond", 0],
+	["after the clock was set back", 60_000],
+] as const)
+	it(`takes and finds the note on a second report that came ${what}`, async () => {
+		const boss = await newCoordinator();
+		const project = await newProject([...reporting("First."), "Never reports."], ON);
+		const { job } = await openJob(boss, project);
+		const { changedAt } = await becomes(job, "reported");
+		await asServer(async (ctx) => {
+			const store = await ctx.get(JobStore, {});
+			const press = (at: number, note: string) => store.sendBack({ ...pressOf(job, at, note), max: 1 }, ctx);
+			assert.equal(await press(changedAt, "Of the first."), "sent");
+			await store.backSent({ id: job, reportedAt: changedAt }, ctx);
+			const report = { outcome: "done", summary: "Second.", evidence: "E." } as const;
+			const { now } = Date;
+			Date.now = () => changedAt - back;
+			const second = await store
+				.step({ id: job, from: ["running"], to: { state: "reported", report } }, ctx)
+				.finally(() => {
+					Date.now = now;
+				});
+			assert.equal(await press(second!.changedAt, "Of the second."), "sent");
+			assert.equal((await lastBack(job, ctx))!.note, "Of the second.", "the one that is sent next");
+		});
+		await closeOwn(boss, job, "dropped");
+	});
+
 it("refuses a plugin that sends a job back, and says why", async () => {
 	const boss = await newCoordinator();
 	const project = await newProject(reporting("First."), ON);

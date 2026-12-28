@@ -364,7 +364,10 @@ export function serveJobStore(host: FacetHost<PiRoamPrincipal>): void {
 			const rev = now.rev + 1;
 			// A step nobody is told of leaves nothing to tell of the state before it.
 			const news = tell ? rev : to.state === undefined ? now.tell : 0;
-			return put(tx, { ...now, ...to, rev, tell: news, changedAt: epochNow() });
+			// A report sent back is known by its time: the next one's is later, also within a millisecond or on a clock set back.
+			const last = (to.state ?? now.state) === "reported" ? await lastOf(tx, id) : null;
+			const changedAt = Math.max(epochNow(), (last ?? 0) + 1) as EpochMs;
+			return put(tx, { ...now, ...to, rev, tell: news, changedAt });
 		};
 		const patch = async (tx: Tx, id: string, act: (row: JobRow) => JobRow) => {
 			const now = (await tx.get(jobs, { id }))?.row;
