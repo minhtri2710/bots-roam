@@ -82,10 +82,13 @@ gives it as notes, below what a person says and what the code shows. A memory, a
 access keys, passwords, PINs and one-time codes, card numbers or links with a sign-in in them, whoever writes them: nothing is
 saved then, and the refusal says of what kind it is without repeating it. Entries from before that check stay as they are.
 
+Under Changes, a text that no entry says any more has "Forget for good", for who may edit the memory. After one question it goes
+from every change kept, with the notes of those changes, and can't be undone. Undo still takes back the rest of such a change.
+
 Where an agent changes a memory in a chat, one line there says what it remembered, changed or forgot; a press on it shows the
 rest and why. Who may edit the memory has Undo beside it. "Changed since" stands there instead once nothing of the change is as
 it was left; an undo leaves alone what changed since. The line reads the memory, so it shows only to people who may read that
-memory, and goes when the change is no longer kept. A change made before this version has none, and a dream's stay on the bot's
+memory, and goes when the change is no longer kept or its text was forgotten for good. A change made before this version has none, and a dream's stay on the bot's
 page.
 
 **Standing roles**: Reviewer, Lander, Deployer, Design Reviewer, Critic, or your own. A role has an instruction for the
@@ -519,7 +522,11 @@ Only a session's main agent can send. The receiver may answer each message once;
   agent sends elsewhere, such as a job's text in a project's session.
 - `look_at` finds pull requests, runs and checks only for a repository on github.com, and `log`, `diff` and `show` don't go into
   submodules.
-- Clearing what it knows about you keeps the last changes, so that you can undo it; their text goes as newer ones push it out.
+- Removing or clearing entries keeps their text under Changes, so that you can undo it; it goes as newer changes push it out, or
+  at once with "Forget for good".
+- "Forget for good" takes a text out of the memory's changes only. The chat it came from, what other sessions' agents wrote after
+  reading it, and backups of Pi made before still have it, and an entry worded differently stays. The database may keep the bytes
+  on the disk until it writes over them.
 - `read` opens any file the session's machine lets it read, without asking.
 - When a memory or a role changes, the prompt of all the project's sessions changes: each one's next turn is not read from
   the provider's cache, so it costs more.

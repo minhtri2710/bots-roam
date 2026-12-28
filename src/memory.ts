@@ -5,6 +5,7 @@ import {
 	CHANGES_KEPT,
 	CHANGES_SIZE,
 	type Entry,
+	type KeptText,
 	MEMORY_MAX,
 	type Memory,
 	type MemoryChange,
@@ -151,5 +152,28 @@ export function undoMemory(kept: Kept, id: string): Kept {
 	return {
 		memory: { rev: next, entries },
 		changes: kept.changes.map((one) => (one.id === id ? { ...one, undone: true } : one)),
+	};
+}
+
+/**
+ * Takes a text no entry says any more out of every change, for good. In a change that has it the entry goes on both sides,
+ * so that undoing the rest neither brings it back nor touches the entry; the note goes too, as it may tell of it.
+ */
+export function forgetText(kept: Kept, { change, entry, side }: KeptText): Kept {
+	const text = kept.changes.find(({ id }) => id === change)?.[side].find(({ id }) => id === entry)?.text;
+	if (text === undefined) throw new MemoryError("this text is no longer kept there", messages.message("textGone"));
+	if (kept.memory.entries.some((one) => one.text === text))
+		throw new MemoryError(
+			"this text is still in the memory: remove its entry first",
+			messages.message("textRemembered"),
+		);
+	return {
+		memory: { ...kept.memory, rev: kept.memory.rev + 1 },
+		changes: kept.changes.map((one) => {
+			const gone = new Set([...one.removed, ...one.added].filter((each) => each.text === text).map(({ id }) => id));
+			if (gone.size === 0) return one.note.includes(text) ? { ...one, note: "" } : one;
+			const left = (entries: Entry[]) => entries.filter(({ id }) => !gone.has(id));
+			return { ...one, note: "", removed: left(one.removed), added: left(one.added) };
+		}),
 	};
 }

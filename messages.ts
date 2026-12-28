@@ -29,6 +29,8 @@ const en = {
 		"Not saved: this looks like a link with a sign-in in it, and a memory keeps no secrets. Leave the sign-in out.",
 	changeGone: "This change is too old to undo.",
 	changeUndone: "This change was already undone.",
+	textGone: "This text is no longer kept there.",
+	textRemembered: "The memory still says this. Remove the entry first, then forget it.",
 	requestJob: "Open a job",
 	requestProfile: "Change a bot's role or soul",
 	requestCall: "Allow one call",
@@ -36,8 +38,10 @@ const en = {
 };
 
 export const messages = botsPlugin.messages<typeof en>({ en });
-/** Why a secret wasn't saved is in Vietnamese too; the others stay English. */
+/** Why a secret wasn't saved or a text not forgotten is in Vietnamese too; the others stay English. */
 const vi = {
+	textGone: "Nội dung này không còn được giữ ở đó.",
+	textRemembered: "Bộ nhớ vẫn còn ghi điều này. Hãy xoá mục đó trước, rồi quên hẳn.",
 	secretPrivateKey: "Chưa lưu: đây có vẻ là khoá bí mật, mà bộ nhớ không giữ bí mật. Hãy ghi nơi cất giữ nó.",
 	secretKey: "Chưa lưu: đây có vẻ là khoá truy cập, mà bộ nhớ không giữ bí mật. Hãy ghi nơi cất giữ nó.",
 	secretPassword: "Chưa lưu: đây có vẻ là mật khẩu, mà bộ nhớ không giữ bí mật. Hãy ghi nơi cất giữ nó.",

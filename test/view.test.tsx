@@ -347,6 +347,35 @@ it("says how sure an entry is only when it isn't, never calls a preference stale
 	assert.deepEqual([kept!.confidence, kept!.by.kind], ["medium", "person"]);
 });
 
+it("forgets a removed text for good once a person confirms, and offers it for nothing still remembered", async () => {
+	const at = await world();
+	const { memory } = await remember(bot(at.shop), { add: [OLD, FRESH], note: "Both." });
+	const { id, rev } = memory.entries.find(({ text }) => text === OLD.text)!;
+	const gone = await remember(bot(at.shop), { remove: [{ id, rev }], note: "Not the cart." });
+	await opened(at, at.inShop);
+	await at.user.click(await button(at, "Changes"));
+	await at.screen.findByText("Not the cart.", { exact: false });
+	await at.loaded();
+	const all = at.screen.getAllByRole("button", { name: "Forget for good" });
+	assert.equal(all.length, 1, "once, though it was added and removed");
+	const sheet = async () => {
+		await at.user.click(at.screen.getAllByRole("button", { name: "Forget for good" })[0]!);
+		const open = within(await at.screen.findByRole("dialog"));
+		open.getByText(/can't be undone\. The chat it came from still has it/);
+		return open;
+	};
+	await at.user.click((await sheet()).getByRole("button", { name: "Cancel" }));
+	await closedSheet(at);
+	assert.deepEqual(calls(at, "forgetText"), []);
+	await at.user.click((await sheet()).getByRole("button", { name: "Forget for good" }));
+	await closedSheet(at);
+	await waitFor(() => assert.ok(at.screen.queryByText(OLD.text) === null));
+	assert.deepEqual(calls(at, "forgetText"), [{ change: gone.change, entry: id, side: "removed" }]);
+	assert.ok(at.screen.queryByRole("button", { name: "Forget for good" }) === null);
+	assert.equal(at.screen.getAllByRole("button", { name: "Undo" }).length, 1, "none where nothing is left to undo");
+	assert.ok(!JSON.stringify(await memoryOf(bot(at.shop))).includes(OLD.text));
+});
+
 it("says why an undo is refused that would make the memory too large, and what to do", async () => {
 	const at = await world();
 	const long = { ...FRESH, text: "x".repeat(2_000) };

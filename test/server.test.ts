@@ -127,6 +127,37 @@ it("keeps a memory people change and undo", () =>
 		assert.notEqual(change, last!.id);
 	}));
 
+it("forgets a removed text for good, for who may edit the memory alone", async () => {
+	const word = "Ann lives in Hue.";
+	const change = await asOwner(async (ctx) => {
+		const edit = withTicks(await botOf(ctx), "edit")!;
+		const add = [{ section: "facts", text: word, confidence: "high" }] as const;
+		const { memory } = await edit.changeMemory({ add: [...add], note: word }, ctx);
+		const { id, rev } = memory.entries.find(({ text }) => text === word)!;
+		const made = (await edit.memoryChanges({}, ctx))[0]!;
+		const kept = { change: made.id, entry: id, side: "added" } as const;
+		await assert.rejects(edit.forgetText(kept, ctx), /still in the memory/);
+		await edit.changeMemory({ remove: [{ id, rev }] }, ctx);
+		return kept;
+	});
+	const viewer = await person(t, { name: "Vera", in: [project], role: "viewer" }, context);
+	await (await t.client(viewer, context)).root(async (ctx) => {
+		const held = await botOf(ctx);
+		assert.equal(withTicks(held, "edit"), undefined);
+		await assert.rejects(async () =>
+			(held as never as { forgetText: (...args: unknown[]) => unknown }).forgetText(change, ctx),
+		);
+		assert.ok(JSON.stringify(await withTicks(held, "read")!.memoryChanges({}, ctx)).includes(word));
+	}, context);
+	await asOwner(async (ctx) => {
+		const edit = withTicks(await botOf(ctx), "edit")!;
+		await edit.forgetText(change, ctx);
+		const changes = await edit.memoryChanges({}, ctx);
+		assert.ok(!JSON.stringify(changes).includes(word));
+		assert.ok(changes.some(({ id }) => id === change.change));
+	});
+});
+
 it("tells a person in plain words why the memory didn't change", () =>
 	asOwner(async (ctx) => {
 		const edit = withTicks(await botOf(ctx), "edit")!;

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { it } from "node:test";
 import { epochNow } from "@earendil-works/pi-roam/v1";
 import { CHANGES_KEPT, CHANGES_SIZE, MEMORY_MAX, type MemoryEdit } from "../contract.ts";
-import { changeMemory, type Kept, NO_MEMORY, undoMemory } from "../src/memory.ts";
+import { changeMemory, forgetText, type Kept, NO_MEMORY, undoMemory } from "../src/memory.ts";
 import { memoryText } from "../src/prompt.ts";
 import { lastEdits } from "../src/stored.ts";
 
@@ -117,6 +117,46 @@ it("undoes a change, and leaves what changed since", () => {
 	const undone = undoMemory(three, "b");
 	assert.deepEqual(texts(undone).sort(), ["ein", "two"]);
 	assert.throws(() => undoMemory(undone, "b"), /undone already/);
+});
+
+it("forgets a text for good in every change kept, and leaves the other undos as they were", () => {
+	const word = "Ann lives in Hue.";
+	const one = edit(NO_MEMORY, "a", { add: [fact(word), fact("two")], note: `She said: ${word}` });
+	const [first, second] = one.memory.entries;
+	assert.throws(() => forgetText(one, { change: "a", entry: first!.id, side: "added" }), /still in the memory/);
+	const two = edit(one, "b", { update: [{ ...first!, section: "lessons" }], note: "Sorted." });
+	const three = edit(two, "c", { remove: [two.memory.entries[0]!, second!], note: "About Ann." });
+	const more = edit(three, "d", { add: [fact("four")], note: "Kept." });
+	const gone = forgetText(more, { change: "c", entry: first!.id, side: "removed" });
+	assert.ok(!JSON.stringify(gone).includes("Ann"), "in no text and no note");
+	assert.deepEqual(
+		gone.changes.map(({ id, note }) => [id, note]),
+		[
+			["d", "Kept."],
+			["c", ""],
+			["b", ""],
+			["a", ""],
+		],
+	);
+	assert.deepEqual(gone.memory.entries, more.memory.entries);
+	assert.ok(gone.memory.rev > more.memory.rev, "every page reads the changes anew");
+	assert.deepEqual(texts(undoMemory(gone, "c")).sort(), ["four", "two"], "what is forgotten doesn't return");
+	assert.deepEqual(texts(undoMemory(gone, "d")), []);
+	assert.equal(edit(gone, "c", { add: [fact(word)] }), gone, "a repeated call is still known");
+	assert.throws(() => forgetText(gone, { change: "none", entry: first!.id, side: "removed" }), /no longer kept/);
+	assert.throws(() => forgetText(gone, { change: "c", entry: "none", side: "removed" }), /no longer kept/);
+});
+
+it("forgets what an entry said before, and an undo then leaves the entry as it is", () => {
+	const one = edit(NO_MEMORY, "a", { add: [fact("The old word.")] });
+	const { id, rev } = one.memory.entries[0]!;
+	const two = edit(one, "b", { update: [{ id, rev, text: "In 1Password." }] });
+	const gone = forgetText(two, { change: "b", entry: id, side: "removed" });
+	assert.ok(!JSON.stringify(gone).includes("The old word."));
+	assert.deepEqual(texts(undoMemory(gone, "b")), ["In 1Password."]);
+	// What an undo took out stands only as added.
+	const undone = undoMemory(one, "a");
+	assert.ok(!JSON.stringify(forgetText(undone, { change: "a", entry: id, side: "added" })).includes("old word"));
 });
 
 it("refuses to grow past the limit, not to shrink", () => {

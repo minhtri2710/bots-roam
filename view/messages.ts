@@ -179,6 +179,10 @@ const en = {
 	undone: "Undone",
 	added: "Added",
 	removed: "Removed",
+	forget: "Forget for good",
+	forgetText:
+		"The text goes from every change kept here, with the notes of those changes, and this can't be undone. The chat it came from still has it.",
+	forgotten: "Forgotten for good",
 	byYou: "you",
 	byPerson: "a person",
 	byAgent: "an agent",
@@ -322,6 +326,10 @@ export const messages = botsPlugin.messages<typeof en, "view">({ en }, "view");
  * is English alone.
  */
 const vi: Partial<typeof en> = {
+	forget: "Quên hẳn",
+	forgetText:
+		"Nội dung này sẽ bị xoá khỏi mọi thay đổi được giữ ở đây, cùng ghi chú của các thay đổi đó, và không thể hoàn tác. Cuộc trò chuyện nơi nó xuất hiện vẫn còn nội dung này.",
+	forgotten: "Đã quên hẳn",
 	dreamFailed: (why) => `Thất bại: ${why}`,
 	dreamsFailed: (runs) => `${runs} lần Dream gần nhất đều thất bại.`,
 	jobAsked: "Đang chờ đồng ý",

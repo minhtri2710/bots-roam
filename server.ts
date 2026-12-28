@@ -51,6 +51,7 @@ import {
 	FIRST_SETTINGS,
 	JobRequest,
 	JobSettings,
+	type KeptText,
 	type Look,
 	Memory,
 	MemoryChange,
@@ -77,7 +78,7 @@ import { serveNotices } from "./notices/server.ts";
 import { botsPlugin } from "./plugin.ts";
 import { isPreset } from "./presets.ts";
 import { serveRemind } from "./remind/server.ts";
-import { changeMemory, type Kept, NO_MEMORY, undoMemory } from "./src/memory.ts";
+import { changeMemory, forgetText, type Kept, NO_MEMORY, undoMemory } from "./src/memory.ts";
 import { inspect, overview } from "./src/overview.ts";
 import { OwnPause } from "./src/pause.ts";
 import { standingNow } from "./src/place.ts";
@@ -217,6 +218,13 @@ function shared(
 		},
 		undoMemory: ({ change: id }: { change: string }, ctx: Call) =>
 			change((now) => ({ kept: undoMemory(now, storedChange(now.changes, id)), answer: id }), ctx),
+		forgetText: async (at: KeptText, ctx: Call) => {
+			await change((now) => {
+				const kept = forgetText(now, { ...at, change: storedChange(now.changes, at.change) });
+				return { kept, answer: null };
+			}, ctx);
+			return null;
+		},
 	};
 }
 

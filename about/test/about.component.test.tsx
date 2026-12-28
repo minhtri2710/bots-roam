@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { it } from "node:test";
 import type { SessionId } from "@earendil-works/pi-roam/v1";
 import { componentPage } from "@earendil-works/pi-roam/v1/testing/component";
-import { waitFor } from "@testing-library/dom";
+import { waitFor, within } from "@testing-library/dom";
 import type { EntryDraft } from "../../contract.ts";
 import { AboutPart } from "../about.tsx";
 import { AboutMe } from "../contract.ts";
@@ -39,6 +39,27 @@ it("shows the reader what is known about them, and lets them take a change back,
 	await know(page.person, { add: [LIKES] });
 	assert.ok(await screen.findByRole("button", { name: "Add an entry" }));
 	assert.ok(await screen.findByRole("button", { name: "Clear memory" }));
+});
+
+it("lets the reader forget a removed text for good, on a phone too", async () => {
+	const page = await componentPage({ viewport: { width: 380, height: 700, phone: true } });
+	const { memory } = await know(page.person, { add: [LIKES, WORKS] });
+	const { id, rev } = memory.entries.find(({ text }) => text === WORKS.text)!;
+	const { change } = await know(page.person, { remove: [{ id, rev }] });
+	page.render(<AboutPart />);
+	const { screen, user } = page;
+	await user.click(await screen.findByRole("button", { name: "Changes" }));
+	const forget = await screen.findByRole("button", { name: "Forget for good" });
+	await page.loaded();
+	assert.ok(forget.getBoundingClientRect().right <= 380);
+	assert.ok(document.documentElement.scrollWidth <= 380);
+	await user.click(forget);
+	const sheet = within(await screen.findByRole("dialog"));
+	await user.click(sheet.getByRole("button", { name: "Forget for good" }));
+	await waitFor(() => assert.ok(screen.queryByText(WORKS.text) === null));
+	const made = page.calls.log.filter(({ method }) => method === "forgetText").map(({ args }) => args[0]);
+	assert.deepEqual(made, [{ change, entry: id, side: "removed" }]);
+	await screen.findByText("Likes short answers.", { selector: "[data-bot-entry] *" });
 });
 
 it("says why an undo is refused that would make it too large", async () => {

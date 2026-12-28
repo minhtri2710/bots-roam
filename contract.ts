@@ -189,6 +189,9 @@ export const MemoryChange = obj({
 	undone: bool(),
 });
 export type MemoryChange = Static<typeof MemoryChange>;
+/** One text a change kept: that of its entry `entry`, as the change took it away or put it there. */
+export const KeptText = obj({ change: EntryId, entry: EntryId, side: oneOf("removed", "added") });
+export type KeptText = Static<typeof KeptText>;
 /** `change`: the id to undo it by; null when nothing changed. */
 export const MemoryAnswer = obj({ change: union([EntryId, nul()]), memory: Memory });
 
@@ -541,6 +544,11 @@ const FOLLOW = {
 	tick: { label: messages.message("tickFollow"), gives: ["jobs", "proposal"] },
 	data: { for: { follow: "people" }, atLeast: { follow: viewer } },
 } as const;
+/**
+ * Takes a text no longer in the memory out of every change kept, for good, with the notes of those changes. The changes and
+ * their ids stay. Refused while an entry still says it.
+ */
+const FORGET = { methods: { forgetText: method(KeptText) } };
 const EDIT = ["read", "editProfile", "pause", "changeMemory", "undoMemory", "dreamNow"] as const;
 
 const BotKindV2 = BotKindV1.evolve(
@@ -574,9 +582,14 @@ const BotKindV2 = BotKindV1.evolve(
 	FOLLOW.data,
 );
 
-export const BotKind = BotKindV2.evolve(
-	(e) => e.state("profile", Profile).method("editProfile", ProfileEdit, Profile),
-	{ input: INPUT },
+const BotKindV3 = BotKindV2.evolve((e) => e.state("profile", Profile).method("editProfile", ProfileEdit, Profile), {
+	input: INPUT,
+});
+
+export const BotKind = BotKindV3.evolve((e) =>
+	e.addMembers(FORGET).changeTick("edit", {
+		gives: [...EDIT, "setRole", "removeRole", "setJobs", "stopJob", "closeJob", "forgetText"],
+	}),
 );
 
 /** Every project's bot below a place, for the rail. */
@@ -694,7 +707,7 @@ const CoordinatorKindV5 = CoordinatorKindV4.evolve(
 	{ input: INPUT },
 );
 
-export const CoordinatorKind = CoordinatorKindV5.evolve((e) =>
+const CoordinatorKindV6 = CoordinatorKindV5.evolve((e) =>
 	e
 		.addMembers({
 			state: { waits: Waits },
@@ -713,6 +726,10 @@ export const CoordinatorKind = CoordinatorKindV5.evolve((e) =>
 			] as const,
 		})
 		.changeTick("edit", { gives: [...EDIT, "takeOn", "letGo", "mute", "cancelWait"] }),
+);
+
+export const CoordinatorKind = CoordinatorKindV6.evolve((e) =>
+	e.addMembers(FORGET).changeTick("edit", { gives: [...EDIT, "takeOn", "letGo", "mute", "cancelWait", "forgetText"] }),
 );
 
 /** The jobs of all projects that wait for the reader: waiting, failed, stopped or reported, where they are Editor. */

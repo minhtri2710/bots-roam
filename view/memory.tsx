@@ -24,6 +24,7 @@ import {
 	type Entry,
 	type EntryDraft,
 	isStale,
+	type KeptText,
 	MEMORY_MAX,
 	type MemoryChange,
 	type MemoryEdit,
@@ -42,7 +43,7 @@ export type MemoryHeld = Pick<AnyHeld, keyof Owned> & {
 	readonly data: Pick<AnyHeld["data"], "memory">;
 	readonly can: {
 		readonly read?: Pick<NonNullable<AnyHeld["can"]["read"]>, "memoryChanges">;
-		readonly edit?: Pick<NonNullable<AnyHeld["can"]["edit"]>, "changeMemory" | "undoMemory">;
+		readonly edit?: Pick<NonNullable<AnyHeld["can"]["edit"]>, "changeMemory" | "undoMemory" | "forgetText">;
 	};
 };
 
@@ -261,12 +262,36 @@ export function useChanges(
 	return changes;
 }
 
+/** Every text of it was forgotten for good. */
+const isEmpty = ({ removed, added }: MemoryChange) => removed.length === 0 && added.length === 0;
+
 function Changes({ held }: { readonly held: MemoryHeld }) {
 	const { t } = useMessages(messages);
 	const me = useMe();
 	const action = useAction(held);
 	const changes = useChanges(held, action);
 	const undo = held.can.edit?.undoMemory;
+	const forget = held.can.edit?.forgetText;
+	const sheet = useSheet();
+	const [picked, setPicked] = useState<KeptText>();
+	// Each text once, where it stands first, and none that an entry still says.
+	const offered = new Set(held.data.memory.entries.map(({ text }) => text));
+	const forgetButton = (at: KeptText, text: string) => {
+		if (forget === undefined || offered.has(text)) return null;
+		offered.add(text);
+		return (
+			<Button
+				hierarchy="tertiary"
+				onClick={() => {
+					setPicked(at);
+					sheet.open("forget");
+				}}
+				semantic="negative"
+			>
+				{t("forget")}
+			</Button>
+		);
+	};
 	const who = (by: By) =>
 		by.kind === "plugin"
 			? t("byDream")
@@ -287,21 +312,28 @@ function Changes({ held }: { readonly held: MemoryHeld }) {
 								{change.note === "" ? "" : ` · ${change.note}`}
 							</p>
 							{change.removed.map((entry) => (
-								<p className={styles.text} key={entry.id}>
-									<span className={styles.quiet}>{t("removed")}: </span>
-									<del>{entry.text}</del>
-								</p>
+								<div key={entry.id}>
+									<p className={styles.text}>
+										<span className={styles.quiet}>{t("removed")}: </span>
+										<del>{entry.text}</del>
+									</p>
+									{forgetButton({ change: change.id, entry: entry.id, side: "removed" }, entry.text)}
+								</div>
 							))}
 							{change.added.map((entry) => (
-								<p className={styles.text} key={entry.id}>
-									<span className={styles.quiet}>{t("added")}: </span>
-									{entry.text}
-								</p>
+								<div key={entry.id}>
+									<p className={styles.text}>
+										<span className={styles.quiet}>{t("added")}: </span>
+										{entry.text}
+									</p>
+									{forgetButton({ change: change.id, entry: entry.id, side: "added" }, entry.text)}
+								</div>
 							))}
+							{isEmpty(change) ? <p className={styles.quiet}>{t("forgotten")}</p> : null}
 						</div>
 						{change.undone ? (
 							<span className={styles.quiet}>{t("undone")}</span>
-						) : undo === undefined ? null : (
+						) : undo === undefined || isEmpty(change) ? null : (
 							<Button
 								disabled={action.pending}
 								hierarchy="secondary"
@@ -313,6 +345,15 @@ function Changes({ held }: { readonly held: MemoryHeld }) {
 					</li>
 				))}
 			</ul>
+			{sheet.isOpen("forget") && picked !== undefined ? (
+				<ConfirmSheet
+					act={t("forget")}
+					onClose={sheet.close}
+					onConfirm={(ctx: Context) => forget!(picked, ctx)}
+					text={t("forgetText")}
+					title={t("forget")}
+				/>
+			) : null}
 		</div>
 	);
 }
