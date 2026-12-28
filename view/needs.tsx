@@ -11,6 +11,7 @@ import { JobRow } from "./jobs.tsx";
 import { ListedJobs } from "./listed.ts";
 import { messages } from "./messages.ts";
 import { useOver } from "./over.tsx";
+import { UnnamedLink } from "./parts.tsx";
 import styles from "./view.module.css";
 import { questionOf, useInboxUnread, useRequests } from "./waiting.tsx";
 
@@ -93,12 +94,23 @@ export function NeedsList({
 		<>
 			{error === undefined ? null : <ErrorLine text={error} />}
 			<ul className={styles.list}>
-				{shown.map(({ request, description, place }) => (
-					<li className={styles.job} key={request}>
-						<button className={styles.ask} data-ask={request} onClick={() => onAnswer(request)} type="button">
-							{description}
-						</button>
-						<p className={styles.quiet}>{t("requestIn", place.replace(/^Root › /, ""))}</p>
+				{shown.map((one) => (
+					<li className={styles.job} key={one.request}>
+						{one.named ? (
+							<>
+								<button
+									className={styles.ask}
+									data-ask={one.request}
+									onClick={() => onAnswer(one.request)}
+									type="button"
+								>
+									{one.description}
+								</button>
+								<p className={styles.quiet}>{t("requestIn", one.place.replace(/^Root › /, ""))}</p>
+							</>
+						) : (
+							<UnnamedLink ask={one} />
+						)}
 					</li>
 				))}
 				{shownJobs.map((job) => (
@@ -109,7 +121,7 @@ export function NeedsList({
 						name={job.projectName}
 						onAnswer={onAnswer}
 						onBack={onBack}
-						question={questions.get(job.id)?.request}
+						question={questions.get(job.id)}
 					/>
 				))}
 			</ul>

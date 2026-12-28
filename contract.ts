@@ -715,6 +715,32 @@ export const CoordinatorKind = CoordinatorKindV5.evolve((e) =>
 		.changeTick("edit", { gives: [...EDIT, "takeOn", "letGo", "mute", "cancelWait"] }),
 );
 
+/**
+ * An open request as Bots' pages may show it. Not `named`: a session with a calendar's mark has to do with it, or that can't
+ * be told. `description` and `place`, which names the session, are empty then, and it is answered in its own chat alone.
+ */
+export const Ask = obj({
+	request: RequestIdSchema,
+	type: str(),
+	/** Whose chat shows it; null: only the Inbox does. */
+	session: union([SessionId, nul()]),
+	workspace: WorkspaceId,
+	named: bool(),
+	description: str(),
+	place: str(),
+});
+export type Ask = Static<typeof Ask>;
+export const AsksForMe = botsPlugin.remote("asks-for-me", {
+	version: 1,
+	params: {},
+	hostAddress: () => Server(),
+	admission: obj({}),
+	/** Another one once a session got a mark: `open` may say less then. */
+	state: { marks: str() },
+	/** What the reader may answer now, the newest first. */
+	methods: { open: method(obj({}), arr(Ask)) },
+});
+
 /** The jobs of all projects that wait for the reader: waiting, failed, stopped or reported, where they are Editor. */
 export const JobsForMe = botsPlugin.remote("jobs-for-me", {
 	version: 1,

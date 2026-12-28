@@ -3,10 +3,11 @@
 import type { EpochMs, RequestId } from "@earendil-works/pi-roam/v1";
 import { RequestSheet, SheetFrame, useMessages, useRequest, useSheet } from "@earendil-works/pi-roam/v1/web";
 import { type ReactNode, type RefObject, useEffect, useRef, useState } from "react";
-import type { Job } from "../contract.ts";
+import type { Ask, Job } from "../contract.ts";
 import { messages } from "./messages.ts";
-import { InboxLink } from "./parts.tsx";
+import { InboxLink, UnnamedLink } from "./parts.tsx";
 import { BackForm } from "./sendback.tsx";
+import { useRequests } from "./waiting.tsx";
 
 /**
  * `sheet` belongs above the list that calls `open` or `back`: a row goes once its request is answered, and may go while a
@@ -46,7 +47,7 @@ export function useOver<E extends HTMLElement = HTMLDivElement>(
 			sheet.open("over");
 		},
 		sheet: !isOpen ? null : typeof picked === "string" ? (
-			<Over hasAnswered={hasAnswered} onClose={sheet.close} request={picked} />
+			<Over hasAnswered={hasAnswered} key={picked} onClose={sheet.close} request={picked} />
 		) : (
 			<BackForm
 				{...picked}
@@ -61,15 +62,27 @@ export function useOver<E extends HTMLElement = HTMLDivElement>(
 	};
 }
 
-function Over({
-	request,
-	hasAnswered,
-	onClose,
-}: {
+type OverProps = {
 	readonly request: RequestId;
 	readonly hasAnswered: RefObject<boolean>;
 	readonly onClose: () => void;
-}) {
+};
+
+/** Once its session got a calendar's mark it stays without its words, also when it leaves the list. */
+function Over(props: OverProps) {
+	const { t } = useMessages(messages);
+	const now = useRequests().find(({ request }) => request === props.request);
+	const [unnamed, setUnnamed] = useState<Ask>();
+	if (now?.named === false && unnamed === undefined) setUnnamed(now);
+	if (unnamed === undefined) return <Named {...props} />;
+	return (
+		<SheetFrame onClose={props.onClose} title={t("needsYou")}>
+			<UnnamedLink ask={unnamed} />
+		</SheetFrame>
+	);
+}
+
+function Named({ request, hasAnswered, onClose }: OverProps) {
 	const { t } = useMessages(messages);
 	const state = useRequest(request);
 	const { view, shown } = state;

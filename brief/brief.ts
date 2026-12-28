@@ -23,6 +23,7 @@ import { allOf, type JobRow, JobStore } from "../jobs/store.ts";
 import { WITHHELD, wordsOf } from "../jobs/words.ts";
 import { isOn } from "../looks/look.ts";
 import { LookStore } from "../looks/store.ts";
+import { mayName } from "../notices/matters.ts";
 import { OwnPause } from "../src/pause.ts";
 import { standingNow } from "../src/place.ts";
 import { isOf, stopNow } from "../stopall/store.ts";
@@ -91,6 +92,8 @@ type About = Pick<Stored, "person" | "zone" | "language"> & {
 	since: number;
 	until: number;
 	session: SessionId | null;
+	/** The session whose chat it is written into; without one it is shown on a page. */
+	inside?: SessionId | null;
 	/** When the last one was given. */
 	last?: number | null;
 };
@@ -166,10 +169,13 @@ export async function briefOf(bot: Bot, about: About, host: Server, ctx: Call) {
 		const isOwn = (workspace as string) === own;
 		if (!isOwn && !(await standingNow(bot.workspace, workspace, ctx)).open) continue;
 		const at = { place: workspace, session: conversation?.session ?? null, request };
+		// What it asks was read above, the marks after it. An empty title says that something waits.
+		const asks = await askedIn(one);
+		const isNamed = await mayName(one, host, ctx, about.inside);
 		needs.push({
 			state: "request",
-			title: shown(await askedIn(one)),
-			project: shown(place.replace(/^Root › /, "")),
+			title: isNamed ? shown(asks) : "",
+			project: isNamed ? shown(place.replace(/^Root › /, "")) : "",
 			...at,
 		});
 	}
@@ -277,7 +283,7 @@ async function giveOne(row: Stored, now: EpochMs, host: Server, ctx: Call): Prom
 	if (bot === undefined) return;
 	const { session } = await targetOf(bot, person, ctx);
 	if (session === null) return;
-	const about = { person, zone, language, since, until: now, session, last: row.last };
+	const about = { person, zone, language, since, until: now, session, inside: session, last: row.last };
 	const { brief, told } = await briefOf(bot, about, host, ctx);
 	if (brief === null) return void (await store.step({ coordinator, to: { day, since: now } }, ctx));
 	const pending = { day, until: now, session, told };

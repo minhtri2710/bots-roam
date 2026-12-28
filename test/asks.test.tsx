@@ -1,0 +1,198 @@
+// What a session with a calendar's mark asks shows in its own chat alone: every other place says that something waits, with
+// the way there, and answers nothing. On a page of a real browser with a real server.
+import assert from "node:assert/strict";
+import { it } from "node:test";
+import type { SessionId, WorkspaceId } from "@earendil-works/pi-roam/v1";
+import { type ComponentPage, componentPage } from "@earendil-works/pi-roam/v1/testing/component";
+import { componentOf, useThing } from "@earendil-works/pi-roam/v1/web";
+import { TitleBarItem } from "@earendil-works/pi-roam/v1/web/chrome";
+import { SessionFrame } from "@earendil-works/pi-roam/v1/web/coding";
+import { waitFor, within } from "@testing-library/dom";
+import type { ReactNode } from "react";
+import { BotKind } from "../contract.ts";
+import { BotsRail } from "../rail/rail.tsx";
+import { mark } from "../remind/test/page.node.ts";
+import { BotPage } from "../view/bot.tsx";
+import { BOT_READ } from "../view/data.ts";
+import { NeedsYou } from "../view/needs.tsx";
+import { ofBots } from "../view/stray.tsx";
+import { WaitingSessions } from "../view/waiting.tsx";
+import { subagentAsks } from "./asks.node.ts";
+import { ask, askCall, newCoordinator, newJob, newProject, newSession } from "./world.node.ts";
+
+const WIDE = { width: 1280, height: 900, phone: false };
+const NARROW = { width: 390, height: 844, phone: true };
+const BUILT_INS = ["things", "transcript", "mentions", "preferences", "sessions", "providers", "coding", "commands"];
+const UNNAMED = "Something waits for you";
+const SECRET = /entist|Tooth/;
+const LAST = { outcome: "none", summary: "The dentist is at nine.", evidence: "" } as const;
+
+async function world(viewport = WIDE, withDoor = true) {
+	const at = await componentPage({
+		as: "owner",
+		viewport,
+		...(withDoor && {
+			builtIns: BUILT_INS,
+			components: [componentOf(TitleBarItem, ({ children }: { children: ReactNode }) => children)],
+		}),
+	});
+	const chat = await newSession(at.team, "Otto's");
+	const coordinator = await newCoordinator(at.team, "Otto", [chat]);
+	const shop = await newProject(at.team, "Shop");
+	const by = { ...shop, asker: chat, coordinator, coordinatorName: "Otto" };
+	return { at, chat, shop, by, marked: await newSession(shop.project, "Dentist") };
+}
+const shownWords = () => `${document.body.innerText}${document.body.innerHTML}`;
+const tellsNothing = () => assert.doesNotMatch(shownWords(), SECRET);
+type In = ReturnType<typeof within<typeof import("@testing-library/dom").queries>>;
+const waits = (part: In, count: number) =>
+	waitFor(() => assert.equal(part.getAllByRole("link", { name: UNNAMED }).length, count));
+const hrefs = (part: In) => part.getAllByRole("link", { name: UNNAMED }).map((one) => one.getAttribute("href")!);
+const Needs = ofBots(() => (
+	<WaitingSessions>
+		<NeedsYou />
+	</WaitingSessions>
+));
+const answersCart = async (at: ComponentPage, part: In) => {
+	await at.loaded();
+	await at.user.click(await part.findByRole("button", { name: "Which cart?" }));
+	const sheet = within(await at.screen.findByRole("dialog", { name: "Needs you" }));
+	await at.user.type(await sheet.findByRole("textbox"), "The red one");
+	await new Promise((resolve) => setTimeout(resolve, 700));
+	await at.user.click(await sheet.findByRole("button", { name: /^(Answer|Send|Reply|Submit)/ }));
+	await waitFor(() => assert.equal(part.queryByRole("button", { name: "Which cart?" }), null));
+};
+
+for (const viewport of [WIDE, NARROW])
+	it(`says in the door only that something of a marked session waits, and answers the rest in place, at ${viewport.width}`, async () => {
+		const { at, shop, marked } = await world(viewport);
+		await mark(marked);
+		await ask(marked, "Dentist at nine?", ["Dr Tooth", "Nobody"]);
+		await subagentAsks(marked, "Which dentist?");
+		await askCall(marked, "dentist_call");
+		await ask(await newSession(shop.project, "Cart"), "Which cart?");
+		at.render(null);
+		const door = await at.screen.findByRole("button", { name: "Coordinator: 4 waiting for you" });
+		await at.loaded();
+		await at.user.click(door);
+		const needs = within(await at.screen.findByRole("region", { name: "Needs you" }));
+		await needs.findByRole("button", { name: "Which cart?" });
+		await waits(needs, 3);
+		tellsNothing();
+		for (const href of hrefs(needs)) assert.ok(href.includes(marked), href);
+		assert.equal(needs.queryByRole("button", { name: /^(Answer|Allow|Approve|Decline)/ }), null);
+		await answersCart(at, needs);
+		tellsNothing();
+	});
+
+it("takes the words away from a list and from an answer that are open when the session is marked", async () => {
+	const { at, marked } = await world();
+	await ask(marked, "Dentist at nine?");
+	at.render(<Needs />);
+	const needs = within(await at.screen.findByRole("region", { name: "Needs you" }));
+	const row = await needs.findByRole("button", { name: "Dentist at nine?" });
+	await at.loaded();
+	await at.user.click(row);
+	const sheet = within(await at.screen.findByRole("dialog", { name: "Needs you" }));
+	await sheet.findByText("Dentist at nine?");
+	await sheet.findByRole("button", { name: "Decline" });
+	await mark(marked);
+	await waitFor(() => tellsNothing());
+	const now = within(await at.screen.findByRole("dialog", { name: "Needs you" }));
+	const link = await now.findByRole("link", { name: UNNAMED });
+	assert.ok(link.getAttribute("href")!.includes(marked));
+	assert.equal(now.queryByRole("button", { name: "Decline" }), null);
+	await at.user.keyboard("{Escape}");
+	await waits(needs, 1);
+	assert.equal(needs.queryByRole("button"), null);
+});
+
+it("says in the rail only that a marked session needs its reader", async () => {
+	const { at, chat, marked } = await world();
+	const model = {
+		rootPath: [],
+		state: { useSelected: () => false },
+		source: { useLevel: () => ({ kind: "loading" }) },
+	} as never;
+	const Rail = ofBots(() => <BotsRail model={model} root={at.team} />);
+	await ask(marked, "Dentist at nine?");
+	await ask(chat, "Which dentist?");
+	at.render(<Rail />);
+	const line = (name: string) =>
+		document.querySelector(`[data-rail-bot="${name}"] [data-rail-line]`)?.textContent ?? undefined;
+	await waitFor(() => assert.deepEqual([line("Shop"), line("Otto")], ["Needs you: Dentist", "Needs you: Otto's"]));
+	await mark(marked);
+	await mark(chat);
+	await waitFor(() => assert.deepEqual([line("Shop"), line("Otto")], ["Needs you", "Needs you"]));
+	const link = document.querySelector('[data-rail-bot="Shop"] a[data-rail-chat]')!;
+	assert.ok(link.getAttribute("href")!.includes(marked));
+	tellsNothing();
+});
+
+it("says in the view beside the chat only that something of a marked session waits", async () => {
+	const { at, chat, marked } = await world(WIDE, false);
+	await mark(marked);
+	await ask(marked, "Dentist at nine?");
+	at.render(<SessionFrame session={chat} />);
+	const button = await at.screen.findByRole("button", { name: /^Show Otto beside the chat/ });
+	await at.loaded();
+	await at.user.click(button);
+	const side = await waitFor(() => {
+		const found = document.querySelector<HTMLElement>("[data-bot-side]");
+		assert.ok(found);
+		return within(found);
+	});
+	const needs = within(await side.findByRole("region", { name: "Needs you" }));
+	await waits(needs, 1);
+	assert.equal(needs.queryByRole("button", { name: /Dentist|Answer/ }), null);
+	assert.doesNotMatch(document.querySelector("[data-bot-side]")!.innerHTML, /entist at nine/);
+});
+
+it("answers no question of a marked session from a job's row, nor shows there what it said, once it is marked", async () => {
+	const { at, shop, by, marked } = await world();
+	const work = async (name: string) => newSession(shop.project, name);
+	const [free, over, dead] = [await work("Free"), await work("Over"), await work("Dead")];
+	await ask(marked, "Dentist at nine?");
+	await ask(free, "Which cart?");
+	await newJob(by, "Pay", { state: "waiting", session: marked });
+	await newJob(by, "Ship", { state: "waiting", session: free });
+	await newJob(by, "Call", { state: "stopped", why: "no-report", session: over, report: LAST });
+	await newJob(by, "Ring", { state: "failed", why: "run-failed", session: dead, detail: "The dentist hung up." });
+	at.render(<Needs />);
+	const row = (title: string) => {
+		const found = [...document.querySelectorAll<HTMLElement>("[data-bot-job]")].find((one) =>
+			one.textContent!.startsWith(title),
+		);
+		assert.ok(found, title);
+		return within(found);
+	};
+	await waitFor(() => row("Pay").getByRole("button", { name: "Answer" }));
+	row("Call").getByText(LAST.summary);
+	row("Ring").getByText(/The dentist hung up/);
+	for (const session of [marked, over, dead]) await mark(session);
+	await waitFor(() => assert.equal(row("Pay").queryByRole("button", { name: "Answer" }), null));
+	await waitFor(() => tellsNothing());
+	const open = row("Pay").getByRole("link", { name: "Open session" });
+	assert.ok(open.getAttribute("href")!.includes(marked));
+	row("Call").getByText("Shown only in the job's session.");
+	row("Call").getByRole("link", { name: "Open session" });
+	row("Ship").getByRole("button", { name: "Answer" });
+});
+
+it("approves no job that a marked session asks for from its bot's page", async () => {
+	const { at, chat, shop, by } = await world();
+	const id = await newJob(by, "Dentist at nine", { state: "asked" });
+	const Page = ofBots(() => {
+		const hold = useThing(BotKind, shop.project, shop.bot, BOT_READ);
+		return hold.kind === "ready" ? (
+			<BotPage held={hold.held as never} thing={shop.bot} workspace={shop.project as WorkspaceId} />
+		) : null;
+	});
+	at.render(<Page />);
+	const row = () => within(document.querySelector<HTMLElement>(`[data-bot-job="${id}"]`)!);
+	await waitFor(() => row().getByRole("button", { name: "Answer" }));
+	await mark(chat as SessionId);
+	await waitFor(() => row().getByRole("link", { name: "Open the request" }));
+	assert.equal(row().queryByRole("button", { name: "Answer" }), null);
+	tellsNothing();
+});

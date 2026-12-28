@@ -237,7 +237,12 @@ export async function waitingFor(person: PersonId, talks: readonly Row[], host: 
  * Whether a notice may say what `matter` is. Not where a session with a calendar's mark has to do with it, or with a job it
  * is about: words of an event would leave Pi and stand on a lock screen. In doubt it may not.
  */
-export const mayTell = ({ from }: Pick<Matter, "from">, host: Server, ctx: Call): Promise<boolean> =>
+export const mayTell = (
+	{ from }: Pick<Matter, "from">,
+	host: Server,
+	ctx: Call,
+	inside?: SessionId | null,
+): Promise<boolean> =>
 	orElse(
 		() =>
 			inTime(
@@ -258,7 +263,8 @@ export const mayTell = ({ from }: Pick<Matter, "from">, host: Server, ctx: Call)
 					for (const session of from.sessions)
 						rows.push(...(await jobs.ofSession.page({ session }, 1, own)).items);
 					for (const row of rows) for (const session of sessionsWith(row)) sessions.add(session);
-					for (const session of sessions) if ((await markOf(session, own)) !== null) return false;
+					for (const session of sessions)
+						if (session !== inside && (await markOf(session, own)) !== null) return false;
 					return true;
 				},
 				ctx,
@@ -267,9 +273,9 @@ export const mayTell = ({ from }: Pick<Matter, "from">, host: Server, ctx: Call)
 		ctx,
 	);
 
-/** The same for one request, which a reminder names. */
-export const mayName = (view: RequestView, host: Server, ctx: Call): Promise<boolean> =>
-	mayTell({ from: fromOf(view) }, host, ctx);
+/** The same for one request. `inside`: the session in whose own chat it is said, whose mark doesn't count there. */
+export const mayName = (view: RequestView, host: Server, ctx: Call, inside?: SessionId | null): Promise<boolean> =>
+	mayTell({ from: fromOf(view) }, host, ctx, inside);
 
 /** The answers that ended the runs of the sessions `talks`. */
 export const answersOf = (talks: readonly Row[]): (Matter & { session: SessionId; answeredAt: number })[] =>

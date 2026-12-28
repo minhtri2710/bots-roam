@@ -21,10 +21,12 @@ import {
 	withCancel,
 } from "@earendil-works/pi-roam/v1";
 import { admitOwner, callerOfPrincipal, ServerRuntime } from "@earendil-works/pi-roam/v1/server";
+import { marksOf, mayStandOutside } from "../calendar/mark.ts";
 import { botsNow, rowNow, sessionsOf } from "../dream/places.ts";
 import { SessionPrograms } from "../dream/programs.ts";
 import { endStopped, endWork, mayEdit, stopStep } from "../jobs/follow.ts";
 import { allOf, type JobRow, JobStore } from "../jobs/store.ts";
+import { wordsOf } from "../jobs/words.ts";
 import { botsPlugin } from "../plugin.ts";
 import { attachHeld, givenAt } from "../src/roles.ts";
 import { EVERY } from "../src/store.ts";
@@ -50,53 +52,70 @@ const ring = () => {
 };
 
 /** The stop as `caller` may see it: nothing is named that they may not open. */
-const attachStop = (host: () => Runtime["value"]["host"], caller: Caller, stored: Watchable<Stored>) =>
-	attachHeld<Stored, StopShown | null>(host, stored, async ([stop, open], held, server, live) => {
-		if (stop === null) return null;
-		const sees = async (place: WorkspaceId) =>
-			Object.hasOwn((await givenAt(held, server, place, caller, live)) ?? {}, place);
-		const named = async (rows: readonly JobRow[]) => {
-			const jobs: StopShown["ending"] = [];
-			for (const { id, project, projectName, title, session, state, left } of rows) {
-				if (!(await sees(project))) continue;
-				const still = state === "stopping" ? left : (stop.left.find(({ job }) => job === id)?.left ?? "");
-				// Said in the session, as the agents there name themselves.
-				const opens = still !== "" && session !== null && (await sees(session as unknown as WorkspaceId));
-				jobs.push({ job: id, title, projectName, left: opens ? still : "" });
+const attachStop = (
+	host: () => Runtime["value"]["host"],
+	caller: Caller,
+	stored: Watchable<Stored>,
+	marks: Watchable<unknown>,
+) =>
+	attachHeld<Stored, StopShown | null>(
+		host,
+		stored,
+		async ([stop, open], held, server, live) => {
+			if (stop === null) return null;
+			const sees = async (place: WorkspaceId) =>
+				Object.hasOwn((await givenAt(held, server, place, caller, live)) ?? {}, place);
+			const named = async (rows: readonly JobRow[]) => {
+				const jobs: StopShown["ending"] = [];
+				for (const row of rows) {
+					const { id, project, projectName, session, state, left } = row;
+					if (!(await sees(project))) continue;
+					const still = state === "stopping" ? left : (stop.left.find(({ job }) => job === id)?.left ?? "");
+					// Said in the session, as the agents there name themselves.
+					const opens =
+						still !== "" &&
+						session !== null &&
+						(await sees(session as unknown as WorkspaceId)) &&
+						(await host().root((root) => mayStandOutside(session, root), live));
+					const { title } = await host().root((root) => wordsOf(row, root), live);
+					jobs.push({ job: id, title, projectName, left: opens ? still : "" });
+				}
+				return jobs;
+			};
+			const its = open.filter(({ id }) => stop.jobs?.includes(id));
+			const atWork: StopShown["atWork"] = [];
+			const terminals: StopShown["terminals"] = [];
+			for (const session of stop.sessions) {
+				const workspace = session as unknown as WorkspaceId;
+				if (!(await sees(workspace))) continue;
+				const info = await held.read(`info:${session}`, () => {
+					const ref = server.hold(Workspace, { workspace }, live);
+					return { ref, member: () => ref.info };
+				});
+				const activity = await held.read(`activity:${session}`, () => {
+					const ref = server.hold(Workspace, { workspace }, live);
+					return { ref, member: () => ref.activity! };
+				});
+				if (info === undefined) continue;
+				const one = { session, name: info.name };
+				if (activity?.attention === "working" && !its.some((job) => job.session === session)) atWork.push(one);
+				if (stop.programs?.includes(session)) terminals.push(one);
 			}
-			return jobs;
-		};
-		const its = open.filter(({ id }) => stop.jobs?.includes(id));
-		const atWork: StopShown["atWork"] = [];
-		const terminals: StopShown["terminals"] = [];
-		for (const session of stop.sessions) {
-			const workspace = session as unknown as WorkspaceId;
-			if (!(await sees(workspace))) continue;
-			const info = await held.read(`info:${session}`, () => {
-				const ref = server.hold(Workspace, { workspace }, live);
-				return { ref, member: () => ref.info };
-			});
-			const activity = await held.read(`activity:${session}`, () => {
-				const ref = server.hold(Workspace, { workspace }, live);
-				return { ref, member: () => ref.activity! };
-			});
-			if (info === undefined) continue;
-			const one = { session, name: info.name };
-			if (activity?.attention === "working" && !its.some((job) => job.session === session)) atWork.push(one);
-			if (stop.programs?.includes(session)) terminals.push(one);
-		}
-		return {
-			...{ at: stop.at, lifted: stop.lifted, paused: stop.held.length, atWork, terminals },
-			ending: await named(its),
-			uses: [...(stop.uses ?? [])],
-			ended: hasEnded(stop),
-			// Those its person may not stop, and those 0.6.0 opened while this held.
-			others: await named(
-				stop.jobs === null ? [] : open.filter((job) => !its.includes(job) && GOES_ON.includes(job.state)),
-			),
-			terminalsAre: stop.programsAt === 0 ? "looking" : stop.programs === null ? "unknown" : "known",
-		};
-	});
+			return {
+				...{ at: stop.at, lifted: stop.lifted, paused: stop.held.length, atWork, terminals },
+				ending: await named(its),
+				uses: [...(stop.uses ?? [])],
+				ended: hasEnded(stop),
+				// Those its person may not stop, and those 0.6.0 opened while this held.
+				others: await named(
+					stop.jobs === null ? [] : open.filter((job) => !its.includes(job) && GOES_ON.includes(job.state)),
+				),
+				terminalsAre: stop.programsAt === 0 ? "looking" : stop.programs === null ? "unknown" : "known",
+			};
+		},
+		undefined,
+		marks,
+	);
 
 /**
  * Finds what the stop is about: the jobs its person may stop, and the sessions it looks at. Only while
@@ -211,7 +230,7 @@ export function serveStopAll(host: FacetHost<PiRoamPrincipal>): void {
 			const open = self.liveQuery(self.get(JobStore, {}).jobs.open, {}, { first: EVERY });
 			const stored = self.derive([now, open], ([stop, jobs]): Stored => [stop.rows[0] ?? null, jobs.rows]);
 			return {
-				now: self.follow(attachStop(() => runtime.value.host, caller, stored)),
+				now: self.follow(attachStop(() => runtime.value.host, caller, stored, marksOf(self))),
 				stop: async (ctx) => {
 					// `admitOwner` lets persons in alone.
 					const { person: by } = caller as { person: PersonId };

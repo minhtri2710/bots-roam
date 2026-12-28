@@ -24,7 +24,7 @@ import { waitFor, within } from "@testing-library/dom";
 import type { ReactNode } from "react";
 import { BriefSettings } from "../../brief/settings.tsx";
 import { wordsIn } from "../../brief/text.ts";
-import { type CoordinatorId, CoordinatorKind, FIRST_SETTINGS, JobsForMe } from "../../contract.ts";
+import { AsksForMe, type CoordinatorId, CoordinatorKind, FIRST_SETTINGS, JobsForMe } from "../../contract.ts";
 import type { Step } from "../../jobs/store.ts";
 import { BotsRail } from "../../rail/rail.tsx";
 import { StopAll } from "../../stopall/contract.ts";
@@ -865,7 +865,7 @@ it("keeps the rest for a person who may not follow the coordinator, and when the
 
 it("says that the Inbox couldn't be read, never that nothing waits, until it is read again", async () => {
 	const at = await doorPage();
-	at.calls.refuse(RequestInbox, "actionablePage", new Error("no Inbox"));
+	at.calls.refuse(AsksForMe, "open", new Error("no Inbox"));
 	const shop = await newProject(at.team, "Shop");
 	await opened(at, "Coordinator: what waits for you couldn't be read");
 	const needs = await part(at, "Needs you");
@@ -892,7 +892,7 @@ for (const viewport of [
 
 it("says on the button that the Inbox couldn't be read, also while a job waits, and stays as wide at 390", async () => {
 	const at = await doorPage({ viewport: { width: 390, height: 844, phone: true } });
-	at.calls.refuse(RequestInbox, "actionablePage", new Error("no Inbox"));
+	at.calls.refuse(AsksForMe, "open", new Error("no Inbox"));
 	const asker = await newSession(at.team, "Otto's");
 	const coordinator = await newCoordinator(at.team, "Otto");
 	const shop = await newProject(at.team, "Shop");

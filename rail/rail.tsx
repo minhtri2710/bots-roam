@@ -53,7 +53,7 @@ import { Avatar } from "../view/avatar.tsx";
 import { isStopping, lookOf, useAllPaused } from "../view/data.ts";
 import { lookFrom } from "../view/look.ts";
 import { useNeeds } from "../view/needs.tsx";
-import { useRequests, useWaiting, WaitingSessions } from "../view/waiting.tsx";
+import { isUnnamed, useRequests, useWaiting, WaitingSessions } from "../view/waiting.tsx";
 import { groupOf, inOrder, PINNED, REST, thingOf } from "./arrange.ts";
 import { Arranging, GroupHead, InGroup, useArranging, useMoves } from "./arranging.tsx";
 import type { ArrangedBot } from "./contract.ts";
@@ -130,7 +130,7 @@ function Bots({ root, model }: RailProps) {
 	const waits: Waits = { count: needs.length + asks.length, isUnread: unread !== undefined };
 	const waitsAt = (coordinator: CoordinatorId) => (coordinator === chief ? waits : undefined);
 	const jobs = today.kind === "loading" ? undefined : { running: lists.running, done, needs, talks };
-	const asked = [...new Set(requests.flatMap(({ conversation }) => conversation?.session ?? []))];
+	const asked = [...new Set(requests.flatMap(({ session }) => session ?? []))];
 	const asking = asked.flatMap((session) => places.get(session) ?? []);
 	const busy = new Set<WorkspaceId>([
 		...asking.map(({ project }) => project),
@@ -264,6 +264,7 @@ function SeenCoordinator({ talk, talks, jobs, model, waits }: CoordinatorProps &
 	const { t } = useMessages(messages);
 	const links = useLinks();
 	const waiting = useWaiting();
+	const requests = useRequests();
 	const { coordinator, place, name } = talk;
 	const hold = useThing(CoordinatorKind, place, coordinator, PROFILE);
 	const pausedHere = useAllPaused(place);
@@ -276,7 +277,11 @@ function SeenCoordinator({ talk, talks, jobs, model, waits }: CoordinatorProps &
 	const asks = talks.find((one) => one.session !== null && waiting.has(one.session));
 	const works = activity.kind === "ready" && activity.held.data.activity.attention === "working";
 	const line = (): Line | undefined => {
-		if (asks !== undefined) return { text: t("needsFor", asks.sessionName), needs: true };
+		if (asks !== undefined)
+			return {
+				text: isUnnamed(asks.session!, requests) ? t("needs") : t("needsFor", asks.sessionName),
+				needs: true,
+			};
 		if (data === undefined || jobs === undefined) return undefined;
 		if (running.length > 0) {
 			const stops = running.filter(isStopping).length;
@@ -472,9 +477,12 @@ function BotRow({ bot, project, name, asking, jobs, model }: BotProps & { readon
 		const failed = jobs?.needs.find(its);
 		if (failed !== undefined) return { text: t("needsFor", failed.title), needs: true, ...whereIs(failed) };
 		const asks = asking.find((one) => one.project === project);
-		if (asks !== undefined) return { text: t("needsFor", asks.name), needs: true, session: asks.session };
+		if (asks !== undefined) {
+			const text = isUnnamed(asks.session, requests) ? t("needs") : t("needsFor", asks.name);
+			return { text, needs: true, session: asks.session };
+		}
 		// Of the project itself: it is answered in the Inbox, for it has no session that shows it.
-		const request = requests.find((one) => one.workspace === project && one.conversation === undefined);
+		const request = requests.find((one) => one.workspace === project && one.session === null);
 		if (request !== undefined) {
 			const to = { ...TO_CODING, piece: ["~inbox", request.request] };
 			return { text: t("needs"), needs: true, href: links.href({ kind: "workspace", workspace: project }, to) };

@@ -20,6 +20,7 @@ import {
 	withCancel,
 } from "@earendil-works/pi-roam/v1";
 import { Gives } from "@earendil-works/pi-roam/v1/server";
+import { mayStandOutside } from "../calendar/mark.ts";
 import type { BotId, CoordinatorId, Dreams, Proposal, SpecialRole } from "../contract.ts";
 import { standingOf } from "./place.ts";
 import { UNNAMED } from "./stored.ts";
@@ -83,7 +84,7 @@ export class Holds {
 
 /**
  * What `compute` makes of `stored` and of what it reads through the holds, again at each change of either, and every
- * `everyMs` when it reads more than that.
+ * `everyMs` when it reads more than that. `also`: what else has it computed again.
  */
 export const attachHeld =
 	<S, V>(
@@ -91,6 +92,7 @@ export const attachHeld =
 		stored: Watchable<S>,
 		compute: (stored: S, holds: Holds, host: Server, live: Context) => Promise<V>,
 		everyMs?: number,
+		also?: Watchable<unknown>,
 	): FollowAttach<V> =>
 	async (observer, context) => {
 		const { context: live, cancel } = withCancel(context);
@@ -120,6 +122,7 @@ export const attachHeld =
 		};
 		try {
 			(await stored.watch(live)).start(async () => bell.resolve());
+			(await also?.watch(live))?.start(async () => bell.resolve());
 			const value = await now();
 			void follow(value).catch((error: unknown) => {
 				if (live.abortSignal?.aborted) return;
@@ -227,15 +230,30 @@ export const attachDreams = (
 		return { open: open && (await shown(open)), runs: all };
 	});
 
-/** The proposal, with `UNNAMED` where `caller` may not know of its session. */
+/**
+ * The proposal, with `UNNAMED` where `caller` may not know of its session. What one with a calendar's mark proposes stands
+ * on the request alone.
+ */
 export const attachProposal = (
 	host: () => Reads,
-	{ stored, ...reader }: Reader & { stored: Watchable<Proposal | null> },
+	{ stored, marks, ...reader }: Reader & { stored: Watchable<Proposal | null>; marks: Watchable<unknown> },
 ): FollowAttach<Proposal | null> =>
-	attachHeld(host, stored, async (proposal, holds, _server, live) =>
-		proposal === null || (await knownTo(host(), holds, reader, live)(proposal.session))
-			? proposal
-			: { ...proposal, session: UNNAMED },
+	attachHeld<Proposal | null, Proposal | null>(
+		host,
+		stored,
+		async (proposal, holds, _server, live) => {
+			if (proposal === null) return null;
+			const { session } = proposal;
+			const isKnown = await knownTo(host(), holds, reader, live)(session);
+			const isShown = await host().root((root) => mayStandOutside(session, root), live);
+			return {
+				...proposal,
+				...(isKnown ? {} : { session: UNNAMED }),
+				...(isShown ? {} : { why: "", next: { role: "", soul: "" } }),
+			};
+		},
+		undefined,
+		marks,
 	);
 
 /** Of a bot's stored roles, those that count and that `caller` may know of. */
