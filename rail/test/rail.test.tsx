@@ -106,6 +106,28 @@ it("says a bot's project beside its name where the two differ", async () => {
 	await waitFor(() => assert.deepEqual(["Mara", "Atlas", "Otto"].map(nameOf), ["Mara · Shop", "Atlas", "Otto"]));
 });
 
+it("cuts a long bot name off so that its project stays readable", async () => {
+	const { at, shop } = await world();
+	const name = "Looks after every customer and follows each order in the country";
+	await editBot({ workspace: shop.project, bot: shop.bot }, { rev: 1, name });
+	at.render(
+		<section style={{ inlineSize: "18rem" }}>
+			<BotsRail model={MODEL} root={at.team} />
+		</section>,
+	);
+	const project = await at.screen.findByText("· Shop");
+	const whole = project.closest("[title]")!;
+	assert.equal(whole.textContent, `${name} · Shop`);
+	assert.ok(
+		project.getBoundingClientRect().right <= whole.getBoundingClientRect().right + 1,
+		"its project is in sight",
+	);
+	assert.ok(project.scrollWidth <= project.clientWidth + 1, "and whole");
+	const cut = whole.firstElementChild!;
+	assert.ok(cut.scrollWidth > cut.clientWidth, "the name gives way");
+	assert.equal(getComputedStyle(cut).textOverflow, "ellipsis");
+});
+
 it("says of a project's bot the first that is true: needs you, works, paused, last done, its role", async () => {
 	const { at, by, shop } = await world();
 	draw(at);
@@ -229,8 +251,7 @@ it("marks the bot whose chat is open by a bar and its name, without the fill of 
 	} as never;
 	at.render(<BotsRail model={model} root={at.team} />);
 	const link = (name: string) => rowOf(name)!.querySelector<HTMLElement>("[data-rail-chat]")!;
-	const weight = (name: string) =>
-		Number(getComputedStyle(within(link(name)).getByText(name, { selector: "[title]" })).fontWeight);
+	const weight = (name: string) => Number(getComputedStyle(link(name).querySelector("[title]")!).fontWeight);
 	await leadsTo("Otto", chat);
 	await says("Mara", "Keeper of the shop");
 	assert.ok(weight("Otto") > weight("Mara"), `${weight("Otto")} and ${weight("Mara")}`);

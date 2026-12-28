@@ -119,7 +119,20 @@ button.chat[aria-disabled="true"] {
 	content: "";
 }
 
+/* A long name gives way, so that its project can be read: that is what tells two bots apart. */
+.name {
+	display: flex;
+}
+
+.name > span {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: pre;
+}
+
 .name .project {
+	flex: none;
+	max-inline-size: 60%;
 	color: var(--semantic-color-text-secondary);
 	font-weight: normal;
 }

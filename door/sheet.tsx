@@ -184,7 +184,7 @@ export function Now({ coordinator }: { readonly coordinator?: CoordinatorId }) {
 	const { t: v } = useMessages(viewMessages);
 	const today = useHeld(Today, {}, TODAY);
 	const needs = useNeeds();
-	const over = useOver();
+	const over = useOver<HTMLElement>();
 	const runs = useRef<HTMLElement>(null);
 	// A job that waits for the reader is under Needs you.
 	const own = new Set(needs.jobs.map(({ id }) => id));
@@ -215,6 +215,7 @@ export function Now({ coordinator }: { readonly coordinator?: CoordinatorId }) {
 						<StopButton />
 					</>
 				}
+				at={over.at}
 				inline={!hasNeeds}
 				title={v("needsYou")}
 			>
@@ -255,6 +256,7 @@ function Block({
 	at,
 	children,
 }: {
+	/** Given where the focus may be sent to it. */
 	readonly at?: RefObject<HTMLElement | null>;
 	readonly action?: ReactNode;
 	readonly title: string;

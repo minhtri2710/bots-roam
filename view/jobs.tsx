@@ -102,7 +102,9 @@ export function JobsPart({
 			) : all.length === 0 ? (
 				<p>{t("noJobs")}</p>
 			) : open.length === 0 ? null : (
-				list(open)
+				<div className={styles.part} ref={over.at} tabIndex={-1}>
+					{list(open)}
+				</div>
 			)}
 			{others === 0 ? null : <p className={styles.quiet}>{t("jobsUnderNeeds", others)}</p>}
 			{closed.length === 0 ? null : (

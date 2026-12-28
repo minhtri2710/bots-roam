@@ -235,6 +235,8 @@ for (const viewport of [
 		await at.user.dblClick(sheet.getByRole("button", { name: "Submit" }));
 		await overGone(at);
 		await waitFor(() => assert.ok(at.screen.queryByRole("button", { name: "Which cart?" }) === null));
+		await at.loaded();
+		assert.equal(document.activeElement?.getAttribute("aria-label"), "Needs you", "not behind the sheet");
 		assert.deepEqual(answers(at), [{ text: "The shop's" }]);
 		await at.screen.findByRole("region", { name: "Conversation with Otto" });
 		assert.equal(location.href, href);
@@ -899,6 +901,16 @@ it("has what runs and Stop all work above a long list of what needs the reader",
 	await at.user.click(needs.getByRole("button", { name: "1 running" }));
 	assert.equal(document.activeElement?.getAttribute("aria-label"), "Running");
 	assert.equal(at.screen.getAllByRole("button", { name: "Stop all work" }).length, 1);
+});
+
+it("has Stop all work on the line that says that nothing waits, on a wide page", async () => {
+	const at = await doorPage({ as: "owner", viewport: { width: 1280, height: 900, phone: false } });
+	await newCoordinator(at.team, "Otto", [await newSession(at.team, "Otto's")]);
+	await opened(at, "Coordinator");
+	const needs = await part(at, "Needs you");
+	const stop = (await needs.findByRole("button", { name: "Stop all work" })).getBoundingClientRect();
+	const says = needs.getByText("Nothing waits for you.").getBoundingClientRect();
+	assert.ok(stop.top < says.bottom, `the button starts at ${stop.top}, the line ends at ${says.bottom}`);
 });
 
 it("has no Stop all work for a person who doesn't own this Pi", async () => {

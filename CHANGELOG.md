@@ -4,13 +4,14 @@
 
 - A failed job says why in its row, and each job how long ago it changed; the full date shows when the pointer rests on it.
 - A question under "Needs you", and one a job waits for, opens over the page, so you answer it without leaving the chat. The
-  session that asks is one link away.
+  session that asks is one link away. After an answer the focus is at the list, not behind the sheet.
 - Without a coordinator the sheet has one button, "Make a coordinator", which makes it and starts its chat, for who may make one
   in Pi. If its chat can't be started, the next press goes on from there.
 - The settings hide how often to look, how often to dream and how long a session is idle while that part is off. What was set
   stays.
 - "Stop all work" and how many jobs run stand at the top, beside "Needs you", so a long list doesn't push them down.
-- The rail says a bot's project beside its name where the two differ, and marks the bot whose chat is open with a bar.
+- The rail says a bot's project beside its name where the two differ, also where a long name is cut off, and marks the bot whose
+  chat is open with a bar.
 - In the Bots app a job under "Needs you" is no longer on the bot's page a second time; the page says how many are there.
 - The button that opens a bot beside the chat is gone while that view is in sight.
 - Accept says that it archives the job's session.

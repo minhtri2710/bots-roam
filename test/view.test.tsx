@@ -706,6 +706,9 @@ it("answers over the page what a job on its bot's own page waits for", async () 
 	await at.user.click(await over.findByRole("radio", { name: "The new one" }));
 	await at.user.click(over.getByRole("button", { name: "Submit" }));
 	await closedSheet(at);
+	await at.loaded();
+	const list = jobs.getByText("Pay").closest("[tabindex]");
+	assert.ok(list !== null && document.activeElement === list, "the focus is at the jobs");
 	assert.deepEqual(
 		calls(at, "answer").map((one) => (one as { answer: unknown }).answer),
 		[{ text: "The new one" }],

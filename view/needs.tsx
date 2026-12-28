@@ -43,7 +43,7 @@ export function NeedsYou() {
 	const over = useOver();
 	const isEmpty = needs.error === undefined && needs.jobs.length === 0 && needs.requests.length === 0;
 	return (
-		<>
+		<div ref={over.at} tabIndex={-1}>
 			{isEmpty ? null : (
 				<section aria-label={t("needsYou")} className={styles.needs}>
 					<h2 className={styles.sideTitle}>{t("needsYou")}</h2>
@@ -51,7 +51,7 @@ export function NeedsYou() {
 				</section>
 			)}
 			{over.sheet}
-		</>
+		</div>
 	);
 }
 

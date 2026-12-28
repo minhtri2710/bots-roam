@@ -587,8 +587,8 @@ function Row({
 			<Avatar look={look} size={large ? 44 : 28} working={working} />
 			<span className={styles.words}>
 				<span className={styles.name} title={projectName === undefined ? name : `${name} · ${projectName}`}>
-					{name}
-					{projectName === undefined ? null : <span className={styles.project}> · {projectName}</span>}
+					<span>{name}</span>
+					{projectName === undefined ? null : <span className={styles.project}>{` · ${projectName}`}</span>}
 				</span>
 				{line === undefined ? null : (
 					<span
