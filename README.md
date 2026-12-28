@@ -76,7 +76,8 @@ decline it. If the bot changed meanwhile, nothing is written. A new proposal rep
 Editor in the project change its name, role, character ("soul") and look. Its sessions get all but the look in their prompt.
 
 **Memory** has Facts, Lessons and Preferences. Each entry has a date and a confidence; one nobody wrote or confirmed for 14
-days is marked stale. Agents change it with `beowulf__bots__bot__remember`; people read, edit, clear and undo. The prompt
+days is marked stale. Agents and Dream Mode see both marks on every entry. The page shows the confidence only where it is medium
+or low, and never calls a preference stale. What a person adds is high; when they edit an entry, its confidence stays as it was. Agents change it with `beowulf__bots__bot__remember`; people read, edit, clear and undo. The prompt
 gives it as notes, below what a person says and what the code shows. A memory, also the one about you, takes no private keys,
 access keys, passwords, PINs and one-time codes, card numbers or links with a sign-in in them, whoever writes them: nothing is
 saved then, and the refusal says of what kind it is without repeating it. Entries from before that check stay as they are.

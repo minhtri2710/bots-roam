@@ -322,6 +322,31 @@ it("adds, confirms, removes and clears memory, and takes a change back", async (
 	assert.deepEqual((await now()).map(({ text }) => text).sort(), left.map(({ text }) => text).sort());
 });
 
+it("says how sure an entry is only when it isn't, never calls a preference stale, and keeps an entry's confidence", async () => {
+	const at = await world();
+	const guess: EntryDraft = { text: "Tests need a database.", section: "facts", confidence: "medium" };
+	const taste: EntryDraft = { text: "Short answers.", section: "preferences", confidence: "high" };
+	await remember(bot(at.shop), { add: [OLD, taste] }, 20 * DAY);
+	await remember(bot(at.shop), { add: [FRESH, guess] });
+	await opened(at, at.inShop);
+	const entry = async (text: string) => (await at.screen.findByText(text)).closest("li") as HTMLElement;
+	const says = async (text: string) => (await entry(text)).textContent!;
+	assert.match(await says(guess.text), /Medium confidence/);
+	assert.doesNotMatch(await says(FRESH.text), /confidence/i);
+	assert.match(await says(OLD.text), /Stale: check it/);
+	assert.doesNotMatch(await says(taste.text), /Stale/);
+	assert.ok(within(await entry(taste.text)).queryByRole("button", { name: "Still true" }) === null);
+	await at.user.click(within(await entry(guess.text)).getByRole("button", { name: "Edit entry" }));
+	const text = await at.screen.findByRole("textbox", { name: "Text" });
+	assert.ok(within(at.screen.getByRole("dialog")).queryByText("Confidence") === null);
+	await at.user.type(text, " Always.");
+	await at.user.click(await button(at, "Save"));
+	await closedSheet(at);
+	assert.match(await says("Tests need a database. Always."), /Medium confidence/);
+	const kept = (await memoryOf(bot(at.shop))).entries.find(({ text }) => text.endsWith("Always."));
+	assert.deepEqual([kept!.confidence, kept!.by.kind], ["medium", "person"]);
+});
+
 it("says why an undo is refused that would make the memory too large, and what to do", async () => {
 	const at = await world();
 	const long = { ...FRESH, text: "x".repeat(2_000) };
