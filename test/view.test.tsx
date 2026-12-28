@@ -602,6 +602,41 @@ it("shows a job that was stopped or dropped as stopping, with the agents still a
 	);
 });
 
+it("says of a job still stopping that its note was not sent apart from what still works", async () => {
+	const at = await world();
+	const otto = await at.otto();
+	const still = { state: "running", why: "run-stopped", canAct: true } as const;
+	const jobs = [
+		{
+			...(await jobNow(await newJob(otto, "Job hidden", { state: "running" }))),
+			...still,
+			detail: BACK_UNSENT,
+			hidden: true,
+		},
+		{
+			...(await jobNow(await newJob(otto, "Job open", { state: "running" }))),
+			...{ ...still, detail: `helper\n${BACK_UNSENT}`, hidden: false },
+		},
+	];
+	at.render(<JobsPart hold={{ kind: "ready", held: { data: { jobs } } }} names="coordinator" />);
+	await at.loaded();
+	const said = (title: string) =>
+		[...at.screen.getByText(title).closest("li")!.querySelectorAll("p")].map((one: HTMLElement) => one.textContent!);
+	const UNSENT = "The note this job was sent back with was not sent. It is under Details.";
+	const STILL = "Not ended yet: helper. It is tried again until it ends.";
+	for (const [title, more] of [
+		["Job hidden", []],
+		["Job open", [STILL]],
+	] as const) {
+		const lines = said(title);
+		assert.match(lines[1]!, /^Stopping/);
+		assert.deepEqual(
+			lines.filter((line) => /Not ended yet|not sent/.test(line)),
+			[...more, UNSENT],
+		);
+	}
+});
+
 it("keeps the requests in sight when the jobs can't be read, and says so", async () => {
 	const at = await world();
 	await ask(await at.session("Fix the cart"), "Which cart?");

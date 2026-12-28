@@ -148,15 +148,15 @@ export function JobRow({ job, name, linked = false }: { job: Job; name: string; 
 	const action = useAction(held);
 	const edit = held?.can.edit;
 	const stopping = isStopping(job);
+	// The row says that one by itself.
+	const detail = job.detail.replace(BACK_UNSENT, "").trim();
 	const why = stopping
-		? job.detail === ""
+		? detail === ""
 			? undefined
-			: t("whyStillWorks", job.detail)
+			: t("whyStillWorks", detail)
 		: job.why === "none"
 			? undefined
 			: t(WHY[job.why]);
-	// The row says that one by itself.
-	const detail = job.detail.replace(BACK_UNSENT, "").trim();
 	const unproven = state === "failed" || state === "stopped";
 	const toSession =
 		session === null || job.hidden
