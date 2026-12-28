@@ -15,6 +15,8 @@
 - "Needs you" shows five questions and jobs together, the rest with a press; a notice still comes for what is folded there.
 - On a phone the "..." of a bot in the rail and the buttons of a job are larger.
 - With several coordinators and none picked, the sheet begins with the first that has a chat.
+- An accepted job's report is closed to its coordinator also when you make the session Private at the moment Bots archives it,
+  or make it Private and archive it right after a restart that kept Bots from archiving it.
 
 ## [0.8.1]
 
