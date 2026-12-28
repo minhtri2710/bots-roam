@@ -320,6 +320,7 @@ function NewCoordinator({
 					</>
 				)
 			}
+			notice={left.theirs}
 			onSave={async (draft) => {
 				// The sheet may still be there for a moment.
 				if (made.isDone) return;

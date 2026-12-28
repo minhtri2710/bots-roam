@@ -356,6 +356,7 @@ it("shows what another person changed on the half made coordinator before it wri
 	await at.screen.findByText("Theirs.");
 	assert.deepEqual([madeBy(at), calls(at, "editProfile").length], [[1, 1, 0], 0]);
 	assert.equal((at.screen.getByRole("textbox", { name: "Name" }) as HTMLInputElement).value, "Anna");
+	await new Promise((resolve) => setTimeout(resolve, 850));
 	await at.user.click(await button(at, "Save"));
 	await closedSheet(at);
 	const [edit] = calls(at, "editProfile") as { rev: number; name: string }[];
@@ -412,6 +413,75 @@ it("keeps what it says about a half made coordinator in its place while Save goe
 	call.release();
 	await closedSheet(at);
 	assert.equal(says, true);
+});
+
+/** The form of a half made Ann, renamed to Anna, as it says that someone else changed her; `after` waits from then on. */
+async function noticed(at: At) {
+	const coordinator = await halfway(at);
+	await editCoordinator(at.team, coordinator, { rev: 0, soul: "Theirs." });
+	await nameIt(at, "a");
+	await at.user.keyboard("{Enter}");
+	await at.screen.findByText(/changed Ann meanwhile/);
+	const since = performance.now();
+	const name = at.screen.getByRole("textbox", { name: "Name" }) as HTMLInputElement;
+	return {
+		name,
+		edits: () => calls(at, "editProfile").length,
+		after: (ms: number) => new Promise((resolve) => setTimeout(resolve, since + ms - performance.now())),
+	};
+}
+
+it("takes no Save for a moment after it says what someone else changed, however often it is pressed", async () => {
+	const at = await opened(await world());
+	const { name, edits, after } = await noticed(at);
+	await at.user.keyboard("{Enter}b");
+	await at.user.click(await button(at, "Save"));
+	await after(500);
+	await at.user.keyboard("{Enter}");
+	assert.deepEqual([edits(), name.value], [0, "Annab"]);
+	await after(850);
+	assert.equal(edits(), 0);
+	await at.user.click(await button(at, "Save"));
+	await closedSheet(at);
+	assert.deepEqual([edits(), madeBy(at)], [1, [1, 2, 1]]);
+});
+
+it("takes no Save from a press that began before that moment was over", async () => {
+	const at = await opened(await world());
+	const { name, edits, after } = await noticed(at);
+	await at.user.mouse.move(await button(at, "Save"));
+	await at.user.mouse.down();
+	await after(850);
+	await at.user.mouse.up();
+	await at.loaded();
+	assert.equal(edits(), 0, "the button held");
+	// Enter held since the first Save: the browser sends the key again and again, and each submits.
+	name.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", repeat: true, bubbles: true, cancelable: true }));
+	name.form!.requestSubmit();
+	await at.loaded();
+	assert.equal(edits(), 0, "the key held");
+	name.focus();
+	await at.user.keyboard("{Enter}");
+	await closedSheet(at);
+	assert.equal(edits(), 1);
+});
+
+it("takes no Save from a press that began before it says what someone else changed", async () => {
+	const at = await opened(await world());
+	const coordinator = await halfway(at);
+	await editCoordinator(at.team, coordinator, { rev: 0, soul: "Theirs." });
+	await nameIt(at, "a");
+	const save = (await button(at, "Save")) as HTMLButtonElement;
+	save.form!.requestSubmit();
+	save.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+	await at.screen.findByText(/changed Ann meanwhile/);
+	await new Promise((resolve) => setTimeout(resolve, 850));
+	save.click();
+	await at.loaded();
+	assert.equal(calls(at, "editProfile").length, 0);
+	await at.user.click(await button(at, "Save"));
+	await closedSheet(at);
+	assert.equal(calls(at, "editProfile").length, 1);
 });
 
 it("opens the page of a new coordinator where its maker can make no session", async () => {

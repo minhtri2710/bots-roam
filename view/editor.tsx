@@ -1,7 +1,7 @@
 // Who a bot is: name, role, soul and look, in one form for editing a bot and making a coordinator.
 import { Button, ControlAndLabel, Input, TextArea } from "@earendil-works/elanor-react";
 import { SheetFrame, useMessages } from "@earendil-works/pi-roam/v1/web";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, type SyntheticEvent, useLayoutEffect, useRef, useState } from "react";
 import { EXPRESSIONS, type Look, MOTIONS, NAME_MAX, SHAPES, SOUL_MAX } from "../contract.ts";
 import { Fold } from "../door/fold.tsx";
 import { Avatar } from "./avatar.tsx";
@@ -12,6 +12,32 @@ import styles from "./view.module.css";
 
 export type Draft = { readonly name: string; readonly role: string; readonly soul: string; readonly look: Look };
 
+/** How long Save takes nothing once there is something to read first. */
+const READ_MS = 800;
+
+/**
+ * Whether a Save was meant by someone who could have read `notice`: not in the first moment it shows, nor from a press
+ * that began before that was over, as a key held down, which submits again and again. `press` is told of each press.
+ */
+function useReadFirst(notice: object | undefined) {
+	const until = useRef(0);
+	/** When the latest press began that made no Save yet; a repeated key began before. */
+	const began = useRef<number>(undefined);
+	useLayoutEffect(() => {
+		until.current = notice === undefined ? 0 : performance.now() + READ_MS;
+	}, [notice]);
+	return {
+		press: ({ timeStamp }: SyntheticEvent, isRepeated = false) => {
+			began.current = isRepeated ? 0 : timeStamp;
+		},
+		isMeant: ({ timeStamp }: SyntheticEvent) => {
+			const since = began.current ?? timeStamp;
+			began.current = undefined;
+			return since >= until.current;
+		},
+	};
+}
+
 export function BotForm({
 	title,
 	first,
@@ -19,6 +45,7 @@ export function BotForm({
 	changed = false,
 	folds = false,
 	note = null,
+	notice,
 	onSave,
 	onClose,
 }: {
@@ -31,11 +58,14 @@ export function BotForm({
 	readonly folds?: boolean;
 	/** What there is to know before the next Save. */
 	readonly note?: ReactNode;
+	/** What in `note` has to be read before a Save counts: another object is another notice. */
+	readonly notice?: object | undefined;
 	readonly onSave: (draft: Draft) => void;
 	readonly onClose: () => void;
 }) {
 	const { t } = useMessages(messages);
 	const [draft, setDraft] = useState(first);
+	const { press, isMeant } = useReadFirst(notice);
 	const set = (fields: Partial<Draft>) => setDraft((now) => ({ ...now, ...fields }));
 	const { look } = draft;
 	const setLook = (fields: Partial<Look>) => set({ look: { ...look, ...fields } });
@@ -99,8 +129,11 @@ export function BotForm({
 		<SheetFrame onClose={onClose} title={title}>
 			<form
 				className={styles.form}
+				onKeyDownCapture={(event) => press(event, event.repeat)}
+				onPointerDownCapture={(event) => press(event)}
 				onSubmit={(event) => {
 					event.preventDefault();
+					if (!isMeant(event)) return;
 					onSave({ ...draft, name: draft.name.trim(), role: draft.role.trim(), soul: draft.soul.trim() });
 				}}
 			>
