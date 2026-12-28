@@ -28,6 +28,7 @@ import { useEffect } from "react";
 import { Picked } from "../../door/contract.ts";
 import { ComposerVoice } from "../../side/side.tsx";
 import { newCoordinator, newSession, setHex, setSettings } from "../../test/world.node.ts";
+import { ofBots } from "../../view/stray.tsx";
 import { Voice, type VoiceState } from "../contract.ts";
 import { HearingRow } from "../hearing.tsx";
 import { messages } from "../messages.ts";
@@ -272,6 +273,41 @@ it("puts what was said into the message box and does nothing else with it", asyn
 	assert.deepEqual([...memberNames(Voice).methods].sort(), [
 		...["check", "download", "hearing", "setHearing", "speak", "transcribe"],
 	]);
+});
+
+it("neither records nor ends a recording by the second click of a double click on what lay over the button", async () => {
+	const on = await opened({});
+	const box = (await talk(on)).getBoundingClientRect();
+	const over = document.createElement("button");
+	over.style.cssText = `position: fixed; left: ${box.left}px; top: ${box.top}px; width: ${box.width}px; height: ${box.height}px`;
+	over.addEventListener("click", () => over.remove());
+	const Voices = ofBots(InBox);
+	on.render(<Voices onText={(text) => texts.push(text)} session={on.session} />);
+	await talk(on);
+	await on.loaded();
+	const press = async () => {
+		await on.user.mouse.down();
+		await on.user.mouse.up();
+	};
+	const twice = async () => {
+		document.body.append(over);
+		await on.user.mouse.move(over);
+		await press();
+		await sleep(100);
+		assert.ok(document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2)?.closest("[data-talk]"));
+		await press();
+		await sleep(700);
+	};
+	await twice();
+	assert.deepEqual([tracks.opened, phase()], [0, "idle"]);
+	await press();
+	await inPhase("recording");
+	assert.equal(tracks.opened, 1, "a press of its own");
+	await recorded(on);
+	await twice();
+	assert.deepEqual([phase(), texts], ["recording", []], "it goes on");
+	await on.user.click(await stop(on));
+	await waitFor(() => assert.deepEqual(texts, ["Chào Goat"]));
 });
 
 it("says where the recording goes before the first one, and records nothing when that is closed", async () => {

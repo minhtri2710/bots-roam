@@ -11,6 +11,9 @@ const NEAR = { mouse: 6, touch: 24 };
 
 /** The presses on a part of Bots. */
 const onBots = new WeakSet<Event>();
+/** Second presses on another button than the first, which was on none of Bots: dropped if this one is. */
+const seconds = new WeakSet<Event>();
+const dropped = new WeakSet<Event>();
 
 /**
  * `Part` as a part of Bots: every component the plugin gives Pi goes through this. A press is told along React's tree, so
@@ -19,7 +22,15 @@ const onBots = new WeakSet<Event>();
 export function ofBots<P extends object>(Part: ComponentType<P>): (props: P) => ReactNode {
 	return function OfBots(props: P) {
 		return (
-			<div className={styles.part} onPointerDownCapture={({ nativeEvent }) => onBots.add(nativeEvent)}>
+			<div
+				className={styles.part}
+				onPointerDownCapture={(event) => {
+					onBots.add(event.nativeEvent);
+					if (!seconds.has(event.nativeEvent)) return;
+					dropped.add(event.nativeEvent);
+					drop(event);
+				}}
+			>
 				<Part {...props} />
 			</div>
 		);
@@ -42,6 +53,19 @@ export function StrayClicks() {
 			// Without a click of its own it still may have moved the page.
 			meant = latest ?? meant;
 			latest = pressOf(event, event);
+			// Talk records and a menu opens on the way down, before there is a click to drop.
+			if (meant === undefined || latest.on === null || latest.on === meant.on || !isSecond(meant, latest, event))
+				return;
+			if (!onBots.has(meant.down)) {
+				seconds.add(event);
+				return;
+			}
+			dropped.add(event);
+			drop(event);
+		};
+		// Talk also ends a recording as it is let go.
+		const release = (event: PointerEvent) => {
+			if (event.isPrimary && latest !== undefined && dropped.has(latest.down)) drop(event);
 		};
 		const click = (event: MouseEvent) => {
 			// A key's click, and one that a label passes on, had no press of its own.
@@ -53,17 +77,26 @@ export function StrayClicks() {
 				return;
 			}
 			if (now.on === null || !(onBots.has(meant.down) || onBots.has(now.down))) return;
-			event.preventDefault();
-			event.stopImmediatePropagation();
+			drop(event);
 		};
 		window.addEventListener("pointerdown", press, true);
+		window.addEventListener("pointerup", release, true);
+		window.addEventListener("pointercancel", release, true);
 		window.addEventListener("click", click, true);
 		return () => {
 			window.removeEventListener("pointerdown", press, true);
+			window.removeEventListener("pointerup", release, true);
+			window.removeEventListener("pointercancel", release, true);
 			window.removeEventListener("click", click, true);
 		};
 	}, []);
 	return null;
+}
+
+/** Without its default a press on the way down gives no mousedown either. */
+function drop(event: Pick<Event, "preventDefault" | "stopPropagation">) {
+	event.preventDefault();
+	event.stopPropagation();
 }
 
 function pressOf({ target, clientX: x, clientY: y }: MouseEvent, down: Event): Press {

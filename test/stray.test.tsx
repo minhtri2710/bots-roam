@@ -5,7 +5,7 @@ import type { RequestId } from "@earendil-works/pi-roam/v1";
 import { type ComponentPage, componentPage } from "@earendil-works/pi-roam/v1/testing/component";
 import { type AppProps, RequestSheet, useRequest } from "@earendil-works/pi-roam/v1/web";
 import { waitFor, within } from "@testing-library/dom";
-import type { ReactNode } from "react";
+import { type ReactNode, useState } from "react";
 import { StopButton } from "../stopall/stop.tsx";
 import { BotsAppView } from "../view/app.tsx";
 import { ofBots } from "../view/stray.tsx";
@@ -103,6 +103,63 @@ it("drops the second click only where a part of Bots is in it, and only within 0
 	one.dispatchEvent(new PointerEvent("pointerdown", down));
 	other.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, clientX: 200, clientY: 200 }));
 	assert.equal(pressed.length, 2, "then a key, at once");
+});
+
+it("lets a dropped press do nothing on its way down or up either, and leaves Pi's own alone", async () => {
+	const at = await componentPage();
+	const heard: string[] = [];
+	const Both = ({ first, second }: { readonly first: "Pi" | "Bots"; readonly second: "Pi" | "Bots" }) => {
+		const [isMoved, move] = useState(false);
+		const size = { inlineSize: 100, blockSize: 40 };
+		const acts = {
+			onPointerDown: () => heard.push("pointerdown"),
+			onMouseDown: () => heard.push("mousedown"),
+			onPointerUp: () => heard.push("pointerup"),
+			onPointerCancel: () => heard.push("pointercancel"),
+			onClick: () => heard.push("click"),
+		};
+		const one = isMoved ? (
+			<button key="second" style={size} type="button" {...acts}>
+				Second
+			</button>
+		) : (
+			<button key="first" onClick={() => move(true)} style={size} type="button">
+				First
+			</button>
+		);
+		return <div style={HERE}>{(isMoved ? second : first) === "Bots" ? <Part>{one}</Part> : one}</div>;
+	};
+	const all = ["pointerdown", "mousedown", "pointerup", "click"];
+	for (const [first, second, between, expected] of [
+		["Pi", "Bots", 100, []],
+		["Bots", "Pi", 100, []],
+		["Bots", "Bots", 100, []],
+		["Pi", "Pi", 100, all],
+		["Pi", "Bots", APART, all],
+		["Bots", "Pi", APART, all],
+	] as const) {
+		const says = `${first}, then ${second} after ${between} ms`;
+		at.render(<Both first={first} key={says} second={second} />);
+		await at.user.hover(await at.screen.findByRole("button", { name: "First" }));
+		heard.length = 0;
+		await realPress(at);
+		await wait(between);
+		await realPress(at);
+		assert.deepEqual(heard, expected, says);
+		await wait(APART);
+		heard.length = 0;
+		await realPress(at);
+		assert.deepEqual(heard, all, `${says}: a press of its own`);
+		await wait(APART);
+	}
+	// A finger that goes on to scroll.
+	at.render(<Both first="Pi" key="finger" second="Bots" />);
+	press(await at.screen.findByRole("button", { name: "First" }), { pointerType: "touch" });
+	const second = await at.screen.findByRole("button", { name: "Second" });
+	heard.length = 0;
+	const finger = { bubbles: true, clientX: 200, clientY: 200, isPrimary: true, pointerType: "touch" };
+	for (const type of ["pointerdown", "pointercancel"]) second.dispatchEvent(new PointerEvent(type, finger));
+	assert.deepEqual(heard, []);
 });
 
 it("leaves a word picked by a double click, and what a label passes on, alone", async () => {
