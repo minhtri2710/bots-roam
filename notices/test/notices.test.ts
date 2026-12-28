@@ -847,14 +847,20 @@ it("lets a notice wait at its service until the quiet hours only", async () => {
 it("makes one notice of an answer and the question that came with it", async () => {
 	const phone = await device(owner);
 	const { session } = await newTeller(["I have a question."]);
-	await run(session);
+	const answeredAt = await run(session);
 	const request = await ask(session);
 	await step(Date.now() + MINUTE);
 	assert.deepEqual(
 		phone.notices().map(({ path }) => path),
 		[`/at/w/${session}?app=${CodingApp}`],
 	);
-	await answer(owner, request);
+	// By what is stored: a reply has the session answer anew, and that answer may get a notice of its own.
+	const told = await storeOf(
+		async (store, ctx) => (await store.told.of.page({ person: owner.person }, 100, ctx)).items,
+	);
+	const sentOf = (key: string) => told.find((one) => one.key === key)?.sent;
+	assert.equal(sentOf(requestKey(request)), true, "the notice is the question's");
+	assert.equal(sentOf(answerKey(session, answeredAt)), false, "the answer is told with it");
 	await step(Date.now() + HOUR);
 	assert.equal(phone.notices().length, 1);
 });
