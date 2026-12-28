@@ -13,6 +13,9 @@
   each job is there once. "Stop all work" stands beside "Running", and at the top once it was pressed.
 - What needs you stands out in the rail, and Pi's own list there no longer has each bot a second time. Old links still open.
 - "Needs you" shows five questions and jobs together, the rest with a press; a notice still comes for what is folded there.
+- Each bot is in the rail once: the list of who works for a coordinator is gone from under it. Its row counts the jobs, and beside
+  its chat each is named.
+- Only one row in the rail is filled: that of the open session. The bot it belongs to has its name in bold.
 - On a phone the "..." of a bot in the rail and the buttons of a job are larger.
 - With several coordinators and none picked, the sheet begins with the first that has a chat.
 - An accepted job's report is closed to its coordinator also when you make the session Private at the moment Bots archives it,

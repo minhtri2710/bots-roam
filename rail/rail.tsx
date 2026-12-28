@@ -1,5 +1,5 @@
-// The bots in the coding app's rail: those its reader pinned and put into sections of their own, then the other coordinators,
-// under each who works for it now, and the other projects' bots. All of it is what the door and the Bots app read too, each as
+// The bots in the coding app's rail: those its reader pinned and put into sections of their own, then the other coordinators
+// and the other projects' bots. All of it is what the door and the Bots app read too, each as
 // its reader may see it: an arrangement names bots, and each one named is read like any other.
 import { Button } from "@earendil-works/elanor-react";
 import { type EpochMs, idOf, type SessionId, sessionOf, type WorkspaceId } from "@earendil-works/pi-roam/v1";
@@ -19,7 +19,7 @@ import {
 import type { CodingRailSection, RailRow } from "@earendil-works/pi-roam/v1/web/coding";
 import { usePreference } from "@earendil-works/pi-roam/v1/web/preferences";
 import { TimeAgo } from "@earendil-works/pi-roam/v1/web/sessions";
-import { type ComponentProps, Fragment, type ReactNode, useEffect, useEffectEvent, useRef, useState } from "react";
+import { type ComponentProps, Fragment, useEffect, useEffectEvent, useRef, useState } from "react";
 import { useMakeChat } from "../chat/make.ts";
 import { messages as chatMessages } from "../chat/messages.ts";
 import { useTellRail } from "../chat/shown.ts";
@@ -58,7 +58,6 @@ const TALKS = ["talks"] as const;
 const TODAY = ["running", "done"] as const;
 const PROFILE = ["profile", "paused"] as const;
 const NAME = ["name"] as const;
-const FACE = ["name", "profile"] as const;
 const ACTIVITY = ["activity"] as const;
 const INFO = ["info"] as const;
 const TO_BOTS = { kind: "app", app: BotsApp } as const;
@@ -66,7 +65,6 @@ const TO_CODING = { kind: "app", app: CodingApp } as const;
 const MOST = 99;
 const FEW_COORDINATORS = 3;
 const FEW_BOTS = 5;
-const FEW_JOBS = 3;
 
 export function BotsRail(props: RailProps) {
 	return (
@@ -251,13 +249,13 @@ function SeenCoordinator({ talk, talks, jobs, model, waits }: CoordinatorProps &
 	const line = (): Line | undefined => {
 		if (asks !== undefined) return { text: t("needsFor", asks.sessionName), needs: true };
 		if (data === undefined || jobs === undefined) return undefined;
-		if (works) return { text: t("working") };
 		if (running.length > 0) {
 			const stops = running.filter(isStopping).length;
 			const works = running.length - stops;
 			const parts = [works > 0 && t("atWork", works), stops > 0 && t("jobsStopping", stops)];
 			return { text: parts.filter((part) => part !== false).join(", ") };
 		}
+		if (works) return { text: t("working") };
 		return restOf({ paused, done: jobs.done.find(isDone(its)), role: data.profile.role }, t);
 	};
 	const opens = asks?.session ?? session;
@@ -277,30 +275,7 @@ function SeenCoordinator({ talk, talks, jobs, model, waits }: CoordinatorProps &
 			waits={waits}
 			shows={opens}
 			working={works}
-		>
-			{running.length === 0 ? null : <WorkingFor jobs={running} name={name} />}
-		</Row>
-	);
-}
-
-/** Who works for a coordinator now, on what and since when. */
-function WorkingFor({ jobs, name }: { readonly jobs: readonly Job[]; readonly name: string }) {
-	const { t } = useMessages(messages);
-	const [all, setAll] = useState(false);
-	const left = jobs.length - FEW_JOBS;
-	return (
-		<ul aria-label={t("workingFor", name)} className={styles.jobs}>
-			{(all ? jobs : jobs.slice(0, FEW_JOBS)).map((job) => (
-				<WorkingJob job={job} key={job.id} />
-			))}
-			{left > 0 && !all ? (
-				<li className={styles.fold}>
-					<Button density="compact" hierarchy="tertiary" onClick={() => setAll(true)}>
-						{t("moreJobs", left)}
-					</Button>
-				</li>
-			) : null}
-		</ul>
+		/>
 	);
 }
 
@@ -308,43 +283,6 @@ function WorkingFor({ jobs, name }: { readonly jobs: readonly Job[]; readonly na
 function saysOf(job: Job) {
 	if (isStopping(job)) return "stopping";
 	return job.state === "waiting" ? "waits" : job.state === "opening" ? "opening" : "workingOn";
-}
-
-function WorkingJob({ job }: { readonly job: Job }) {
-	const { t } = useMessages(messages);
-	const links = useLinks();
-	const hold = useThing(BotKind, job.project, job.bot, FACE);
-	const data = hold.kind === "ready" ? hold.held.data : undefined;
-	const name = data?.name ?? job.projectName;
-	const say = saysOf(job);
-	const line = say === "workingOn" ? job.title : t(say, job.title);
-	const row = (
-		<>
-			<Avatar
-				look={data === undefined ? lookFrom(job.bot) : lookOf(job.bot, data.profile)}
-				size={20}
-				working={job.state === "running"}
-			/>
-			<span className={styles.words}>
-				<span className={styles.name}>{name}</span>
-				<span className={styles.line} data-needs={say === "waits" ? "" : undefined} data-rail-line="">
-					{line}
-				</span>
-			</span>
-			<TimeAgo at={sinceOf(job)} className={styles.time} />
-		</>
-	);
-	return (
-		<li data-rail-job={job.id}>
-			{job.session === null || job.hidden ? (
-				<span className={styles.job}>{row}</span>
-			) : (
-				<a className={styles.job} href={chatOf(job.session, links)} title={`${name}: ${line}`}>
-					{row}
-				</a>
-			)}
-		</li>
-	);
 }
 
 type BelowProps = {
@@ -577,7 +515,6 @@ function Row({
 	model,
 	working,
 	large = false,
-	children,
 }: {
 	readonly one: ArrangedBot;
 	readonly name: string;
@@ -590,7 +527,6 @@ function Row({
 	readonly model: Model;
 	readonly working: boolean;
 	readonly large?: boolean;
-	readonly children?: ReactNode;
 }) {
 	const { t: c } = useMessages(chatMessages);
 	const current = model.state.useSelected({ kind: "workspace", workspace: shows } as RailRow);
@@ -601,7 +537,8 @@ function Row({
 	const number = count > MOST ? `${MOST}+` : String(count);
 	const link = {
 		...moves.link,
-		"aria-current": current ? ("page" as const) : undefined,
+		// Not aria-current: the rail's own row of the session has that.
+		"aria-description": current ? c("openNow") : undefined,
 		className: styles.chat,
 		"data-rail-chat": "",
 	};
@@ -656,7 +593,6 @@ function Row({
 				)}
 				<span className={styles.ends}>{moves.menu}</span>
 			</div>
-			{children}
 		</li>
 	);
 }
