@@ -1197,7 +1197,8 @@ it("marks lightly who gets a message a person read and allowed, and only then", 
 });
 
 it("renames nothing without a person's yes once the session read the calendar, by either tool, a subagent's too", async () => {
-	const NEW = "Dentist at nine";
+	// In no other test here: a request of an unmarked session shows its words.
+	const NEW = "Haircut at ten";
 	const project = await projectWhere("ask");
 	const nameOf = (workspace: WorkspaceId) =>
 		asServer(async (ctx) => (await ctx.get(Workspace, { workspace })).info.value.name);
@@ -1224,10 +1225,10 @@ it("renames nothing without a person's yes once the session read the calendar, b
 			const before = await nameOf(target(one));
 			await say(one);
 			const [held] = await heldCalls(one, 1);
-			assert.match(held!.shown, /Dentist at nine/, `${what}: its own chat shows the name`);
+			assert.match(held!.shown, /Haircut at ten/, `${what}: its own chat shows the name`);
 			const asks = await asServer((ctx) => asksOf(owner.person, t.host, ctx));
 			assert.equal(asks.find(({ request }) => request === held!.request)?.named, false, what);
-			assert.doesNotMatch(JSON.stringify(asks), /Dentist/, `${what}: no other place does`);
+			assert.doesNotMatch(JSON.stringify(asks), /Haircut/, `${what}: no other place does`);
 			await sleep(200);
 			assert.equal(await nameOf(target(one)), before, `${what}: it waits`);
 			await settle(held!.request, yes);
