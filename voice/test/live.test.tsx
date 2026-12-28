@@ -19,7 +19,7 @@ import {
 import { usePageSlot } from "@earendil-works/pi-roam/v1/web";
 import { waitFor } from "@testing-library/dom";
 import { useEffect } from "react";
-import { newSession, setSettings } from "../../test/world.node.ts";
+import { newSession, setHex, setSettings } from "../../test/world.node.ts";
 import { Voice, type VoiceState } from "../contract.ts";
 import { LiveVoice } from "../live-contract.ts";
 import { piecesOf } from "../live-sound.ts";
@@ -496,6 +496,28 @@ for (const [why, happens] of Object.entries(OUT_OF_VIEW))
 		await on.user.click(bar()!.querySelector("button")!);
 		await waitFor(() => assert.deepEqual([open(), state()], [0, undefined]));
 	});
+
+it("tells its details by a button also while it is on, and its button still ends it once Hex is turned on", async () => {
+	const on = await opened();
+	const details = () => document.querySelector("[data-voice-details]")?.textContent ?? "";
+	const about = () => on.user.click(document.querySelector("[data-voice-about]")!);
+	await about();
+	await waitFor(() => assert.match(details(), /Press to talk freely/));
+	await on.user.keyboard("{Escape}");
+	await waitFor(() => assert.equal(details(), ""));
+	await start(on);
+	await about();
+	await waitFor(() => assert.match(details(), /Press to talk freely.*It isn't kept/));
+	now = { ...READY, hex: true };
+	await setHex(true);
+	await waitFor(() => assert.match(details(), /so does Hex/), { timeout: 5_000 });
+	assert.doesNotMatch(details(), /Start talking/);
+	await on.user.keyboard("{Escape}");
+	assert.deepEqual([open(), state()], [1, "listening"]);
+	await press(on, "End talking");
+	await waitFor(() => assert.deepEqual([open(), state()], [0, undefined]));
+	await setHex(false);
+});
 
 it("ends when a dialog covers the page, so that nothing there could end it", async () => {
 	const on = await opened();

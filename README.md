@@ -271,10 +271,14 @@ them. Without a bot nothing is there.
   beside its last active chat, else beside the coordinator's, which has the job. If one of them waits for your answer, it opens
   where you answer. A coordinator without a session gets one with that press, if you may give it one; a project without one
   opens the project, where you start one.
+- **The name in bold** is the bot whose chat is open. The rail's own row of that session is the one that is filled.
 - **The number** at a coordinator counts what waits for you over all projects. With several it stands at the one the door shows;
   "?" says that not all of it could be read.
-- **Working together**: under a coordinator is who works for it now, on which job and since when.
-- More than 3 coordinators, 5 bots or 3 jobs of a coordinator are folded. A bot or coordinator that needs you or has a job
+- **Each bot is there once.** The number of jobs in a coordinator's line is of all its jobs at work, also a second one of the same
+  bot and one of a bot that has no row here. Beside its chat each is named, under "Running" or, when it needs you, under "Needs
+  you". A coordinator without a chat you can open has no such number: its line says that, or lets you start one. The sheet names
+  its jobs too.
+- More than 3 coordinators or 5 bots are folded. A bot or coordinator that needs you or has a job
   at work isn't. The rail reads 50 bots at a time; such a bot further down the list is below those shown.
 - **Arrange them** with "..." at the end of a row, by hover or Tab, and always there on a phone, where it opens a sheet: Pin,
   Move up and Move down, New section, Move to a section and Take out of it. "Whole page" there opens the bot in the Bots app.
@@ -338,8 +342,8 @@ sentence while it is still being written. Press the button again to end.
 
 The microphone is a button in the message box, beside Send: in the door's sheet and in a session a coordinator took on. Before
 the first recording on a device, and again when Hex is turned on or off, it says where the recording goes and records only after
-"Start talking". Later a right click on it, or a press on the few words beside it, shows that and what went wrong. While the
-sheet is open, only the sheet has it.
+"Start talking". The "i" beside it shows that at any time, also while you talk live, and what went wrong. While the sheet is
+open, only the sheet has it.
 
 **Answers** that finish while the coordinator is open are read aloud, their first sentences only and without code. Stop
 ends it. A browser that doesn't play sound by itself shows "Play the answer" instead. Safari and an iPhone may do so when the
@@ -444,7 +448,8 @@ Only a session's main agent can send. The receiver may answer each message once;
   that the report is no longer open to it. The session of an accepted job is archived, and Pi tells no plugin whether an
   archived session is Private: so the report stays open only while the session stays archived as Bots did it. Where you archived
   it yourself, before Bots did or again after you restored it, or where 0.6.0 or an older version archived it, it is closed to
-  the agent, though not to people who can open the session.
+  the agent, though not to people who can open the session. One gap is left: if you make the session Private in the moment Bots
+  archives it, and in that same moment the server ends or Bots is loaded anew, the report can stay open to the agent.
 - You can go back to 0.6.0 on the same data: it has all jobs, and what came after it is kept for your return, but it knows
   nothing of "Stop all work". While that is on, your coordinators and bots simply run again there, except those you paused
   yourself, and a coordinator is told of its stopped jobs. Stopped jobs stay stopped. To keep the bots still, pause each one

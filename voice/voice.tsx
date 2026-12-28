@@ -4,6 +4,7 @@ import { type SessionId, str, type WorkspaceId } from "@earendil-works/pi-roam/v
 import {
 	CloseIcon,
 	ErrorLine,
+	InfoIcon,
 	Popover,
 	type Popup,
 	plugin,
@@ -249,8 +250,11 @@ function Talk({ held, live, session, onText, onTalking, hex, line, noVoice, popu
 	const { phase, seconds, note, hexFailed, error, button, discard } = useTalking({ held, session, onText, onTalking });
 	const [told, setTold] = usePageSlot(Told);
 	const hears = hex ? "hex" : "macos";
-	/** Nothing is recorded before the reader was told where it goes, and again when another program hears them. */
-	const isFirst = told !== hears && told !== `live-${hears}`;
+	/**
+	 * Nothing is recorded before the reader was told where it goes, and again when another program hears them; a recording
+	 * that runs keeps its button.
+	 */
+	const isFirst = told !== hears && told !== `live-${hears}` && phase === "idle";
 	const name = t(phase === "recording" ? "stopTalking" : "talk");
 	const openDetails = () => popup.onOpenChange(true);
 	const said = () => {
@@ -273,6 +277,18 @@ function Talk({ held, live, session, onText, onTalking, hex, line, noVoice, popu
 				</>
 			) : words === undefined ? null : (
 				line(words)
+			)}
+			{phase === "recording" ? null : (
+				<IconButton
+					aria-haspopup="dialog"
+					aria-label={c("details")}
+					data-voice-about=""
+					hierarchy="tertiary"
+					onClick={openDetails}
+					title={c("details")}
+				>
+					<InfoIcon />
+				</IconButton>
 			)}
 			<IconButton
 				aria-label={name}
@@ -327,8 +343,8 @@ function TalkLive({ live, hex, speaks, line, noVoice, popup, row }: TalkLiveProp
 	const [told, setTold] = usePageSlot(Told);
 	const names = useNames();
 	const hears = hex ? "live-hex" : "live-macos";
-	const isFirst = told !== hears;
 	const isOn = live.shown !== undefined;
+	const isFirst = told !== hears && !isOn;
 	const name = t(isOn ? "end" : "talk");
 	const openDetails = () => popup.onOpenChange(true);
 	return (
@@ -348,6 +364,16 @@ function TalkLive({ live, hex, speaks, line, noVoice, popup, row }: TalkLiveProp
 					speaks={speaks}
 				/>
 			)}
+			<IconButton
+				aria-haspopup="dialog"
+				aria-label={c("details")}
+				data-voice-about=""
+				hierarchy="tertiary"
+				onClick={openDetails}
+				title={c("details")}
+			>
+				<InfoIcon />
+			</IconButton>
 			<IconButton
 				aria-label={name}
 				aria-pressed={isOn}

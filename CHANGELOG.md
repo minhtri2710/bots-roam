@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+- Talk live with a coordinator: press the microphone once and speak. Your words appear while you speak, a pause sends them after
+  a second to cancel, and the answer is read aloud while it is still being written. Press again to end. Speech stays on the Mac
+  Pi runs on. A real room, Safari and an iPhone are untested.
+
+## [0.9.0]
+
 - The chat is the one place for bots: a press on one in the coding rail opens its chat, and starts one for a coordinator that has
   none. What there is to know about a bot opens beside the chat. The Bots page stays, under "Whole page" in the "..." menu of a
   bot; the "Bots" button at the head of the rail and the button at the end of each row are gone.
@@ -13,11 +19,13 @@
   each job is there once. "Stop all work" stands beside "Running", and at the top once it was pressed.
 - What needs you stands out in the rail, and Pi's own list there no longer has each bot a second time. Old links still open.
 - "Needs you" shows five questions and jobs together, the rest with a press; a notice still comes for what is folded there.
+- Each bot is in the rail once: the list of who works for a coordinator is gone from under it. Its row counts the jobs, and beside
+  its chat each is named.
+- Only one row in the rail is filled: that of the open session. The bot it belongs to has its name in bold.
 - On a phone the "..." of a bot in the rail and the buttons of a job are larger.
 - With several coordinators and none picked, the sheet begins with the first that has a chat.
-- Talk live with a coordinator: press the microphone once and speak. Your words appear while you speak, a pause sends them after
-  a second to cancel, and the answer is read aloud while it is still being written. Press again to end. Speech stays on the Mac
-  Pi runs on. A real room, Safari and an iPhone are untested.
+- An accepted job's report is closed to its coordinator also when you make the session Private at the moment Bots archives it,
+  or make it Private and archive it right after a restart that kept Bots from archiving it.
 
 ## [0.8.1]
 

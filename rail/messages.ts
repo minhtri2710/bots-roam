@@ -16,9 +16,7 @@ const en = {
 	jobsStopping: (n: number) => (n === 1 ? "1 job stopping" : `${n} jobs stopping`),
 	paused: "Paused",
 	lastDone: (job: string) => `Last done: ${job}`,
-	workingFor: (name: string) => `Working for ${name}`,
 	more: (n: string) => `${n} more ${n === "1" ? "bot" : "bots"}`,
-	moreJobs: (n: number) => (n === 1 ? "1 more job" : `${n} more jobs`),
 	load: "Show more bots",
 	less: "Show fewer bots",
 

@@ -177,7 +177,8 @@ export async function waitingFor(person: PersonId, talks: readonly Row[], host: 
 			...{ at: changedAt, due: changedAt + JOB_HOLD_MS, place: project },
 			shownAt: session === null ? [] : [session],
 			inInbox: false,
-			path: at(session === null || job.hidden ? project : asWorkspace(session), CodingApp),
+			// Without a session its person can open, the project's bot page has the job.
+			path: session === null || job.hidden ? at(project, BotsApp) : at(asWorkspace(session), CodingApp),
 			...{ title: ENDED[job.state], body: short(`${title} (${projectName})`) },
 		});
 	}
