@@ -10,6 +10,7 @@ const en = {
 	cancel: "Cancel",
 	earlier: (name: string, when: string) => `Earlier report, sent back by ${name} ${when}`,
 	backWrote: "Note",
+	backNotSent: "Note, not sent",
 	changed: (branch: string) => (branch ? `Changes on ${branch}` : "Changes, on no branch"),
 	changesApart:
 		"What it changed can't be told apart: its session works in no git worktree of its own, so other changes may be there too.",
@@ -18,8 +19,7 @@ const en = {
 	backGone: "This job isn't there for you any more.",
 	backHidden:
 		"The coordinator can't see this job's session any more, so nothing was sent. You can write in that session yourself.",
-	backUnsent:
-		"The note this job was sent back with was not sent: the coordinator could no longer see the session. It is under Details.",
+	backUnsent: "The note this job was sent back with was not sent. It is under Details.",
 	backLetGo: "The session that asked for this job no longer has the coordinator, so the job can't go on.",
 	backPaused: "The bot or the coordinator is paused. Resume it first, then send the job back.",
 	backOff: "Jobs are off in this project. Turn them on first, then send the job back.",
@@ -38,6 +38,7 @@ const vi: typeof en = {
 	cancel: "Hủy",
 	earlier: (name, when) => `Báo cáo trước, ${name} trả lại lúc ${when}`,
 	backWrote: "Ghi chú",
+	backNotSent: "Ghi chú, chưa được gửi",
 	changed: (branch) => (branch ? `Thay đổi trên ${branch}` : "Thay đổi, không có nhánh"),
 	changesApart:
 		"Không tách riêng được những gì việc này đã đổi: phiên của nó không làm trong git worktree riêng, nên ở đó có thể có cả thay đổi khác.",
@@ -46,8 +47,7 @@ const vi: typeof en = {
 	backGone: "Bạn không còn thấy được việc này.",
 	backHidden:
 		"Điều phối viên không còn thấy được phiên của việc này, nên chưa gửi gì. Bạn có thể tự viết trong phiên đó.",
-	backUnsent:
-		"Ghi chú khi trả lại việc này chưa được gửi: điều phối viên không còn thấy được phiên. Ghi chú nằm trong Chi tiết.",
+	backUnsent: "Ghi chú khi trả lại việc này chưa được gửi. Ghi chú nằm trong Chi tiết.",
 	backLetGo: "Phiên đã giao việc này không còn điều phối viên, nên không thể làm tiếp.",
 	backPaused: "Bot hoặc điều phối viên đang tạm dừng. Hãy cho chạy lại trước, rồi trả lại việc.",
 	backOff: "Dự án này đang tắt việc. Hãy bật lên trước, rồi trả lại việc.",

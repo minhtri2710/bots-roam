@@ -53,7 +53,7 @@ import { byShown, UNNAMED } from "../src/stored.ts";
 import { titled } from "../src/words.ts";
 import { stopNow } from "../stopall/store.ts";
 import { readChanges } from "./changes.ts";
-import { type Changes, JobBack, JobChanges, JobRun } from "./contract.ts";
+import { type Changes, isBackUnsent, JobBack, JobChanges, JobRun } from "./contract.ts";
 import {
 	answered,
 	archivedAtOf,
@@ -503,6 +503,8 @@ export async function takeReport(session: SessionId, said: Report, ctx: Call): P
 /** Stores the note a person sends a reported job back with; refused with why it can't go on. */
 export async function takeBack({ id, person, ...said }: Pressed, ctx: Call): Promise<void> {
 	const store = await storeOf(ctx);
+	// Before the stop is looked at: one that begins after that raises it.
+	const stops = await store.stops({}, ctx);
 	const job = (await store.jobs.one.page({ id }, 1, ctx)).items[0];
 	if (job === undefined || !(await mayWrite(person, job, ctx))) throw notBack("there is no such job here", "backGone");
 	const why = await hindrance(job, ctx);
@@ -512,10 +514,11 @@ export async function takeBack({ id, person, ...said }: Pressed, ctx: Call): Pro
 		throw notBack("the coordinator can't see its session any more: write in that session yourself", "backHidden");
 	// Else the stop would end what the note starts.
 	const stop = await stopNow(ctx);
-	if (stop !== undefined && (stop.jobs === null || stop.jobs.includes(id)))
-		throw notBack("its work is still being stopped: look again in a moment", "backStopping");
+	const stopping = () => notBack("its work is still being stopped: look again in a moment", "backStopping");
+	if (stop !== undefined && (stop.jobs === null || stop.jobs.includes(id))) throw stopping();
 	const { max } = (await jobSettingsOf(job.project, job.bot, ctx)).jobSettings.value;
-	const done = await store.sendBack({ id, person, ...said, max }, ctx);
+	const done = await store.sendBack({ id, person, ...said, max, stops }, ctx);
+	if (done === "stopped") throw stopping();
 	if (done === "changed") throw notBack("the job changed since you read it: look again", "backChanged");
 	if (done === "full") throw notBack("the project has as many open jobs as it may have", "backFull");
 	if (done === "day") throw notBack(`a coordinator may have ${COORDINATOR_JOBS_A_DAY} jobs in 24 hours`, "backDay");
@@ -579,12 +582,10 @@ export function serveJobs(host: FacetHost<PiRoamPrincipal>): void {
 							const at = await givenAt(held, server, job.project, caller, live);
 							if (at === undefined || !Object.hasOwn(at, job.project)) return [];
 							if (await isHidden(job, { host: runtime.value.host, caller, held, server, live })) return [];
-							return all.map(({ report, reportedAt, note, name, at }) => ({
-								report,
-								reportedAt,
-								note,
-								name,
-								at,
+							const isOver = job.state === "closed" || isBackUnsent(job);
+							return all.map(({ report, reportedAt, note, name, at, sent }, i) => ({
+								...{ report, reportedAt, note, name, at },
+								isUnsent: !sent && (i > 0 || isOver),
 							}));
 						},
 					),

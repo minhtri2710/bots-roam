@@ -4,7 +4,7 @@ import { Button, ControlAndLabel, TextArea } from "@earendil-works/elanor-react"
 import { ErrorLine, SheetFrame, useAction, useHeld, useMessages, useSheet } from "@earendil-works/pi-roam/v1/web";
 import { useState } from "react";
 import type { Job } from "../contract.ts";
-import { BACK_NOTE_MAX, BACK_UNSENT, JobBack } from "../jobs/contract.ts";
+import { BACK_NOTE_MAX, isBackUnsent, JobBack } from "../jobs/contract.ts";
 import { messages } from "../jobs/messages.ts";
 import { messages as viewMessages } from "./messages.ts";
 import styles from "./view.module.css";
@@ -77,10 +77,10 @@ function BackForm({ job, onClose }: { readonly job: Job; readonly onClose: () =>
 	);
 }
 
-/** Said of a job that was closed before the note could be sent. */
+/** Said of a job that ended before the note could be sent. */
 export function BackUnsent({ job }: { readonly job: Job }) {
 	const { t } = useMessages(messages);
-	return job.detail === BACK_UNSENT ? <p className={styles.quiet}>{t("backUnsent")}</p> : null;
+	return isBackUnsent(job) ? <p className={styles.quiet}>{t("backUnsent")}</p> : null;
 }
 
 /** The reports of the job that were sent back, the last one first. */
@@ -90,7 +90,7 @@ export function EarlierReports({ job }: { readonly job: string }) {
 	const hold = useHeld(JobBack, { job }, EARLIER);
 	if (hold.kind === "failed") return <ErrorLine text={hold.error} />;
 	if (hold.kind !== "ready") return null;
-	return hold.held.data.earlier.map(({ report, reportedAt, note, name, at }) => (
+	return hold.held.data.earlier.map(({ report, reportedAt, note, name, at, isUnsent }) => (
 		<div className={styles.said} data-earlier={reportedAt} key={reportedAt}>
 			<p className={styles.label}>{t("earlier", name, view("when", at))}</p>
 			<p className={styles.text}>{report.summary}</p>
@@ -100,7 +100,7 @@ export function EarlierReports({ job }: { readonly job: string }) {
 					<p className={styles.text}>{report.evidence}</p>
 				</>
 			)}
-			<p className={styles.label}>{t("backWrote")}</p>
+			<p className={styles.label}>{t(isUnsent ? "backNotSent" : "backWrote")}</p>
 			<p className={styles.text}>{note}</p>
 		</div>
 	));

@@ -202,6 +202,17 @@ export function serveJobSession(host: FacetHost<PiRoamPrincipal>): void {
 						}),
 					};
 				},
+				hasGot: async ({ person, requestId }, ctx) => {
+					const open = (await until(harness, (one) => one !== undefined, ctx))!;
+					await open.ready(ctx);
+					return open.durable.commit(async (tx) => {
+						// Any of them: the main one may be another by now.
+						for (const { id } of await conversationsOf(tx))
+							if ((await tx.submissionByRequest(id, `inputs:person:${person}:${requestId}`)) !== undefined)
+								return true;
+						return false;
+					}, ctx);
+				},
 				isQueued: async ({ requestId }, ctx) => {
 					const open = (await until(harness, (one) => one !== undefined, ctx))!;
 					const { main } = (await until(settings, (one) => one?.known === true, ctx)) as KnownSettings;

@@ -44,7 +44,9 @@ you opened the form, nothing is sent and your text stays there. If the coordinat
 job's session any more, as when it was made Private, nothing is sent and the form says so; you can write in that session yourself.
 If that happens after the press and before your note is sent, the job is closed, says that the note was not sent, and keeps it
 under Details for who may open the session. It counts like a new job: not while the bot or the coordinator
-is paused, jobs are off or the project is full, and it is one of the coordinator's 20 jobs of the day.
+is paused, jobs are off or the project is full, and it is one of the coordinator's 20 jobs of the day. If the job is stopped before
+your note is sent, or an older version of this plugin ends it without the note, the row says that the note was not sent, and keeps
+it under Details.
 
 **What a job changed**: until it is closed, a job's row names the branch it works on, with a link to the diff in Pi's Changes
 pane. The diff is Pi's and shows the whole branch since it left the main one, so work of others that was merged into it, or that

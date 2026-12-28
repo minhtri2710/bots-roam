@@ -155,6 +155,8 @@ export function JobRow({ job, name, linked = false }: { job: Job; name: string; 
 		: job.why === "none"
 			? undefined
 			: t(WHY[job.why]);
+	// The row says that one by itself.
+	const detail = job.detail.replace(BACK_UNSENT, "").trim();
 	const unproven = state === "failed" || state === "stopped";
 	const toSession =
 		session === null || job.hidden
@@ -183,9 +185,7 @@ export function JobRow({ job, name, linked = false }: { job: Job; name: string; 
 			{open ? (
 				<dl className={styles.facts}>
 					{report === null || report.evidence === "" ? null : <Fact name={t("evidence")} text={report.evidence} />}
-					{job.detail === "" || job.detail === BACK_UNSENT || stopping ? null : (
-						<Fact name={t("jobDetail")} text={job.detail} />
-					)}
+					{detail === "" || stopping ? null : <Fact name={t("jobDetail")} text={detail} />}
 					<Fact name={t("goal")} text={job.goal} />
 					<Fact name={t("doneWhen")} text={job.doneWhen} />
 					{job.closed === null || job.closed.note === "" ? null : (

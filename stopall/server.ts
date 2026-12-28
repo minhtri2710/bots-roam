@@ -103,7 +103,10 @@ const attachStop = (host: () => Runtime["value"]["host"], caller: Caller, stored
  * it holds: a job opened after Go on isn't its own.
  */
 async function lookUp({ at, by }: Stop, ctx: Call): Promise<void> {
-	const { jobs: rows } = await ctx.get(JobStore, {});
+	const store = await ctx.get(JobStore, {});
+	// First: a job sent back before it is found below, and one after it isn't stored.
+	await store.stopped({}, ctx);
+	const { jobs: rows } = store;
 	const jobs: string[] = [];
 	const sessions = new Set<SessionId>();
 	for (const row of await allOf((page) => rows.open.page({}, PAGE, ctx, page))) {

@@ -6,6 +6,7 @@ import {
 	lit,
 	method,
 	obj,
+	PersonId,
 	Server,
 	Session,
 	SessionId,
@@ -17,10 +18,15 @@ import { JobId, JobReport } from "../contract.ts";
 import { botsPlugin } from "../plugin.ts";
 
 export const BACK_NOTE_MAX = 4_000;
-/** The detail of a job that was closed before the note it was sent back with was sent. */
+/** Ends the detail of a job that ended before the note it was sent back with was sent. */
 export const BACK_UNSENT = "The note it was sent back with was not sent.";
+export const isBackUnsent = ({ detail }: { readonly detail: string }): boolean => detail.endsWith(BACK_UNSENT);
 /** A report a person sent back: what they wrote, their name then, and when. */
-export const EarlierReport = obj({ report: JobReport, reportedAt: EpochMs, note: str(), name: str(), at: EpochMs });
+export const EarlierReport = obj({
+	...{ report: JobReport, reportedAt: EpochMs, note: str(), name: str(), at: EpochMs },
+	/** The note never reached the session, and won't any more. */
+	isUnsent: bool(),
+});
 export type EarlierReport = Static<typeof EarlierReport>;
 
 /** For people alone: no agent holds it. */
@@ -83,5 +89,7 @@ export const JobSession = botsPlugin.remote("job-session", {
 		stop: method(obj({ at: int({ min: 1 }) }), obj({ left: arr(str()) })),
 		/** Whether the message sent with `requestId` still waits for the main agent to read it. */
 		isQueued: method(obj({ requestId: str({ min: 1 }) }), bool()),
+		/** Whether the message that `person` sent with `requestId` ever reached the session. */
+		hasGot: method(obj({ person: PersonId, requestId: str({ min: 1 }) }), bool()),
 	},
 });

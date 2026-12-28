@@ -42,8 +42,8 @@ import { botsPlugin } from "../plugin.ts";
 import { standingNow } from "../src/place.ts";
 import { BotsStore } from "../src/store.ts";
 import { stopNow } from "../stopall/store.ts";
-import { BACK_UNSENT, JobSession } from "./contract.ts";
-import { allOf, type Back, type JobRow, JobStore, type ProposalRow, type Step } from "./store.ts";
+import { BACK_UNSENT, isBackUnsent, JobSession } from "./contract.ts";
+import { allOf, type Back, isGoing, type JobRow, JobStore, type ProposalRow, type Step } from "./store.ts";
 import { goalText, newsText, retryText } from "./text.ts";
 
 const PLUGIN = { kind: "plugin", plugin: botsPlugin.name } as const;
@@ -408,23 +408,39 @@ export const lastBack = async (id: string, ctx: Call): Promise<Back | undefined>
 const backId = ({ id, reportedAt }: Pick<Back, "id" | "reportedAt">) => `${id}:back:${reportedAt}`;
 
 /** Whether the job was sent back with a note its agent hasn't read yet: what it reports now is no answer to that. */
-export async function isNoteUnread({ session }: JobRow, back: Back | undefined, ctx: Call): Promise<boolean> {
+export async function isNoteUnread({ session, state }: JobRow, back: Back | undefined, ctx: Call): Promise<boolean> {
 	if (back === undefined || session === null) return false;
-	return !back.sent || (await ctx.get(JobSession, { session })).isQueued({ requestId: backId(back) }, ctx);
+	return (
+		(!back.sent && isGoing({ state })) ||
+		(await ctx.get(JobSession, { session })).isQueued({ requestId: backId(back) }, ctx)
+	);
 }
 
 /** Sends the note a job was sent back with, once and as its person's own message; as in `retry`, not after a Stop. */
 export async function goOnWith({ id, reportedAt, note, person, name }: Back, job: JobRow, ctx: Call): Promise<void> {
 	const store = await ctx.get(JobStore, {});
 	const session = job.session!;
-	if (job.state === "running") {
-		const author = { kind: "person", person, name } as const;
-		const message = { text: note, author, requestId: backId({ id, reportedAt }), whenBusy: "steer" } as const;
-		await (await ctx.get(SessionControl, { session })).send(message, ctx);
-		// What counts from now on is the run it starts. Stopped meanwhile, that ends too: up to now, for the note is a person's.
-		const isOn = (await store.step({ id, from: ["running"], to: {} }, ctx)) !== null;
-		if (!isOn && (await endWork(session, epochNow(), ctx)) !== "") return;
+	if (!isGoing(job)) {
+		if (isBackUnsent(job)) return;
+		try {
+			// It may have gone out just before the server stopped.
+			const asked = { person, requestId: backId({ id, reportedAt }) };
+			const hasGot =
+				(await rowNow(session, ctx)) !== undefined &&
+				(await (await ctx.get(JobSession, { session })).hasGot(asked, ctx));
+			await (hasGot ? store.backSent({ id, reportedAt }, ctx) : store.backUnsent({ id, reportedAt }, ctx));
+		} catch (error) {
+			ctx.abortSignal?.throwIfAborted();
+			reportError("bots: asking for a note", error, ctx);
+		}
+		return;
 	}
+	const author = { kind: "person", person, name } as const;
+	const message = { text: note, author, requestId: backId({ id, reportedAt }), whenBusy: "steer" } as const;
+	await (await ctx.get(SessionControl, { session })).send(message, ctx);
+	// What counts from now on is the run it starts. Stopped meanwhile, that ends too: up to now, for the note is a person's.
+	const isOn = (await store.step({ id, from: ["running", "waiting"], to: {} }, ctx)) !== null;
+	if (!isOn && (await endWork(session, epochNow(), ctx)) !== "") return;
 	await store.backSent({ id, reportedAt }, ctx);
 }
 
@@ -478,7 +494,7 @@ async function tell(job: JobRow, ctx: Call): Promise<void> {
 	if (await pausedAt(coordinator, true, ctx)) return;
 	const store = await ctx.get(JobStore, {});
 	const hears = (await holds(job, ctx)) && (await isSeen(job, ctx));
-	if (hears) await send(asker, newsText(job, (await lastBack(id, ctx)) !== undefined), `${id}:${news}`, ctx);
+	if (hears) await send(asker, newsText(job, (await lastBack(id, ctx))?.sent === true), `${id}:${news}`, ctx);
 	await store.told({ id, tell: news }, ctx);
 }
 

@@ -48,6 +48,7 @@ import {
 	RequestIdSchema,
 } from "../contract.ts";
 import { botsPlugin } from "../plugin.ts";
+import { BACK_UNSENT, isBackUnsent } from "./contract.ts";
 
 const DAY_MS = 24 * 3_600_000;
 const NO_SESSION = "" as SessionId;
@@ -149,7 +150,7 @@ const Proposed = {
 export const ProposalRow = obj({ ...Proposed, times: arr(EpochMs) });
 export type ProposalRow = Static<typeof ProposalRow>;
 
-/** A report a person sent back. `sent`: their note has reached the session, or isn't wanted there any more. */
+/** A report a person sent back. `sent`: their note has reached the session. */
 const Back = obj({
 	id: JobId,
 	reportedAt: EpochMs,
@@ -186,14 +187,23 @@ export const JobStore = botsPlugin.local("job-store", {
 		backs: queries(Back, { of: obj({ id: JobId }) }),
 		/**
 		 * From `reported`, as it was at `reportedAt`, to `running`; `sent` too when the same was sent before. `changed`: it is no
-		 * longer that report. `full`: the project has `max` others open. `day`: the coordinator has had its jobs of the day.
+		 * longer that report. `stopped`: all work was stopped since `stops` was read. `full`: the project has `max` others open. `day`: the coordinator has had its jobs of the day.
 		 */
 		sendBack: method(
-			obj({ id: JobId, reportedAt: EpochMs, note: str(), person: PersonId, name: str(), max: int() }),
-			oneOf("sent", "changed", "full", "day"),
+			obj({
+				...{ id: JobId, reportedAt: EpochMs, note: str(), person: PersonId, name: str(), max: int() },
+				stops: opt(int()),
+			}),
+			oneOf("sent", "changed", "stopped", "full", "day"),
 		),
-		/** The note of the one of `reportedAt` is sent, or not wanted any more. */
+		/** How often all work was stopped. */
+		stops: method(obj({}), int()),
+		/** All work is being stopped: said before its jobs are looked up. */
+		stopped: method(obj({})),
+		/** The note of the one of `reportedAt` is sent. */
 		backSent: method(obj({ id: JobId, reportedAt: EpochMs })),
+		/** That note never reached the session, and won't: the job ended first. Its row says so from now on. */
+		backUnsent: method(obj({ id: JobId, reportedAt: EpochMs })),
 		/** Refused beyond the caps, and for a session that works on a job itself. `max`: the project's. */
 		ask: method(obj({ job: obj(ASKED), state: oneOf("asked", "opening"), max: int() }), JobRow),
 		/** From `asked` to `opening`: null when it isn't asked any more, `full` when the project has `max` opened ones. */
@@ -300,6 +310,9 @@ const Backs = botsPlugin.table("jobs-back", {
 	key: ["id", "reportedAt"],
 	indexes: { coordinator: ["coordinator", "at"] },
 });
+/** How often all work was stopped: a table of the stop's own store can't be read where a note is stored. */
+const Stops = botsPlugin.table("jobs-stops", { version: 1, columns: { id: str(), times: int() }, key: ["id"] });
+const ALL = { id: "all" } as const;
 const Proposals = botsPlugin.table("proposals", {
 	version: 1,
 	columns: { thing: ThingId, open: bool(), row: json(ProposalRow, { version: 1 }) },
@@ -321,6 +334,9 @@ const backsOf = ({ id }: { id: string }) =>
 		.orderBy((row) => row.reportedAt, "desc");
 const ofSession = ({ session }: { session: SessionId }) => query(Jobs).where((row) => eq(row.session, session));
 
+/** Whether a note it was sent back with is still sent. */
+export const isGoing = ({ state }: Pick<JobRow, "state">): boolean => state === "running" || state === "waiting";
+
 /** One that failed before it was opened takes no place: only a person or its coordinator still has to see it. */
 const takesPlace = ({ state, session, closed }: JobRow) =>
 	closed === null && state !== "closed" && !(state === "failed" && session === null);
@@ -331,6 +347,7 @@ export function serveJobStore(host: FacetHost<PiRoamPrincipal>): void {
 		const proposals = self.table(Proposals);
 		const archived = self.table(Archived);
 		const backs = self.table(Backs);
+		const stops = self.table(Stops);
 		const put = (tx: Tx, row: JobRow) => {
 			const { id, bot, coordinator, project, askedAt, changedAt } = row;
 			tx.put(jobs, {
@@ -356,6 +373,10 @@ export function serveJobStore(host: FacetHost<PiRoamPrincipal>): void {
 		};
 		const keep = (tx: Tx, id: string, archivedAt: EpochMs | null) =>
 			archivedAt === null ? tx.delete(archived, { id }) : tx.put(archived, { id, archivedAt });
+		const lastOf = async (tx: Tx, id: string): Promise<EpochMs | null> => {
+			for await (const { reportedAt } of tx.rows(backs, backsOf({ id }))) return reportedAt;
+			return null;
+		};
 		/** How many jobs the coordinator had in the last 24 hours, one sent back counted anew. */
 		const ofDay = async (tx: Tx, coordinator: CoordinatorId) => {
 			const since = (epochNow() - DAY_MS) as EpochMs;
@@ -441,13 +462,20 @@ export function serveJobStore(host: FacetHost<PiRoamPrincipal>): void {
 					return row && put(tx, { ...row, approvedBy });
 				}, ctx),
 			backs: self.queries(backs, { map: ({ row }) => row, reads: ["row"] }, { of: backsOf }),
-			sendBack: ({ max, ...back }, ctx) =>
+			stops: (_args, ctx) => self.tx(async (tx) => (await tx.get(stops, ALL))?.times ?? 0, ctx),
+			stopped: (_args, ctx) =>
+				self.tx(async (tx) => {
+					tx.put(stops, { ...ALL, times: ((await tx.get(stops, ALL))?.times ?? 0) + 1 });
+					return null;
+				}, ctx),
+			sendBack: ({ max, stops: known, ...back }, ctx) =>
 				self.tx(async (tx) => {
 					const { id, reportedAt, note, person } = back;
 					const before = (await tx.get(backs, { id, reportedAt }))?.row;
 					if (before !== undefined) return before.note === note && before.person === person ? "sent" : "changed";
 					const now = (await tx.get(jobs, { id }))?.row;
 					if (now?.state !== "reported" || now.changedAt !== reportedAt || now.report === null) return "changed";
+					if (known !== undefined && known !== ((await tx.get(stops, ALL))?.times ?? 0)) return "stopped";
 					const { bot, coordinator, report } = now;
 					let others = 0;
 					for await (const { row } of tx.rows(jobs, ofBot({ bot, closed: false })))
@@ -468,16 +496,20 @@ export function serveJobStore(host: FacetHost<PiRoamPrincipal>): void {
 					if (now !== undefined) tx.put(backs, { ...now, row: { ...now.row, sent: true } });
 					return null;
 				}, ctx),
+			backUnsent: ({ id, reportedAt }, ctx) =>
+				self.tx(async (tx) => {
+					// Sent back anew, it is about that note.
+					if ((await lastOf(tx, id)) !== reportedAt || (await tx.get(backs, { id, reportedAt }))?.row.sent)
+						return null;
+					return patch(tx, id, (row) =>
+						isGoing(row) || isBackUnsent(row)
+							? row
+							: { ...row, detail: [row.detail, BACK_UNSENT].filter(Boolean).join("\n") },
+					);
+				}, ctx),
 			step: ({ id, from, to, tell, back }, ctx) =>
 				self.tx(async (tx) => {
-					if (back !== undefined) {
-						let last: EpochMs | null = null;
-						for await (const { reportedAt } of tx.rows(backs, backsOf({ id }))) {
-							last = reportedAt;
-							break;
-						}
-						if (last !== back) return null;
-					}
+					if (back !== undefined && (await lastOf(tx, id)) !== back) return null;
 					return change(tx, id, from, to, tell);
 				}, ctx),
 			rested: ({ id, at }, ctx) =>

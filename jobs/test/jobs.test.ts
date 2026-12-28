@@ -72,7 +72,7 @@ import { StopAll, type StopShown } from "../../stopall/contract.ts";
 import { StopStore } from "../../stopall/store.ts";
 import { takenNames } from "../../test/taken.ts";
 import { BACK_UNSENT, type Changes, JobBack, JobChanges } from "../contract.ts";
-import { followJob, followProposal, goOnWith, holds, lastBack, mayEdit } from "../follow.ts";
+import { followJob, followProposal, goOnWith, holds, lastBack, mayEdit, stopStep } from "../follow.ts";
 import { takeBack, takeReport } from "../server.ts";
 import { type JobRow, JobStore } from "../store.ts";
 import { goalText } from "../text.ts";
@@ -2628,7 +2628,7 @@ it("sends no job back while Stop all work holds or still ends it, and does once 
 });
 
 /** `ctx` whose job store waits for `act` just before its first call of `member`. */
-function crossed(ctx: Call, member: "step" | "sendBack" | "backs", act: () => Promise<unknown>): Call {
+function crossed(ctx: Call, member: "step" | "sendBack" | "backSent" | "backs", act: () => Promise<unknown>): Call {
 	type Fn = (...args: unknown[]) => Promise<unknown>;
 	let pending: (() => Promise<unknown>) | undefined = act;
 	const swap = <T extends object>(on: T, key: string, by: (now: unknown) => unknown): T =>
@@ -2714,6 +2714,73 @@ it("sends the note also when the job is sent back while the loop looks at it", a
 	assert.equal(count(await transcript(session!), "Two carts are wrong."), 1);
 	await closeOwn(boss, job, "dropped");
 });
+
+/** Whether the last note of the job is said to have never been sent, once "is" that. */
+const saysUnsent = async (job: string, is: boolean) => {
+	for (let tries = 0; tries < 100 && (await earlierOf(job))[0]?.isUnsent !== is; tries++) await sleep(100);
+	return (await earlierOf(job))[0]?.isUnsent;
+};
+
+it("starts nothing when a whole Stop all work comes between the look and the storing of a note", async () => {
+	const boss = await newCoordinator();
+	const project = await newProject([...reporting("First."), ...reporting("Second.")], ON);
+	const { job } = await openJob(boss, project);
+	const { changedAt, session } = await becomes(job, "reported");
+	const stop = async () => {
+		await stopAll();
+		await allEnded();
+	};
+	const press = () =>
+		asServer((ctx) => takeBack(pressOf(job, changedAt, "Under the stop."), crossed(ctx, "sendBack", stop)));
+	await assert.rejects(press(), /still being stopped/);
+	await goOn();
+	await stopSeen((one) => one === null);
+	const row = (await rowOf(job))!;
+	assert.deepEqual([row.state, row.report?.summary, await earlierOf(job)], ["reported", "First.", []]);
+	assert.equal(count(await transcript(session!), "Under the stop."), 0);
+	await closeOwn(boss, job, "dropped");
+});
+
+it("says that a note was not sent when the job was stopped first", async () => {
+	const boss = await newCoordinator();
+	const project = await newProject([...reporting("First."), ...reporting("Second.")], ON);
+	const { job } = await openJob(boss, project);
+	const { changedAt, session } = await becomes(job, "reported");
+	await asServer(async (ctx) => {
+		const store = await ctx.get(JobStore, {});
+		await store.sendBack({ ...pressOf(job, changedAt, "Too late."), max: 1 }, ctx);
+		await store.step({ id: job, from: ["running"], to: stopStep(owner.person) }, ctx);
+	});
+	await becomes(job, "stopped");
+	assert.equal(await saysUnsent(job, true), true);
+	assert.equal((await rowOf(job))!.detail, BACK_UNSENT, "its row says it");
+	assert.equal(count(await transcript(session!), "Too late."), 0);
+	// It isn't on its way any more, so the agent may report.
+	await asServer((ctx) => takeReport(session!, DONE("After all."), ctx));
+	assert.equal(await saysUnsent(job, true), true);
+	await closeOwn(boss, job, "dropped");
+});
+
+it("doesn't say so of a note that went out just before the server and then the job stopped", async () => {
+	const boss = await newCoordinator();
+	const project = await newProject([...reporting("First."), "Never reports.", "Nor now."], ON);
+	const { job } = await openJob(boss, project);
+	const { changedAt, session } = await becomes(job, "reported");
+	await asServer(async (ctx) => {
+		const store = await ctx.get(JobStore, {});
+		await store.sendBack({ ...pressOf(job, changedAt, "Just in time."), max: 1 }, ctx);
+		const [back, before] = [(await lastBack(job, ctx))!, (await store.jobs.one.page({ id: job }, 1, ctx)).items[0]!];
+		const crash = () => Promise.reject(new Error("the server stops"));
+		await assert.rejects(goOnWith(back, before, crossed(ctx, "backSent", crash)), /the server stops/);
+		await store.step({ id: job, from: ["running"], to: stopStep(owner.person) }, ctx);
+	});
+	await becomes(job, "stopped");
+	await followedOnce(job);
+	assert.equal((await earlierOf(job))[0]!.isUnsent, false);
+	assert.equal(count(await transcript(session!), "Just in time."), 1);
+	await closeOwn(boss, job, "dropped");
+});
+const followedOnce = (job: string) => asServer((ctx) => followJob(job, t.host, ctx));
 
 it("sends no job back whose session the coordinator can't see any more, and says why", async () => {
 	const boss = await newCoordinator();

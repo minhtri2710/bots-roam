@@ -23,6 +23,7 @@ import { makeThing, makeWorkspace, OneThing, Things } from "@earendil-works/pi-r
 import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import { owner as machineOwner, testServer, within } from "@earendil-works/pi-roam/v1/testing";
 import * as now from "../contract.ts";
+import { BACK_UNSENT, JobBack } from "../jobs/contract.ts";
 import * as nowJobs from "../jobs/store.ts";
 
 type Call = Ctx<PiRoamPrincipal>;
@@ -95,7 +96,13 @@ for (const [version, commit] of Object.entries(RELEASED))
 			const back = { id, reportedAt, note: "Again.", person: owner.person, name: "Ann", max: 1 };
 			assert.equal(await store.sendBack(back, ctx), "sent");
 			await store.backSent({ id, reportedAt }, ctx);
-			await store.step({ id, from: ["running"], to: { state: "reported", report: said("Second.") } }, ctx);
+			const second = await store.step(
+				{ id, from: ["running"], to: { state: "reported", report: said("Second.") } },
+				ctx,
+			);
+			// The older version comes before this one is sent.
+			const late = { ...back, reportedAt: second!.changedAt, note: "Never sent." };
+			assert.equal(await store.sendBack(late, ctx), "sent");
 			return id;
 		});
 		const rowIn = (code: typeof nowJobs) =>
@@ -104,16 +111,38 @@ for (const [version, commit] of Object.entries(RELEASED))
 
 		await run(before);
 		assert.equal(JSON.stringify(await rowIn(old)), kept);
+		await asServer(async (ctx) => {
+			const report = { outcome: "done", summary: "Third.", evidence: "12 passed" } as const;
+			await (await ctx.get(old.JobStore, {})).step(
+				{ id, from: ["running"], to: { state: "reported", report } },
+				ctx,
+			);
+		});
+		const reported = JSON.stringify(await rowIn(old));
 		assert.deepEqual(t.errors, []);
 
 		await run(ROOT);
-		assert.equal(JSON.stringify(await rowIn(nowJobs)), kept);
+		// Its note may be asked for already.
+		assert.equal(JSON.stringify({ ...(await rowIn(nowJobs)), detail: "" }), reported);
 		const { items } = await asServer(async (ctx) =>
 			(await ctx.get(nowJobs.JobStore, {})).backs.of.page({ id }, 9, ctx),
 		);
 		assert.deepEqual(
 			items.map(({ report, note }) => [report.summary, note]),
-			[["First.", "Again."]],
+			[
+				["Second.", "Never sent."],
+				["First.", "Again."],
+			],
 		);
+		const earlier = await (await t.client(owner, context)).root(async (ctx) => {
+			const back = await ctx.get(JobBack, { job: id });
+			// Its session is asked first.
+			return until(back.earlier, ([last]) => last?.isUnsent === true, within("the note as not sent", ctx));
+		}, context);
+		assert.deepEqual(
+			earlier.map(({ isUnsent }) => isUnsent),
+			[true, false],
+		);
+		assert.equal((await rowIn(nowJobs)).detail, BACK_UNSENT);
 		assert.deepEqual(t.errors, []);
 	});
