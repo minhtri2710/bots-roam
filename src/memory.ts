@@ -66,7 +66,7 @@ function refuseSecret(text: string): void {
 	if (kind === undefined) return;
 	const [what, words] = SECRETS[kind];
 	throw new MemoryError(
-		`this looks like ${what}, and a memory keeps no secrets: nothing was saved. Write where it is kept instead, never the secret itself`,
+		`this looks like ${what}, and a memory keeps no secrets: nothing was saved. Write it without the value, for example where it is kept`,
 		words,
 	);
 }

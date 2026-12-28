@@ -696,15 +696,19 @@ Only a session's main agent can send. The receiver may answer each message once;
 - What looks like a secret is left out of what a dream reads and writes, also of old entries and of the names of the bot and its
   sessions. It goes by the same list as the check on what is written into a memory, and has the same gaps; beyond it there is only
   the instruction to the model not to keep secrets.
-- That list knows forms and the words beside a value, in English and Vietnamese. In our tests it missed: a password with no such
-  word near it ("Login ann:...", "ann / ... is the login"), or in the next sentence; one of plain words without quotes ("the
-  password is correct horse"); one that looks like a path or a variable (`MY_PASS_2024`); the word itself misspelt, spaced out, in
-  tags or in another language ("p4ssword", "Passwort"); a PIN in words, or with only a place beside it ("Garage: 4821"); a key of
-  letters alone; a card number with letters right before it, or one whose check digit is wrong; an IBAN; a PuTTY
-  key file; and a secret in the path of a link.
-- It also refuses some harmless texts, since a refused one can be written again. In our tests: "Pin: 2600", "PIN 5432 is used",
-  "The confirmation code for booking is ..." with a number, "MK: Mekong2", "pass = true2", order and tracking numbers that are also
-  valid card numbers, links with `key=` or `auth=` and a value with digits, and "Bearer" before a long word with digits.
+- That list is a net, not a guarantee: it knows forms and the words beside a value, in English and Vietnamese. In our tests it
+  missed: a password with no such word before it ("admin/...", "ann / ... is the login", `ann:...@h.com`), or in the next sentence;
+  one that is itself a word such sentences often have there ("the password is temporary");
+  one that looks like a path or a variable (`MY_PASS_2024`), stands in brackets with "my" or "your", has a bracket right behind it
+  ("password: ...("), or is said to be for a password manager; the word itself misspelt, spaced out, in tags or in another language
+  ("p4ssword", "Passwort"); six digits after "pass" alone; a PIN in words, or with only a place or a device beside it ("Garage: 4821",
+  "phone unlock is 4821"); a key that begins with "SK-" in capitals or is spaced out, and a license key; a card number with letters
+  right before it, or one whose check digit is wrong; an IBAN; a PuTTY key file; and a secret in the path of a link.
+- In doubt it refuses, since a refused text can be written again without the value. In our tests it also refused these harmless ones:
+  "Pin: 2600", "PIN 5432 is used", "The confirmation code for booking is ..." with a number, "Pass: node26", "MK: Mekong2",
+  "Mã cổng 8080 là của web", "Kubernetes secret: shop-prod-tls-2026", "The password is Ann's job" and other sentences that go on
+  after "password is" with a word it doesn't know, "Sign in with GitHub and Google2FA", order and tracking numbers that are also valid
+  card numbers, links with `key=`, `auth=` or `token=` and a value, and "Bearer" or "key" before a long word with digits.
 - A secret that an agent tried to keep still stands in its session, as the call it made.
 - While a machine is off or can't be reached, no session is archived anywhere: its terminals can't be asked. The server log
   says so once.

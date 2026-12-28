@@ -144,6 +144,63 @@ const BESIDE: Record<string, readonly string[]> = {
 };
 
 const ORDINARY = [
+	"Mã nhà cung cấp: 20391",
+	"Mã nhà thầu là 4821",
+	"Mã số nhà: 1234",
+	"mã cửa hàng là 12345",
+	"Mã cửa hàng: 102938",
+	"Mã số thuế là 0312345678",
+	"The password is printed on the router",
+	"The password is handled by the login form",
+	"The password was mailed to Ann",
+	"The password is configurable",
+	"Password: contact IT",
+	"password: redacted",
+	"SECRET=changeme",
+	"mật khẩu: liên hệ Lan",
+	"Mật khẩu là tùy chọn",
+	"Mật khẩu là trường bắt buộc.",
+	"wifi: 2.4GHz / 5GHz",
+	"The password is stored in Vault",
+	"The password is kept by Ann",
+	"The password is not in the repository",
+	"The password is needed for the deploy",
+	"The wifi password is on the fridge",
+	"Password is optional for guests",
+	"password: str",
+	"Passwords are hashed",
+	"Password managers are good",
+	"We talked about the password and Ann is happy",
+	"The password page is blue",
+	"The password was lost, ask Ann: she knows",
+	"Mật khẩu là gì?",
+	"Mật khẩu đã được đổi",
+	"Mật khẩu - ít nhất 12 ký tự",
+	"Mật khẩu wifi là do Lan giữ",
+	"JWT_SECRET=$JWT_SECRET",
+	"JWT_SECRET is set in the env",
+	"GITHUB_TOKEN: secrets.GITHUB_TOKEN",
+	"SESSION_SECRET: stored in Vault",
+	"PRIMARY_KEY=order_id",
+	"MAX_TOKEN=128000",
+	"mysql -u root -p shop",
+	"mysql -u root -p$DB_PASSWORD shop",
+	"mysql -P3306 --port 3306",
+	"curl -u ann:$TOKEN https://h.com",
+	"docker login -u ann --password-stdin",
+	"Login page: https://example.com/login2",
+	"Login runs on localhost:3000",
+	"Login at 14:30",
+	"The login fix is in auth/login2.ts:12",
+	"The user tests pass 1200 times",
+	"User tests: 120 / 1200",
+	"Login / Sign up",
+	"The account is ann / acme",
+	"The API key is required",
+	"The access token is in the keychain",
+	"re_render_everything_after_2_seconds",
+	"secret_name_of_the_shop_2024",
+	"https://example.com/?page=settings",
 	"First pass: v2_draft",
 	"First pass = 2026",
 	"Boarding pass: A1234",
@@ -235,6 +292,90 @@ for (const [kind, all] of Object.entries(SECRETS))
 			assert.equal(secretIn(left), undefined, `left out, it is none any more: ${left}`);
 		}
 	});
+
+/** Kinds from daily work: the secret, and how people write it. */
+const DAILY: Record<string, readonly string[]> = {
+	[word]: [
+		...[
+			"Staging login: ann@acme.com / W",
+			"credentials are ann:W",
+			"Login ann:W",
+			"Admin account: admin / W",
+			"Login: admin/W",
+		],
+		...[
+			"Login with ann@acme.com and W",
+			"Test user ann@acme.com:W",
+			"Tài khoản admin / W",
+			"đăng nhập bằng admin / W",
+			"htpasswd ann:W",
+		],
+		...[
+			"PGPASSWORD=W",
+			"MYSQL_PWD=W",
+			"mysql -u root -pW shop",
+			"sshpass -p 'W' ssh a@b",
+			"curl -u ann:W https://h.com",
+		],
+		...["curl --user 'ann:W' https://h.com", "redis-cli -a W", "docker login -u ann -p W", "password reset to W"],
+	],
+	admin123: ["Login: admin / W"],
+	"12345678": ["wifi: HomeNet / W", "Wifi HomeNet pass W"],
+	"123456": ["tk admin mk W", "tk/mk: admin/W", "tk: admin mk: W"],
+	Tired: ["The password is W", "Password: W in the morning"],
+	bluehorse: [
+		"The wifi password is W",
+		"Wifi password: W",
+		"password is W, user ann",
+		"mật khẩu wifi là W",
+		"The password was changed to W.",
+	],
+	Sommer: ["The password is W!"],
+	letmein: [
+		"Password: W for staging",
+		"the password is W",
+		"https://h.com/?token=W",
+		"https://h.com/?client_secret=W",
+	],
+	"correct-horse-battery-staple": ["password is W", "Password: W"],
+	"correct horse battery staple": ["Password: W"],
+	"hoa phượng 2024": ["mật khẩu: W"],
+	supersecretjwtkey: ["JWT_SECRET=W", "export JWT_SECRET='W'"],
+	keyboardcat: ["SESSION_SECRET=W", "SESSION_SECRET: W"],
+	abcdefghijklmnopqrstuvwxyzabcd: ["API key: W", "API_KEY=W", "The access token is W"],
+	"abcd-1234-efgh-5678": ["api key W", "API key: W", "client secret W"],
+	[long]: [
+		...[
+			"gsk_W",
+			"xai-W",
+			"whsec_W",
+			"re_W",
+			"sbp_W",
+			"ntn_W",
+			"secret_W",
+			"lin_api_W",
+			"figd_W",
+			"glsa_W",
+			"dckr_pat_W",
+			"ATATT3xFfGF0W",
+		],
+		...["tvly-W", "sq0atp-W", "pplx-W", "r8_W", "vercel_W", "EAAGW"],
+	].map((key) => `Use ${key} for it`),
+	["0a1b".repeat(8)]: ["Use shpat_W for it", "Use key-W for it"],
+	[`AA${long.slice(0, 33)}`]: ["https://api.telegram.org/bot12345678:W/x"],
+};
+
+it("finds each kind of secret from daily work, and leaves it out", () => {
+	const missed: string[] = [];
+	for (const [secret, all] of Object.entries(DAILY))
+		for (const form of all) {
+			const text = form.replace(/W(?![a-zA-Z])/, () => secret);
+			const left = masked(text);
+			if (secretIn(text) === undefined || left.includes(secret) || secretIn(left) !== undefined)
+				missed.push(`${text} -> ${left}`);
+		}
+	assert.deepEqual(missed, []);
+});
 
 it("finds a secret with the word right beside it, and leaves it out", () => {
 	const missed: string[] = [];
@@ -402,6 +543,53 @@ const OPENINGS = [
 		"code for the front door",
 	],
 	...["mã số két", "pass wifi", "https://aaaaaaaaaaaaaaaaaaaaa1", "4111.1111."],
+	...[
+		"login:",
+		"login: a /",
+		"login a:",
+		"tk a mk",
+		"wifi a pass",
+		"tài khoản",
+		"login with a@b.c and",
+		"htpasswd a:",
+		"a:a:",
+	],
+	...[
+		"mysql",
+		"mysql -p",
+		"sshpass -p",
+		"curl",
+		"curl -u a:",
+		"redis-cli -a",
+		"docker login",
+		"PGPASSWORD=",
+		"A_SECRET=",
+		"A_",
+	],
+	...[
+		"gsk_",
+		"xai-",
+		"whsec_",
+		"re_",
+		"secret_",
+		"lin_api_",
+		"shpat_",
+		"dckr_pat_",
+		"ATATT",
+		"tvly-",
+		"sq0atp-",
+		"EAAG",
+		"key-",
+	],
+	...[
+		"mã nhà",
+		"mã cửa",
+		"password is a",
+		"password reset to",
+		"api key a-",
+		"https://a/?client_secret=",
+		"bot12345678:AA",
+	],
 	...["https://", "https://a:", "https://a/?token=", "?key="],
 ];
 const FILLS = [
