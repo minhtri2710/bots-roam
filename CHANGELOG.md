@@ -1,5 +1,10 @@
 # Changelog
 
+## [Unreleased]
+
+- An accepted job's report is closed to its coordinator also when you make the session Private at the moment Bots archives it,
+  or make it Private and archive it right after a restart that kept Bots from archiving it.
+
 ## [0.8.1]
 
 - Another plugin can no longer switch off a Stop's hooks or Dream Mode by giving its own extension the name of this plugin's.
@@ -12,7 +17,6 @@
   tried again, up to three times in all.
 - When an Admin turns Hex on or off, an open coordinator's sheet says at once who hears you and whether the microphone works.
 - An accepted job's report stays open to its coordinator also when the server ends just as Bots archives the session.
-- An accepted job's report is closed to its coordinator also when you make the session Private at the moment Bots archives it.
 - When a bot's last 5 dreams failed, its page says so and why the last one did. It no longer says that they changed nothing,
   nor advises to turn Dream Mode off for it.
 - When two people change a bot's look at the same time, the later change decides the shape too.

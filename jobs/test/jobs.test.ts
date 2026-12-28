@@ -10,6 +10,8 @@ import { fileURLToPath } from "node:url";
 import {
 	type Ctx,
 	BACKGROUND_CONTEXT as context,
+	type EpochMs,
+	epochNow,
 	type FolderPath,
 	idOf,
 	type PiRoamPrincipal,
@@ -634,6 +636,77 @@ for (const [what, [act, report]] of Object.entries(between))
 		assert.ok(held > 0, "something came between");
 		await becomes(job, ({ todo }) => todo === "none", "done");
 		assert.equal(await isArchived(session), true);
+		assert.equal((await seeJobs(boss))[0]!.report?.summary, report);
+	});
+
+const markOf = (job: string) => asServer(async (ctx) => (await ctx.get(JobStore, {})).archivedAt({ id: job }, ctx));
+const mark = (job: string, at: EpochMs) =>
+	asServer(async (ctx) => (await ctx.get(JobStore, {})).archiving({ id: job, at }, ctx));
+
+it("takes back the mark of an archiving that failed", async () => {
+	const { boss, job } = await acceptedAtWork(3);
+	let marked: Awaited<ReturnType<typeof markOf>> = null;
+	const failing = (ctx: Call): Call =>
+		over(ctx, {
+			get: (async (type: never, params: never) => {
+				const got = await ctx.get(type, params);
+				if ((type as unknown) !== Workspace) return got;
+				return over(
+					got as object,
+					{
+						archiveWorkspace: async () => {
+							marked = await markOf(job);
+							throw new Error("not archived");
+						},
+					} as object,
+				);
+			}) as never,
+		});
+	let failed = false;
+	let left: Awaited<ReturnType<typeof markOf>> = null;
+	for (let tries = 0; tries < 1_000 && !failed; tries++) {
+		await asServer((ctx) => followJob(job, t.host, failing(ctx))).catch((error: Error) => {
+			failed = /not archived/.test(error.message);
+			if (!failed) throw error;
+		});
+		if (failed) left = await markOf(job);
+		else await sleep(10);
+	}
+	assert.ok(marked !== null, "marked before the archiving");
+	assert.equal(left, null);
+	await becomes(job, ({ todo }) => todo === "none", "done");
+	assert.equal((await seeJobs(boss))[0]!.report?.summary, "Fixed.", "archived at the next look");
+});
+
+it("takes no archiving since the server began for the one that the last server had marked", async () => {
+	const { project, boss, job, session } = await acceptedAtWork(20);
+	// As the last server left it when it ended between its mark and the archiving.
+	await mark(job, epochNow());
+	await setPrivate(place(session), true);
+	await archiveIn(project.app, session);
+	await becomes(job, ({ todo }) => todo === "none", "done");
+	const [seen] = await seeJobs(boss);
+	assert.equal(seen!.report, null);
+	assert.match(seen!.detail, /report is no longer open to you/);
+});
+
+for (const [ago, report] of [
+	[1_000, "Fixed."],
+	[3_000, undefined],
+] as const)
+	it(`takes a session archived ${ago} ms after the last server's mark for ${report ? "its own" : "a person's"}`, async () => {
+		const { boss, job } = await acceptedAtWork(3);
+		await becomes(job, ({ todo }) => todo === "none", "done");
+		const at = (await markOf(job))!;
+		await mark(job, (at - ago) as EpochMs);
+		await asServer(async (ctx) =>
+			(await ctx.get(JobStore, {})).step(
+				{ id: job, from: ["closed"], to: { state: "closed", todo: "archive" } },
+				ctx,
+			),
+		);
+		t = await t.restart(context);
+		await becomes(job, ({ todo }) => todo === "none", "done");
 		assert.equal((await seeJobs(boss))[0]!.report?.summary, report);
 	});
 

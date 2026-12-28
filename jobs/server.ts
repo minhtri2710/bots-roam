@@ -458,6 +458,7 @@ const NEEDS: readonly JobRow["state"][] = ["waiting", "failed", "stopped", "repo
 
 export function serveJobs(host: FacetHost<PiRoamPrincipal>): void {
 	serveJobStore(host);
+	const since = epochNow();
 	host.serve(
 		JobsForMe,
 		(_params, principal, _admitted, own) => {
@@ -551,7 +552,9 @@ export function serveJobs(host: FacetHost<PiRoamPrincipal>): void {
 					};
 					for (const job of jobs)
 						if (await isJobDue(job))
-							await attempt(`following job ${job.id}`, (one) => followJob(job.id, runtime.value.host, one));
+							await attempt(`following job ${job.id}`, (one) =>
+								followJob(job.id, runtime.value.host, one, since),
+							);
 					for (const row of proposals)
 						if (await isDue(row.proposal.request))
 							await attempt("following a proposal", async (one) => void (await followProposal(row, one)));
