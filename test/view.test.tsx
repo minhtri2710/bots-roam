@@ -752,9 +752,11 @@ it("says in a failed job's row why it failed and how long ago, with the full dat
 	// What the server gives of a job whose session the reader can't open.
 	const hidden = { ...was, state: "failed" as const, detail: "", canAct: false, hidden: true };
 	at.render(<JobsPart hold={{ kind: "ready", held: { data: { jobs: [hidden] } } }} names="coordinator" />);
-	const theirs = within((await at.screen.findByText("Job hidden")).closest("li")!);
+	// By its note: the page before had a row of that title too.
+	const note = await at.screen.findByText("You can't open its session, so its report isn't shown.");
+	const theirs = within(note.closest("li")!);
+	theirs.getByText("Job hidden");
 	theirs.getByText("Its run failed.");
-	theirs.getByText("You can't open its session, so its report isn't shown.");
 });
 
 it("says of a job closed because its session was taken away that nothing was stopped there", async () => {
