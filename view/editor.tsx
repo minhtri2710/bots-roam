@@ -66,6 +66,9 @@ export function BotForm({
 	const { t } = useMessages(messages);
 	const [draft, setDraft] = useState(first);
 	const { press, isMeant } = useReadFirst(notice);
+	/** Why the last Save failed. It stays while the next one runs: without it Save moves from under a double click. */
+	const [error, setError] = useState(action.error);
+	if (!action.pending && error !== action.error) setError(action.error);
 	const set = (fields: Partial<Draft>) => setDraft((now) => ({ ...now, ...fields }));
 	const { look } = draft;
 	const setLook = (fields: Partial<Look>) => set({ look: { ...look, ...fields } });
@@ -164,7 +167,7 @@ export function BotForm({
 				) : (
 					looks
 				)}
-				<SaveError changed={changed} error={action.error} />
+				<SaveError {...{ changed, error }} />
 				{note}
 				<div className={styles.ends}>
 					<Button hierarchy="secondary" onClick={onClose}>

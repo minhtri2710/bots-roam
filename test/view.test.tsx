@@ -484,6 +484,30 @@ it("takes no Save from a press that began before it says what someone else chang
 	assert.equal(calls(at, "editProfile").length, 1);
 });
 
+it("opens the chat when Save is pressed twice after a long error", async () => {
+	const at = await opened(await world());
+	await at.setViewport({ width: 1280, height: 900, phone: false });
+	at.calls.refuse(Workspace, "makeWorkspace", invalid("args", `bots: ${"no room here ".repeat(20)}`));
+	await at.user.click(await button(at, "New coordinator"));
+	await nameIt(at, "Ann");
+	await at.user.click(await button(at, "Save"));
+	await at.screen.findByText(/no room here/);
+	const call = at.calls.hold(Workspace, "makeWorkspace");
+	const save = await button(at, "Save");
+	const before = save.getBoundingClientRect().top;
+	await at.user.click(save);
+	await call.made;
+	await new Promise((resolve) => setTimeout(resolve, 150));
+	const moved = save.getBoundingClientRect().top - before;
+	await at.user.mouse.down();
+	await at.user.mouse.up();
+	call.release();
+	await waitFor(() => assert.equal(calls(at, "greet").length, 1));
+	await at.loaded();
+	assert.deepEqual([moved, madeBy(at)], [0, [1, 2, 1]]);
+	assert.match(lastMove(at), /app=pi\.coding\.app/);
+});
+
 it("opens the page of a new coordinator where its maker can make no session", async () => {
 	const at = await world();
 	// The reader has nothing above this session, and a session holds no other.
