@@ -465,6 +465,10 @@ the description only when it asks for it.
   memory or in the one about you, pause or resume a bot, open or close a job, report on one, or propose a role or character. This
   holds also where jobs are on or always allowed, when you asked for it yourself, and whatever you write later. The request says
   that the session read the calendar, and shows the exact text to be remembered or names the job.
+- **Names** show in every list, Pi's own too. So once a session has read the calendar, each rename by its agent or a subagent, of the
+  session, a place or a thing, waits for a yes. The new name shows on that request alone. Left open: a name from before stays,
+  one you allow shows everywhere, and an agent under the lighter rule below that no coordinator holds renames by itself. Your own
+  renames, and the name Pi makes from your first message, never wait.
 - **For how long**: until the session is deleted, since the events stay in its conversation. Letting the session go, another
   coordinator, Remove, a handoff, a compaction or a restart change nothing about it. A session let go still asks before every call
   listed under Safe, `bash` among them, and before `edit` and `write`. The request says so. For ordinary work start a new

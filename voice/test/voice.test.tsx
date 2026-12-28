@@ -285,10 +285,8 @@ it("neither records nor ends a recording by the second click of a double click o
 	on.render(<Voices onText={(text) => texts.push(text)} session={on.session} />);
 	await talk(on);
 	await on.loaded();
-	const press = async () => {
-		await on.user.mouse.down();
-		await on.user.mouse.up();
-	};
+	// Together: apart, a busy page kept the button down for over 400 ms, which is a hold.
+	const press = () => Promise.all([on.user.mouse.down(), on.user.mouse.up()]);
 	const twice = async () => {
 		document.body.append(over);
 		await on.user.mouse.move(over);
