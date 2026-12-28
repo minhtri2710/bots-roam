@@ -383,7 +383,10 @@ async function retry(job: JobRow, ctx: Call): Promise<void> {
 	const { id, state, session, retries, changedAt } = job;
 	const sent = { retrying: false, why: "none", detail: "" } as const;
 	if (state === "running") {
-		await send(session!, retryText(job), `${id}:retry:${retries}`, ctx);
+		// Sent back, it may be tried once more, which is another message.
+		const back = await lastBack(id, ctx);
+		const since = back === undefined ? "" : `:${back.reportedAt}`;
+		await send(session!, retryText(job), `${id}:retry:${retries}${since}`, ctx);
 		if ((await store.step({ id, from: ["running"], to: sent }, ctx)) !== null) return;
 	}
 	const now = (await store.jobs.one.page({ id }, 1, ctx)).items[0];
