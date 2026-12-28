@@ -199,8 +199,9 @@ it("shows the bots in the rail and in the phone's drawer, light and dark", { ski
 					`[...document.querySelectorAll("${GROUP}, ${GROUP} *")].filter((e) => !(e instanceof SVGElement) && getComputedStyle(e).overflowX !== "hidden" && e.clientWidth > 0 && e.scrollWidth > e.clientWidth + 1).map((e) => e.outerHTML.slice(0, 140))`,
 				);
 				assert.deepEqual(wide, [], "nothing in it is wider than the rail");
+				// What its parent cuts off isn't seen there; the parent itself is looked at.
 				const over = await b.evaluate<string[]>(
-					`(() => { const g = document.querySelector("${GROUP}").getBoundingClientRect(); return [...document.querySelectorAll("${GROUP} *")].filter((e) => { const r = e.getBoundingClientRect(); return r.width > 0 && (r.right > g.right + 1 || r.left < g.left - 1); }).map((e) => e.outerHTML.slice(0, 140)); })()`,
+					`(() => { const g = document.querySelector("${GROUP}").getBoundingClientRect(); return [...document.querySelectorAll("${GROUP} *")].filter((e) => getComputedStyle(e.parentElement).overflowX !== "hidden").filter((e) => { const r = e.getBoundingClientRect(); return r.width > 0 && (r.right > g.right + 1 || r.left < g.left - 1); }).map((e) => e.outerHTML.slice(0, 140)); })()`,
 				);
 				assert.deepEqual(over, [], "nor beside it");
 				const width = await b.evaluate<number>(

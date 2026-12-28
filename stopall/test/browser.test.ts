@@ -228,7 +228,9 @@ it(
 				await opened();
 				await b.click(`${SHEET} [data-ask]`);
 				await b.wait(`document.body.textContent.includes("${words.allows}")`);
-				await b.settled("[data-sheet-frame]");
+				// It lies over the coordinator's sheet.
+				await b.wait("document.getAnimations().length === 0");
+				assert.ok(await b.evaluate(`document.querySelector("${SHEET}") !== null`));
 				await shot(`request-${name}`);
 			});
 			assert.equal((await becomes("running")).stoppedBy, null, "looking stops nothing");

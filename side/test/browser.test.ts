@@ -137,13 +137,20 @@ it("opens from the session in one press, at every width, light and dark", { skip
 					["project", "Mara"],
 				] as const) {
 					await p.open(path(sessions[kind]));
-					await b.wait(`document.querySelector("${BUTTON}")?.checkVisibility() === true`);
 					await b.wait(READY);
+					// Pi keeps it open from the round before: then it has no button until it is closed.
+					await b.wait(`document.querySelector("${BUTTON}, ${SIDE} [data-bot-page]") !== null`);
+					if (await b.evaluate(`document.querySelector("${SIDE}") !== null`)) {
+						assert.equal(await b.evaluate(`document.querySelectorAll("${BUTTON}").length`), 0);
+						await b.click(`[aria-label="Close ${name}"]`);
+					}
+					await b.wait(`document.querySelector("${BUTTON}")?.checkVisibility() === true`);
 					assert.equal(await b.evaluate(`document.querySelectorAll("${BUTTON}").length`), 1);
 					await shot(`${kind}-${size}-${scheme}-closed`);
 					await b.click(BUTTON);
 					await b.wait(`document.querySelector('${SIDE} [data-bot-page]')?.textContent.includes("${name}")`);
 					await b.wait(`!/Loading/.test(document.querySelector("${SIDE}").textContent)`);
+					await b.wait(`document.querySelector("${BUTTON}") === null`);
 					await shot(`${kind}-${size}-${scheme}`);
 					await fits();
 					const composer = "document.querySelector('[data-composer-field]')?.checkVisibility() === true";
