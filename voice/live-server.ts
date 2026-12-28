@@ -1,5 +1,6 @@
 // The live mode on the server: who may use it, and one helper for each person at a time.
 import {
+	BACKGROUND_CONTEXT,
 	type Ctx,
 	callerKeyOf,
 	type FacetHost,
@@ -7,6 +8,7 @@ import {
 	type PiRoamPrincipal,
 	untilAborted,
 	type WorkspaceId,
+	withAbortSignal,
 } from "@earendil-works/pi-roam/v1";
 import { callerOfPrincipal, ServerRuntime, SessionAccess } from "@earendil-works/pi-roam/v1/server";
 import { settingsAt } from "../dream/places.ts";
@@ -20,6 +22,8 @@ import { RATE, RECORDING_SECONDS, wavOf } from "./wav.ts";
 
 /** As many pieces as Hex gets at most. */
 const TURN_PIECES = RECORDING_SECONDS * 10;
+/** A look at the settings and the right to send that takes longer ends the mode. */
+const LOOK_MS = 5_000;
 type End = (typeof LIVE_ENDS)[number];
 
 /** 16-bit sound as a recording for Hex: the last minute of it. */
@@ -45,6 +49,8 @@ export function serveLiveVoice(host: FacetHost<PiRoamPrincipal>, speechIn: (cach
 			const ended = self.writable<End | null>(null);
 			let helper: LiveHelper | undefined;
 			let begun: symbol | undefined;
+			let spoken: string | undefined;
+			let looks: Promise<unknown> = Promise.resolve();
 			let gone = false;
 			let lost: ReturnType<typeof setTimeout> | undefined;
 			const end = (why: End | null) => {
@@ -78,8 +84,24 @@ export function serveLiveVoice(host: FacetHost<PiRoamPrincipal>, speechIn: (cach
 			});
 			const voiceOf = async (root: Ctx<PiRoamPrincipal>) => {
 				const { answer } = await root.get(SessionAccess, { session, callerKey: key });
-				if (!answer.value?.ticks.includes("read")) throw invalid("args", "bots: there is no such session here");
+				if (!answer.value?.ticks.includes("send")) throw invalid("args", "bots: there is no such session here");
 				return (await settingsAt(session as unknown as WorkspaceId, root)).voice;
+			};
+			/** Looks anew, in the order asked, before anything is heard or told: it ends once the person may not talk here. */
+			const allowed = () => {
+				const mine = begun;
+				const look = looks.then(async () => {
+					if (mine === undefined || begun !== mine) throw isOver();
+					const voice = await runtime.value.host
+						.root(voiceOf, withAbortSignal(AbortSignal.timeout(LOOK_MS), BACKGROUND_CONTEXT))
+						.catch(() => undefined);
+					if (begun !== mine) throw isOver();
+					if (voice?.listen && voice.language === spoken) return;
+					end("off");
+					throw isOver();
+				});
+				looks = look.catch(() => {});
+				return look;
 			};
 			return {
 				words: self.derive([words], ([now]) => now),
@@ -102,13 +124,18 @@ export function serveLiveVoice(host: FacetHost<PiRoamPrincipal>, speechIn: (cach
 						ended.set(null);
 						const mine = Symbol();
 						begun = mine;
+						spoken = language;
 						try {
 							const file = await speechIn(runtime.value.cacheDir).liveHelper(language);
 							if (begun !== mine) throw isOver();
 							helper = new LiveHelper(
 								file,
 								language,
-								(text) => words.set(text),
+								(text) =>
+									void allowed().then(
+										() => words.set(text),
+										() => {},
+									),
 								() => end("failed"),
 							);
 							alive();
@@ -125,29 +152,37 @@ export function serveLiveVoice(host: FacetHost<PiRoamPrincipal>, speechIn: (cach
 						}
 					}, ctx),
 				hear: async ({ audio }) => {
+					await allowed();
 					now().hear(audio);
 					turn?.push(audio);
 					if (turn !== undefined && turn.length > TURN_PIECES) turn.shift();
 					return null;
 				},
-				close: () => {
+				close: async () => {
+					await allowed();
 					const closing = now().close();
 					if (turn !== undefined) [last, turn] = [turn, []];
-					return closing;
+					const closed = await closing;
+					await allowed();
+					return closed;
 				},
 				hex: (_args, ctx) =>
 					runtime.value.host.root(async (root) => {
-						now();
-						const { listen, language } = await voiceOf(root);
+						await allowed();
+						const { language } = await voiceOf(root);
 						const pieces = last;
 						last = [];
-						if (!listen || pieces.length === 0 || !(await hearing.hex({}, root))) return null;
+						if (pieces.length === 0 || !(await hearing.hex({}, root))) return null;
 						const text = await speechIn(runtime.value.cacheDir)
 							.transcribeByHex(language, recordingOf(pieces), ctx.abortSignal)
 							.catch(() => undefined);
+						await allowed();
 						return text ?? null;
 					}, ctx),
-				say: ({ text }) => now().say(text),
+				say: async ({ text }) => {
+					await allowed();
+					return now().say(text);
+				},
 				quiet: async () => {
 					now().quiet();
 					return null;

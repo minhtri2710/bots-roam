@@ -29,6 +29,7 @@ const en = {
 	noMicrophone: "Microphone not allowed",
 	taken: "Ended, as you started it elsewhere",
 	lost: "Ended, as no sound arrived",
+	off: "Ended, as the settings, your rights or the view changed",
 	failed: "Talking live failed. The button records now.",
 };
 const vi: CatalogShape<typeof en> = {
@@ -58,6 +59,7 @@ const vi: CatalogShape<typeof en> = {
 	noMicrophone: "Micro chưa được cho phép",
 	taken: "Đã kết thúc vì bạn bắt đầu ở nơi khác",
 	lost: "Đã kết thúc vì không nhận được âm thanh",
+	off: "Đã kết thúc vì cài đặt, quyền của bạn hoặc phần hiển thị đã thay đổi",
 	failed: "Không nói trực tiếp được. Giờ nút này sẽ ghi âm.",
 };
 

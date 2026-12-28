@@ -35,6 +35,10 @@ export type LiveOf = {
 	readonly language: Language;
 	readonly speaks: boolean;
 	readonly hex: boolean;
+	/** Whether listening is on and works here. */
+	readonly canTalk: boolean;
+	readonly ended: LiveEnd | undefined;
+	readonly onEnded: (why: LiveEnd | undefined) => void;
 	/** Puts what wasn't sent into the message box. */
 	readonly onText: (text: string) => void;
 	readonly onLive: (on: boolean) => void;
@@ -79,7 +83,8 @@ export function useNames(): readonly string[] {
 const same = (a: LiveShown | undefined, b: LiveShown) =>
 	a?.live === b.live && a.words === b.words && a.over === b.over && a.note === b.note;
 
-export function useLive({ session, language, speaks, hex, onText, onLive }: LiveOf) {
+export function useLive(of: LiveOf) {
+	const { session, language, speaks, hex, canTalk, ended, onEnded: setEnded, onText, onLive } = of;
 	const tab = useMemo(() => uuidv7(), []);
 	const hold = useHeld(
 		LiveVoice,
@@ -99,7 +104,6 @@ export function useLive({ session, language, speaks, hex, onText, onLive }: Live
 	const reader = feed.kind === "ready" ? feed.held.can.read : undefined;
 	const connection = useRegistry(PageConnection);
 	const [shown, setShown] = useState<LiveShown>();
-	const [ended, setEnded] = useState<LiveEnd>();
 	const now = useRef<Running>(undefined);
 	/** The conversation as it is, for a mode that begins. */
 	const told = useRef<Answer>(undefined);
@@ -133,7 +137,7 @@ export function useLive({ session, language, speaks, hex, onText, onLive }: Live
 			onLive(false);
 			if (plain !== undefined) void overlap((ctx) => plain.end(ctx));
 		},
-		[plain, overlap, onLive],
+		[plain, overlap, onLive, setEnded],
 	);
 
 	/** In a press: the browser lets the page sound only from there. */
@@ -230,17 +234,27 @@ export function useLive({ session, language, speaks, hex, onText, onLive }: Live
 	}, [end]);
 	const latest = useRef(end);
 	latest.current = end;
-	useEffect(() => () => latest.current(), []);
+	// It began with these; also when the page lets go of it.
+	// biome-ignore lint/correctness/useExhaustiveDependencies: others end it
+	useEffect(() => () => latest.current("off"), [language, speaks]);
 
-	const forget = useCallback(() => setEnded(undefined), []);
+	const forget = useCallback(() => setEnded(undefined), [setEnded]);
 	const isLoading = can === undefined || (can && main && feed.kind === "loading");
+	/** Else the button records, as without the live mode; undefined: not known yet. */
+	const isAvailable =
+		hold.kind === "loading" || (held && isLoading) ? undefined : can === true && sender !== undefined;
+	// The microphone is open only while the page shows it.
+	const isUnseen = isOn && !(canTalk && isAvailable);
+	useEffect(() => {
+		if (isUnseen) end("off");
+	}, [isUnseen, end]);
 	return {
-		/** Else the button records, as without the live mode; undefined: not known yet. */
-		isAvailable: hold.kind === "loading" || (held && isLoading) ? undefined : can === true && sender !== undefined,
+		isAvailable,
 		shown,
 		ended,
 		start,
 		end: () => end(),
+		unseen: () => end("off"),
 		forget,
 		cancelSend: () => now.current?.mode?.cancelSend(),
 		interrupt: () => now.current?.mode?.interrupt(),

@@ -19,7 +19,7 @@ import {
 import { usePageSlot } from "@earendil-works/pi-roam/v1/web";
 import { waitFor } from "@testing-library/dom";
 import { useEffect } from "react";
-import { newSession } from "../../test/world.node.ts";
+import { newSession, setSettings } from "../../test/world.node.ts";
 import { Voice, type VoiceState } from "../contract.ts";
 import { LiveVoice } from "../live-contract.ts";
 import { piecesOf } from "../live-sound.ts";
@@ -34,6 +34,7 @@ const READY: VoiceState = {
 	canDownload: false,
 	hex: false,
 };
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 const SPOKEN = wavOf(Float32Array.from({ length: RATE * 4 }, (_, at) => Math.sin(at / 5) * 0.2));
 
 /** A value of the server's that a case changes. */
@@ -68,6 +69,10 @@ let words: ReturnType<typeof cell<{ turn: number; text: string }>>;
 let ended: ReturnType<typeof cell<string | null>>;
 let view: ReturnType<typeof cell<unknown>>;
 let refuses: string | undefined;
+/** What this Mac can do, whether it can talk live, and what the reader may do in the session. */
+let now: VoiceState;
+let can: boolean;
+let rights: ReturnType<typeof cell<{ kind: "live" }>> & { granted: ReadonlySet<string> };
 /** While set, the helper isn't ready. */
 let readying: Promise<null> | undefined;
 /** While set, the browser asks whether the page may listen. */
@@ -85,7 +90,7 @@ function answered({ host }: ComponentPage) {
 		};
 	const nothing = (method: string) => logged(method, () => null);
 	const own: Readonly<Record<string, Readonly<Record<PropertyKey, unknown>>>> = {
-		[Voice.name]: { check: async () => READY, speak: logged("speak", () => SPOKEN) },
+		[Voice.name]: { check: async () => now, speak: logged("speak", () => SPOKEN) },
 		[LiveVoice.name]: {
 			get words() {
 				return words;
@@ -93,7 +98,7 @@ function answered({ host }: ComponentPage) {
 			get ended() {
 				return ended;
 			},
-			can: async () => true,
+			can: async () => can,
 			begin: logged("begin", () => readying ?? null),
 			hear: nothing("hear"),
 			close: logged("close", () => {
@@ -107,8 +112,12 @@ function answered({ host }: ComponentPage) {
 			end: nothing("end"),
 		},
 		[AgentConversation.name]: {
-			state: cell({ kind: "live" }),
-			granted: new Set(["read", "send"]),
+			get state() {
+				return rights;
+			},
+			get granted() {
+				return rights.granted;
+			},
 			get view() {
 				return view;
 			},
@@ -177,7 +186,10 @@ async function opened({
 } = {}): Promise<Opened> {
 	[calls, texts, refuses, readying, asking] = [[], [], undefined, undefined, undefined];
 	[words, ended, view] = [cell({ turn: 0, text: "" }), cell<string | null>(null), cell<unknown>(conversation())];
+	[now, can] = [READY, true];
+	rights = Object.assign(cell({ kind: "live" as const }), { granted: new Set(["read", "send"]) });
 	const page = await componentPage(options);
+	await setSettings({ voice: { listen: true, speak: true, language: "en" } });
 	const on = { ...page, session: await newSession(page.team, "Goat") };
 	answered(page);
 	microphone(allowed);
@@ -359,6 +371,76 @@ it("says why it ended, with the microphone off, and records where it can't talk 
 	await button(on, "Talking live failed. The button records now.");
 	assert.equal(open(), 0);
 	await button(on, "Talk");
+});
+
+const UNSEEN: Readonly<Record<string, (on: Opened) => Promise<void> | void>> = {
+	"listening is turned off": async () => {
+		now = { ...READY, listen: "off" };
+		await setSettings({ voice: { listen: false } });
+	},
+	"listening and speaking are turned off": async () => {
+		now = { ...READY, listen: "off", speak: "off" };
+		await setSettings({ voice: { listen: false, speak: false } });
+	},
+	"the language has no model": async () => {
+		now = { ...READY, language: "vi", listen: "no-model" };
+		await setSettings({ voice: { language: "vi" } });
+	},
+	"this Mac can't talk live in the new language": async () => {
+		now = { ...READY, language: "vi" };
+		can = false;
+		await setSettings({ voice: { language: "vi" } });
+	},
+	"the reader may not send any more": () => {
+		rights.granted = new Set(["read"]);
+		rights.set({ kind: "live" });
+	},
+	"its place on the page is hidden": () => {
+		document.querySelector<HTMLElement>("[data-voice]")!.parentElement!.style.display = "none";
+	},
+};
+for (const [why, happens] of Object.entries(UNSEEN))
+	it(`ends at once, unsent, when ${why}`, async () => {
+		const on = await opened();
+		await start(on);
+		await says("Check the shop.");
+		await inState("sending");
+		await happens(on);
+		await waitFor(() => assert.equal(open(), 0), { timeout: 900 });
+		assert.equal(state(), undefined);
+		assert.match(
+			document.querySelector("[data-voice]")?.textContent ?? "",
+			/Ended, as the settings, your rights or the view changed/,
+		);
+		const heard = made("hear").length;
+		await sleep(1_500);
+		assert.deepEqual([made("hear").length, made("submit"), texts], [heard, [], ["Check the shop."]]);
+	});
+
+it("ends at once, unsent, when the session is left", async () => {
+	const on = await opened();
+	await start(on);
+	await says("Check the shop.");
+	await inState("sending");
+	on.render(<p>Elsewhere</p>);
+	await waitFor(() => assert.equal(open(), 0), { timeout: 900 });
+	const heard = made("hear").length;
+	await sleep(1_500);
+	assert.deepEqual([made("hear").length, made("submit")], [heard, []]);
+});
+
+it("doesn't open the microphone when listening is turned off while it gets ready", async () => {
+	const on = await opened();
+	const ready = Promise.withResolvers<null>();
+	readying = ready.promise;
+	await press(on, "Talk live");
+	await inState("starting");
+	now = { ...READY, listen: "off" };
+	await setSettings({ voice: { listen: false } });
+	await inState(undefined);
+	ready.resolve(null);
+	await sleep(300);
+	assert.deepEqual([open(), made("hear")], [0, []]);
 });
 
 it("says that the microphone isn't allowed", async () => {

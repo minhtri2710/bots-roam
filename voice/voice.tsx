@@ -20,7 +20,7 @@ import { useSettings } from "../view/data.ts";
 import { useAnswers } from "./answers.ts";
 import type { VoiceState } from "./contract.ts";
 import { useVoice, type VoiceHeld } from "./held.ts";
-import { type Live, useLive, useNames } from "./live.ts";
+import { type Live, type LiveEnd, useLive, useNames } from "./live.ts";
 import { liveMessages } from "./live-messages.ts";
 import { LivePanel } from "./live-panel.tsx";
 import { messages } from "./messages.ts";
@@ -45,7 +45,11 @@ export function VoicePart(props: VoiceProps) {
 function SessionVoice({ session, onText }: VoiceProps) {
 	const held = useVoice();
 	const { overlap } = useAction(held);
+	const { t } = useMessages(messages);
+	const { t: l } = useMessages(liveMessages);
 	const [state, setState] = useState<VoiceState>();
+	/** Why talking live ended: told also once voice is off altogether. */
+	const [ended, setEnded] = useState<LiveEnd>();
 	const looks = useRef(0);
 	const look = useCallback(async () => {
 		const mine = ++looks.current;
@@ -64,23 +68,44 @@ function SessionVoice({ session, onText }: VoiceProps) {
 		const timer = setTimeout(() => void look(), AGAIN_MS);
 		return () => clearTimeout(timer);
 	}, [state, look]);
-	if (held === undefined || state === undefined || (state.listen === "off" && state.speak === "off")) return null;
-	return <Shown held={held} onChange={look} onText={onText} session={session} state={state} />;
+	if (held === undefined || state === undefined) return null;
+	if (state.listen === "off" && state.speak === "off")
+		return ended === undefined ? null : (
+			<section aria-label={t("voice")} className={styles.voice} data-voice="off">
+				<output className={styles.quiet}>{l(ended)}</output>
+			</section>
+		);
+	return (
+		<Shown
+			ended={ended}
+			held={held}
+			onChange={look}
+			onEnded={setEnded}
+			onText={onText}
+			session={session}
+			state={state}
+		/>
+	);
 }
 
 type ShownProps = VoiceProps & {
 	readonly held: VoiceHeld;
 	readonly state: VoiceState;
 	readonly onChange: () => Promise<void>;
+	readonly ended: LiveEnd | undefined;
+	readonly onEnded: (why: LiveEnd | undefined) => void;
 };
 
 /** One line high in the message box: what happens now in a few words, and the button. The rest is in its details. */
-function Shown({ held, state, session, onText, onChange }: ShownProps) {
+function Shown({ held, state, session, ended, onEnded, onText, onChange }: ShownProps) {
 	const { t } = useMessages(messages);
+	const { t: l } = useMessages(liveMessages);
 	const { t: c } = useMessages(chatMessages);
 	const [talking, setTalking] = useState(false);
 	const { listen, speak, hex, language } = state;
-	const live = useLive({ session, language, speaks: speak === "ready", hex, onText, onLive: setTalking });
+	const canTalk = listen === "ready" && hasMicrophone();
+	const speaks = speak === "ready";
+	const live = useLive({ session, language, speaks, hex, canTalk, ended, onEnded, onText, onLive: setTalking });
 	const { forget } = live;
 	const onTalking = useCallback(
 		(on: boolean) => {
@@ -89,11 +114,11 @@ function Shown({ held, state, session, onText, onChange }: ShownProps) {
 		},
 		[forget],
 	);
-	const canTalk = listen === "ready" && hasMicrophone();
 	const popup = usePopup();
 	const row = useRef<HTMLElement>(null);
 	const open = () => popup.onOpenChange(true);
 	const line = (text: string) => <Line onOpen={open}>{text}</Line>;
+	const over = ended === undefined ? null : line(l(ended));
 	const noVoice =
 		speak === "ready" || speak === "off" || speak === listen ? null : <p className={styles.quiet}>{t(speak)}</p>;
 	return (
@@ -103,16 +128,10 @@ function Shown({ held, state, session, onText, onChange }: ShownProps) {
 			) : listen === "off" ? (
 				line(c("notSpoken"))
 			) : null}
-			{canTalk && live.isAvailable === undefined ? null : canTalk && live.isAvailable ? (
-				<TalkLive
-					hex={hex}
-					line={line}
-					live={live}
-					noVoice={noVoice}
-					popup={popup}
-					row={row}
-					speaks={speak === "ready"}
-				/>
+			{canTalk && live.isAvailable === undefined ? (
+				over
+			) : canTalk && live.isAvailable ? (
+				<TalkLive hex={hex} line={line} live={live} noVoice={noVoice} popup={popup} row={row} speaks={speaks} />
 			) : canTalk ? (
 				<Talk
 					held={held}
@@ -128,6 +147,7 @@ function Shown({ held, state, session, onText, onChange }: ShownProps) {
 				/>
 			) : (
 				<>
+					{over}
 					{listen === "off" ? null : (
 						<IconButton
 							aria-haspopup="dialog"
@@ -318,7 +338,13 @@ function TalkLive({ live, hex, speaks, line, noVoice, popup, row }: TalkLiveProp
 					line(t(live.ended))
 				)
 			) : (
-				<LivePanel onCancel={live.cancelSend} onInterrupt={live.interrupt} shown={live.shown} speaks={speaks} />
+				<LivePanel
+					onCancel={live.cancelSend}
+					onInterrupt={live.interrupt}
+					onUnseen={live.unseen}
+					shown={live.shown}
+					speaks={speaks}
+				/>
 			)}
 			<IconButton
 				aria-label={name}

@@ -21,8 +21,11 @@ import { RATE } from "./wav.ts";
 export const HEAR_BYTES = RATE * 2 * 2;
 /** Without a sound or a word from the page for this long, its helper ends: the page is gone or asleep. */
 export const LOST_MS = 10_000;
-/** `taken`: the same person started the mode elsewhere. `lost`: nothing came from the page. `failed`: the helper ended. */
-export const LIVE_ENDS = ["taken", "lost", "failed"] as const;
+/**
+ * `taken`: the same person started the mode elsewhere. `lost`: nothing came from the page. `failed`: the helper ended.
+ * `off`: listening was turned off, the language changed, or the person may not send there any more.
+ */
+export const LIVE_ENDS = ["taken", "lost", "failed", "off"] as const;
 
 /**
  * For people only, one per page (`tab`) and session. A helper runs from `begin` until `end`, the page's last reference,

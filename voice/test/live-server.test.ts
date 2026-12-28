@@ -15,6 +15,7 @@ import {
 	type SessionId,
 	sessionOf,
 	until,
+	Workspace,
 	withTicks,
 } from "@earendil-works/pi-roam/v1";
 import { makeWorkspace, OneThing, Things } from "@earendil-works/pi-roam/v1/server";
@@ -185,6 +186,64 @@ it("runs one helper for a person: another start takes it over and says so", MAC,
 		await one.end(ctx);
 		await two.end(ctx);
 	});
+});
+
+it(
+	"takes no sound and tells no words once it is turned off, speaks another language or the reader may not send",
+	MAC,
+	async () => {
+		const kim = await person(t, { name: "Kim", in: [session as never], role: "editor" }, context);
+		const role = (role: "viewer" | "none") =>
+			asPerson(owner, async (ctx) => {
+				const share = withTicks(await ctx.get(Workspace, { workspace: session as never }), "share")!;
+				await share.setRole({ party: { kind: "person", person: kim.person }, role }, ctx);
+			});
+		const sound = await speech("Samantha", "Please check the build of the shop.");
+		const reasons: [string, () => Promise<void>][] = [
+			["listening off", () => set({ listen: false })],
+			["another language", () => set({ language: "vi" })],
+			["only reads", () => role("viewer")],
+			["no role", () => role("none")],
+		];
+		for (const [why, happens] of reasons) {
+			await set({ listen: true, speak: true, language: "en" });
+			if (why === "no role")
+				await asPerson(owner, async (ctx) => {
+					const share = withTicks(await ctx.get(Workspace, { workspace: session as never }), "share")!;
+					await share.setRole({ party: { kind: "person", person: kim.person }, role: "editor" }, ctx);
+				});
+			await asPerson(kim, async (ctx) => {
+				const live = await ctx.get(LiveVoice, { session, tab: why });
+				await live.begin({ names: [] }, ctx);
+				for (const audio of sound) await live.hear({ audio }, ctx);
+				assert.match((await live.close({}, ctx)).text, /check/i);
+				for (const audio of sound) await live.hear({ audio }, ctx);
+				await happens();
+				await assert.rejects(live.hear({ audio: sound[0]! }, ctx), why);
+				await assert.rejects(live.close({}, ctx), why);
+				await assert.rejects(live.hex({}, ctx), why);
+				await until(live.ended, (now) => now === "off", within("off", ctx));
+				await noneLeft();
+				await until(live.words, ({ text }) => text === "", within("no words", ctx));
+				await sleep(300);
+				assert.equal(live.words.value.text, "", why);
+			});
+		}
+		await set({ listen: true, speak: true, language: "en" });
+	},
+);
+
+it("drops what was said but not yet told when it is turned off", MAC, async () => {
+	const sound = await speech("Samantha", "Please check the build of the shop.");
+	await asPerson(owner, async (ctx) => {
+		const live = await ctx.get(LiveVoice, { session, tab: "late" });
+		await live.begin({ names: [] }, ctx);
+		for (const audio of sound) await live.hear({ audio }, ctx);
+		await set({ listen: false });
+		await assert.rejects(live.close({}, ctx), /over/);
+		await noneLeft();
+	});
+	await set({ listen: true });
 });
 
 it("leaves none when the page lets go of it, goes quiet, or the helper crashes", MAC, async (test) => {
