@@ -412,12 +412,18 @@ for (const [why, happens] of Object.entries(UNSEEN))
 		await inState("sending");
 		await happens(on);
 		await waitFor(() => assert.equal(open(), 0), { timeout: 900 });
-		assert.equal(state(), undefined);
-		assert.match(
-			document.querySelector("[data-voice]")?.textContent ?? "",
-			/Ended, as the settings, your rights or the view changed/,
-		);
 		const heard = made("hear").length;
+		// The microphone goes off first, and the page is drawn again just after.
+		await waitFor(
+			() => {
+				assert.equal(state(), undefined);
+				assert.match(
+					document.querySelector("[data-voice]")?.textContent ?? "",
+					/Ended, as the settings, your rights or the view changed/,
+				);
+			},
+			{ timeout: 500 },
+		);
 		await sleep(1_500);
 		assert.deepEqual([made("hear").length, made("submit"), texts], [heard, [], ["Check the shop."]]);
 	});
