@@ -231,6 +231,11 @@ const PAIR = new RegExp(
 	String.raw`${ACCOUNT}(?:/mk)?(?:\s+[^\s:=.,;!?/|]{1,30}){0,3}?\s*[:=]?\s*["'\x60(]?([^\s:/|,;"'\x60(]{1,100})(\s?[:/|]\s?)([^\s"'\x60]{4,200})`,
 	"giu",
 );
+/** "Login for staging: admin / hunter2": what it is for stands before the colon. */
+const PAIR_FOR = new RegExp(
+	String.raw`${ACCOUNT}(?:\s+(?:[^\s:=.;!?/|]|\.(?=[^\s.])){1,60}){1,8}?\s*[:=]\s*["'\x60(]?([^\s:/|,;"'\x60(]{1,100})(\s?[:/|]\s?|,\s)([^\s"'\x60]{4,200})`,
+	"giu",
+);
 /** "Wifi HomeNet pass 12345678", "Login with ann@acme.com and hunter2". */
 const PAIR_WORD = new RegExp(
 	String.raw`${ACCOUNT}(?:\s+(?:with|for|bằng|là))?\s*:?\s*([^\s:,;]{1,100}),?\s+(pass|mk|pw|and|with|và)\s*:?\s*([^\s"'\x60]{4,200})`,
@@ -247,9 +252,10 @@ const VARIABLE =
 	/(?<![\p{L}\d_])(?:[A-Z\d]{1,20}_){0,5}(?:[A-Z\d]{0,10}(?:PASSWORD|PASSWD|PASS|PWD)|SECRET|TOKEN|(?:API|SECRET|ACCESS|AUTH|PRIVATE|SIGNING|ENCRYPTION)_KEY)\s?[=:]\s?["']?([^\s"']{6,200})/gu;
 
 function* pairs(text: string): Generator<Found> {
-	for (const { 0: all, 1: user, 2: joint, 3: said, index } of text.matchAll(PAIR)) {
+	for (const { 0: all, 1: user, 2: joint, 3: said, index } of [...text.matchAll(PAIR), ...text.matchAll(PAIR_FOR)]) {
 		const value = trimmed(said!);
 		if (isPlain(value) || !isOdd(value) || value.startsWith("/") || /^\d+$/.test(user!)) continue;
+		if (joint!.startsWith(",") && !isMixed(value)) continue;
 		// A port, a time or a line; and a path.
 		if (joint === ":" && /^\d{1,5}(?:\D|$)/.test(value)) continue;
 		if (joint === "/" && !isMixed(value) && !/^(?:admin|root)$/i.test(user!)) continue;
