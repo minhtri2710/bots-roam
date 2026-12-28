@@ -105,11 +105,7 @@ function Shown({ path, focus, route }: AppProps<BotsRoute>) {
 	if (at === undefined) return <Waiting hold={home as Exclude<typeof home, { kind: "ready" }>} />;
 	return (
 		<ListedJobs value={listed}>
-			<div
-				className={styles.app}
-				data-bots=""
-				data-picked={shown === null || route.value === "list" ? undefined : ""}
-			>
+			<div className={styles.app} data-picked={shown === null || route.value === "list" ? undefined : ""}>
 				<nav aria-label={t("bots")} className={styles.side}>
 					<NeedsYou />
 					<Coordinators
