@@ -39,6 +39,9 @@ export const Told = plugin(botsPlugin.name).pageSlot<string>("voice-told", {
 	stored: { version: 1, schema: str({ max: 20 }) },
 });
 
+/** Why talking live ended, by session: told also once voice is off altogether, or back on the page after it was gone. */
+const Ended = plugin(botsPlugin.name).pageSlot<LiveEnd | undefined>("voice-ended", { initial: undefined });
+
 export function VoicePart(props: VoiceProps) {
 	return <SessionVoice key={props.session} {...props} />;
 }
@@ -49,8 +52,7 @@ function SessionVoice({ session, onText }: VoiceProps) {
 	const { t } = useMessages(messages);
 	const { t: l } = useMessages(liveMessages);
 	const [state, setState] = useState<VoiceState>();
-	/** Why talking live ended: told also once voice is off altogether. */
-	const [ended, setEnded] = useState<LiveEnd>();
+	const [ended, setEnded] = usePageSlot(Ended, session);
 	const looks = useRef(0);
 	const look = useCallback(async () => {
 		const mine = ++looks.current;
@@ -59,7 +61,9 @@ function SessionVoice({ session, onText }: VoiceProps) {
 		if (result.kind === "done" && looks.current === mine) setState(result.value);
 	}, [held, overlap, session]);
 	const set = useSettings(session as unknown as WorkspaceId)?.voice;
-	const chosen = set && `${set.listen} ${set.speak} ${set.language} ${held?.data.hex}`;
+	// Read before the settings are there too: Pi warns of what a page holds and never reads.
+	const hex = held?.data.hex;
+	const chosen = set && `${set.listen} ${set.speak} ${set.language} ${hex}`;
 	// biome-ignore lint/correctness/useExhaustiveDependencies: other settings ask for another look
 	useEffect(() => {
 		if (held !== undefined) void look();
