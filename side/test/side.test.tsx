@@ -154,6 +154,16 @@ it("has one button where the session has a header, though the title bar could sh
 	assert.equal(document.querySelectorAll("[data-open-bot-side]").length, 1);
 });
 
+it("has no button while what it opens is in sight, and has it again once that is closed", async () => {
+	const { at, session } = await shop();
+	await beside(at, session, "Mara");
+	const button = () => at.screen.queryByRole("button", { name: "Show Mara beside the chat" });
+	await waitFor(() => assert.ok(button() === null));
+	assert.ok(document.activeElement !== document.body, "the focus isn't lost with the button");
+	await at.user.click(await at.screen.findByRole("button", { name: "Close Mara" }));
+	await waitFor(() => assert.ok(button() !== null));
+});
+
 it("offers nothing in a session with neither, and says so where the view was open", async () => {
 	const at = await componentPage();
 	const session = await newSession(at.team, "Alone");

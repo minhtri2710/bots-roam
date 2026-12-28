@@ -80,6 +80,14 @@ it("has the coordinators first, with the larger face, then the projects' bots by
 	assert.ok(size("Otto") > size("Mara"));
 });
 
+it("says a bot's project beside its name where the two differ", async () => {
+	const { at } = await world();
+	await newProject(at.team, "Atlas");
+	draw(at);
+	const nameOf = (name: string) => rowOf(name)?.querySelector<HTMLElement>("[data-rail-chat] [title]")?.textContent;
+	await waitFor(() => assert.deepEqual(["Mara", "Atlas", "Otto"].map(nameOf), ["Mara · Shop", "Atlas", "Otto"]));
+});
+
 it("says of a project's bot the first that is true: needs you, works, paused, last done, its role", async () => {
 	const { at, by, shop } = await world();
 	draw(at);

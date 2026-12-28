@@ -431,7 +431,7 @@ it("lists a bot's jobs with what can be done, the closed ones folded, and the pr
 	jobs.getByText(/^Working · A coordinator/);
 	const own = jobs.getByText("Job busy").closest("li")!;
 	await at.user.click(within(own).getByRole("button", { name: "Stop" }));
-	await jobs.findByText(/^Stopped/);
+	await (await region(at, "Needs you")).findByText(/^Stopped/);
 	assert.deepEqual(calls(at, "stopJob"), [{ job: busy }]);
 	assert.ok(jobs.queryByText("Job old") === null);
 	await at.user.click(jobs.getByRole("button", { name: "2 closed jobs" }));
@@ -637,15 +637,55 @@ it("frames Open session, not Accept, for a job that nothing proves", async () =>
 	await newJob(otto, "Job bad", { state: "failed", why: "run-failed", request: "q2" as never, session });
 	await newJob(otto, "Job cut", { ...STOPPED, session });
 	await opened(at, at.inShop);
-	const all = await at.screen.findByRole("region", { name: "Jobs" });
+	const all = await at.screen.findByRole("region", { name: "Needs you" });
 	const jobs = within(all);
-	await waitFor(() => assert.equal(jobs.getAllByRole("button", { name: "Accept" }).length, 3));
+	await waitFor(() => assert.equal(jobs.getAllByRole("button", { name: "Accept and archive session" }).length, 3));
 	const order = [...all.querySelectorAll("[data-bot-job]")].map((row) =>
 		[...row.querySelectorAll("a, button")].map((x) => x.textContent).filter((x) => /Accept|Open session/.test(x!)),
 	);
 	assert.ok(jobs.queryByRole("button", { name: "Answer" }) === null, "its request was answered");
-	const unproven = ["Open session", "Accept"];
-	assert.deepEqual(order, [unproven, unproven, ["Accept", "Open session"]]);
+	const accept = "Accept and archive session";
+	const unproven = ["Open session", accept];
+	assert.deepEqual(order, [unproven, unproven, [accept, "Open session"]]);
+});
+
+for (const [width, isPhone] of [
+	[1280, false],
+	[390, true],
+] as const)
+	it(`has a job that needs the reader in one list at ${width}, and says where the others are`, async () => {
+		const at = await world({ viewport: { width, height: 844, phone: isPhone } });
+		const otto = await at.otto();
+		await newJob(otto, "Job bad", { state: "failed", why: "run-failed" });
+		await newJob(otto, "Job busy", { state: "running" });
+		for (const place of [
+			at.inShop,
+			{ focus: { kind: "thing", workspace: at.team, thing: otto.coordinator } } as Place,
+		]) {
+			await opened(at, place);
+			const jobs = await region(at, "Jobs");
+			await jobs.findByText("Job busy");
+			const inSight = () =>
+				at.screen.getAllByText("Job bad").filter((one: HTMLElement) => one.checkVisibility()).length;
+			await waitFor(() => assert.equal(inSight(), 1));
+			assert.equal(jobs.queryByText("Job bad") !== null, isPhone, "a phone shows the page alone");
+			assert.equal(jobs.queryByText("1 job is under Needs you.") === null, isPhone);
+		}
+	});
+
+it("keeps a job on its bot's page that is folded away under Needs you", async () => {
+	const at = await world();
+	const otto = await at.otto();
+	for (const [ago, name] of ["A", "B", "C", "D", "E", "F"].entries())
+		await newJob(otto, `Bad ${name}`, { state: "failed", why: "run-failed" }, ago * 1_000);
+	await opened(at, at.inShop);
+	const jobs = await region(at, "Jobs");
+	await jobs.findByText("5 jobs are under Needs you.");
+	jobs.getByText("Bad F");
+	await at.user.click((await region(at, "Needs you")).getByRole("button", { name: "1 more" }));
+	await jobs.findByText("6 jobs are under Needs you.");
+	assert.ok(jobs.queryByText("Bad F") === null);
+	assert.ok(jobs.queryByText("No open jobs.") === null);
 });
 
 it("says in a failed job's row why it failed and how long ago, with the full date for who asks", async () => {
@@ -657,7 +697,7 @@ it("says in a failed job's row why it failed and how long ago, with the full dat
 	await newJob(otto, "Job unmade", { state: "failed", why: "not-made", detail: "The disk is full." });
 	const was = { ...(await jobNow(await newJob(otto, "Job hidden", { state: "failed", why: "run-failed" }))) };
 	await opened(at, at.inShop);
-	const jobs = await region(at, "Jobs");
+	const jobs = await region(at, "Needs you");
 	const row = within((await jobs.findByText("Job bad")).closest("li")!);
 	row.getByText("Its run failed.");
 	row.getByText(detail);
