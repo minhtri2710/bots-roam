@@ -31,7 +31,7 @@ import {
 	useThings,
 	useWorkspace,
 } from "@earendil-works/pi-roam/v1/web";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { type There, useMakeAt } from "../chat/make.ts";
 import {
 	BotKind,
@@ -288,6 +288,14 @@ function NewCoordinator({
 	const { t } = useMessages(messages);
 	const links = useLinks();
 	const { made, start, isLoading, pending, error } = useMakeAt(at);
+	/** Whether this form is still open: a Save that ends later leaves the reader where they are. */
+	const isOpen = useRef(false);
+	useEffect(() => {
+		isOpen.current = true;
+		return () => {
+			isOpen.current = false;
+		};
+	}, []);
 	const leave = (coordinator: CoordinatorId) => {
 		onClose();
 		links.open({ kind: "thing", workspace: at, thing: coordinator }, TO_BOTS);
@@ -313,7 +321,7 @@ function NewCoordinator({
 				// The sheet may still be there for a moment.
 				if (made.isDone) return;
 				const done = await start(at, draft);
-				if (done.kind !== "done" || done.value === null) return;
+				if (done.kind !== "done" || done.value === null || !isOpen.current) return;
 				const { coordinator, session } = done.value;
 				if (session === null) return leave(coordinator);
 				onClose();

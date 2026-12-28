@@ -381,6 +381,27 @@ it("says that a coordinator is made and only its chat is missing, and opens it",
 	assert.deepEqual(madeBy(at), [1, 1, 0]);
 });
 
+it("leaves the reader and another form alone when a cancelled Save ends", async () => {
+	const at = await opened(await world());
+	const call = at.calls.hold(Workspace, "makeWorkspace");
+	await at.user.click(await button(at, "New coordinator"));
+	await nameIt(at, "Ann");
+	await at.user.click(await button(at, "Save"));
+	await call.made;
+	await at.user.click(await button(at, "Cancel"));
+	await closedSheet(at);
+	await at.user.click(await button(at, "New coordinator"));
+	await nameIt(at, "Bob");
+	const moves = at.moves.length;
+	call.release();
+	await waitFor(() => assert.equal(calls(at, "greet").length, 1));
+	await at.loaded();
+	assert.equal((at.screen.getByRole("textbox", { name: "Name" }) as HTMLInputElement).value, "Bob");
+	assert.equal(at.moves.length, moves);
+	await at.screen.findByRole("link", { name: /^Ann/, hidden: true });
+	assert.deepEqual(madeBy(at), [1, 1, 1]);
+});
+
 it("opens the page of a new coordinator where its maker can make no session", async () => {
 	const at = await world();
 	// The reader has nothing above this session, and a session holds no other.
