@@ -38,6 +38,7 @@ import {
 	BotProjects,
 	BotSessions,
 	BotsApp,
+	type CoordinatorId,
 	CoordinatorKind,
 	type Look,
 	type SpecialRole,
@@ -287,22 +288,36 @@ function NewCoordinator({
 	const { t } = useMessages(messages);
 	const links = useLinks();
 	const { made, start, isLoading, pending, error } = useMakeAt(at);
+	const leave = (coordinator: CoordinatorId) => {
+		onClose();
+		links.open({ kind: "thing", workspace: at, thing: coordinator }, TO_BOTS);
+	};
 	return (
 		<BotForm
 			action={{ pending: pending || isLoading, error }}
 			first={{ name: "", role: "", soul: "", look }}
 			onClose={onClose}
 			folds
-			note={made.theirs && !pending ? <Theirs there={made.theirs} /> : null}
+			note={
+				made.coordinator === undefined || made.isDone || pending ? null : (
+					<>
+						{made.theirs && <Theirs there={made.theirs} />}
+						<output>{t("halfMade", made.known!.name)}</output>
+						<Button hierarchy="secondary" onClick={() => leave(made.coordinator!)}>
+							{t("openIt", made.known!.name)}
+						</Button>
+					</>
+				)
+			}
 			onSave={async (draft) => {
 				// The sheet may still be there for a moment.
 				if (made.isDone) return;
 				const done = await start(at, draft);
 				if (done.kind !== "done" || done.value === null) return;
-				onClose();
 				const { coordinator, session } = done.value;
-				if (session === null) links.open({ kind: "thing", workspace: at, thing: coordinator }, TO_BOTS);
-				else links.open({ kind: "workspace", workspace: session }, { kind: "app", app: CodingApp });
+				if (session === null) return leave(coordinator);
+				onClose();
+				links.open({ kind: "workspace", workspace: session }, { kind: "app", app: CodingApp });
 			}}
 			title={t("newCoordinator")}
 		/>

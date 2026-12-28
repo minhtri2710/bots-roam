@@ -371,6 +371,16 @@ it("keeps what another person changed when nothing was changed in the form", asy
 	assert.deepEqual([madeBy(at), calls(at, "editProfile")], [[1, 2, 1], []]);
 });
 
+it("says that a coordinator is made and only its chat is missing, and opens it", async () => {
+	const at = await opened(await world());
+	const coordinator = await halfway(at);
+	await at.screen.findByText("Ann is made already, only its chat is missing. Save goes on from here.");
+	await at.user.click(await button(at, "Open Ann"));
+	await closedSheet(at);
+	assert.ok(lastMove(at).includes(coordinator), lastMove(at));
+	assert.deepEqual(madeBy(at), [1, 1, 0]);
+});
+
 it("opens the page of a new coordinator where its maker can make no session", async () => {
 	const at = await world();
 	// The reader has nothing above this session, and a session holds no other.
