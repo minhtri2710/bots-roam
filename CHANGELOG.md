@@ -3,7 +3,10 @@
 ## [Unreleased]
 
 - Save on a new coordinator opens its chat, for who may make a session there; before, you had to make a session and let it take the
-  coordinator on. If the chat can't be started, the next press goes on from there.
+  coordinator on. If the chat can't be started, the next press goes on from there. The form then says that the coordinator is
+  made, with a button that opens it, and shows what someone else changed on it before Save replaces that.
+- Cancel while a new coordinator is being saved no longer closes the next form or moves you when that Save ends. The coordinator
+  stays in the list.
 - The form for a new coordinator shows its name and look first; role, soul and the details of the look are folded. Editing shows
   every field, as before.
 - A coordinator's new chat begins with one line, "I'm Goat. What should I take care of?", also in Vietnamese. No model reads it.

@@ -402,6 +402,18 @@ it("leaves the reader and another form alone when a cancelled Save ends", async 
 	assert.deepEqual(madeBy(at), [1, 1, 1]);
 });
 
+it("keeps what it says about a half made coordinator in its place while Save goes on", async () => {
+	const at = await opened(await world());
+	await halfway(at);
+	const call = at.calls.hold(Workspace, "makeWorkspace");
+	await at.user.click(await button(at, "Save"));
+	await call.made;
+	const says = at.screen.queryByText(/only its chat is missing/) !== null;
+	call.release();
+	await closedSheet(at);
+	assert.equal(says, true);
+});
+
 it("opens the page of a new coordinator where its maker can make no session", async () => {
 	const at = await world();
 	// The reader has nothing above this session, and a session holds no other.

@@ -287,7 +287,10 @@ function NewCoordinator({
 }) {
 	const { t } = useMessages(messages);
 	const links = useLinks();
-	const { made, start, isLoading, pending, error } = useMakeAt(at);
+	const { made, start, chats, isLoading, pending, error } = useMakeAt(at);
+	/** As the last Save left it. It stays while the next one runs: a form that shrinks moves Save from under a double click. */
+	const [left, setLeft] = useState(made);
+	if (!pending && !made.isDone && left !== made) setLeft(made);
 	/** Whether this form is still open: a Save that ends later leaves the reader where they are. */
 	const isOpen = useRef(false);
 	useEffect(() => {
@@ -307,12 +310,12 @@ function NewCoordinator({
 			onClose={onClose}
 			folds
 			note={
-				made.coordinator === undefined || made.isDone || pending ? null : (
+				left.coordinator === undefined ? null : (
 					<>
-						{made.theirs && <Theirs there={made.theirs} />}
-						<output>{t("halfMade", made.known!.name)}</output>
-						<Button hierarchy="secondary" onClick={() => leave(made.coordinator!)}>
-							{t("openIt", made.known!.name)}
+						{left.theirs && <Theirs there={left.theirs} />}
+						{chats && <output>{t("halfMade", left.known!.name)}</output>}
+						<Button disabled={pending} hierarchy="secondary" onClick={() => leave(left.coordinator!)}>
+							{t("openIt", left.known!.name)}
 						</Button>
 					</>
 				)
