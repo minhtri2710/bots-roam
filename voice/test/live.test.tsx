@@ -20,6 +20,7 @@ import { usePageSlot } from "@earendil-works/pi-roam/v1/web";
 import { waitFor } from "@testing-library/dom";
 import { useEffect } from "react";
 import { newSession, setHex, setSettings } from "../../test/world.node.ts";
+import { ofBots } from "../../view/stray.tsx";
 import { Voice, type VoiceState } from "../contract.ts";
 import { LiveVoice } from "../live-contract.ts";
 import { piecesOf } from "../live-sound.ts";
@@ -258,6 +259,46 @@ it("says first that a pause sends, and opens the microphone only after Start tal
 	await inState(undefined);
 	assert.deepEqual([open(), made("begin").length, made("end").length], [0, 1, 1]);
 	await start(on);
+});
+
+it("presses nothing of the page by the second click on Start talking or on End talking of the bar", async () => {
+	const on = await opened({ told: "macos" });
+	const Voices = ofBots(VoicePart);
+	let behind = 0;
+	on.render(
+		<>
+			<button data-behind="" onClick={() => behind++} style={{ position: "fixed", inset: 0 }} type="button">
+				Decline
+			</button>
+			<div style={{ marginTop: 300, position: "relative" }}>
+				<Voices onText={(text) => texts.push(text)} session={on.session} />
+			</div>
+		</>,
+	);
+	await on.loaded();
+	const twice = async (first: Element) => {
+		await sleep(700);
+		const at = { bubbles: true, cancelable: true, button: 0, clientX: 200, clientY: 200, pointerType: "mouse" };
+		for (const [one, detail] of [
+			[first, 1],
+			[document.querySelector("[data-behind]")!, 2],
+		] as const) {
+			one.dispatchEvent(new PointerEvent("pointerdown", { ...at, isPrimary: true }));
+			one.dispatchEvent(new PointerEvent("click", { ...at, detail }));
+		}
+	};
+	await press(on, "Talk live");
+	await twice(await button(on, "Start talking"));
+	await inState("listening");
+	document.querySelector<HTMLElement>("[data-live]")!.style.translate = "0 200vh";
+	const bar = await waitFor(() => {
+		const found = document.querySelector("[data-live-bar] button");
+		assert.ok(found !== null);
+		return found;
+	});
+	await twice(bar);
+	await inState(undefined);
+	assert.deepEqual([open(), behind], [0, 0]);
 });
 
 it("says that the microphone is still off until the helper is ready, and can be ended meanwhile", async () => {

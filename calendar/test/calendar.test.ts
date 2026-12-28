@@ -60,6 +60,7 @@ import { BriefWork } from "../../brief/contract.ts";
 import { BotKind, type CoordinatorId, CoordinatorKind, type Job, ProfileRequest } from "../../contract.ts";
 import { lineOf } from "../../dream/text.ts";
 import { CallRequest, Gate } from "../../gate/contract.ts";
+import { JobBack, JobChanges } from "../../jobs/contract.ts";
 import { followJob, followProposal, noteWords } from "../../jobs/follow.ts";
 import { type JobRow, JobStore } from "../../jobs/store.ts";
 import { WITHHELD, wordsOf } from "../../jobs/words.ts";
@@ -614,6 +615,67 @@ it("gives nobody the words of a job that a marked session asked for, until a per
 		assert.equal(await title({ ...row, state, why }), is ? row.title : WITHHELD.title, `${state} ${why}`);
 	assert.equal(await title(shown), shown.title);
 	assert.equal(await title(shown, true), WITHHELD.title, "a mark that can't be read");
+});
+
+it("has no branch, link or note for a job that a marked session asked for before a person allows it, and says no word of it", async () => {
+	const WORDS = /entist/;
+	const report = code(`await ${B}report({ outcome: "done", summary: "Paid.", evidence: "E." });`);
+	const project = await projectWhere("on", [report, "Over."]);
+	const viewer = await person(t, { name: "Vera", in: [project], role: "viewer" }, context);
+	const open = `await ${C}open_job({ project: "${project}", title: "Dentist at nine", goal: "Pay the dentist.", doneWhen: "The dentist is paid." });`;
+	const one = await reader([code(open)]);
+	await go(one);
+	const job = () =>
+		asServer(async (ctx) => {
+			const { jobs } = await ctx.get(JobStore, {});
+			return (await jobs.ofCoordinator.page({ coordinator: one.coordinator, closed: false }, 1, ctx)).items[0]!;
+		});
+	await reached(async () => (await job()).request !== null, "nobody is asked");
+	const { id, request, changedAt } = await job();
+	const changes = (who: PagePerson) =>
+		asPerson(who, async (ctx) => (await ctx.get(JobChanges, { job: id })).read({}, ctx));
+	const earlier = (who: PagePerson) =>
+		asPerson(who, async (ctx) => (await ctx.get(JobBack, { job: id })).earlier.value);
+	const back = (reportedAt: number, note: string) =>
+		asOwner(async (ctx) =>
+			(await ctx.get(JobBack, { job: id })).send({ reportedAt: reportedAt as typeof changedAt, note }, ctx),
+		);
+	const refused = async (act: Promise<unknown>) => {
+		const said = await act.then(
+			() => assert.fail("it isn't refused"),
+			(error: unknown) => String(error),
+		);
+		assert.doesNotMatch(said, WORDS);
+	};
+	const listed = (who: PagePerson) =>
+		asPerson(who, async (ctx) => {
+			const thing = idOf(BotKind, await botRow(project, ctx))!;
+			const { jobs } = withTicks(await ctx.get(BotKind.contract, { workspace: project, thing }), "follow")!;
+			return (await until(jobs, (all) => all.some((job) => job.id === id), within("the job", ctx)))[0]!;
+		});
+	for (const who of [owner, viewer]) {
+		await refused(changes(who));
+		assert.deepEqual(await earlier(who), []);
+		const shown = await listed(who);
+		assert.equal(shown.session, null, "nothing a branch or a link could come from");
+		assert.doesNotMatch(JSON.stringify(shown), WORDS);
+	}
+	await refused(back(changedAt, "Go on."));
+	assert.equal((await job()).state, "asked", "a note is no yes");
+
+	await asOwner(async (ctx) =>
+		withTicks(await ctx.get(Request, { request: request! }), "respond")!.answer(
+			{ answer: { choice: "approve" } },
+			ctx,
+		),
+	);
+	await reached(async () => (await job()).state === "reported", "it doesn't report");
+	assert.equal((await listed(owner)).title, "Dentist at nine");
+	assert.ok((await changes(owner)).kind !== undefined);
+	await back((await job()).changedAt, "Ask the dentist again.");
+	await reached(async () => (await earlier(owner)).length === 1, "the note isn't kept");
+	assert.equal((await earlier(owner))[0]!.note, "Ask the dentist again.");
+	await stop({ session: (await job()).session! } as Boss);
 });
 
 it("closes no job without a person's yes once the session read the calendar, neither accepted nor dropped", async () => {
