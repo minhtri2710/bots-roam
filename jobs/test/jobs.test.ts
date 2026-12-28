@@ -2559,6 +2559,71 @@ it("ends what the note started when a person stopped the job just as it went out
 	await closeOwn(boss, job, "dropped");
 });
 
+it("takes no report for the answer to a note that the agent hasn't read yet", async () => {
+	const boss = await newCoordinator();
+	const file = join(t.home, `go-${++made}`);
+	const waits = `await tools.bash({ command: "until [ -e '${file}' ]; do sleep 0.1; done" });`;
+	const stale = code(
+		`${waits} return await ${B}report({ outcome: "done", summary: "Stale.", evidence: "From before the note." })`,
+	);
+	const project = await newProject([reporting("First.")[0]!, stale, ...reporting("Second.")], ON);
+	const { job } = await openJob(boss, project);
+	const { changedAt, session } = await becomes(job, "reported");
+	await hears(session!, "until [ -e");
+	const early = { outcome: "done", summary: "Early.", evidence: "None." } as const;
+	await asServer(async (ctx) => {
+		const of = { id: job, reportedAt: changedAt, note: "Two carts are wrong.", person: owner.person, name: "Ann" };
+		await (await ctx.get(JobStore, {})).sendBack({ ...of, max: 1 }, ctx);
+	});
+	const report = () =>
+		asAgent(session!, async (ctx) =>
+			withTicks(await ctx.get(BotKind.contract, { workspace: place(session!), thing: project.bot }), "work")!.report(
+				early,
+				ctx,
+			),
+		);
+	await assert.rejects(report(), /read their message first/, "stored, not sent yet");
+	await asServer((ctx) => followJob(job, t.host, ctx));
+	assert.equal((await asServer((ctx) => lastBack(job, ctx)))!.sent, true);
+	await assert.rejects(report(), /read their message first/, "sent, not read yet");
+	await writeFile(file, "");
+	await reportedAs(job, "Second.");
+	const said = await transcript(session!);
+	assert.equal(count(said, "Two carts are wrong."), 1);
+	assert.ok(said.indexOf("Two carts are wrong.") < said.indexOf('summary: \\"Second'), "it read the note first");
+	assert.deepEqual(
+		(await earlierOf(job)).map(({ report }) => report.summary),
+		["First."],
+	);
+	await closeOwn(boss, job, "dropped");
+});
+
+it("sends no job back while Stop all work holds or still ends it, and does once that is over", async () => {
+	const boss = await newCoordinator();
+	const file = beatFile();
+	const spawn = await spawning("helper", beating(file, "stubborn"), "Helper done.");
+	const project = await newProject([code(spawn), ...reporting("First."), ...reporting("Second.")], ON);
+	const { job } = await openJob(boss, project);
+	const { changedAt } = await becomes(job, "reported");
+	const back = () => sendBack(job, changedAt, "Again.");
+	await beats(file);
+	await stopAll();
+	await stopSeen((one) => one?.ending[0]?.left === "helper");
+	await assert.rejects(back(), /paused/);
+	await goOn();
+	await assert.rejects(back(), /still being stopped/);
+	assert.deepEqual([(await rowOf(job))!.state, await earlierOf(job)], ["reported", []]);
+	await writeFile(join(stubborn, "let-go"), "");
+	try {
+		await stopSeen((one) => one === null);
+	} finally {
+		await rm(join(stubborn, "let-go"));
+	}
+	await back();
+	await reportedAs(job, "Second.");
+	await closeOwn(boss, job, "dropped");
+});
+
 it("takes no note for a session its writer can't open", async () => {
 	const boss = await newCoordinator();
 	const project = await newProject(reporting("First."), ON);
