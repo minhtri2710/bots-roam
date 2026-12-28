@@ -46,7 +46,7 @@
   A job's row shows no last answer, report, error or branch of such a session: in place of the report one sentence leads to the
   session, to read it there before you accept. Pages that are open follow, and keep an answer you were writing, to copy it.
 - A session that got words of one that read the calendar, in a job, a message or a report you allowed, asks before it renames
-  anything, its subagents too: a name shows in every list. A session that read the calendar itself did so already.
+  anything or makes a session or a project, its subagents too: a name shows in every list. A session that read the calendar itself did so already.
 - Deleting a coordinator's session while it is being told of a job no longer holds up all other jobs for a minute.
 - The card of a held call in the chat says what the call does, or shows its start, and says when that is only a part. Where the
   full view has a warning, about a similar name for one, the card says that there is one. You still allow it only where the

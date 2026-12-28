@@ -18,6 +18,7 @@ import {
 	WorkspaceId,
 } from "@earendil-works/pi-roam/v1";
 import { MessagesKind } from "@earendil-works/pi-roam/v1/agent-to-agent";
+import { Project } from "@earendil-works/pi-roam/v1/coding";
 import { conversationKey, INPUT_ENTRY, inputAuthor } from "@earendil-works/pi-roam/v1/harness";
 import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import {
@@ -170,10 +171,15 @@ const LASTS: ReadonlySet<string> = new Set([
 	...of(CoordinatorKind.name, ["remember", "remember_person", "pause_bot", "close_job", "propose_profile"]),
 	...of(BotKind.name, ["remember", "propose_profile"]),
 ]);
-const RENAME = agentTool(Workspace.name, "rename");
+/** Each needs a name. */
+const NAMING: ReadonlySet<string> = new Set([
+	agentTool(Workspace.name, "rename"),
+	agentTool(SessionWorkspace.name, "make"),
+	agentTool(Project.name, "make"),
+]);
 /** A name lasts too, and every list shows it. */
-const renames = ({ name, arguments: args }: { name: string; arguments: unknown }): boolean =>
-	name === RENAME || (name === CONFIGURE && (args as { name?: unknown }).name !== undefined);
+const names = ({ name, arguments: args }: { name: string; arguments: unknown }): boolean =>
+	NAMING.has(name) || (name === CONFIGURE && (args as { name?: unknown }).name !== undefined);
 /** What else passes by itself and waits under the full mark. */
 const REPORT = agentTool(BotKind.name, "report");
 const [SEND, ANSWER] = of(MessagesKind.name, ["send", "answer"]) as [string, string];
@@ -273,7 +279,7 @@ const heldBy =
 		}
 		const from = await originOf(call.name, isPlugins, api, context);
 		const isFreeNow = from !== undefined && isFree(call.name, from, api);
-		const lasts = LASTS.has(call.name) || renames(call);
+		const lasts = LASTS.has(call.name) || names(call);
 		if (isFreeNow && !lasts && call.name !== REPORT) return undefined;
 		const mark = await markNow(context);
 		const afterEvents = mark === "full" || (mark === "light" && lasts);

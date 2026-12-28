@@ -1301,6 +1301,59 @@ it("asks before a rename under the light mark too, by either tool, and before no
 	assert.equal(await nameOf(free.session), "Dentist", "without a mark");
 });
 
+it("asks under the light mark before a session or a project is made, since each gets a name", async () => {
+	const project = await projectWhere("ask");
+	const session = `text("MADE " + JSON.stringify(await tools.pi__sessions__session__make(${JSON.stringify({ workspace: project, name: "Dentist" })})));`;
+	const place = `text("MADE " + JSON.stringify(await tools.pi__coding__project__make(${JSON.stringify({ workspace: pi, name: "Dentist", folder })})));`;
+	const spawn = 'await tools.pi__subagents__tools__spawn({ name: "helper", task: "Go.", context: "fresh" });';
+	// So that Pi lets its agents make something there.
+	const maker = async (script: string[]) => {
+		const one = await plain(script, project);
+		await asOwner(async (ctx) => {
+			const share = withTicks(await ctx.get(Workspace, { workspace: pi }), "share")!;
+			await share.setRole({ party: { kind: "agent", session: one.session }, role: "editor" }, ctx);
+		});
+		return one;
+	};
+	const isMade = async (one: Boss) => (await transcript(one)).includes("MADE {");
+	for (const [call, tool] of [
+		[session, "pi__sessions__session__make"],
+		[place, "pi__coding__project__make"],
+	] as const) {
+		const free = await maker([code(call)]);
+		await go(free);
+		await heldCalls(free, 0);
+		assert.ok(await isMade(free), `${tool} without a mark`);
+		for (const yes of [false, true]) {
+			const one = await maker([code(call)]);
+			await asServer((ctx) => note(one.session, "light", ctx));
+			await say(one);
+			const [held] = await heldCalls(one, 1);
+			assert.equal(held!.tool, tool);
+			assert.match(held!.shown, /Dentist/, "its own chat shows the name");
+			const asks = await asServer((ctx) => asksOf(owner.person, t.host, ctx));
+			assert.equal(asks.find(({ request }) => request === held!.request)?.named, false, tool);
+			assert.doesNotMatch(JSON.stringify(asks), /Dentist/, `${tool}: no other place does`);
+			await settle(held!.request, yes);
+			await answered(one, 0, 1);
+			assert.equal(await isMade(one), yes, `${tool}: as the person said`);
+		}
+	}
+	const helped = await plain(
+		[code(`if ((await tools.pi__subagents__tools__list({})) !== 0) { ${session} }`), code(spawn)],
+		project,
+	);
+	await asServer((ctx) => note(helped.session, "light", ctx));
+	await say(helped);
+	const [first] = await heldCalls(helped, 1);
+	await settle(first!.request, false);
+	await reached(async () => {
+		const [sub] = await heldCalls(helped, 1).catch(() => []);
+		return sub !== undefined && sub.request !== first!.request && sub.tool === "pi__sessions__session__make";
+	}, "a subagent's doesn't wait");
+	await stop(helped);
+});
+
 it("lets a session with a light mark write files by itself", async () => {
 	const file = join(folder, "written-lightly");
 	const to = await plain([code(`await tools.write({ path: ${JSON.stringify(file)}, content: "x" });`)]);
