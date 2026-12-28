@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased]
+## [0.8.1]
 
 - Another plugin can no longer switch off a Stop's hooks or Dream Mode by giving its own extension the name of this plugin's.
 - A project is taken out of Pi only when the person who allows the call may archive it. Before, it was enough that the person who
