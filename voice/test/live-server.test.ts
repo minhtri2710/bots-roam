@@ -247,6 +247,7 @@ it("drops what was said but not yet told when it is turned off", MAC, async () =
 });
 
 it("leaves none when the page lets go of it, goes quiet, or the helper crashes", MAC, async (test) => {
+	await set({ listen: true, speak: true, language: "en" });
 	await asPerson(owner, async (ctx) => {
 		await (await ctx.get(LiveVoice, { session, tab: "gone" })).begin({ names: [] }, ctx);
 		assert.equal(helpers().length, 1);
