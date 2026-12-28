@@ -261,6 +261,10 @@ const en = {
 	typed: "What you wrote",
 	typedStays:
 		"This question now shows only in its session, which knows or may know words of the calendar, so nothing is sent from here: copy what you wrote and answer there.",
+	pickedUnsent: "Your choice was not sent: this question now shows only in its session, so answer it there.",
+	answerSending: "Your answer is being sent.",
+	answerSent: "Your answer was sent.",
+	answerUnknown: "Your answer may not have arrived. Look in the session before you answer again.",
 	onlyThere: "Shown only in the job's session.",
 	readThere: "What it said is shown only in its session: read it there before you accept.",
 	details: "Details",
@@ -367,6 +371,10 @@ const vi: Partial<typeof en> = {
 	typed: "Phần bạn đã viết",
 	typedStays:
 		"Câu hỏi này giờ chỉ hiện trong phiên của nó, vì phiên đó biết hoặc có thể biết lời trong lịch, nên không gửi được gì từ đây: hãy chép phần bạn đã viết rồi trả lời ở đó.",
+	pickedUnsent: "Lựa chọn của bạn chưa được gửi: câu hỏi này giờ chỉ hiện trong phiên của nó, nên hãy trả lời ở đó.",
+	answerSending: "Đang gửi câu trả lời của bạn.",
+	answerSent: "Đã gửi câu trả lời của bạn.",
+	answerUnknown: "Có thể câu trả lời của bạn chưa đến nơi. Hãy xem trong phiên trước khi trả lời lại.",
 	onlyThere: "Chỉ hiện trong phiên của việc này.",
 	readThere: "Nội dung này chỉ hiện trong phiên của việc: hãy đọc ở đó trước khi nhận.",
 	details: "Chi tiết",
