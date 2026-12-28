@@ -372,7 +372,6 @@ for (const viewport of [
 		);
 		// The door's sheet hides it from who reads by role.
 		const pis = await at.screen.findByRole("region", { name: "Pi's", hidden: true });
-		const behind = await within(pis).findByRole("button", { name: "Decline", hidden: true });
 		const accept = needs.getByRole("button", { name: /^Accept/ });
 		const stop = needs.getByRole("button", { name: "Stop all work" });
 		const expected: string[] = [];
@@ -383,12 +382,17 @@ for (const viewport of [
 		] as const) {
 			await at.user.click(row);
 			const sheet = await over(at);
-			const button = await sheet.findByRole("button", { name });
-			const choice = sheet.queryByRole("radio", { name: "The new one" });
-			if (choice !== null) await at.user.click(choice);
+			await sheet.findByRole("button", { name });
+			if (name === "Submit") clickAt(await sheet.findByRole("radio", { name: "The new one" }), 1);
 			await apart();
-			clickAt(button, 1);
-			for (const second of [accept, stop, behind]) clickAt(second, 2);
+			// Pi takes a form off the page while its request is read again, and puts a new one there.
+			const [button, behind] = await waitFor(() => [
+				sheet.getByRole("button", { name }),
+				within(pis).getByRole("button", { name: "Decline", hidden: true }),
+			]);
+			assert.ok(button!.isConnected && behind!.isConnected);
+			clickAt(button!, 1);
+			for (const second of [accept, stop, behind!]) clickAt(second, 2);
 			expected.push(does);
 			await overGone(at);
 			await at.loaded();
