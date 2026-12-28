@@ -7,8 +7,10 @@ import { CalendarStore } from "./store.ts";
 
 type Call = Ctx<PiRoamPrincipal>;
 
-export const markOf = async (session: SessionId, root: Call): Promise<Mark> =>
-	(await root.get(CalendarStore, {})).markOf({ session }, root);
+export async function markOf(session: SessionId, root: Call): Promise<Mark> {
+	const [row] = (await (await root.get(CalendarStore, {})).marks.of.page({ session }, 1, root)).items;
+	return row === undefined ? null : row.full ? "full" : "light";
+}
 
 /** Before a word of it is told. A mark that is there already is never lowered. */
 export async function note(session: SessionId, mark: Mark, root: Call): Promise<void> {
