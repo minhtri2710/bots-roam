@@ -5,7 +5,8 @@ import type { RequestId } from "@earendil-works/pi-roam/v1";
 import { type ComponentPage, componentPage } from "@earendil-works/pi-roam/v1/testing/component";
 import { type AppProps, RequestSheet, useRequest } from "@earendil-works/pi-roam/v1/web";
 import { waitFor, within } from "@testing-library/dom";
-import { type ReactNode, useState } from "react";
+import { type ComponentProps, type ReactNode, useState } from "react";
+import { AskForm } from "../looks/ask.tsx";
 import { StopButton } from "../stopall/stop.tsx";
 import { BotsAppView } from "../view/app.tsx";
 import { ofBots } from "../view/stray.tsx";
@@ -17,6 +18,7 @@ const APART = 700;
 const HERE = { position: "fixed", insetBlockStart: 200, insetInlineStart: 200 } as const;
 const App = ofBots(BotsAppView);
 const Stop = ofBots(StopButton);
+const Asks = ofBots(AskForm);
 const Part = ofBots(({ children }: { readonly children: ReactNode }) => children);
 
 type How = { detail?: number; pointerType?: string; x?: number };
@@ -295,6 +297,44 @@ it("lets no click on Send back or its sheet press another job's button", async (
 	await wait(APART);
 	press(accept);
 	await waitFor(() => assert.deepEqual(called(at, "closeJob"), ["closeJob"], "by itself"));
+});
+
+it("answers no question of a coordinator by the second click of one meant for Pi's page", async () => {
+	const at = await componentPage();
+	const sent: unknown[] = [];
+	const form = {
+		...{ compact: false, pending: false, refreshing: false, failed: false, canAnswer: true },
+		answer: async (answer: unknown) => void sent.push(answer),
+		decline: async () => void sent.push("dismissed"),
+		input: {
+			...{ coordinator: "Otto", matter: "x", what: "Red. Fix it?", why: "So." },
+			choices: ["Yes, fix it", "Leave it"],
+		},
+	} as unknown as ComponentProps<typeof AskForm>;
+	at.render(
+		<>
+			<button type="button">Of Pi</button>
+			<Asks {...form} />
+		</>,
+	);
+	await at.loaded();
+	const pis = at.screen.getByRole("button", { name: "Of Pi" });
+	const expected: unknown[] = [];
+	for (const [name, answer] of [
+		["Dismiss", "dismissed"],
+		["Yes, fix it", { choice: "Yes, fix it" }],
+		["Leave it", { choice: "Leave it" }],
+	] as const) {
+		const button = at.screen.getByRole("button", { name });
+		press(pis);
+		press(button, { detail: 2 });
+		assert.deepEqual(sent, expected, `${name}, second`);
+		await wait(APART);
+		press(button);
+		expected.push(answer);
+		assert.deepEqual(sent, expected, `${name}, by itself`);
+		await wait(APART);
+	}
 });
 
 /** Pi's own form of a question, as it stands in the session that asks. */
