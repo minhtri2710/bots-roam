@@ -80,7 +80,8 @@ days is marked stale. Agents and Dream Mode see both marks on every entry. The p
 or low, and never calls a preference stale. What a person adds is high; when they edit an entry, its confidence stays as it was. Agents change it with `beowulf__bots__bot__remember`; people read, edit, clear and undo. The prompt
 gives it as notes, below what a person says and what the code shows. A memory, also the one about you, takes no private keys,
 access keys, passwords, PINs and one-time codes, card numbers or links with a sign-in in them, whoever writes them: nothing is
-saved then, and the refusal says of what kind it is without repeating it. Entries from before that check stay as they are.
+saved then, and the refusal says of what kind it is without repeating it. Entries from before that check stay as they are,
+but once removed, an undo doesn't bring one with a secret back.
 
 Under Changes, a text that no entry says any more has "Forget for good", for who may edit the memory. After one question it goes
 from every change kept, with the notes of those changes, and can't be undone. Undo still takes back the rest of such a change.
@@ -691,12 +692,19 @@ Only a session's main agent can send. The receiver may answer each message once;
   Without a pick it is the model of the session read first.
 - A dream or the check before archiving starts a session's worker. A model call cut off by a restart may be paid twice; its
   changes are made once.
-- What looks like a secret is left out of what a dream reads and writes. It goes by the same list as the check on what is written
-  into a memory, and has the same gaps; beyond it there is only the instruction to the model not to keep secrets.
-- That list knows forms and the words before a value, in English and Vietnamese. It misses a password with no such word near it
-  ("the login is ann / ..."), and one of plain words that isn't in quotes ("the password is correct horse"). It can also refuse
-  something harmless that looks like a secret: write it another way. A secret that an agent tried to keep still stands in its
-  session, as the call it made.
+- What looks like a secret is left out of what a dream reads and writes, also of old entries and of the names of the bot and its
+  sessions. It goes by the same list as the check on what is written into a memory, and has the same gaps; beyond it there is only
+  the instruction to the model not to keep secrets.
+- That list knows forms and the words beside a value, in English and Vietnamese. In our tests it missed: a password with no such
+  word near it ("Login ann:...", "ann / ... is the login"), or in the next sentence; one of plain words without quotes ("the
+  password is correct horse"); one that looks like a path or a variable (`MY_PASS_2024`); the word itself misspelt, spaced out, in
+  tags or in another language ("p4ssword", "Passwort"); a PIN in words, or with only a place beside it ("Garage: 4821"); a key of
+  letters alone; a card number with letters right before it, or one whose check digit is wrong; an IBAN; a PuTTY
+  key file; and a secret in the path of a link.
+- It also refuses some harmless texts, since a refused one can be written again. In our tests: "Pin: 2600", "PIN 5432 is used",
+  "The confirmation code for booking is ..." with a number, "MK: Mekong2", "pass = true2", order and tracking numbers that are also
+  valid card numbers, links with `key=` or `auth=` and a value with digits, and "Bearer" before a long word with digits.
+- A secret that an agent tried to keep still stands in its session, as the call it made.
 - While a machine is off or can't be reached, no session is archived anywhere: its terminals can't be asked. The server log
   says so once.
 - The check for open terminals relies on names internal to Pi Roam's terminals plugin (as of 1.11.0), which an update may

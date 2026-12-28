@@ -3,7 +3,7 @@
 ## [Unreleased]
 
 - "Forget for good" under a memory's Changes takes a removed text out of every change kept, after one question. The chat it came
-  from still has it.
+  from still has it. A dream that began before is dropped with its answer; a later one that reads that chat can remember it again.
 - A memory on the page says how sure an entry is only where that is medium or low, never calls a preference stale, and no longer
   asks for a confidence. Editing an entry leaves its confidence as it was. Agents and Dream Mode still see both marks.
 - Where an agent changes a memory during a run, the chat shows one quiet line: what it remembered, changed or forgot, with Undo for
