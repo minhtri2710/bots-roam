@@ -578,6 +578,24 @@ for (const [what, says] of [
 		for (const under of await underSave(at, says)) assert.ok(["nothing", "Save"].includes(under), under);
 	});
 
+for (const [width, height, phone] of [
+	[1280, 900, false],
+	[380, 800, true],
+] as const)
+	for (const [what, says] of [
+		["someone else's change", /changed Ann meanwhile/],
+		["that it is gone", /^Ann is gone/],
+	] as const)
+		it(`moves Save from under a slow second click when it says ${what}, also after a long error, at ${width}`, async () => {
+			const at = await opened(await world());
+			await at.setViewport({ width, height, phone });
+			const coordinator = await halfway(at, "no room here ".repeat(60));
+			if (what === "that it is gone") await at.things.remove({ workspace: at.team, thing: coordinator });
+			else await editCoordinator(at.team, coordinator, { rev: 0, soul: "Theirs." });
+			await nameIt(at, "a");
+			assert.deepEqual(await underSave(at, says), ["nothing", "nothing", "nothing"]);
+		});
+
 it("opens the page of a new coordinator where its maker can make no session", async () => {
 	const at = await world();
 	// The reader has nothing above this session, and a session holds no other.

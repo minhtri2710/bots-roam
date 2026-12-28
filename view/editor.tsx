@@ -14,6 +14,7 @@ export type Draft = { readonly name: string; readonly role: string; readonly sou
 
 /** How long Save takes nothing once there is something to read first. */
 const READ_MS = 800;
+const NOTICE_ROOM = 96;
 
 /**
  * Whether a Save was meant by someone who could have read `notice`: not in the first moment it shows, nor from a press
@@ -69,9 +70,11 @@ export function BotForm({
 	/** Why the last Save failed. It stays while the next one runs: without it Save moves from under a double click. */
 	const [error, setError] = useState(action.error);
 	if (!action.pending && error !== action.error) setError(action.error);
-	/** How high what a Save said was at the next one: a shorter answer leaves Save, and the form's edge, where they were. */
+	/** What the form said at the last Save, and how high: a shorter answer leaves Save, and the form's edge, where they were. */
 	const says = useRef<HTMLDivElement>(null);
-	const [height, setHeight] = useState(0);
+	const [last, setLast] = useState<{ readonly height: number; readonly notice?: object | undefined }>({ height: 0 });
+	/** A new notice moves Save down instead, by more than its height also where the form grows to both sides. */
+	const room = last.height + (notice === undefined || notice === last.notice ? 0 : NOTICE_ROOM);
 	const set = (fields: Partial<Draft>) => setDraft((now) => ({ ...now, ...fields }));
 	const { look } = draft;
 	const setLook = (fields: Partial<Look>) => set({ look: { ...look, ...fields } });
@@ -140,7 +143,7 @@ export function BotForm({
 				onSubmit={(event) => {
 					event.preventDefault();
 					if (!isMeant(event)) return;
-					setHeight(says.current?.getBoundingClientRect().height ?? 0);
+					setLast({ height: says.current?.getBoundingClientRect().height ?? 0, notice });
 					onSave({ ...draft, name: draft.name.trim(), role: draft.role.trim(), soul: draft.soul.trim() });
 				}}
 			>
@@ -171,8 +174,8 @@ export function BotForm({
 				) : (
 					looks
 				)}
-				{error === undefined && note === null && height === 0 ? null : (
-					<div className={styles.answer} ref={says} style={{ minBlockSize: height }}>
+				{error === undefined && note === null && room === 0 ? null : (
+					<div className={styles.answer} ref={says} style={{ minBlockSize: room }}>
 						<SaveError {...{ changed, error }} />
 						{note}
 					</div>
