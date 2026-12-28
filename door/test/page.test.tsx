@@ -903,15 +903,22 @@ it("has what runs and Stop all work above a long list of what needs the reader",
 	assert.equal(at.screen.getAllByRole("button", { name: "Stop all work" }).length, 1);
 });
 
-it("has Stop all work on the line that says that nothing waits, on a wide page", async () => {
-	const at = await doorPage({ as: "owner", viewport: { width: 1280, height: 900, phone: false } });
-	await newCoordinator(at.team, "Otto", [await newSession(at.team, "Otto's")]);
-	await opened(at, "Coordinator");
-	const needs = await part(at, "Needs you");
-	const stop = (await needs.findByRole("button", { name: "Stop all work" })).getBoundingClientRect();
-	const says = needs.getByText("Nothing waits for you.").getBoundingClientRect();
-	assert.ok(stop.top < says.bottom, `the button starts at ${stop.top}, the line ends at ${says.bottom}`);
-});
+for (const [language, name] of [
+	["en", "Stop all work"],
+	["vi", "Dừng mọi việc"],
+] as const)
+	it(`has Stop all work on the line that says that nothing waits, on a wide page, in ${language}`, async () => {
+		const at = await doorPage({
+			...{ as: "owner", language, viewport: { width: 1280, height: 900, phone: false } },
+			...(language === "vi" ? { expectErrors: "most texts here have no Vietnamese" } : {}),
+		});
+		await newCoordinator(at.team, "Otto", [await newSession(at.team, "Otto's")]);
+		await opened(at, "Coordinator");
+		const needs = await part(at, "Needs you");
+		const stop = (await needs.findByRole("button", { name })).getBoundingClientRect();
+		const says = needs.getByText("Nothing waits for you.").getBoundingClientRect();
+		assert.ok(stop.top < says.bottom, `the button starts at ${stop.top}, the line ends at ${says.bottom}`);
+	});
 
 it("has no Stop all work for a person who doesn't own this Pi", async () => {
 	const at = await doorPage();
