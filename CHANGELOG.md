@@ -7,6 +7,8 @@
 - The form for a new coordinator shows its name and look first; role, soul and the details of the look are folded. Editing shows
   every field, as before.
 - A coordinator's new chat begins with one line, "I'm Goat. What should I take care of?", also in Vietnamese. No model reads it.
+- The spoken language can also be changed beside the microphone, under the "i", by who may change it in the settings. It says for
+  which place it changes, and that a change ends talking live.
 - A failed job says why in its row, and each job how long ago it changed; the full date shows when the pointer rests on it.
 - A question under "Needs you", and one a job waits for, opens over the page, so you answer it without leaving the chat. The
   session that asks is one link away. After an answer the focus is at the list, not behind the sheet.

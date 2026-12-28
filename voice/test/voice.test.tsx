@@ -25,6 +25,7 @@ import { SessionFrame } from "@earendil-works/pi-roam/v1/web/coding";
 import type { ComposerButtonProps } from "@earendil-works/pi-roam/v1/web/transcript";
 import { waitFor } from "@testing-library/dom";
 import { useEffect } from "react";
+import { SettingsKind } from "../../contract.ts";
 import { Picked } from "../../door/contract.ts";
 import { ComposerVoice } from "../../side/side.tsx";
 import { newCoordinator, newSession, setHex, setSettings } from "../../test/world.node.ts";
@@ -167,10 +168,13 @@ const InBox = (props: VoiceProps) => (
 
 type Opened = ComponentPage & { session: SessionId; draw: (state?: Partial<VoiceState>) => Promise<void> };
 
-async function opened(state: Partial<VoiceState>, { playable = true } = {}): Promise<Opened> {
+async function opened(
+	state: Partial<VoiceState>,
+	{ playable = true, ...options }: ComponentPageOptions & { playable?: boolean } = {},
+): Promise<Opened> {
 	[texts, played, tracks] = [[], [], { stopped: 0, opened: 0 }];
 	[transcript, sound, allowed, hexFailed] = ["Chào Goat", ANSWER, true, false];
-	const page = await componentPage();
+	const page = await componentPage(options);
 	const session = await newSession(page.team, "Goat");
 	answered(page);
 	browser({ playable });
@@ -468,6 +472,52 @@ it("lets an Admin of this Pi choose Hex in the settings, and others only see it"
 	assert.equal(on.screen.queryByText(/isn't in the Applications/), null);
 	await drawn({ hex: true, here: "ready", mayChange: true });
 	assert.equal(on.screen.queryByText(/so macOS does it\.$/), null);
+});
+
+/** The details of the microphone, open. */
+const aboutIt = async (on: ComponentPage) => {
+	await on.user.click(await on.screen.findByRole("button", { name: "About the microphone" }));
+	await waitFor(() => assert.notEqual(details(), null));
+	await on.loaded();
+};
+const language = (on: ComponentPage, name: string) => on.screen.findByRole("button", { name });
+const languages = (on: ComponentPage) =>
+	on.calls.log.filter(({ method }) => method === "set").flatMap(({ args }) => args as unknown[]);
+
+it("changes the spoken language beside the microphone, and says for whom", async () => {
+	const on = await opened({}, { as: "owner" });
+	await setSettings({ voice: { listen: true, language: "vi" } });
+	await on.loaded();
+	await aboutIt(on);
+	await on.screen.findByText("For everyone in Global. A change ends talking live.");
+	assert.equal((await language(on, "Vietnamese")).ariaPressed, "true");
+	await on.user.click(await language(on, "Vietnamese"));
+	await on.user.click(await language(on, "English"));
+	await waitFor(async () => assert.equal((await language(on, "English")).ariaPressed, "true"));
+	assert.equal((await language(on, "Vietnamese")).ariaPressed, "false");
+	assert.deepEqual(languages(on), [{ voice: { language: "en" } }], "nothing for the one it has, and no other setting");
+	// Where this language can't be heard, the way back is there too.
+	await closeDetails(on);
+	await on.draw({ listen: "no-model" });
+	await on.user.click(await talk(on));
+	await on.user.click(await language(on, "Vietnamese"));
+	await waitFor(async () => assert.equal((await language(on, "Vietnamese")).ariaPressed, "true"));
+});
+
+it("offers the spoken language only to who may change the settings that count", async () => {
+	const on = await opened({}, { as: "admin" });
+	await setSettings({ voice: { listen: true } });
+	await on.loaded();
+	await aboutIt(on);
+	assert.equal(on.screen.queryByRole("button", { name: "English" }), null, "an Admin of Team, not of Global");
+	await closeDetails(on);
+	// Team's own settings count from now on, and those are the Admin's.
+	await on.make(SettingsKind);
+	await on.loaded();
+	await aboutIt(on);
+	await on.screen.findByText("For everyone in Team. A change ends talking live.");
+	await on.user.click(await language(on, "Vietnamese"));
+	await waitFor(async () => assert.equal((await language(on, "Vietnamese")).ariaPressed, "true"));
 });
 
 it("no longer says that nothing is sent once a run started", async () => {

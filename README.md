@@ -327,6 +327,9 @@ the first recording on a device, and again when Hex is turned on or off, it says
 "Start talking". The "i" beside it shows that at any time, and what went wrong. While the
 sheet is open, only the sheet has it.
 
+Who may change Bots' settings for that chat also finds the spoken language there. It is the same choice as in the settings: it
+changes for everyone at the place named under it, and ends talking live.
+
 **Answers** that finish while the coordinator is open are read aloud, their first sentences only and without code. Stop
 ends it. A browser that doesn't play sound by itself shows "Play the answer" instead.
 

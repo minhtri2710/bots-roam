@@ -21,6 +21,7 @@ import { useSettings } from "../view/data.ts";
 import { useAnswers } from "./answers.ts";
 import type { VoiceState } from "./contract.ts";
 import { useVoice, type VoiceHeld } from "./held.ts";
+import { SpokenLanguage } from "./language.tsx";
 import { messages } from "./messages.ts";
 import { hasMicrophone } from "./record.ts";
 import { useTalking } from "./talking.ts";
@@ -82,8 +83,12 @@ function Shown({ held, state, session, onText, onChange }: ShownProps) {
 	const row = useRef<HTMLElement>(null);
 	const open = () => popup.onOpenChange(true);
 	const line = (text: string) => <Line onOpen={open}>{text}</Line>;
-	const noVoice =
-		speak === "ready" || speak === "off" || speak === listen ? null : <p className={styles.quiet}>{t(speak)}</p>;
+	const noVoice = (
+		<>
+			{speak === "ready" || speak === "off" || speak === listen ? null : <p className={styles.quiet}>{t(speak)}</p>}
+			<SpokenLanguage at={session as unknown as WorkspaceId} />
+		</>
+	);
 	return (
 		<section aria-label={t("voice")} className={styles.voice} data-voice={listen} ref={row}>
 			{speak === "ready" ? (

@@ -32,6 +32,10 @@ const en = {
 	failed: "That didn't work",
 	hexFailed: "Written by macOS, not Hex",
 	notSpoken: "Answer not spoken",
+	spokenLanguage: "Spoken language",
+	vi: "Vietnamese",
+	en: "English",
+	languageFor: (place: string) => `For everyone in ${place}. A change ends talking live.`,
 };
 const vi: CatalogShape<typeof en> = {
 	page: "Trang đầy đủ",
@@ -63,6 +67,10 @@ const vi: CatalogShape<typeof en> = {
 	failed: "Không thực hiện được",
 	hexFailed: "macOS đã ghi, không phải Hex",
 	notSpoken: "Không đọc được câu trả lời",
+	spokenLanguage: "Ngôn ngữ nói",
+	vi: "Tiếng Việt",
+	en: "Tiếng Anh",
+	languageFor: (place) => `Cho mọi người ở ${place}. Khi đổi, cuộc nói chuyện trực tiếp sẽ kết thúc.`,
 };
 
 export const messages = botsPlugin.messages<typeof en, "chat">({ en, vi }, "chat");
