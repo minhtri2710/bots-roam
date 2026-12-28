@@ -397,13 +397,22 @@ async function retry(job: JobRow, ctx: Call): Promise<void> {
 export const lastBack = async (id: string, ctx: Call): Promise<Back | undefined> =>
 	(await (await ctx.get(JobStore, {})).backs.of.page({ id }, 1, ctx)).items[0];
 
+const backId = ({ id, reportedAt }: Pick<Back, "id" | "reportedAt">) => `${id}:back:${reportedAt}`;
+
+/** Whether the job was sent back with a note its agent hasn't read yet: what it reports now is no answer to that. */
+export async function isNoteUnread({ id, session }: JobRow, ctx: Call): Promise<boolean> {
+	const back = await lastBack(id, ctx);
+	if (back === undefined || session === null) return false;
+	return !back.sent || (await ctx.get(JobSession, { session })).isQueued({ requestId: backId(back) }, ctx);
+}
+
 /** Sends the note a job was sent back with, once and as its person's own message; as in `retry`, not after a Stop. */
 export async function goOnWith({ id, reportedAt, note, person, name }: Back, job: JobRow, ctx: Call): Promise<void> {
 	const store = await ctx.get(JobStore, {});
 	const session = job.session!;
 	if (job.state === "running") {
 		const author = { kind: "person", person, name } as const;
-		const message = { text: note, author, requestId: `${id}:back:${reportedAt}`, whenBusy: "steer" } as const;
+		const message = { text: note, author, requestId: backId({ id, reportedAt }), whenBusy: "steer" } as const;
 		await (await ctx.get(SessionControl, { session })).send(message, ctx);
 		// What counts from now on is the run it starts. Stopped meanwhile, that ends too: up to now, for the note is a person's.
 		const isOn = (await store.step({ id, from: ["running"], to: {} }, ctx)) !== null;

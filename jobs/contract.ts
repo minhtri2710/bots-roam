@@ -1,5 +1,6 @@
 import {
 	arr,
+	bool,
 	EpochMs,
 	int,
 	method,
@@ -46,7 +47,7 @@ export const JobRun = botsPlugin.remote("job-run", {
 
 /** For the server alone, on the worker of a job's session. */
 export const JobSession = botsPlugin.remote("job-session", {
-	version: 1,
+	version: 2,
 	params: { session: SessionId },
 	hostAddress: ({ session }) => Session({ session }),
 	admission: obj({}),
@@ -56,5 +57,7 @@ export const JobSession = botsPlugin.remote("job-session", {
 		 * `left`: the agents that still work after some seconds; none: the session is at rest, but for what others started.
 		 */
 		stop: method(obj({ at: int({ min: 1 }) }), obj({ left: arr(str()) })),
+		/** Whether the message sent with `requestId` still waits for the main agent to read it. */
+		isQueued: method(obj({ requestId: str({ min: 1 }) }), bool()),
 	},
 });

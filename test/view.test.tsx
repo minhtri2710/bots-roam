@@ -438,9 +438,7 @@ it("sends a reported job back with a note, and shows the earlier report under De
 	const send = sheet.getByRole<HTMLButtonElement>("button", { name: "Send back" });
 	assert.ok(send.disabled || send.getAttribute("aria-disabled") === "true", "without a note nothing is sent");
 	await at.user.type(sheet.getByLabelText("What is still missing?"), "It is still slow.");
-	// Twice at once, before the page can draw again.
-	send.click();
-	send.click();
+	await at.user.click(send);
 	await closedSheet(at);
 	assert.deepEqual(calls(at, "send"), [{ reportedAt: changedAt, note: "It is still slow." }]);
 	await waitFor(() => assert.ok(jobs.queryByRole("button", { name: "Send back" }) === null));

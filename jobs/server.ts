@@ -61,11 +61,11 @@ import {
 	hindrance,
 	holds,
 	homeOf,
+	isNoteUnread,
 	isSeen,
 	isUnanswered,
 	jobSettingsOf,
 	lastAnswer,
-	lastBack,
 	mayEdit,
 	openRequest,
 	STOPPED_IN_SESSION,
@@ -287,7 +287,7 @@ export function botMembers(
 			if (job === undefined) throw refused("only the session of a job reports on it");
 			if (outcome === "done" && evidence.trim() === "")
 				throw refused("done needs evidence: what you ran and what came out");
-			if ((await runtime.value.host.root((root) => lastBack(job.id, root), ctx))?.sent === false)
+			if (await runtime.value.host.root((root) => isNoteUnread(job, root), ctx))
 				throw refused("a person has just sent the job back: read their message first, it is on its way");
 			const from: JobRow["state"][] = ["running", "waiting", "failed", "stopped"];
 			// Blocked may become done once somebody helped; the same said twice wakes nobody.

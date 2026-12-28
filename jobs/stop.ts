@@ -202,6 +202,18 @@ export function serveJobSession(host: FacetHost<PiRoamPrincipal>): void {
 						}),
 					};
 				},
+				isQueued: async ({ requestId }, ctx) => {
+					const open = (await until(harness, (one) => one !== undefined, ctx))!;
+					const { main } = (await until(settings, (one) => one?.known === true, ctx)) as KnownSettings;
+					await open.ready(ctx);
+					return open.durable.commit(async (tx) => {
+						const { items } = await tx.doc(InboxDoc, conversationId(main));
+						// Pi puts the author before it.
+						for (const { id } of items)
+							if ((await tx.submission(id))?.requestId?.endsWith(`:${requestId}`)) return true;
+						return false;
+					}, ctx);
+				},
 			};
 		},
 		{
