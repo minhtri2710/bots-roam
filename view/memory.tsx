@@ -38,7 +38,7 @@ import styles from "./view.module.css";
 const CONFIDENCE = { high: "confidenceHigh", medium: "confidenceMedium", low: "confidenceLow" } as const;
 
 /** A bot's, a coordinator's, or what is known of the reader. */
-type MemoryHeld = Pick<AnyHeld, keyof Owned> & {
+export type MemoryHeld = Pick<AnyHeld, keyof Owned> & {
 	readonly data: Pick<AnyHeld["data"], "memory">;
 	readonly can: {
 		readonly read?: Pick<NonNullable<AnyHeld["can"]["read"]>, "memoryChanges">;

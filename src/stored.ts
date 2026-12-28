@@ -18,7 +18,7 @@ export const UNNAMED = "" as SessionId;
 export const byShown = (by: By): By => (by.kind === "agent" ? { ...by, session: UNNAMED } : by);
 export const entryShown = (entry: Entry): Entry => ({ ...entry, by: byShown(entry.by) });
 /** The id of an agent's change begins with its session's. */
-const changeId = ({ id, by }: MemoryChange) =>
+export const changeId = ({ id, by }: Pick<MemoryChange, "id" | "by">) =>
 	by.kind === "agent" && id.includes(by.session) ? createHash("sha256").update(id).digest("hex") : id;
 export const changeShown = (change: MemoryChange): MemoryChange => ({
 	...change,

@@ -9,7 +9,13 @@ import {
 	thingPage,
 } from "@earendil-works/pi-roam/v1/web";
 import { CodingRailActions, CodingRailSections } from "@earendil-works/pi-roam/v1/web/coding";
-import { composerPart, entryRenderer, SessionParts, sidePart } from "@earendil-works/pi-roam/v1/web/transcript";
+import {
+	composerPart,
+	entryRenderer,
+	SessionParts,
+	sidePart,
+	toolCard,
+} from "@earendil-works/pi-roam/v1/web/transcript";
 import { BriefEntry } from "./brief/contract.ts";
 import { BriefEntryView } from "./brief/view.tsx";
 import { messages as calendarMessages } from "./calendar/messages.ts";
@@ -39,6 +45,8 @@ import { BotSettings, CoordinatorSettings } from "./view/bot.tsx";
 import { BOT_READ, COORDINATOR_READ } from "./view/data.ts";
 import { vietnamese, messages as viewMessages } from "./view/messages.ts";
 import { RAIL_ACTIONS } from "./view/rail.tsx";
+import { REMEMBER_TOOLS, rememberCard } from "./view/remembered.tsx";
+import { messages as rememberedMessages } from "./view/remembered-messages.ts";
 import {
 	CallDescription,
 	CallForm,
@@ -57,7 +65,7 @@ export default defineFacet((_host, self) => {
 	const parts = [
 		...[messages, viewMessages, doorMessages, looksMessages, voiceMessages, sideMessages, railMessages],
 		...[calendarMessages, noticesMessages, stopMessages, gateMessages, waitsMessages, remindMessages, chatMessages],
-		jobsMessages,
+		...[jobsMessages, rememberedMessages],
 	];
 	self.contribute(Translations, [
 		...parts.flatMap(({ translations }) => translations),
@@ -85,6 +93,7 @@ export default defineFacet((_host, self) => {
 	requestForm(self, PersonRequest, ofBots(AskForm), { icon: SmartToyIcon, description: AskDescription });
 	requestForm(self, CallRequest, ofBots(CallForm), { icon: SmartToyIcon, description: CallDescription });
 	entryRenderer(self, BriefEntry, ofBots(BriefEntryView));
+	for (const tool of REMEMBER_TOOLS) toolCard(self, tool, rememberCard);
 	pageHold(self, ofBots(Door));
 	pageHold(self, ofBots(NoticesHold));
 	pageHold(self, StrayClicks);

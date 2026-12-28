@@ -1,0 +1,30 @@
+// What the line in the chat says under an agent's change of a memory.
+import type { CatalogShape } from "@earendil-works/pi-roam/v1";
+import { botsPlugin } from "../plugin.ts";
+
+const en = {
+	remembered: (text: string) => `Remembered: ${text}`,
+	changed: (text: string) => `Changed: ${text}`,
+	confirmed: (text: string) => `Still true: ${text}`,
+	forgotten: (text: string) => `Forgotten: ${text}`,
+	more: (first: string, others: number) => `${first} and ${others} more`,
+	why: (note: string) => `Why: ${note}`,
+	undo: "Undo",
+	undone: "Undone",
+	undonePart: "Undone, except what changed since",
+	changedSince: "Changed since",
+};
+const vi: CatalogShape<typeof en> = {
+	remembered: (text) => `Đã ghi nhớ: ${text}`,
+	changed: (text) => `Đã sửa: ${text}`,
+	confirmed: (text) => `Vẫn đúng: ${text}`,
+	forgotten: (text) => `Đã quên: ${text}`,
+	more: (first, others) => `${first} và ${others} mục khác`,
+	why: (note) => `Lý do: ${note}`,
+	undo: "Hoàn tác",
+	undone: "Đã hoàn tác",
+	undonePart: "Đã hoàn tác, trừ phần đã thay đổi sau đó",
+	changedSince: "Đã thay đổi sau đó",
+};
+
+export const messages = botsPlugin.messages<typeof en, "remembered">({ en, vi }, "remembered");

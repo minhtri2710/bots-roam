@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- Where an agent changes a memory during a run, the chat shows one quiet line: what it remembered, changed or forgot, with Undo for
+  who may edit that memory. It says when the entry has changed since. What is known about a person shows to that person alone.
 - No memory takes a private key, an access key, a password, a PIN or one-time code, a card number or a link with a sign-in in it,
   whether an agent, a dream or a person writes it. The refusal says of what kind it is and never repeats it. Dream Mode leaves out
   the same.

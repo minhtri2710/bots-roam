@@ -222,6 +222,25 @@ it("keeps what the agent was told, shows it as a change of the agent's, and lets
 	assert.deepEqual(await textsOf(owner), [SECRET]);
 });
 
+it("keeps with a settled script's call which change it made, by the id people know it by", async () => {
+	const own = ADD.replace("remember_person", "remember");
+	const nothing = "return await tools.beowulf__bots__coordinator__remember({})";
+	const one = await boss([code(own), code(ADD), code(nothing)]);
+	await go(one);
+	const said = await transcript(one);
+	const subjects = [...said.matchAll(/"subject":(\{[^}]*\})/g)].map(([, subject]) => JSON.parse(subject!));
+	const [mine, theirs] = await asOwner(async (ctx) => {
+		const held = await ctx.get(CoordinatorKind.contract, { workspace: pi, thing: one.coordinator });
+		const [change] = await withTicks(held, "read")!.memoryChanges({}, ctx);
+		const about = await ctx.get(AboutMe, {});
+		const [known] = await about.memoryChanges({}, ctx);
+		await about.undoMemory({ change: known!.id }, ctx);
+		return [change!, known!];
+	});
+	assert.deepEqual(subjects, [{ thing: one.coordinator, change: mine.id }, { change: theirs.id }, {}]);
+	assert.deepEqual(await textsOf(owner), [SECRET]);
+});
+
 it("keeps no secret about a person, neither from an agent nor from them", async () => {
 	const one = await boss([]);
 	await go(one);

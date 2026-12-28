@@ -84,7 +84,7 @@ import { standingNow } from "./src/place.ts";
 import { serveProjectBots } from "./src/projects.ts";
 import { attachRoles, attachTaken, opensArchived } from "./src/roles.ts";
 import { BotsStore, EVERY, serveStore } from "./src/store.ts";
-import { changeShown, entryShown, lastEdits, plain, refused, shortId, storedChange } from "./src/stored.ts";
+import { changeId, changeShown, entryShown, lastEdits, plain, refused, shortId, storedChange } from "./src/stored.ts";
 import { serveStopAll } from "./stopall/server.ts";
 import { StopStore } from "./stopall/store.ts";
 import { serveVoice } from "./voice/server.ts";
@@ -208,8 +208,8 @@ function shared(
 		changeMemory: (edit: MemoryEdit, ctx: Call) =>
 			change((now) => {
 				const made = { change: edit.id ?? uuidv7(), by, at: epochNow(), newId: shortId };
-				const { kept, change: answer } = changeMemory(now, edit, made);
-				return { kept, answer };
+				const { kept, change: id } = changeMemory(now, edit, made);
+				return { kept, answer: id === null || thing.caller.kind === "server" ? id : changeId({ id, by }) };
 			}, ctx),
 		memoryChanges: async () => {
 			const { changes } = stored.kept.value.value;

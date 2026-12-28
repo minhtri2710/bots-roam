@@ -1,0 +1,48 @@
+.line {
+	display: flex;
+	align-items: flex-start;
+	gap: var(--semantic-dimension-space-gap-small);
+	max-inline-size: 100%;
+	color: var(--semantic-color-text-secondary);
+	font: var(--semantic-typography-ui-secondary);
+}
+
+.words {
+	min-inline-size: 0;
+	overflow-wrap: anywhere;
+	white-space: pre-wrap;
+}
+
+.first {
+	display: block;
+	max-inline-size: 100%;
+	padding: 0;
+	border: 0;
+	background: none;
+	color: inherit;
+	font: inherit;
+	text-align: start;
+	white-space: inherit;
+	overflow-wrap: inherit;
+	cursor: pointer;
+}
+
+.first[aria-expanded="false"] {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.first:hover {
+	color: var(--semantic-color-text-primary);
+}
+
+.first:focus-visible {
+	outline: var(--semantic-dimension-border-width-focus-ring) solid var(--semantic-color-focus-ring);
+	border-radius: var(--semantic-dimension-radius-small);
+}
+
+.end {
+	flex: none;
+	max-inline-size: 50%;
+}

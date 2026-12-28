@@ -81,6 +81,12 @@ gives it as notes, below what a person says and what the code shows. A memory, a
 access keys, passwords, PINs and one-time codes, card numbers or links with a sign-in in them, whoever writes them: nothing is
 saved then, and the refusal says of what kind it is without repeating it. Entries from before that check stay as they are.
 
+Where an agent changes a memory in a chat, one line there says what it remembered, changed or forgot; a press on it shows the
+rest and why. Who may edit the memory has Undo beside it. "Changed since" stands there instead once nothing of the change is as
+it was left; an undo leaves alone what changed since. The line reads the memory, so it shows only to people who may read that
+memory, and goes when the change is no longer kept. A change made before this version has none, and a dream's stay on the bot's
+page.
+
 **Standing roles**: Reviewer, Lander, Deployer, Design Reviewer, Critic, or your own. A role has an instruction for the
 project's other sessions ("message Reviewer before you land") and a prompt for the session itself. People
 set, write and edit roles. An agent can only take one of the five for its own session, unchanged
@@ -408,7 +414,7 @@ What it needs, and the page says which is missing:
 Coordinators share one memory about you, over all projects: your preferences, lessons and facts about you. You alone see it
 here, in the door's sheet and beside a coordinator's chat; owners of this Pi don't. You edit, clear and undo it like a bot's
 memory. An agent adds to it with `beowulf__bots__coordinator__remember_person`, only in a run your own messages started, and
-each change shows with an Undo.
+each change shows with an Undo, there and as a line in the chat that only you see.
 
 An agent is told it only in a session that took a coordinator on, that you alone can open, and with nothing Private from it up
 to Pi. The server checks that before every request to the model, so it stops as soon as somebody else gets access, and with a
