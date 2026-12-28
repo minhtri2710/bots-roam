@@ -426,6 +426,13 @@ it("says why it ended, with the microphone off, and records where it can't talk 
 	await button(on, "Talking live failed. The button records now.");
 	assert.equal(open(), 0);
 	await button(on, "Talk");
+	await on.user.click(document.querySelector("[data-voice-about]")!);
+	await waitFor(() =>
+		assert.match(
+			document.querySelector("[data-voice-details]")?.textContent ?? "",
+			/After a failed start the button records until you open the chat again/,
+		),
+	);
 });
 
 it("says that it failed when the page has lost its hold of the live mode, and records until it is back", async () => {
@@ -438,6 +445,28 @@ it("says that it failed when the page has lost its hold of the live mode, and re
 	await button(on, "Talk");
 	assert.deepEqual([state(), open(), made("begin")], [undefined, 0, []]);
 	link.set({ kind: "live" });
+	await button(on, "Talk live");
+	await button(on, "Talking live failed.");
+	assert.doesNotMatch(document.querySelector("[data-voice]")?.textContent ?? "", /records/);
+	await start(on);
+});
+
+it("doesn't say that the button records once it talks live again on the way back to the chat", async () => {
+	const on = await opened();
+	refuses = "begin";
+	await press(on, "Talk live");
+	await button(on, "Talking live failed. The button records now.");
+	refuses = undefined;
+	on.render(<p>Elsewhere</p>);
+	await on.loaded();
+	on.render(
+		<div style={{ marginTop: 300, position: "relative" }}>
+			<VoicePart onText={(text) => texts.push(text)} session={on.session} />
+		</div>,
+	);
+	await button(on, "Talk live");
+	await button(on, "Talking live failed.");
+	assert.doesNotMatch(document.querySelector("[data-voice]")?.textContent ?? "", /records/);
 	await start(on);
 });
 
@@ -480,6 +509,19 @@ it("still says why it ended once its place is back on the page, for that session
 	await press(on, "End talking");
 	await button(on, "Talk live");
 	assert.equal(on.screen.queryByRole("button", { name: why }), null);
+});
+
+it("doesn't say again why it ended on the way back to the chat while listening and speaking are off", async () => {
+	const on = await opened();
+	await start(on);
+	now = { ...READY, listen: "off", speak: "off" };
+	await setSettings({ voice: { listen: false, speak: false } });
+	await on.screen.findByText("Ended, as the settings, your rights or the view changed");
+	on.render(<p>Elsewhere</p>);
+	await on.loaded();
+	on.render(<VoicePart onText={(text) => texts.push(text)} session={on.session} />);
+	await on.loaded();
+	assert.equal(document.querySelector("[data-voice]"), null);
 });
 
 it("warns of nothing when it is left before the settings are read", async () => {

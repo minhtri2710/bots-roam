@@ -73,8 +73,11 @@ function SessionVoice({ session, onText }: VoiceProps) {
 		const timer = setTimeout(() => void look(), AGAIN_MS);
 		return () => clearTimeout(timer);
 	}, [state, look]);
+	const isOff = state?.listen === "off" && state.speak === "off";
+	// Nothing there could clear it: it goes with the chat, and doesn't come back.
+	useEffect(() => (isOff ? () => setEnded(undefined) : undefined), [isOff, setEnded]);
 	if (held === undefined || state === undefined) return null;
-	if (state.listen === "off" && state.speak === "off")
+	if (isOff)
 		return ended === undefined ? null : (
 			<section aria-label={t("voice")} className={styles.voice} data-voice="off">
 				<output className={styles.quiet}>{l(ended)}</output>
@@ -264,6 +267,8 @@ function Talk({ held, live, session, onText, onTalking, hex, line, noVoice, popu
 	const said = () => {
 		if (phase === "starting" || phase === "writing") return t(phase);
 		if (error !== undefined) return c("failed");
+		// Only here does the button record: the reason is also shown beside one that talks live again.
+		if (note === undefined && live.ended === "failed") return `${l("failed")} ${l("records")}`;
 		if (note === undefined && live.ended !== undefined) return l(live.ended);
 		return note === undefined ? undefined : c(hexFailed ? "hexFailed" : note);
 	};
@@ -330,6 +335,7 @@ function Talk({ held, live, session, onText, onTalking, hex, line, noVoice, popu
 						{error === undefined || phase !== "idle" ? null : <ErrorLine text={error} />}
 						{note === undefined ? null : <p>{t(note)}</p>}
 						{hexFailed && note !== undefined ? <p>{t("hexFailed")}</p> : null}
+						{live.ended === "failed" ? <p>{l("recordsUntil")}</p> : null}
 						<p>{t("talkHint")}</p>
 						<p className={styles.quiet}>{t(hex ? "privacyHex" : "privacy")}</p>
 					</>
