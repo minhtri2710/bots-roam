@@ -179,7 +179,9 @@ it("counts and lists what needs the reader, what runs and what was done today", 
 	await ask(await newSession(shop.project, "Fix the cart"), "Which cart?");
 	await newJob(otto, "Pay", { state: "waiting" });
 	await newJob(otto, "Ship", { state: "failed", why: "run-failed" });
-	for (const name of ["F", "E", "D", "C", "B", "A"]) await newJob(ann, `Run ${name}`, { state: "running" });
+	// Each a second older than the next: the list shows the latest first.
+	for (const [at, name] of ["A", "B", "C", "D", "E", "F"].entries())
+		await newJob(ann, `Run ${name}`, { state: "running" }, at * 1_000);
 	await newJob(otto, "Old", closed, 23.5 * HOUR);
 	await newJob(otto, "Prices", closed);
 	// The server's list began while Old was a day's, and the page has been open since.
