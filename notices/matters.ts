@@ -9,6 +9,7 @@ import {
 	type RequestView,
 	reportError,
 	type SessionId,
+	type ThingId,
 	Workspace,
 	type WorkspaceId,
 	withAbortSignal,
@@ -16,10 +17,11 @@ import {
 import { CodingApp } from "@earendil-works/pi-roam/v1/coding";
 import { SignIns } from "@earendil-works/pi-roam/v1/server/sign-in";
 import { ReadAt } from "@earendil-works/pi-roam/v1/sessions";
+import { markOf } from "../calendar/mark.ts";
 import { BotsApp, type CoordinatorId, type Job, JobRequest, JobsForMe, ProfileRequest } from "../contract.ts";
 import { botsNow, type Call, type Row, sessionsOf } from "../dream/places.ts";
 import { CallRequest } from "../gate/contract.ts";
-import { holds } from "../jobs/follow.ts";
+import { holds, sessionsWith } from "../jobs/follow.ts";
 import { allOf, JobStore } from "../jobs/store.ts";
 import { PersonRequest } from "../looks/contract.ts";
 import { titled } from "../src/words.ts";
@@ -31,6 +33,16 @@ export type Server = Pick<Host<PiRoamPrincipal>, "root">;
 export const HOLD_MS = 30_000;
 /** A job that ended is its coordinator's to look at first. */
 export const JOB_HOLD_MS = 10 * 60_000;
+
+type From = {
+	readonly sessions: readonly SessionId[];
+	/** The job it is about. */
+	readonly job?: string;
+	/** What a coordinator asks about: a job's id, or anything else. */
+	readonly matter?: string;
+	/** The proposal a person is asked to apply, and the bot or coordinator it is for. */
+	readonly proposal?: { readonly id: string; readonly thing: ThingId };
+};
 
 export type Matter = {
 	/** A person who was told of one of them, or saw it, knows the matter. */
@@ -45,6 +57,8 @@ export type Matter = {
 	/** The sessions whose chat shows it, and whether the Inbox does: having that on screen is having seen it. */
 	readonly shownAt: SessionId[];
 	readonly inInbox: boolean;
+	/** Whose words or name `title` and `body` may hold: see `mayTell`. */
+	readonly from: From;
 	path: string;
 	title: string;
 	body: string;
@@ -117,13 +131,27 @@ export async function coordinatorSessions(host: Server, ctx: Call): Promise<Row[
 const asPerson = <A>(host: Server, person: PersonId, act: (ctx: Call) => Promise<A>, ctx: Call): Promise<A> =>
 	host.root(act, limited(ctx), { principal: { kind: "person", person, name: "" } });
 
-function ofRequest({ request, conversation, workspace, raisedAt, description }: RequestView): Matter {
+function fromOf({ type, conversation, workspace, input }: RequestView): From {
+	// Where a session itself is the place, it is the one that asks.
+	const sessions = [workspace as unknown as SessionId, ...(conversation === undefined ? [] : [conversation.session])];
+	if (type === JobRequest.name) return { sessions, job: (input as { job: string }).job };
+	if (type === PersonRequest.name) return { sessions, matter: (input as { matter: string }).matter };
+	if (type === ProfileRequest.name) {
+		const { proposal, thing } = input as { proposal: string; thing: { id: ThingId } };
+		return { sessions, proposal: { id: proposal, thing: thing.id } };
+	}
+	return { sessions };
+}
+
+function ofRequest(view: RequestView): Matter {
+	const { request, conversation, workspace, raisedAt, description } = view;
 	const session = conversation?.session;
 	return {
 		keys: [requestKey(request)],
 		...{ at: raisedAt, due: raisedAt + HOLD_MS, place: workspace },
 		shownAt: session === undefined ? [] : [session],
 		inInbox: true,
+		from: fromOf(view),
 		path: session === undefined ? at(workspace, CodingApp, ["~inbox", request]) : at(asWorkspace(session), CodingApp),
 		...{ title: "Needs you", body: short(description) },
 	};
@@ -177,6 +205,7 @@ export async function waitingFor(person: PersonId, talks: readonly Row[], host: 
 			...{ at: changedAt, due: changedAt + JOB_HOLD_MS, place: project },
 			shownAt: session === null ? [] : [session],
 			inInbox: false,
+			from: { sessions: [], job: id },
 			// Without a session its person can open, the project's bot page has the job.
 			path: session === null || job.hidden ? at(project, BotsApp) : at(asWorkspace(session), CodingApp),
 			...{ title: ENDED[job.state], body: short(`${title} (${projectName})`) },
@@ -204,6 +233,44 @@ export async function waitingFor(person: PersonId, talks: readonly Row[], host: 
 	return [...[...ended].flatMap(([id, matter]) => (asked.has(id) ? [] : [matter])), ...matters];
 }
 
+/**
+ * Whether a notice may say what `matter` is. Not where a session with a calendar's mark has to do with it, or with a job it
+ * is about: words of an event would leave Pi and stand on a lock screen. In doubt it may not.
+ */
+export const mayTell = ({ from }: Pick<Matter, "from">, host: Server, ctx: Call): Promise<boolean> =>
+	orElse(
+		() =>
+			inTime(
+				host,
+				async (own) => {
+					const { jobs, proposals } = await own.get(JobStore, {});
+					const { job, matter, proposal } = from;
+					const about = job ?? matter;
+					const rows = about === undefined ? [] : (await jobs.one.page({ id: about }, 1, own)).items;
+					if (job !== undefined && rows.length === 0) return false;
+					const sessions = new Set(from.sessions);
+					if (proposal !== undefined) {
+						// Only a bot's newest is kept: whose a replaced one was, nobody can tell.
+						const [kept] = (await proposals.of.page({ thing: proposal.thing }, 1, own)).items;
+						if (kept?.proposal.id !== proposal.id) return false;
+						sessions.add(kept.proposal.session);
+					}
+					for (const session of from.sessions)
+						rows.push(...(await jobs.ofSession.page({ session }, 1, own)).items);
+					for (const row of rows) for (const session of sessionsWith(row)) sessions.add(session);
+					for (const session of sessions) if ((await markOf(session, own)) !== null) return false;
+					return true;
+				},
+				ctx,
+			),
+		false,
+		ctx,
+	);
+
+/** The same for one request, which a reminder names. */
+export const mayName = (view: RequestView, host: Server, ctx: Call): Promise<boolean> =>
+	mayTell({ from: fromOf(view) }, host, ctx);
+
 /** The answers that ended the runs of the sessions `talks`. */
 export const answersOf = (talks: readonly Row[]): (Matter & { session: SessionId; answeredAt: number })[] =>
 	talks.flatMap(({ session, parent, name, attention, summary }) => {
@@ -215,6 +282,7 @@ export const answersOf = (talks: readonly Row[]): (Matter & { session: SessionId
 			...{ at: answeredAt, due: answeredAt + HOLD_MS, place: parent },
 			shownAt: [session],
 			inInbox: false,
+			from: { sessions: [session] },
 			path: at(asWorkspace(session), CodingApp),
 			...{ title: short(name), body: "An answer is ready." },
 		};

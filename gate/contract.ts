@@ -51,7 +51,11 @@ export const Gate = botsPlugin.remote("gate", {
 	params: {},
 	hostAddress: () => Server(),
 	admission: obj({}),
-	methods: { holds: method(obj({}), bool()) },
+	methods: {
+		holds: method(obj({}), bool()),
+		/** The title of a job of the session's coordinator, for the person who is asked about it; null: it has no such job. */
+		jobTitle: method(obj({ job: str({ max: 200 }) }), union([str(), nul()])),
+	},
 });
 
 /** For a session's worker alone: who allowed a call that its session asked about; null while nobody did. */

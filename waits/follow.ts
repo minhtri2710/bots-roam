@@ -2,11 +2,13 @@
 // first and what after is chosen as for the looks: a server that stops anywhere neither loses a wake nor sends one twice.
 import { type EpochMs, reportError, type SessionId, type WorkspaceId } from "@earendil-works/pi-roam/v1";
 import { SessionControl } from "@earendil-works/pi-roam/v1/sessions";
+import { markOf, note } from "../calendar/mark.ts";
 import type { CoordinatorId } from "../contract.ts";
 import { isPaused } from "../dream/dream.ts";
 import { type Bot, type Call, settingsAt } from "../dream/places.ts";
-import { botOf, holds, homeOf, isSeen } from "../jobs/follow.ts";
-import { allOf, JobStore } from "../jobs/store.ts";
+import { botOf, holds, homeOf, isSeen, noteWords, sessionsWith } from "../jobs/follow.ts";
+import { allOf, type JobRow, JobStore } from "../jobs/store.ts";
+import { wordsOf } from "../jobs/words.ts";
 import { isQuiet, listenerOf } from "../looks/look.ts";
 import { spentAt } from "../looks/spent.ts";
 import { AUTHOR } from "../looks/text.ts";
@@ -27,14 +29,45 @@ export async function isHeldAt(project: WorkspaceId, ctx: Call): Promise<boolean
 	return isPaused({ thing, coordinator: false, workspace: project, name: "" } as unknown as Bot, ctx);
 }
 
+const jobOf = async (id: string, ctx: Call): Promise<JobRow | undefined> =>
+	(await (await ctx.get(JobStore, {})).jobs.one.page({ id }, 1, ctx)).items[0];
+
+/** Marks `reader`, who is about to be told the title of a job. */
+export async function noteTitle(reader: SessionId, job: string, ctx: Call): Promise<void> {
+	const row = await jobOf(job, ctx);
+	if (row === undefined) throw new Error("the job of a wait is gone, and who wrote its title with it");
+	await noteWords(reader, { ...row, report: null, detail: "", left: "", closed: null }, ctx);
+}
+
+/** Whether no session with a calendar's mark waits for it, or had to do with its job. In doubt one has. */
+export async function mayShow({ asker, what, ref }: WaitRow, ctx: Call): Promise<boolean> {
+	try {
+		const job = what === "job" ? await jobOf(ref, ctx) : undefined;
+		if (what === "job" && job === undefined) return false;
+		for (const session of [asker, ...(job === undefined ? [] : sessionsWith(job))])
+			if ((await markOf(session, ctx)) !== null) return false;
+		return true;
+	} catch (error) {
+		ctx.abortSignal?.throwIfAborted();
+		reportError("bots: looking whether a wait may be named", error, ctx);
+		return false;
+	}
+}
+
+/** The sessions that asked for a wait which is still to be told. */
+export async function sessionsInWaits(ctx: Call): Promise<SessionId[]> {
+	const { waits } = await ctx.get(WaitStore, {});
+	return (await allOf((options) => waits.untold.page({}, PAGE, ctx, options))).map(({ asker }) => asker);
+}
+
 type Ask = Pick<WaitRow, "coordinator" | "project" | "what" | "ref">;
 /** How it stands with what is waited for; `null`: there is no such job of the coordinator's. */
 export async function findNow({ coordinator, project, what, ref }: Ask, ctx: Call) {
 	if (what !== "job") return (await ctx.get(WaitWork, {})).check({ project, what, number: ref }, ctx);
-	const job = (await (await ctx.get(JobStore, {})).jobs.one.page({ id: ref }, 1, ctx)).items[0];
+	const job = await jobOf(ref, ctx);
 	if (job?.coordinator !== coordinator || job.project !== project) return null;
 	const how = job.state !== "closed" ? "" : job.why === "gone" ? "gone" : (job.closed?.outcome ?? "dropped");
-	return { title: job.title, url: "", how, broken: "" };
+	return { title: (await wordsOf(job, ctx)).title, url: "", how, broken: "" };
 }
 
 /** Every coordinator's waits as they are at `now`. */
@@ -124,11 +157,22 @@ async function tell(wake: string, rows: readonly WaitRow[], other: SessionId, ct
 	const { coordinator, session } = first;
 	const said: WaitRow[] = [];
 	for (const row of rows) {
-		const seen = row.state !== "gone" && (await isSeen({ ...row, session: null }, ctx));
+		const job = row.what === "job" ? await jobOf(row.ref, ctx) : undefined;
+		const seen =
+			row.state !== "gone" &&
+			(await isSeen({ ...row, session: null }, ctx)) &&
+			(row.what !== "job" || job !== undefined);
 		if (seen && (await isHeldAt(row.project, ctx))) return;
-		said.push(seen ? row : { ...row, state: "gone" });
+		// What may be told of a job changes with a person's yes.
+		const title = job === undefined ? row.title : (await wordsOf(job, ctx)).title;
+		said.push(seen ? { ...row, title } : { ...row, state: "gone" });
 	}
 	const to = session !== null && (await holds({ coordinator, asker: session }, ctx)) ? session : other;
+	// Before a word of it is sent.
+	for (const { asker, what, ref, state } of said) {
+		await note(to, await markOf(asker, ctx), ctx);
+		if (what === "job" && state !== "gone") await noteTitle(to, ref, ctx);
+	}
 	const message = { text: wakeText(said), author: AUTHOR, requestId: `wait:${wake}`, whenBusy: "followUp" } as const;
 	await (await ctx.get(SessionControl, { session: to })).send(message, ctx);
 	await (await ctx.get(WaitStore, {})).told({ wake }, ctx);

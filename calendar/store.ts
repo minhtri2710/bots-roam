@@ -1,0 +1,121 @@
+// Which coordinator has a calendar, and which sessions read one or were told of it. No event and no link is in it: `token` names the link in Pi's
+// Secrets. Server code of this plugin only: it checks no caller.
+import {
+	arr,
+	bool,
+	eq,
+	type FacetHost,
+	inArray,
+	json,
+	method,
+	obj,
+	oneOf,
+	PersonId,
+	type PiRoamPrincipal,
+	queries,
+	query,
+	SessionId,
+	str,
+} from "@earendil-works/pi-roam/v1";
+import { CoordinatorId } from "../contract.ts";
+import { botsPlugin } from "../plugin.ts";
+import { Mark, Status } from "./contract.ts";
+
+const LINK = { coordinator: CoordinatorId, person: PersonId, token: str() };
+const Links = botsPlugin.table("calendar-links", {
+	version: 1,
+	columns: { ...LINK, status: json(Status, { version: 1 }) },
+	key: ["coordinator"],
+	indexes: { person: ["person"] },
+});
+const Link = obj({ ...LINK, status: Status });
+/** The marked sessions: what was read stays in the conversation. `gone`: deleted, and kept while a job or a wait needs it. */
+const Reads = botsPlugin.table("calendar-reads", {
+	version: 1,
+	columns: { session: SessionId, full: bool(), gone: bool() },
+	key: ["session"],
+});
+
+export const CalendarStore = botsPlugin.local("calendar-store", {
+	version: 1,
+	params: {},
+	members: {
+		links: queries(Link, { of: obj({ coordinator: CoordinatorId }), ofPerson: obj({ person: PersonId }) }),
+		connect: method(Link),
+		/** Does nothing once `token` isn't the link's any more. */
+		say: method(obj({ coordinator: CoordinatorId, token: str(), status: Status })),
+		remove: method(obj({ coordinator: CoordinatorId })),
+		/** Never lowers a full mark. */
+		note: method(obj({ session: SessionId, mark: oneOf("full", "light") })),
+		markOf: method(obj({ session: SessionId }), Mark),
+		/** The session is deleted. Safe to repeat. */
+		leave: method(obj({ session: SessionId })),
+		/** The marked sessions that are deleted. */
+		left: method(obj({}), arr(SessionId)),
+		/** Safe to repeat. */
+		forget: method(obj({ sessions: arr(SessionId) })),
+	},
+});
+
+export function serveCalendarStore(host: FacetHost<PiRoamPrincipal>): void {
+	host.serve(CalendarStore, (_params, self) => {
+		const links = self.table(Links);
+		const reads = self.table(Reads);
+		return {
+			links: self.queries(
+				links,
+				{ map: (row) => row, reads: ["coordinator", "person", "token", "status"] },
+				{
+					of: ({ coordinator }: { coordinator: CoordinatorId }) =>
+						query(Links).where((row) => eq(row.coordinator, coordinator)),
+					ofPerson: ({ person }: { person: PersonId }) => query(Links).where((row) => eq(row.person, person)),
+				},
+			),
+			connect: (row, ctx) =>
+				self.tx(async (tx) => {
+					tx.put(links, row);
+					return null;
+				}, ctx),
+			say: ({ coordinator, token, status }, ctx) =>
+				self.tx(async (tx) => {
+					const row = await tx.get(links, { coordinator });
+					if (row?.token === token) tx.put(links, { coordinator, person: row.person, token, status });
+					return null;
+				}, ctx),
+			remove: ({ coordinator }, ctx) =>
+				self.tx(async (tx) => {
+					if ((await tx.get(links, { coordinator })) !== undefined) tx.delete(links, { coordinator });
+					return null;
+				}, ctx),
+			note: ({ session, mark }, ctx) =>
+				self.tx(async (tx) => {
+					const row = await tx.get(reads, { session });
+					if (!row?.full) tx.put(reads, { session, full: mark === "full", gone: row?.gone ?? false });
+					return null;
+				}, ctx),
+			markOf: ({ session }, ctx) =>
+				self.tx(async (tx) => {
+					const row = await tx.get(reads, { session });
+					return row === undefined ? null : row.full ? "full" : "light";
+				}, ctx),
+			leave: ({ session }, ctx) =>
+				self.tx(async (tx) => {
+					const row = await tx.get(reads, { session });
+					if (row !== undefined) tx.put(reads, { ...row, gone: true });
+					return null;
+				}, ctx),
+			left: (_args, ctx) =>
+				self.tx(async (tx) => {
+					const sessions: SessionId[] = [];
+					const gone = query(Reads).where((row) => eq(row.gone, true));
+					for await (const { session } of tx.rows(reads, gone)) sessions.push(session);
+					return sessions;
+				}, ctx),
+			forget: ({ sessions }, ctx) =>
+				self.tx(async (tx) => {
+					tx.deleteWhere(reads, (row) => inArray(row.session, sessions));
+					return null;
+				}, ctx),
+		};
+	});
+}

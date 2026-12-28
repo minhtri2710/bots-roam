@@ -29,7 +29,9 @@ import {
 	person,
 	type TestServer,
 	testServer,
+	within,
 } from "@earendil-works/pi-roam/v1/testing";
+import { note } from "../../calendar/mark.ts";
 import { FIRST_SETTINGS, SettingsKind } from "../../contract.ts";
 import { RemindMe } from "../contract.ts";
 import { remindAll } from "../remind.ts";
@@ -180,6 +182,22 @@ it("reminds only of what the person may answer at that time", async () => {
 	assert.deepEqual(await reminded(viewer, 2 * HOUR), []);
 	await setPrivate(false);
 	assert.ok((await reminded(lee, 2 * HOUR)).includes(kept));
+});
+
+it("says which requests may be named: none of a session with a calendar's mark, also when that comes later", async () => {
+	for (const mark of ["light", "full"] as const) {
+		const { session, ann } = await newAsker();
+		const request = await ask(session, "Dentist at nine?");
+		await pick(ann, 1);
+		assert.deepEqual(await reminded(ann, 2 * HOUR), [request]);
+		await asPerson(ann, async (ctx) => {
+			const { named, requests } = await ctx.get(RemindMe, {});
+			await until(named, (all) => all.includes(request), within("a name", ctx));
+			await asServer((root) => note(session, mark, root));
+			await until(named, (all) => all.length === 0, within("no name", ctx));
+			assert.deepEqual([...requests.value], [request], "it is reminded of all the same");
+		});
+	}
 });
 
 it("answers people alone, and forgets a person who is removed", async () => {

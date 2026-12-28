@@ -689,6 +689,23 @@ const formProps = <P,>(input: unknown, sent: unknown[]) =>
 		decline: async () => void sent.push("declined"),
 	}) as P;
 
+it("writes out on a job's request what would hide in its goal or turn it round", async () => {
+	const at = await world();
+	const text = { title: "T", goal: "One\u202e two\u{e0101}\rthree\nfour é", doneWhen: "Seen\u2066." };
+	const input = {
+		job: "x",
+		workspace: at.shop.project,
+		bot: at.shop.bot,
+		coordinator: "Otto",
+		project: "Shop",
+		...text,
+	};
+	at.render(<JobForm {...formProps<Parameters<typeof JobForm>[0]>(input, [])} />);
+	await at.loaded();
+	const shown = [...document.querySelectorAll("dd")].map(({ textContent }) => textContent);
+	assert.deepEqual(shown, ["One\\u{202e} two\\u{e0101}\\u{d}three\nfour é", "Seen\\u{2066}."]);
+});
+
 const drawJob = async (at: At, job: string, sent: unknown[]) => {
 	const { project: workspace, projectName: project, bot, coordinatorName: coordinator, ...rest } = await jobNow(job);
 	const { title, goal, doneWhen } = rest;
@@ -755,8 +772,8 @@ it("asks whether a coordinator may open a job, with its goal and when it is done
 });
 
 /** The form of a proposed text for Mara, as her session's agent asks. */
-const drawProposal = async (at: At, sent: unknown[]) => {
-	const { id: proposal, now, next } = await propose(bot(at.shop), await at.session("Fix the cart"), "Kind.");
+const drawProposal = async (at: At, sent: unknown[], text = "Kind.") => {
+	const { id: proposal, now, next } = await propose(bot(at.shop), await at.session("Fix the cart"), text);
 	const thing = { kind: "bot", id: at.shop.bot };
 	const input = { proposal, workspace: at.shop.project, thing, name: "Mara", now, next };
 	at.render(<ProfileForm {...formProps<Parameters<typeof ProfileForm>[0]>(input, sent)} />);
@@ -776,6 +793,16 @@ it("compares a proposed text with the one now, and offers no Apply once the bot 
 	await editBot(bot(at.shop), { rev: 1, soul: "Theirs." });
 	await at.screen.findByText(/can't be applied any more/);
 	assert.equal(((await button(at, "Apply")) as HTMLButtonElement).disabled, true);
+});
+
+it("writes out what would hide in a proposed text or in the one now, or turn it round", async () => {
+	const at = await world();
+	await editBot(bot(at.shop), { rev: 1, soul: "Ter\u200bse." });
+	await drawProposal(at, [], "Kind.\u202e Never\nask.\u{e0041}");
+	const soul = await region(at, "Soul");
+	soul.getByText("Ter\\u{200b}se.");
+	const next = soul.getByText(/^Kind\./);
+	assert.equal(next.textContent, "Kind.\\u{202e} Never\nask.\\u{e0041}", "its lines stay");
 });
 
 it("offers no Apply once the bot changed, also to a person who may not follow its proposals", async () => {

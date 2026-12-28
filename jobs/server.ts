@@ -72,12 +72,14 @@ import {
 	lastAnswer,
 	lastBack,
 	mayEdit,
+	noteWords,
 	openRequest,
 	STOPPED_IN_SESSION,
 	stopStep,
 } from "./follow.ts";
 import { messages } from "./messages.ts";
 import { allOf, type Back, type JobRow, JobStore, serveJobStore } from "./store.ts";
+import { wordsOf } from "./words.ts";
 
 type Call = Ctx<PiRoamPrincipal>;
 type Runtime = Watchable<{ readonly host: Pick<Host<PiRoamPrincipal>, "root" | "hold"> }>;
@@ -118,11 +120,12 @@ export const attachJobs = (
 ) =>
 	attachHeld<JobRow[], Job[]>(host, stored, async (rows, held, server, live) => {
 		const seen: Job[] = [];
-		for (const row of rows) {
-			const at = await givenAt(held, server, row.project, caller, live);
-			if (at === undefined || !Object.hasOwn(at, row.project)) continue;
-			const canAct = at[row.bot]?.ticks.includes("edit") === true;
+		for (const stored of rows) {
+			const at = await givenAt(held, server, stored.project, caller, live);
+			if (at === undefined || !Object.hasOwn(at, stored.project)) continue;
+			const canAct = at[stored.bot]?.ticks.includes("edit") === true;
 			if (mine && !canAct) continue;
+			const row = { ...stored, ...(await host().root((root) => wordsOf(stored, root), live)) };
 			const hidden = await isHidden(row, { host: host(), caller, held, server, live });
 			const { asker, session, tries: _t, retries: _e, todo: _d, mark: _m, rev: _r, tell: _n, ...more } = row;
 			const { retrying: _g, stoppedBy: _s, stopAt: _a, left: _l, approvedBy: _p, ...rest } = more;
@@ -360,7 +363,7 @@ export function coordinatorMembers(
 			}, ctx),
 		seeJobs: async ({ project }: { project?: WorkspaceId }, ctx: Call): Promise<JobSeen[]> =>
 			asServer(async (root) => {
-				await holding(root);
+				const reader = await holding(root);
 				const open = await allOf((options) =>
 					store.jobs.ofCoordinator.page({ coordinator: thing, closed: false }, PAGE, root, options),
 				);
@@ -370,8 +373,10 @@ export function coordinatorMembers(
 				for (const row of rows) {
 					if (project !== undefined && row.project !== project) continue;
 					const gone = row.why === "gone" || !(await isOpenTo(row, runtime.value.host, root));
-					const { id: job, title, closed, changedAt } = row;
-					const { state, why, detail } = shownOf(row);
+					await noteWords(reader, gone ? { ...row, report: null, detail: "", left: "" } : row, root);
+					const { title, detail: said, closed } = await wordsOf(row, root, reader);
+					const { id: job, changedAt } = row;
+					const { state, why, detail } = shownOf({ ...row, detail: said });
 					const base = { job, project: row.project, title, gone, changedAt };
 					jobs.push(
 						gone

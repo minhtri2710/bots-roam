@@ -1,11 +1,8 @@
 // A held call's arguments as text for a person, and back.
+import { written } from "../src/words.ts";
 
 /** The arguments as a person reads them, whole: what would hide or turn round text is written out. */
-export const shownOf = (args: unknown): string =>
-	JSON.stringify(args, null, 2).replace(
-		/[\p{Cf}\p{Zl}\p{Zp}]/gu,
-		(mark) => `\\u{${mark.codePointAt(0)!.toString(16)}}`,
-	);
+export const shownOf = (args: unknown): string => written(JSON.stringify(args, null, 2));
 
 /** The arguments `shownOf` showed; undefined for a text that isn't one of its. */
 export function argumentsOf(shown: string): Record<string, unknown> | undefined {

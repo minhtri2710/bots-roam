@@ -14,16 +14,20 @@ import {
 	reportError,
 	type SessionId,
 	SessionRequests,
+	sleep,
 	ThingPlace,
 	ThingsList,
 	until,
 	uuidv7,
 	Workspace,
 	type WorkspaceId,
+	withCancel,
 	withTicks,
 } from "@earendil-works/pi-roam/v1";
 import { makeWorkspace, RequestOutcomeOf, raiseAsServer, Things } from "@earendil-works/pi-roam/v1/server";
 import { SessionControl, SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
+import { markOf, note, noteTold } from "../calendar/mark.ts";
+import { WHY_PASSED_ON, WHY_PROPOSED, WHY_SEEN, WHY_UNREAD } from "../calendar/text.ts";
 import {
 	type BotId,
 	BotKind,
@@ -56,6 +60,8 @@ const ANSWER_MS = 60_000;
 /** How long a session may take to show the run that a retry started, in place of the one before. */
 const RETRY_MS = 10_000;
 const DETAIL_MAX = 1_000;
+/** How often it is looked whether a session that takes long to get a message is still there. */
+const GONE_MS = 1_000;
 /** How long after its mark an archiving still counts as this plugin's own. */
 const ARCHIVING_MS = 2_000;
 /** Pi's own Stop reaches the main agent alone. */
@@ -200,6 +206,7 @@ async function followRequest(job: JobRow, ctx: Call): Promise<void> {
 	const step = (to: Step, tell = false) => store.step({ id, from: ["asked"], to, tell }, ctx);
 	let { request } = job;
 	if (request === null) {
+		const asks = `The coordinator ${job.coordinatorName} asks for it.`.slice(0, 500);
 		const names = { coordinator: job.coordinatorName, project: job.projectName };
 		try {
 			// By the job's id: asked again after a crash, it is the same request.
@@ -209,7 +216,7 @@ async function followRequest(job: JobRow, ctx: Call): Promise<void> {
 				{
 					workspace: project,
 					input: { job: id, workspace: project, bot, ...names, title, goal, doneWhen },
-					why: `The coordinator ${names.coordinator} asks for it.`.slice(0, 500),
+					why: (await markOf(job.asker, ctx)) === null ? asks : `${asks}\n${WHY_PASSED_ON}\n${WHY_SEEN}`,
 					by: { kind: "agent", session: job.asker },
 					key: id,
 				},
@@ -297,6 +304,7 @@ async function open(job: JobRow, ctx: Call): Promise<void> {
 		if (place?.info.value.name.endsWith(`[${mark}]`)) await place.setName({ name: title }, ctx);
 		// Again: making it took a while.
 		if (!(await goesOn({ ...job, session }, ctx))) return;
+		await noteTold(session, job.asker, ctx);
 		await send(session, goalText(job), id, ctx);
 		await step({ state: "running", openedAt: epochNow() });
 	} catch (error) {
@@ -306,8 +314,28 @@ async function open(job: JobRow, ctx: Call): Promise<void> {
 	}
 }
 
-const send = async (session: SessionId, text: string, requestId: string, ctx: Call) =>
-	(await ctx.get(SessionControl, { session })).send({ text, author: AUTHOR, requestId, whenBusy: "followUp" }, ctx);
+/** Gives up once the session is gone: Pi would wait a minute for it, and every other job with it. */
+async function send(session: SessionId, text: string, requestId: string, ctx: Call): Promise<void> {
+	await sendAs(session, { text, author: AUTHOR, requestId, whenBusy: "followUp" }, ctx);
+}
+
+type Sent = Parameters<Awaited<ReturnType<typeof controlOf>>["send"]>[0];
+const controlOf = (session: SessionId, ctx: Call) => ctx.get(SessionControl, { session });
+
+async function sendAs(session: SessionId, message: Sent, ctx: Call): Promise<void> {
+	const sending = async () => void (await (await controlOf(session, ctx)).send(message, ctx));
+	const { context, cancel } = withCancel(ctx);
+	const gone = async () => {
+		do await sleep(GONE_MS, context);
+		while ((await rowNow(session, ctx)) !== undefined);
+		throw new Error(`session ${session} went while it was sent a message`);
+	};
+	try {
+		await Promise.race([sending(), gone()]);
+	} finally {
+		cancel();
+	}
+}
 
 /** The last thing the session's agent said, which stands where a report is missing. */
 export async function lastAnswer(session: SessionId, ctx: Call) {
@@ -437,7 +465,7 @@ export async function goOnWith({ id, reportedAt, note, person, name }: Back, job
 	}
 	const author = { kind: "person", person, name } as const;
 	const message = { text: note, author, requestId: backId({ id, reportedAt }), whenBusy: "steer" } as const;
-	await (await ctx.get(SessionControl, { session })).send(message, ctx);
+	await sendAs(session, message, ctx);
 	// What counts from now on is the run it starts. Stopped meanwhile, that ends too: up to now, for the note is a person's.
 	const isOn = (await store.step({ id, from: ["running", "waiting"], to: {} }, ctx)) !== null;
 	if (!isOn && (await endWork(session, epochNow(), ctx)) !== "") return;
@@ -488,13 +516,44 @@ async function followRun(job: JobRow, host: Server, ctx: Call, last?: Back): Pro
 	}
 }
 
+/** Marks `reader`, who is about to be given what the job keeps of the words of its session and of the one that asked for it. */
+export async function noteWords(reader: SessionId, job: JobRow, ctx: Call): Promise<void> {
+	const { asker, session, report, detail, left, approvedBy, closed } = job;
+	if (closed?.by.kind === "agent" && closed.note !== "") await noteTold(reader, closed.by.session, ctx);
+	if (asker !== reader)
+		await (approvedBy === null ? note(reader, await markOf(asker, ctx), ctx) : noteTold(reader, asker, ctx));
+	if (session === null || (report === null && detail === "" && left === "")) return;
+	// A person allowed the report of a session with the full mark, but not its last answer or what else is told of it.
+	if (report !== null && report.outcome !== "none" && detail === "" && left === "")
+		await noteTold(reader, session, ctx);
+	else await note(reader, await markOf(session, ctx), ctx);
+}
+
+/** The sessions that had to do with a job: the one that asked, the one that worked on it and the one that closed it. */
+export const sessionsWith = ({ asker, session, closed }: JobRow): SessionId[] => [
+	asker,
+	...(session === null ? [] : [session]),
+	...(closed?.by.kind === "agent" ? [closed.by.session] : []),
+];
+
+/** The sessions whose words a job still keeps. */
+export async function sessionsInJobs(ctx: Call): Promise<SessionId[]> {
+	const { jobs } = await ctx.get(JobStore, {});
+	const open = await allOf((options) => jobs.open.page({}, PAGE, ctx, options));
+	const closed = await allOf((options) => jobs.closedSince.page({ since: 0 as EpochMs }, PAGE, ctx, options));
+	return [...open, ...closed].flatMap(sessionsWith);
+}
+
 /** Tells the coordinator's session of the job's last change, once: the message has the change's own id. */
 async function tell(job: JobRow, ctx: Call): Promise<void> {
 	const { id, asker, coordinator, tell: news } = job;
 	if (await pausedAt(coordinator, true, ctx)) return;
 	const store = await ctx.get(JobStore, {});
 	const hears = (await holds(job, ctx)) && (await isSeen(job, ctx));
-	if (hears) await send(asker, newsText(job, (await lastBack(id, ctx))?.sent === true), `${id}:${news}`, ctx);
+	if (hears) {
+		await noteWords(asker, job, ctx);
+		await send(asker, newsText(job, (await lastBack(id, ctx))?.sent === true), `${id}:${news}`, ctx);
+	}
 	await store.told({ id, tell: news }, ctx);
 }
 
@@ -572,6 +631,17 @@ export async function archivedAtOf(
 	);
 }
 
+/** What a person should know of the proposing session before they apply its text. */
+async function warningOf(session: SessionId, ctx: Call): Promise<string[]> {
+	try {
+		return (await markOf(session, ctx)) === null ? [] : [WHY_PROPOSED];
+	} catch (error) {
+		ctx.abortSignal?.throwIfAborted();
+		reportError("bots: looking whether a proposal's session read the calendar", error, ctx);
+		return [WHY_UNREAD];
+	}
+}
+
 export async function followProposal({ thing, coordinator, name, rev, proposal }: ProposalRow, ctx: Call) {
 	const store = await ctx.get(JobStore, {});
 	const settle = (to: Partial<Proposal>) => store.settle({ thing, to: { ...proposal, ...to } }, ctx);
@@ -588,7 +658,8 @@ export async function followProposal({ thing, coordinator, name, rev, proposal }
 				{
 					workspace,
 					input: { proposal: id, workspace, thing: of, name, now, next },
-					why: why.slice(0, 500),
+					// First, so that no words of the agent's push it down.
+					why: [...(await warningOf(proposal.session, ctx)), why.slice(0, 500)].join("\n"),
 					by: { kind: "agent", session: proposal.session },
 					key: id,
 				},

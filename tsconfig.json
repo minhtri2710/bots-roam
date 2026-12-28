@@ -5,6 +5,7 @@
 		"*.tsx",
 		"about/**/*",
 		"brief/**/*",
+		"calendar/**/*",
 		"door/**/*",
 		"dream/**/*",
 		"gate/**/*",

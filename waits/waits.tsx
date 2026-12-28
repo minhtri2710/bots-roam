@@ -28,30 +28,31 @@ export function WaitsPart({
 			{hold.kind !== "ready" ? <Waiting hold={hold} /> : waits.length === 0 ? <p>{t("none")}</p> : null}
 			{paused && waits.length > 0 ? <p className={styles.quiet}>{t("held")}</p> : null}
 			<Few>
-				{waits.map(({ id, what, ref, title, projectName, state, until, broken }) => (
-					<li className={styles.entry} data-bot-wait={id} key={id}>
-						<div className={styles.words}>
-							<p className={styles.text}>
-								{what === "job" ? t("job") : t(what === "run" ? "run" : "pull", ref)}: “{title}”
-							</p>
-							<p className={styles.quiet}>
-								{projectName} · {t("until", until)}
-							</p>
-							{state === "open" ? null : <p>{t(state)}</p>}
-							{broken === "" ? null : <p className={styles.stale}>{t("broken", broken)}</p>}
-						</div>
-						{cancel === undefined ? null : (
-							<Button
-								aria-label={t("cancelOne", title)}
-								disabled={action.pending}
-								hierarchy="tertiary"
-								onClick={() => void action.run((ctx) => cancel({ wait: id }, ctx))}
-							>
-								{t("cancel")}
-							</Button>
-						)}
-					</li>
-				))}
+				{waits.map(({ id, what, ref, title, projectName, state, until, broken }) => {
+					const said = what === "job" ? t("job") : t(what === "run" ? "run" : "pull", ref);
+					return (
+						<li className={styles.entry} data-bot-wait={id} key={id}>
+							<div className={styles.words}>
+								<p className={styles.text}>{title === "" ? said : `${said}: “${title}”`}</p>
+								<p className={styles.quiet}>
+									{projectName} · {t("until", until)}
+								</p>
+								{state === "open" ? null : <p>{t(state)}</p>}
+								{broken === "" ? null : <p className={styles.stale}>{t("broken", broken)}</p>}
+							</div>
+							{cancel === undefined ? null : (
+								<Button
+									aria-label={t("cancelOne", title || said)}
+									disabled={action.pending}
+									hierarchy="tertiary"
+									onClick={() => void action.run((ctx) => cancel({ wait: id }, ctx))}
+								>
+									{t("cancel")}
+								</Button>
+							)}
+						</li>
+					);
+				})}
 			</Few>
 			{action.error === undefined ? null : <ErrorLine text={action.error} />}
 		</Part>

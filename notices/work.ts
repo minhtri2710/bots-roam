@@ -36,6 +36,7 @@ import {
 	isReadByAny,
 	LIST_PATH,
 	type Matter,
+	mayTell,
 	orElse,
 	readUpTo,
 	type Server,
@@ -291,7 +292,8 @@ export function serveNoticeWork(host: FacetHost<PiRoamPrincipal>): void {
 						return { device, its, kind: "resting" as const };
 					const keep = Math.min(...its.map((one) => one.keep));
 					const failed = { kind: "failed" as const, why: "error" };
-					const { kind } = await orElse(() => send(device, payloadOf(its, details), keep, ctx), failed, ctx);
+					const isTold = details && (its.length > 1 || (await mayTell(its[0]!.matter, shared.host, ctx)));
+					const { kind } = await orElse(() => send(device, payloadOf(its, isTold), keep, ctx), failed, ctx);
 					return { device, its, kind };
 				}),
 			);

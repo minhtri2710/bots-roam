@@ -27,6 +27,7 @@ export const Wait = obj({
 	projectName: str(),
 	what: oneOf(...WAIT_FOR),
 	ref: str(),
+	/** Empty where a session with a calendar's mark has to do with it. */
 	title: str(),
 	/** `met`: it happened. `passed`: the deadline came first. `gone`: its project can't be seen any more. */
 	state: oneOf("open", "met", "passed", "gone"),

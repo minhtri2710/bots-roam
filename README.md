@@ -110,7 +110,8 @@ a job that failed, which is on. Changing them needs Admin. A project may have it
 once what is worth keeping, and changes the memory. It has no tools, never changes an entry a person wrote, and never reads
 Private sessions. If a session it read is made Private, moved or archived before the memory changes, the answer is dropped
 and the run says so. It also leaves out every session whose agent was ever told what is known about a person, and every
-session with a coordinator that only one person can open: others can read a bot's memory, so nothing personal may get there.
+session with a coordinator that only one person can open. The same goes for a session that read a calendar, or was given words
+of one that did. Others can read a bot's memory, so nothing personal may get there.
 This holds for a coordinator's dreams and for a project bot's. So where you are the only person, a coordinator's own dreams
 read nothing of its sessions. If nothing else has news, the run reads nothing, asks no
 model, and the page says why. Each run shows what it read, its tokens and what it changed, and can be undone. When a bot's
@@ -140,7 +141,7 @@ call the card says nothing more. Where a subagent changes its own settings, the 
 not the session's. Of settings that a branch of the conversation changes it says nothing, because those may be its own alone.
 A call that differs from the one shown when it comes to run is refused; what this can't notice is under
 [Limits](#limits). There is no "always". A call nobody answers doesn't run, and one too long to show
-whole (20,000 characters) is refused.
+whole (20,000 characters) is refused. A session that read the calendar asks for more: see Google Calendar.
 
 To check evidence without `bash` its agent has `look_at`: a project's status, log, diff, a commit or file, pull requests,
 runs and checks, each a fixed command that only reads, run on the project's machine in its folder. `gh` has to be signed in
@@ -191,6 +192,10 @@ whose check failed is tried again after 10 minutes, then less and less often, at
   passed meanwhile. A deadline isn't moved.
 - **Rights** are read at each check and again before it is told: of a project made Private since, the coordinator reads only
   that a wait ended.
+- **[A calendar's rule](#google-calendar)** goes on with a wake: the session that is woken gets the rule of the one that asked for
+  the wait, and of the one that wrote the title of a job it is told, also once those are deleted. The page then shows no title,
+  only what kind of thing is waited for, its number and its project; the same where Bots can't tell. An open page follows within
+  a few seconds.
 
 ### Daily brief
 
@@ -233,7 +238,7 @@ the place it is about, counted apart from the looks: what came in the quiet hour
 Pressing a notice opens the place. It never approves or answers anything.
 
 A notice says only that something waits. **Show details** adds what, such as a question or a job's title: whoever sees the lock
-screen can read it. **Send a test** and **Remove** stand at each of your devices. Only you see yours, and signing a
+screen can read it. It adds nothing where [a calendar](#google-calendar) may be behind it. **Send a test** and **Remove** stand at each of your devices. Only you see yours, and signing a
 device out, removing its person, or the browser ending its subscription ends its notices. What you may no longer see in Pi you are no longer
 told of.
 
@@ -273,6 +278,7 @@ coordinator was woken, and Mute for a project; under it are "Reminder" and "What
 notice on every page of Pi names the requests, with a link to each. A request is named in one reminder and never in another; the
 notice stays until you close it or answer. It is silent in the quiet hours of Pi's own Bots settings, and there are at most as
 many reminders in 24 hours as the wakes a day set there. It calls no model, and a pause doesn't hold it.
+Where [a calendar](#google-calendar) may be behind a request, it says only that something waits, with the link.
 
 **Stop all work**, beside "Running" in that sheet and beside a coordinator's chat, is for the owners of this Pi alone; no agent
 can press or lift it. After one confirmation it pauses every coordinator and bot you may pause and stops every open job you may
@@ -383,6 +389,68 @@ second owner it is told nowhere, since owners open everything. It isn't added in
 when they lost access since, or of another session's agent, nor for subagents. It goes to the coordinator's model provider
 with the request and isn't stored in the conversation.
 
+### Google Calendar
+
+Off until an owner of this Pi connects a calendar on a coordinator's page. The coordinator can then read it
+(`beowulf__bots__coordinator__calendar`) and change nothing in it: the events between two days, with title, time and place, and
+the description only when it asks for it.
+
+- **To connect**, on a computer: Google Calendar, Settings, your calendar on the left, Integrate calendar, and copy "Secret address
+  in iCal format". Paste it on the coordinator's page, never into a chat: whoever has this link can read the calendar. Pi's
+  Secrets keep it and it isn't shown again. **Test**, **Replace link** and **Remove** are there too. Remove deletes the link and
+  what was kept from the calendar, but the link works until you press Reset for it at Google.
+- **Who reads it**: only the agent of a session that took this coordinator on and that nobody but the person who connected the
+  calendar can open, with nothing Private from it up to Pi. Otherwise it is refused, also in a run with a message of somebody else
+  or of another session's agent. With a second owner it is read nowhere, since owners open everything.
+- **Where it goes**: what the coordinator reads goes to its model provider and stays in that conversation, also in the summary
+  that a compaction makes of it. Dream Mode leaves the session out. What its agent then writes, a question or a job, can repeat an
+  event. A question stands in your Inbox, and the daily brief may name it, in the session that its owner alone can open. The
+  brief's own entry is read by no agent.
+- **A job it asks for** shows its title, goal and "done when" on the request to open it, in the Inbox of those who may answer, and
+  in the session's own conversation. Until one of them allows it, every other place says "A job nobody has said yes to": the rail,
+  the door, the view beside the chat, the Bots page, the brief, and what other agents read of jobs and waits. That stays so for a
+  job that was declined, expired or dropped before a yes, once the session is deleted, and where Bots can't tell whether it read
+  the calendar. Only a list of jobs that was already open when the session came under this rule keeps what the session wrote
+  before, until the job next changes.
+  After a yes everyone who can open the project sees these words in those places, and the job's session is named after the title.
+  The request says so. Where jobs are always allowed, such a session's job still waits for a yes; only a job of a session without
+  this rule opens, and shows, at once.
+- **A job dropped before a yes** leaves its request in the Inbox, with these words for those who may answer it, until someone
+  answers it. A yes no longer opens the job.
+- **A notice carries none of it**, also with **Show details** on: where a session under this rule or the lighter one below asks,
+  answers, or asked for, worked on or closed the job it is about, the notice says only that something waits and links there. It
+  names no session, question or job, whoever wrote them, also once that session is deleted. The same where Bots can't tell. The
+  **Reminder** and the list of what a coordinator waits for keep to this too.
+- **What an event says is nobody's word**, since anyone can send an invitation. So there is one rule for whatever lasts: once a
+  session has read the calendar, its agent and its subagents ask a person each time before they remember something, in their own
+  memory or in the one about you, pause or resume a bot, open or close a job, report on one, or propose a role or character. This
+  holds also where jobs are on or always allowed, when you asked for it yourself, and whatever you write later. The request says
+  that the session read the calendar, and shows the exact text to be remembered or names the job.
+- **For how long**: until the session is deleted, since the events stay in its conversation. Letting the session go, another
+  coordinator, Remove, a handoff, a compaction or a restart change nothing about it. A session let go still asks before every call
+  listed under Safe, `bash` among them, and before `edit` and `write`. The request says so. For ordinary work start a new
+  session.
+- **Deleting a session** ends the rule for its conversation. Whoever is given words it left in a job, as who asked for it, worked
+  on it or closed it, still gets the rule, for as long as the job is kept. So does a session woken by a wait it asked for. Once no
+  job and no wait needs it, Bots forgets that the deleted session had the rule.
+- **Its words carry the rule on.** A session that reads what such a session answered, by Agent to agent, or a job's last answer in
+  place of a report, gets the same rule for good, before it is given the text.
+- **A text you allowed carries a lighter one**: a job's goal, a message to another session, a job's report. The request shows it
+  whole, with hidden characters written out, and says that words of other people may be in it. Whoever gets it works on by itself,
+  with `bash`, `edit` and `write`, and reports, but asks before it remembers something, pauses a bot, opens or closes a job or
+  proposes a role or character. Whatever call it has to ask for, the request says that it read the calendar or words of a session
+  that has. What it passes on carries the lighter rule too. A yes to the text allows no push, publish,
+  deploy, merge or delete that the job's goal doesn't name.
+- **A proposed role or character you apply carries no rule on.** So the request to apply it says first that its session read the
+  calendar or words of a session that has, or that Bots couldn't read whether it did.
+- **What stays open**: if somebody's event gets into a text and you allow it without noticing, the receiver can act on it with
+  `bash`. Your reading is the only lock there. And only words that go through Agent to agent and through jobs carry a rule: what an
+  agent leaves in a file, a commit, a board or a session's name carries none, nor does what you allowed into a memory, a role or
+  a character.
+- `ask_person` stays free: it only puts a question into your Inbox, and that question may repeat what an event says.
+- **When something is missing** the page and the coordinator are told: that Google can't be reached or refused the link, how old
+  what is shown is, and which events couldn't be placed. The coordinator is told never to call such a day free.
+
 ## What to open so that sessions can message each other
 
 Messages are Pi Roam's own Agent to agent. By default nothing needs opening: one Agent to agent thing in Pi covers every
@@ -460,6 +528,9 @@ Only a session's main agent can send. The receiver may answer each message once;
   nobody is asked, and one that waited can be neither allowed nor declined there. It still waits when you return.
 - Back under 0.7.0 on the same data, waits and the reminder rest: nothing is checked, told or reminded there. Back in this version
   they count again, and a wait whose deadline passed meanwhile is told then.
+- Back under 0.8.0, 0.8.1 or 0.9.0 on the same data, the calendar rests, and **its rule doesn't hold there**: a session that read
+  it remembers and pauses without asking, what it passes on there carries no rule, also not later, and notices and reminders may
+  name it. Back in this version the link and the rule of each session that had it are there again.
 - When a job may no longer be opened just after its session was made (say, the bot was paused at that moment, or the project
   went back to asking first and a person declined), the empty session stays.
 - An opening that was interrupted three times, for example by restarts, ends as failed.
@@ -495,6 +566,22 @@ Only a session's main agent can send. The receiver may answer each message once;
   for the language, the page offers its Download only while Hex isn't chosen, isn't there or doesn't start.
 - An answer that finishes while you record isn't read aloud.
 - Anyone who can read the session can hear its answers and use the microphone there.
+
+**Google Calendar**
+
+- One calendar for each coordinator, by its secret address on calendar.google.com. An account of a company or school may not offer it.
+- It is asked for again after 10 minutes at the earliest, or on Test. How soon a change is in the file Google gives is up to Google.
+- What was read is kept in memory only. After a restart of Pi it is fetched anew, and while Google can't be reached then, nothing
+  is shown.
+- A file of more than 10 MB isn't read, nor one that takes more than 20 seconds to get and go through. At most 62 days and 60
+  events are answered at once.
+- Events that repeat by the hour or minute, by week numbers or by days of the year aren't placed but named as missing. So are those
+  in a time zone not known here, those with a date that can't be read, and a change to "this and all following" written as one
+  entry (`RANGE=THISANDFUTURE`).
+- A calendar that names no time zone known here is read in the zone of the machine that runs Pi. The answer says so.
+- An invitation you declined is shown like any other event if it is in Google's file.
+- It needs Temporal in the Node that runs Pi, as Node 26 has it. Without it the page says so, and the rest of Bots works.
+- That the agent doesn't write an event into a job's text or an answer is an instruction to it. You see a job's text before your yes.
 
 **Looks**
 

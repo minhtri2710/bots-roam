@@ -40,7 +40,7 @@ export async function remindAll(now: number, host: Pick<Host<PiRoamPrincipal>, "
 }
 
 /** The open requests `person` may answer now. */
-const inboxOf = (person: PersonId, host: Pick<Host<PiRoamPrincipal>, "root">, ctx: Call) =>
+export const inboxOf = (person: PersonId, host: Pick<Host<PiRoamPrincipal>, "root">, ctx: Call) =>
 	host.root(
 		async (own) => {
 			const inbox = await own.get(RequestInbox, {});

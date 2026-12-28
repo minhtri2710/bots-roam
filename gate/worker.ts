@@ -12,6 +12,7 @@ import {
 	type PersonId,
 	type PiRoamPrincipal,
 	type RequestId,
+	type SessionId,
 	str,
 	Workspace,
 	WorkspaceId,
@@ -32,6 +33,7 @@ import {
 	RequestSettled,
 	raiseAsAgents,
 	type ToolExecutionApi,
+	type ToolHooks,
 	ToolTask,
 	type Wrap,
 	withRequestInvocation,
@@ -46,10 +48,13 @@ import {
 	SessionSettings,
 	topLevel,
 } from "@earendil-works/pi-roam/v1/worker/harness";
+import { CalendarReader, type Mark } from "../calendar/contract.ts";
+import { WAY_OUT, WHY_AFTER_EVENTS, WHY_PASSED_ON } from "../calendar/text.ts";
+import { CALENDAR, CALENDAR_RUN, type CalendarRun } from "../calendar/worker.ts";
 import { BotKind, CoordinatorKind } from "../contract.ts";
 import { botsPlugin } from "../plugin.ts";
 import { ownExtension } from "../src/names.ts";
-import { block } from "../src/words.ts";
+import { block, line } from "../src/words.ts";
 import { Approver, CALL_MAX, CallRequest, Gate, LOOK_AT, LookedAt, REF_MAX, SUBAGENTS_OWN } from "./contract.ts";
 import { shownOf } from "./shown.ts";
 
@@ -78,7 +83,7 @@ const FREE: ReadonlyMap<string, readonly string[]> = new Map([
 		CoordinatorKind.name,
 		of(CoordinatorKind.name, [
 			...["remember", "memory", "propose_profile", "list", "inspect", "open_job", "jobs", "close_job"],
-			...["look_at", "ask_person", "remember_person", "pause_bot", "check_removal", "wait_for"],
+			...["look_at", "ask_person", "remember_person", "pause_bot", "check_removal", "calendar", "wait_for"],
 		]),
 	],
 ]);
@@ -151,6 +156,28 @@ async function peopleAlone(api: HookApi, context: Context): Promise<PersonId[]> 
 	return kinds.size === 1 && kinds.has("person") ? persons : [];
 }
 
+/** What lasts: once the session has a mark each call waits, for good. An open_job is made to wait by the server. */
+const LASTS: ReadonlySet<string> = new Set([
+	...of(CoordinatorKind.name, ["remember", "remember_person", "pause_bot", "close_job", "propose_profile"]),
+	...of(BotKind.name, ["remember", "propose_profile"]),
+]);
+/** What else passes by itself and waits under the full mark. */
+const REPORT = agentTool(BotKind.name, "report");
+const [SEND, ANSWER] = of(MessagesKind.name, ["send", "answer"]) as [string, string];
+
+/** Goes by the session, not by who holds it: what was read stays in its conversation when it is let go. */
+const markNow = (context: Context): Promise<Mark> =>
+	chord(async (ctx) => (await ctx.get(CalendarReader, {})).mark({}, ctx), context);
+const otherOf = (args: unknown) => (args as { session: SessionId }).session;
+
+/** Why a person is asked about a call; a job is named by its title, since its id says nothing to them. */
+async function whyAfterEvents(args: unknown, context: Context): Promise<string> {
+	const { job } = args as { job?: unknown };
+	if (typeof job !== "string" || job.length > 200) return WHY_AFTER_EVENTS;
+	const title = await chord(async (ctx) => (await ctx.get(Gate, {})).jobTitle({ job }, ctx), context);
+	return title === null ? WHY_AFTER_EVENTS : `${WHY_AFTER_EVENTS} The job: "${line(title)}"`;
+}
+
 /** The people who alone started the run of the call that asks, as the gate found out; without the gate, none. */
 export const startedBy = async (api: Pick<ToolExecutionApi, "memo">, context: Context): Promise<PersonId[]> =>
 	(await api.memo<PersonId[]>(STARTED, context)) ?? [];
@@ -182,52 +209,101 @@ const asShown = (tool: string): Wrap => ({
 /** How long a call waits for its tool's wrap to be in place, before it looks again. */
 const WRAPPED_MS = 50;
 
-const gate = (
-	isPlugins: (extension: string) => boolean,
-	isMain: (conversation: ConversationId) => boolean,
-	isSubagent: (conversation: ConversationId, context: Context) => Promise<boolean>,
-	wrap: (tool: string) => void,
-) =>
-	hook(ToolTask, {
+type Asks = {
+	/** Whether a plugin installed an extension under that name itself. */
+	isPlugins: (extension: string) => boolean;
+	isMain: (conversation: ConversationId) => boolean;
+	isSubagent: (conversation: ConversationId, context: Context) => Promise<boolean>;
+	wrap: (tool: string) => void;
+};
+
+const gate = (asks: Asks) => {
+	const held = heldBy(asks);
+	return hook(ToolTask, {
 		beforeTool: async (call, api, context) => {
-			if (TOLD.has(call.name)) await api.memo<PersonId[]>(STARTED, await peopleAlone(api, context), context);
-			const from = await originOf(call.name, isPlugins, api, context);
-			if (from !== undefined && isFree(call.name, from, api)) return undefined;
-			const asked = await api.memo<Asked>(ASKED, context);
-			// One that was asked about waits for its answer, also when the coordinator was let go since.
-			if (asked === undefined && !(await chord(async (ctx) => (await ctx.get(Gate, {})).holds({}, ctx), context)))
-				return undefined;
-			if (call.name === "edit" || call.name === "write")
-				return { block: "This session is a coordinator: message a session of the project to have files changed." };
-			if (!(await api.agent(context)).extensions.some((one) => checks.has(one) && wraps(one, call.name))) {
-				wrap(call.name);
-				return { sleep: { until: api.now() + WRAPPED_MS } };
-			}
-			const shown = shownOf(call.arguments);
-			if (asked !== undefined && (asked.shown !== shown || (asked.from !== undefined && asked.from !== from)))
-				return { block: "This call changed after a person was asked about it." };
-			if (shown.length > CALL_MAX || call.name.length > 200)
-				return { block: `This call is too long to show a person whole (${shown.length} characters).` };
-			const settled = asked && (await api.readSignal(RequestSettled, asked.request, context));
-			if (settled?.kind === "value")
-				return settled.value.status === "resolved" ? undefined : { block: refusal(settled.value.status) };
-			const gated = { conversationId: api.conversationId, callId: call.id, taskId: api.taskId };
-			const whose: { from: string } | Record<never, never> = from === undefined ? {} : { from };
-			let receipt: Awaited<ReturnType<typeof raiseAsAgents>>;
+			const decided = await held(call, api, context);
+			// The receiver has its mark before the message. One that is refused then has it too.
+			if (decided === undefined && call.name === SEND)
+				await chord(
+					async (ctx) => (await ctx.get(CalendarReader, {})).tells({ session: otherOf(call.arguments) }, ctx),
+					context,
+				);
+			return decided;
+		},
+		// Here, since the other session may read the calendar while its answers are fetched; nothing of them is given yet.
+		afterTool: async (call, result, _api, context) => {
+			if (call.name !== ANSWER || result.isError) return undefined;
 			try {
-				const isPlain = from === undefined || call.name !== CONFIGURE || isMain(api.conversationId);
-				const its = !isPlain && (await isSubagent(api.conversationId, context)) ? { from: SUBAGENTS_OWN } : {};
-				const input = { tool: call.name, arguments: shown, ...(isPlain ? whose : its) };
-				receipt = await raiseAsAgents(CallRequest, { input, why: WHY }, withRequestInvocation(gated, context));
-			} catch (error) {
-				if (asked === undefined) throw error;
-				return { sleep: { signals: [RequestSettled.key(asked.request)] } };
+				await chord(
+					async (ctx) => (await ctx.get(CalendarReader, {})).hears({ session: otherOf(call.arguments) }, ctx),
+					context,
+				);
+				return undefined;
+			} catch {
+				// A hook that throws would let the result pass.
+				const text = "The answers aren't given: whether that session read a calendar couldn't be noted. Try again.";
+				return { isError: true, output: [{ type: "text", text }] };
 			}
-			if (asked === undefined) await api.memo<Asked>(ASKED, { request: receipt.request, shown, ...whose }, context);
-			if (receipt.status !== "open" && receipt.status !== "resolved") return { block: refusal(receipt.status) };
-			return { sleep: { signals: [RequestSettled.key(receipt.request)] } };
 		},
 	});
+};
+
+type BeforeTool = NonNullable<ToolHooks["beforeTool"]>;
+/** Lets a call pass, refuses it, or has it wait for a person's yes. */
+const heldBy =
+	({ isPlugins, isMain, isSubagent, wrap }: Asks) =>
+	async (...[call, api, context]: Parameters<BeforeTool>): Promise<Awaited<ReturnType<BeforeTool>>> => {
+		if (TOLD.has(call.name)) await api.memo<PersonId[]>(STARTED, await peopleAlone(api, context), context);
+		if (call.name === CALENDAR) {
+			const { kinds, persons } = await authorsOf(api, context);
+			if (kinds.size > 0) await api.memo<CalendarRun>(CALENDAR_RUN, { kinds: [...kinds], persons }, context);
+		}
+		const from = await originOf(call.name, isPlugins, api, context);
+		const isFreeNow = from !== undefined && isFree(call.name, from, api);
+		const lasts = LASTS.has(call.name);
+		if (isFreeNow && !lasts && call.name !== REPORT) return undefined;
+		const mark = await markNow(context);
+		const afterEvents = mark === "full" || (mark === "light" && lasts);
+		if (isFreeNow && !afterEvents) return undefined;
+		const asked = await api.memo<Asked>(ASKED, context);
+		const holds = await chord(async (ctx) => (await ctx.get(Gate, {})).holds({}, ctx), context);
+		// One that was asked about waits for its answer, also when the coordinator was let go since.
+		if (asked === undefined && !holds && !afterEvents) return undefined;
+		if (holds && (call.name === "edit" || call.name === "write"))
+			return { block: "This session is a coordinator: message a session of the project to have files changed." };
+		if (!(await api.agent(context)).extensions.some((one) => checks.has(one) && wraps(one, call.name))) {
+			wrap(call.name);
+			return { sleep: { until: api.now() + WRAPPED_MS } };
+		}
+		const shown = shownOf(call.arguments);
+		if (asked !== undefined && (asked.shown !== shown || (asked.from !== undefined && asked.from !== from)))
+			return { block: "This call changed after a person was asked about it." };
+		if (shown.length > CALL_MAX || call.name.length > 200)
+			return { block: `This call is too long to show a person whole (${shown.length} characters).` };
+		const settled = asked && (await api.readSignal(RequestSettled, asked.request, context));
+		if (settled?.kind === "value")
+			return settled.value.status === "resolved" ? undefined : { block: refusal(settled.value.status) };
+		const gated = { conversationId: api.conversationId, callId: call.id, taskId: api.taskId };
+		const whose: { from: string } | Record<never, never> = from === undefined ? {} : { from };
+		let receipt: Awaited<ReturnType<typeof raiseAsAgents>>;
+		try {
+			const isPlain = from === undefined || call.name !== CONFIGURE || isMain(api.conversationId);
+			const its = !isPlain && (await isSubagent(api.conversationId, context)) ? { from: SUBAGENTS_OWN } : {};
+			const input = { tool: call.name, arguments: shown, ...(isPlain ? whose : its) };
+			const reasons = [WHY];
+			if (mark !== null && call.name === SEND) reasons[0] = WHY_PASSED_ON;
+			else if (mark !== null) reasons[0] = await whyAfterEvents(call.arguments, context);
+			if (mark === "full" && !holds) reasons.push(WAY_OUT);
+			const why = reasons.join("\n");
+			receipt = await raiseAsAgents(CallRequest, { input, why }, withRequestInvocation(gated, context));
+		} catch (error) {
+			if (asked === undefined) throw error;
+			return { sleep: { signals: [RequestSettled.key(asked.request)] } };
+		}
+		if (asked === undefined) await api.memo<Asked>(ASKED, { request: receipt.request, shown, ...whose }, context);
+		if (receipt.status !== "open" && receipt.status !== "resolved") return { block: refusal(receipt.status) };
+		return { sleep: { signals: [RequestSettled.key(receipt.request)] } };
+	};
 
 const refusal = (status: string) =>
 	status === "declined"
@@ -241,18 +317,19 @@ export function gateWorker(host: FacetHost<PiRoamPrincipal>): void {
 		const settings = part.registry(SessionSettings);
 		const harness = part.registry(SessionHarness);
 		const hooks = [
-			gate(
-				(extension) => plugins.value.has(extension),
-				(conversation) => settings.value?.known === true && settings.value.main === conversationKey(conversation),
-				async (conversationId, context) => {
+			gate({
+				isPlugins: (extension) => plugins.value.has(extension),
+				isMain: (conversation) =>
+					settings.value?.known === true && settings.value.main === conversationKey(conversation),
+				isSubagent: async (conversationId, context) => {
 					const durable = harness.value?.durable;
 					return (
 						durable !== undefined &&
 						!(await topLevel({ commit: durable.commit.bind(durable), conversationId }, context))
 					);
 				},
-				(tool) => wrap(tool),
-			),
+				wrap: (tool) => wrap(tool),
+			}),
 		];
 		part.contribute(HarnessPlugins, [defineExtension({ name: ownExtension("gate"), hooks })]);
 	});

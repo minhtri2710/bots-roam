@@ -7,6 +7,7 @@ import type { ReactNode } from "react";
 import { BotKind, CoordinatorKind, type JobRequest, type ProfileRequest } from "../contract.ts";
 import type { CallRequest } from "../gate/contract.ts";
 import { messages as gateMessages } from "../gate/messages.ts";
+import { written } from "../src/words.ts";
 import { Fact } from "./jobs.tsx";
 import { messages } from "./messages.ts";
 import { useSays } from "./says.tsx";
@@ -18,7 +19,7 @@ type ProfileProps = RequestFormProps<Static<typeof ProfileRequest.input>, Static
 
 export function JobDescription({ input }: Pick<JobProps, "input">) {
 	const { t } = useMessages(messages);
-	return t("jobRequest", input.coordinator, input.project, input.title);
+	return t("jobRequest", input.coordinator, input.project, written(input.title));
 }
 
 export function ProfileDescription({ input }: Pick<ProfileProps, "input">) {
@@ -84,8 +85,8 @@ export function JobForm(form: JobProps) {
 			form={form}
 		>
 			<dl className={styles.facts}>
-				<Fact name={t("goal")} text={input.goal} />
-				<Fact name={t("doneWhen")} text={input.doneWhen} />
+				<Fact name={t("goal")} text={written(input.goal)} />
+				<Fact name={t("doneWhen")} text={written(input.doneWhen)} />
 			</dl>
 			{stale ? (
 				<ErrorLine text={t("jobStale")} />
@@ -135,8 +136,8 @@ export function ProfileForm(form: ProfileProps) {
 			{(["role", "soul"] as const).map((field) =>
 				now[field] === next[field] ? null : (
 					<section aria-label={t(field)} className={styles.compare} key={field}>
-						<Fact name={t("fieldNow", t(field))} text={now[field] || t("empty")} />
-						<Fact name={t("fieldNext", t(field))} text={next[field] || t("empty")} />
+						<Fact name={t("fieldNow", t(field))} text={written(now[field]) || t("empty")} />
+						<Fact name={t("fieldNext", t(field))} text={written(next[field]) || t("empty")} />
 					</section>
 				),
 			)}

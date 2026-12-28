@@ -7,6 +7,7 @@ import {
 	componentPage,
 } from "@earendil-works/pi-roam/v1/testing/component";
 import { waitFor, within } from "@testing-library/dom";
+import { mark } from "../../remind/test/page.node.ts";
 import { newCoordinator, newProject, newSession, pauseCoordinator } from "../../test/world.node.ts";
 import { BotsAppView } from "../../view/app.tsx";
 import { meet, newWait } from "./page.node.ts";
@@ -42,6 +43,23 @@ it("shows what a coordinator waits for, with what ended and what can't be checke
 	assert.deepEqual(
 		at.calls.log.filter(({ method }) => method === "cancelWait").map(({ args }) => args[0]),
 		[{ wait: cart }],
+	);
+});
+
+it("names nothing of what a session with a calendar's mark waits for, and still cancels it", async () => {
+	const at = await world();
+	await mark(at.otto.asker);
+	const id = await newWait(at.otto, "Dentist at nine", { ref: "12" });
+	const waits = await part(at);
+	await waits.findByText("Pull request #12 to be merged or closed");
+	assert.equal(waits.queryByText(/Dentist|“/), null);
+	await at.loaded();
+	const name = 'Stop waiting for "Pull request #12 to be merged or closed"';
+	await at.user.click(waits.getByRole("button", { name }));
+	await waits.findByText("Nothing.");
+	assert.deepEqual(
+		at.calls.log.filter(({ method }) => method === "cancelWait").map(({ args }) => args[0]),
+		[{ wait: id }],
 	);
 });
 
