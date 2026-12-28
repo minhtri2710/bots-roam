@@ -53,6 +53,9 @@ pane. The diff is Pi's and shows the whole branch since it left the main one, so
 it began on, can be in it; the row counts nothing. Only who may open the job's session sees the branch. A job's agent is told to
 make a git worktree of its own and to move its session there. While the session stands in the project's own folder, in another
 ordinary checkout, or in a worktree older than the job, the row says that its changes can't be told apart, and links to none.
+The link shows where the session stands; it is no proof of who made the changes. If the session stands in a worktree that
+somebody else made after the job was asked for, also one of another repository, or in an older one that was moved or repaired
+since, the row links to that.
 Pull requests and checks aren't shown.
 
 **A job that fails, or ends without a report**, is tried once more by itself, in the same session and with a message that
