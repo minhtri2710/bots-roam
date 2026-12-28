@@ -37,6 +37,7 @@ import {
 	ids,
 	owner as machineOwner,
 	type PagePerson,
+	person,
 	TEST_MODEL_PROVIDER,
 	type TestServer,
 	testModelProvider,
@@ -46,7 +47,7 @@ import {
 import { note } from "../../calendar/mark.ts";
 import { BotKind, type CoordinatorId, CoordinatorKind, type Removal } from "../../contract.ts";
 import { JobStore } from "../../jobs/store.ts";
-import { CallRequest } from "../contract.ts";
+import { Approver, CallRequest, SUBAGENTS_OWN } from "../contract.ts";
 
 type Call = Ctx<PiRoamPrincipal>;
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
@@ -419,6 +420,39 @@ it("takes a project out of Pi only after a yes, leaves its folder, and it can co
 	assert.equal(await isArchived(), false);
 });
 
+it("takes no project away on the yes of someone who may not archive it", async () => {
+	const { project, isArchived } = await removable("not-theirs");
+	const one = await boss(removing(project), "Done.");
+	const guest = await person(t, { name: "Pat", in: [place(one.session)], role: "participant" }, context);
+	await go(one);
+	const [asked] = await held(one);
+	await (await t.client(guest, context)).root(
+		async (ctx) =>
+			withTicks(await ctx.get(Request, { request: asked!.request }), "respond")!.answer({ answer: {} }, ctx),
+		context,
+	);
+	assert.match(await hears(one, "Done."), /only a person who may archive the project/);
+	assert.equal(await isArchived(), false);
+});
+
+it("tells who allowed a call to the worker of the session that asked, and to nobody else", async () => {
+	const one = await boss(callAnswer("bash", { command: "true" }), "Done.");
+	const other = await boss("Done.");
+	await go(one);
+	const [asked] = await held(one);
+	const { request } = asked!;
+	const askedBy = (session: Boss["session"]) =>
+		t.host.root(async (ctx) => (await ctx.get(Approver, {})).of({ request }, ctx), context, {
+			principal: { kind: "worker", session },
+		});
+	assert.equal(await askedBy(one.session), null, "nobody did yet");
+	await reply(asked!, true);
+	await hears(one, "Done.");
+	assert.equal(await askedBy(one.session), owner.person);
+	await assert.rejects(askedBy(other.session));
+	await assert.rejects(asOwner(async (ctx) => (await ctx.get(Approver, {})).of({ request }, ctx)));
+});
+
 it("takes no project away in a run nobody started", async () => {
 	const { project, isArchived } = await removable("told");
 	const told = await boss(removing(project), "Done.");
@@ -631,7 +665,7 @@ it("looks at nothing in a project that was made Private", async () => {
 	assert.doesNotMatch(text, /First &lt;/);
 });
 
-it("says whose settings a call changes only where the session's own agent makes it", async () => {
+it("says whose settings a call changes, the session's or a subagent's own", async () => {
 	const configure = (more = {}) =>
 		code(`return await tools.pi__sessions__session__configure(${JSON.stringify({ thinking: "low", ...more })})`);
 	const alone = await boss(configure(), "Done.");
@@ -650,7 +684,7 @@ it("says whose settings a call changes only where the session's own agent makes 
 	await reply((await held(one))[0]!, true);
 	const calls = await held(one, 2);
 	// The two are the same but for who calls: the subagent's changes the subagent alone.
-	assert.deepEqual(calls.map(({ input }) => input.from).sort(), ["pi.sessions.session", undefined]);
+	assert.deepEqual(calls.map(({ input }) => input.from).sort(), ["pi.sessions.session", SUBAGENTS_OWN]);
 	assert.equal(new Set(calls.map(({ input }) => input.arguments)).size, 1);
 	for (const each of calls) await reply(each, false);
 });

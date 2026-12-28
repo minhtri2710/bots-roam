@@ -51,7 +51,7 @@ import {
 	SettingsKind,
 } from "./contract.ts";
 import { dreamWorker } from "./dream/worker.ts";
-import { gateWorker, lookAtTool, startedBy } from "./gate/worker.ts";
+import { approvedBy, gateWorker, lookAtTool, startedBy } from "./gate/worker.ts";
 import { jobsWorker } from "./jobs/worker.ts";
 import { looksPrompt, looksTools } from "./looks/worker.ts";
 import { botsPlugin } from "./plugin.ts";
@@ -381,7 +381,8 @@ function jobTools({ thing }: HeldThing<typeof CoordinatorKind>) {
 			parameters: obj({ project: WorkspaceId, ...REMOVE }),
 			structuredOutputSchema: obj({ archived: bool() }),
 			execute: async (args, api, context) => {
-				const persons = await startedBy(api, context);
+				const [started, allowed] = [await startedBy(api, context), await approvedBy(api, context)];
+				const persons = started.length === 0 || allowed === null ? [] : [...started, allowed];
 				return answered(await working((one, ctx) => one.removeProject({ ...args, persons }, ctx), context));
 			},
 		}),

@@ -8,6 +8,7 @@ import {
 	obj,
 	oneOf,
 	opt,
+	PersonId,
 	participant,
 	Server,
 	str,
@@ -21,8 +22,13 @@ import { botsPlugin } from "../plugin.ts";
 /** The longest arguments a person is asked about: longer ones can't be shown whole, so such a call is refused. */
 export const CALL_MAX = 20_000;
 /**
+ * In place of the extension in `from`: a subagent calls Pi's `configure`, which then changes that subagent alone. No
+ * extension's name, so an older Bots says nothing of such a call.
+ */
+export const SUBAGENTS_OWN = "pi.sessions.session (a subagent's own)";
+/**
  * May this one call run? Decline is the request's own. There is no "always". `from`: the extension whose tool it is, where no
- * other plugin has a hand in it; version 1 didn't say.
+ * other plugin has a hand in it, or `SUBAGENTS_OWN`; version 1 didn't say.
  */
 export const CallRequest = botsPlugin.request("call", {
 	version: 2,
@@ -50,6 +56,15 @@ export const Gate = botsPlugin.remote("gate", {
 		/** The title of a job of the session's coordinator, for the person who is asked about it; null: it has no such job. */
 		jobTitle: method(obj({ job: str({ max: 200 }) }), union([str(), nul()])),
 	},
+});
+
+/** For a session's worker alone: who allowed a call that its session asked about; null while nobody did. */
+export const Approver = botsPlugin.remote("approver", {
+	version: 1,
+	params: {},
+	hostAddress: () => Server(),
+	admission: obj({}),
+	methods: { of: method(obj({ request: str() }), union([PersonId, nul()])) },
 });
 
 const Alike = obj({

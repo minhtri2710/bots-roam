@@ -28,6 +28,7 @@ import {
 	type BotHeld,
 	type COORDINATOR_READ,
 	type CoordinatorHeld,
+	dreamsFailed,
 	dreamsIdle,
 	FOLLOW_READ,
 	IDLE_DREAMS,
@@ -243,7 +244,8 @@ function DreamPart({
 							: t("dreamFailed", last.error)}
 				</p>
 			)}
-			{idle && last?.error !== PERSONAL ? (
+			{open === null && dreamsFailed(runs) ? <p>{t("dreamsFailed", IDLE_DREAMS)}</p> : null}
+			{idle ? (
 				<p>
 					{t("dreamsIdle", IDLE_DREAMS)}
 					{on ? ` ${t("dreamsIdleOff")}` : ""}

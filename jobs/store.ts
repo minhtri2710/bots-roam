@@ -152,7 +152,7 @@ export type ProposalRow = Static<typeof ProposalRow>;
 const Gone = union([obj({ workspace: WorkspaceId }), obj({ bot: BotId }), obj({ coordinator: CoordinatorId })]);
 
 export const JobStore = botsPlugin.local("job-store", {
-	version: 4,
+	version: 5,
 	params: {},
 	members: {
 		jobs: queries(JobRow, {
@@ -180,11 +180,14 @@ export const JobStore = botsPlugin.local("job-store", {
 		told: method(obj({ id: JobId, tell: int() })),
 		/** A retry's message is sent, or not wanted any more. */
 		sent: method(obj({ id: JobId })),
+		/** Its session is about to be archived. `at`: now, when nothing hides it from the coordinator; else null. */
+		archiving: method(obj({ id: JobId, at: TimeOrNull })),
 		/** Nothing is left to do with its session. `archivedAt`: what the method of that name gives from now on. */
 		done: method(obj({ id: JobId, archivedAt: TimeOrNull })),
 		/**
 		 * When this plugin archived its session, while nothing hid that from the coordinator; null: never, or by a version
-		 * that didn't keep it. Nobody can ask of an archived session whether it is Private, nor make one so.
+		 * that didn't keep it. While the job still waits for it: the time given to `archiving`. Nobody can ask of an archived
+		 * session whether it is Private, nor make one so.
 		 */
 		archivedAt: method(obj({ id: JobId }), TimeOrNull),
 		/** Refused past the day's most. */
@@ -302,6 +305,8 @@ export function serveJobStore(host: FacetHost<PiRoamPrincipal>): void {
 			if (now !== undefined) put(tx, act(now));
 			return null;
 		};
+		const keep = (tx: Tx, id: string, archivedAt: EpochMs | null) =>
+			archivedAt === null ? tx.delete(archived, { id }) : tx.put(archived, { id, archivedAt });
 		const putProposal = (tx: Tx, row: ProposalRow) =>
 			tx.put(proposals, { thing: row.thing, open: row.proposal.state === "open", row });
 		return {
@@ -390,10 +395,14 @@ export function serveJobStore(host: FacetHost<PiRoamPrincipal>): void {
 			told: ({ id, tell }, ctx) =>
 				self.tx((tx) => patch(tx, id, (row) => (row.tell === tell ? { ...row, tell: 0 } : row)), ctx),
 			sent: ({ id }, ctx) => self.tx((tx) => patch(tx, id, (row) => ({ ...row, retrying: false })), ctx),
+			archiving: ({ id, at }, ctx) =>
+				self.tx(async (tx) => {
+					keep(tx, id, at);
+					return null;
+				}, ctx),
 			done: ({ id, archivedAt }, ctx) =>
 				self.tx((tx) => {
-					if (archivedAt === null) tx.delete(archived, { id });
-					else tx.put(archived, { id, archivedAt });
+					keep(tx, id, archivedAt);
 					return patch(tx, id, (row) => ({ ...row, todo: "none" }));
 				}, ctx),
 			archivedAt: ({ id }, ctx) => self.tx(async (tx) => (await tx.get(archived, { id }))?.archivedAt ?? null, ctx),

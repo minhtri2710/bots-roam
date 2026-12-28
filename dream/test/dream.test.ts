@@ -1,7 +1,7 @@
 // Dream Mode and the archiving on a real server with real session workers and the test model, through stops and restarts.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdir } from "node:fs/promises";
+import { mkdir, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { after, before, it } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -53,6 +53,7 @@ import {
 	SettingsKind,
 } from "../../contract.ts";
 import { StopAll } from "../../stopall/contract.ts";
+import { takenNames } from "../../test/taken.ts";
 import { archiveIdle } from "../archive.ts";
 import { dream, startDue } from "../dream.ts";
 import { rowNow } from "../places.ts";
@@ -70,6 +71,8 @@ let owner: PagePerson;
 let pi: WorkspaceId;
 let provider: Awaited<ReturnType<typeof testModelProvider>>;
 let made = 0;
+/** Holds a plugin that takes the name the dreams' extension once had: every test here runs beside it. */
+let taken: string;
 
 const asServer = <A>(act: (ctx: Call) => Promise<A>): Promise<A> => t.host.root(act, context);
 const asOwner = async <A>(act: (ctx: Call) => Promise<A>): Promise<A> =>
@@ -77,12 +80,16 @@ const asOwner = async <A>(act: (ctx: Call) => Promise<A>): Promise<A> =>
 const by = () => ({ kind: "person", person: owner.person }) as const;
 
 before(async () => {
-	t = await testServer({ plugins: [ROOT, TEST_MODEL_PROVIDER] }, context);
+	taken = await takenNames("beowulf.bots.dreams");
+	t = await testServer({ plugins: [taken, ROOT, TEST_MODEL_PROVIDER] }, context);
 	owner = await machineOwner(t, context);
 	pi = await asServer(async (ctx) => (await ctx.get(Things, {})).pi({}, ctx));
 	provider = await testModelProvider(t, { workspace: pi, by: owner, script: [ANSWER] }, context);
 });
-after(() => t?.close(context));
+after(async () => {
+	await t?.close(context);
+	await rm(taken, { recursive: true, force: true });
+});
 
 async function newProject(): Promise<WorkspaceId> {
 	const name = `App ${++made}`;

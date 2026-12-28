@@ -5,6 +5,7 @@ import { conversationKey } from "@earendil-works/pi-roam/v1/harness";
 import { chord, defineExtension, GenerationTask, hook } from "@earendil-works/pi-roam/v1/worker";
 import { HarnessPlugins, SessionHarness, SessionSettings } from "@earendil-works/pi-roam/v1/worker/harness";
 import { botsPlugin } from "../plugin.ts";
+import { ownExtension } from "../src/names.ts";
 import { JobRun } from "./contract.ts";
 import { endLateRun, serveJobSession } from "./stop.ts";
 
@@ -25,6 +26,6 @@ export function jobsWorker(host: FacetHost<PiRoamPrincipal>): void {
 				await chord(async (ctx) => (await ctx.get(JobRun, {})).stopped(ctx), context);
 			},
 		});
-		part.contribute(HarnessPlugins, [defineExtension({ name: botsPlugin.id("job-stops"), hooks: [stops] })]);
+		part.contribute(HarnessPlugins, [defineExtension({ name: ownExtension("job-stops"), hooks: [stops] })]);
 	});
 }

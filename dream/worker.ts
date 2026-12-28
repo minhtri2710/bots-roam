@@ -25,6 +25,7 @@ import {
 import { HarnessPlugins, SessionHarness } from "@earendil-works/pi-roam/v1/worker/harness";
 import { ProfileRequest } from "../contract.ts";
 import { botsPlugin } from "../plugin.ts";
+import { ownExtension } from "../src/names.ts";
 import { DreamWork } from "./contract.ts";
 
 const OUTPUT_MAX = 16_000;
@@ -94,7 +95,7 @@ function answerOf(message: AssistantMessage): Answer {
 
 export function dreamWorker(host: FacetHost<PiRoamPrincipal>): void {
 	contribute(host, botsPlugin.id("dreams"), (part) =>
-		part.contribute(HarnessPlugins, [defineExtension({ name: botsPlugin.id("dreams"), tasks: [DreamTask] })]),
+		part.contribute(HarnessPlugins, [defineExtension({ name: ownExtension("dreams"), tasks: [DreamTask] })]),
 	);
 	host.serve(
 		DreamWork,

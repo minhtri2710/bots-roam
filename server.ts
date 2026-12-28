@@ -39,10 +39,12 @@ import { markOf } from "./calendar/mark.ts";
 import { calendarGone, serveCalendar } from "./calendar/server.ts";
 import { CalendarStore } from "./calendar/store.ts";
 import {
+	type BotId,
 	BotKind,
 	BotProjects,
 	BotSessions,
 	type By,
+	type CoordinatorId,
 	CoordinatorKind,
 	DRAWN,
 	FIRST_JOB_SETTINGS,
@@ -67,7 +69,7 @@ import { dreamGone, dreamMembers, serveDreams } from "./dream/server.ts";
 import { CallRequest } from "./gate/contract.ts";
 import { AllNamed, serveLookalikes } from "./gate/lookalikes.ts";
 import { removeMembers } from "./gate/remove.ts";
-import { gateMembers, serveGate } from "./gate/server.ts";
+import { gateMembers, serveApprover, serveGate } from "./gate/server.ts";
 import { botMembers, coordinatorMembers, jobsGone, serveJobs } from "./jobs/server.ts";
 import { PersonRequest } from "./looks/contract.ts";
 import { looksGone, looksMembers, serveLooks } from "./looks/server.ts";
@@ -80,9 +82,9 @@ import { inspect, overview } from "./src/overview.ts";
 import { OwnPause } from "./src/pause.ts";
 import { standingNow } from "./src/place.ts";
 import { serveProjectBots } from "./src/projects.ts";
-import { attachRoles } from "./src/roles.ts";
+import { attachRoles, attachTaken, opensArchived } from "./src/roles.ts";
 import { BotsStore, EVERY, serveStore } from "./src/store.ts";
-import { plain, refused, shortId } from "./src/stored.ts";
+import { changeShown, entryShown, lastEdits, plain, refused, shortId, storedChange } from "./src/stored.ts";
 import { serveStopAll } from "./stopall/server.ts";
 import { StopStore } from "./stopall/store.ts";
 import { serveVoice } from "./voice/server.ts";
@@ -137,14 +139,19 @@ const firstWho = ({ look = FIRST_LOOK, ...input }: Partial<Pick<Profile, "role" 
 	profile: { ...NOBODY.profile, ...input, look: keptLook(look) },
 });
 
+/** The last edit of each thing's look since the server started. */
+const lookEdits = lastEdits();
+
 const byOf = (caller: Caller): By => (caller.kind === "server" ? { kind: "plugin" } : caller);
+
+const memoryShown = ({ memory }: Kept): Memory => ({ ...memory, entries: memory.entries.map(entryShown) });
 
 type Value<T> = { readonly value: Watchable<T>; update(fn: (now: T) => T, ctx: Call): Promise<null> };
 
 /** The members a project's bot and a coordinator share. */
 function shared(
 	self: Self<PiRoamPrincipal>,
-	thing: { id: string; caller: Caller },
+	thing: { id: BotId | CoordinatorId; caller: Caller },
 	stored: { who: Value<Who>; drawn: Value<Drawn>; kept: Value<Kept> },
 ) {
 	const things = self.get(Things, {});
@@ -162,15 +169,16 @@ function shared(
 			}
 			return result.kept;
 		}, ctx);
-		return { change: result!.answer, memory: result!.kept.memory };
+		return { change: result!.answer, memory: memoryShown(result!.kept) };
 	};
 	return {
 		profile: () =>
 			self.derive([stored.who.value, stored.drawn.value], ([{ profile }, shape]) => shownProfile(profile, shape)),
 		paused: () => self.derive([stored.who.value, stops], ([{ paused }, now]) => paused || isHeld(now)),
-		memory: () => self.derive([stored.kept.value], ([kept]) => kept.memory),
+		memory: () => self.derive([stored.kept.value], ([kept]) => memoryShown(kept)),
 		...dreamMembers(self, {
 			thing: thing.id,
+			caller: thing.caller,
 			by,
 			paused: () => stored.who.value.value.paused || isHeld(),
 		}),
@@ -185,7 +193,10 @@ function shared(
 				if (look !== undefined) next.look = keptLook(look);
 				return { ...now, profile: next };
 			}, ctx);
-			if (look !== undefined) await stored.drawn.update(() => drawnOf(look), ctx);
+			if (look !== undefined) {
+				lookEdits.tell(thing.id, next.rev);
+				await stored.drawn.update((now) => (lookEdits.isLast(thing.id, next.rev) ? drawnOf(look) : now), ctx);
+			}
 			if (name !== undefined) await things.rename({ thing: thing.id as never, name }, ctx);
 			return shownProfile(next, stored.drawn.value.value);
 		},
@@ -200,9 +211,12 @@ function shared(
 				const { kept, change: answer } = changeMemory(now, edit, made);
 				return { kept, answer };
 			}, ctx),
-		memoryChanges: async () => stored.kept.value.value.changes,
+		memoryChanges: async () => {
+			const { changes } = stored.kept.value.value;
+			return thing.caller.kind === "server" ? changes : changes.map(changeShown);
+		},
 		undoMemory: ({ change: id }: { change: string }, ctx: Call) =>
-			change((now) => ({ kept: undoMemory(now, id), answer: id }), ctx),
+			change((now) => ({ kept: undoMemory(now, storedChange(now.changes, id)), answer: id }), ctx),
 	};
 }
 
@@ -215,6 +229,18 @@ const homeOf = (host: Server, thing: ThingId, ctx: Call): Promise<WorkspaceId> =
 /** Where `session` is now, seen from the place of `thing`. */
 const standing = (host: Server, thing: ThingId, session: SessionId, ctx: Call) =>
 	host.root(async (root) => standingNow((await root.get(ThingPlace, { thing })).workspace.value, session, root), ctx);
+
+/** Refuses a person a session they can't open, as one that isn't there. */
+async function checkKnown(
+	things: Pick<Reference<typeof Things>, "answerOf">,
+	{ host, session, caller }: { host: Server; session: SessionId; caller: Caller },
+	ctx: Call,
+): Promise<void> {
+	if (caller.kind !== "person") return;
+	const answer = await things.answerOf({ workspace: session, thing: session, callerKey: callerKeyOf(caller) }, ctx);
+	if (!answer && !(await opensArchived(host, session, caller, ctx)))
+		throw refused(new Error("there is no such session here"));
+}
 
 /** Refuses a session that isn't below the bot's place or that a person may not change; an agent speaks for its own only. */
 async function checkSession(
@@ -243,6 +269,7 @@ export default defineFacet((host, self) => {
 	serveDreams(host);
 	serveJobs(host);
 	serveGate(host);
+	serveApprover(host);
 	serveLookalikes(host);
 	// A plugin adds its request types in one call.
 	serveRequestTypes(self, [JobRequest, ProfileRequest, CallRequest, PersonRequest]);
@@ -296,9 +323,10 @@ export default defineFacet((host, self) => {
 						ctx,
 					);
 				},
-				removeRole: ({ session }, ctx) => {
+				removeRole: async ({ session }, ctx) => {
 					if (caller.kind === "agent" && caller.session !== session)
 						throw refused(new Error("an agent changes the role of its own session only"));
+					await checkKnown(things, { host: runtime.value.host, session, caller }, ctx);
 					return store.removeRole({ bot: thing, session, by: byOf(caller) }, ctx);
 				},
 			};
@@ -353,7 +381,7 @@ export default defineFacet((host, self) => {
 				...looksMembers(self, { thing, caller, reader: () => reader() }),
 				...waitsMembers(self, { thing, caller, reader: () => reader() }),
 				...aboutMembers(self, { reader: () => reader() }),
-				sessions: () => self.derive([taken], ([{ rows }]) => rows.map(({ session }) => session)),
+				sessions: () => self.follow(attachTaken(() => runtime.value.host, { thing, caller, stored: taken })),
 				changeMemory: (edit, ctx) => {
 					if (caller.kind === "agent") reader();
 					return members.changeMemory(edit, ctx);
@@ -362,7 +390,10 @@ export default defineFacet((host, self) => {
 					await checkSession(things, { host: runtime.value.host, thing, session, caller }, ctx);
 					return store.takeOn({ coordinator: thing, session }, ctx);
 				},
-				letGo: ({ session }, ctx) => store.letGo({ coordinator: thing, session }, ctx),
+				letGo: async ({ session }, ctx) => {
+					await checkKnown(things, { host: runtime.value.host, session, caller }, ctx);
+					return store.letGo({ coordinator: thing, session }, ctx);
+				},
 				overview: async (_args, ctx) =>
 					overview(runtime.value.host, await homeOf(runtime.value.host, thing, ctx), reader(), ctx),
 				inspect: async ({ project }, ctx) =>

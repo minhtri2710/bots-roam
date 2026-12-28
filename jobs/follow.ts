@@ -58,6 +58,8 @@ const ANSWER_MS = 60_000;
 /** How long a session may take to show the run that a retry started, in place of the one before. */
 const RETRY_MS = 10_000;
 const DETAIL_MAX = 1_000;
+/** How long after its mark an archiving still counts as this plugin's own. */
+const ARCHIVING_MS = 2_000;
 /** Pi's own Stop reaches the main agent alone. */
 export const STOPPED_IN_SESSION =
 	"Stopped in its session: subagents at work there go on until they are done, or until the job is dropped.";
@@ -471,8 +473,17 @@ async function finish(job: JobRow, host: Server, ctx: Call): Promise<void> {
 	const { id, session, project } = job;
 	const store = await ctx.get(JobStore, {});
 	const row = session === null ? undefined : await rowNow(session, ctx);
-	if (session === null || row === undefined) {
+	if (session === null) {
 		await store.done({ id, archivedAt: null }, ctx);
+		return;
+	}
+	if (row === undefined) {
+		// The server may have ended right after this plugin archived it. Without its mark a person did, and nobody can ask
+		// whether the session was made Private before that.
+		const marked = await store.archivedAt({ id }, ctx);
+		const at = marked === null ? null : await archivedAtOf(session, project, host, ctx);
+		const isOwn = at !== null && at >= marked! && at - marked! <= ARCHIVING_MS;
+		await store.done({ id, archivedAt: isOwn ? at : null }, ctx);
 		return;
 	}
 	if (row.attention === "working" || (row.summary?.busy ?? 1) > 0) return;
@@ -482,7 +493,14 @@ async function finish(job: JobRow, host: Server, ctx: Call): Promise<void> {
 	const above = withTicks(await ctx.get(Workspace, { workspace: row.parent }), "move");
 	if (above === undefined) throw new Error(`the session of a job in ${project} can't be archived`);
 	const wasSeen = await isSeen(job, ctx);
-	await above.archiveWorkspace({ workspace: asWorkspace(session), archived: true }, ctx);
+	await store.archiving({ id, at: wasSeen ? epochNow() : null }, ctx);
+	try {
+		await above.archiveWorkspace({ workspace: asWorkspace(session), archived: true }, ctx);
+	} catch (error) {
+		// Else a person's archiving right after it would count as this plugin's.
+		await store.archiving({ id, at: null }, ctx);
+		throw error;
+	}
 	await store.done({ id, archivedAt: wasSeen ? await archivedAtOf(session, project, host, ctx) : null }, ctx);
 }
 
