@@ -469,6 +469,46 @@ it("hears, answers and speaks Vietnamese", { skip: SKIP, timeout: 100_000 }, asy
 	b.errors.length = 0;
 });
 
+it(
+	"shows a bar that ends it while the message box is out of the window",
+	{ skip: SKIP, timeout: 100_000 },
+	async (test) => {
+		const { browser: b } = p;
+		const room = await b.call("Page.addScriptToEvaluateOnNewDocument", { source: ROOM });
+		test.after(() => b.call("Page.removeScriptToEvaluateOnNewDocument", room as object));
+		const before = (await answers()).length;
+		for (const [size, viewport] of [
+			["1280", DESKTOP],
+			["390", { ...PHONE, width: 390 }],
+		] as const) {
+			await b.size(viewport);
+			await p.open(path);
+			await b.wait("document.querySelector('[data-talk]')?.ariaLabel === 'Talk live'");
+			await b.click("[data-talk]");
+			const box = "document.querySelector('[data-voice-details] button')";
+			await b.wait(`document.querySelector('[data-live]') !== null || ${box} !== null`);
+			if (await b.evaluate(`${box} !== null`)) await b.click("[data-voice-details] button");
+			await b.wait("document.querySelector('[data-live=listening]') !== null");
+			assert.equal(await b.evaluate("document.querySelector('[data-live-bar]')"), null);
+			await b.evaluate("void (document.querySelector('[data-live]').offsetParent.style.translate = '0 100vh')");
+			await b.wait("document.querySelector('[data-live-bar]')?.textContent.includes('Microphone on')");
+			await b.screenshot(join(SHOTS, `live-bar-${size}.png`));
+			const at = await b.evaluate<{ left: number; top: number; right: number; bottom: number }>(
+				"document.querySelector('[data-live-bar]').getBoundingClientRect().toJSON()",
+			);
+			assert.ok(at.left >= 0 && at.top >= 0 && at.right <= viewport.width && at.bottom <= viewport.height, size);
+			assert.equal(await b.evaluate("isOpen()"), true);
+			assert.equal(helpers().length, 1);
+			await b.click("[data-live-bar] button");
+			await b.wait("document.querySelector('[data-live]') === null");
+			assert.equal(await b.evaluate("isOpen()"), false);
+			await gone(() => helpers().length === 0);
+		}
+		assert.equal((await answers()).length, before);
+		assert.deepEqual(b.errors, []);
+	},
+);
+
 it("ends by itself after a long silence", { skip: SKIP, timeout: 100_000 }, async (test) => {
 	await p.close(context);
 	const plugin = join(folder, "short");
