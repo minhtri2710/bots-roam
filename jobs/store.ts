@@ -182,7 +182,7 @@ export const JobStore = botsPlugin.local("job-store", {
 			/** Those with something left to do. */
 			active: obj({}),
 		}),
-		proposals: queries(ProposalRow, { of: obj({ thing: ThingId }), open: obj({}) }),
+		proposals: queries(ProposalRow, { of: obj({ thing: ThingId }), open: obj({}), all: obj({}) }),
 		/** The last one first. */
 		backs: queries(Back, { of: obj({ id: JobId }) }),
 		/**
@@ -419,6 +419,7 @@ export function serveJobStore(host: FacetHost<PiRoamPrincipal>): void {
 				{
 					of: ({ thing }: { thing: ThingId }) => query(Proposals).where((row) => eq(row.thing, thing)),
 					open: (_args: Record<never, never>) => query(Proposals).where((row) => eq(row.open, true)),
+					all: (_args: Record<never, never>) => query(Proposals),
 				},
 			),
 			ask: ({ job, state, max }, ctx) =>
