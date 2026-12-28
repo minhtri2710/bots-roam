@@ -144,8 +144,6 @@ const BESIDE: Record<string, readonly string[]> = {
 };
 
 const ORDINARY = [
-	"Pass: node26",
-	"pw = playwright1",
 	"First pass: v2_draft",
 	"First pass = 2026",
 	"Boarding pass: A1234",
@@ -153,26 +151,22 @@ const ORDINARY = [
 	"The login code is 1200 lines",
 	"login code was 1500 lines before",
 	"The verification code is 2000 lines",
-	"code of the lock was 2000 lines",
 	"The security code review is 2026",
 	"security code scanning: 2026",
 	"2024 was the security code rewrite",
 	"2026 is the PIN year",
 	"Secret name: shop-prod-tls-2026",
 	"api key name is shop-prod-2026-key",
-	"Kubernetes secret: shop-prod-tls-2026",
-	"The secret is prod-db-credentials-v2 in Vault",
 	"The deploy key is id_ed25519_bots",
 	"design token = color-blue-500-dark",
 	"Design token: spacing-large-16px",
 	"sk-learn-2024-compatible-x",
 	"sk-toggleable__label-arrow2",
-	"https://maps.google.com/?q=a&key=section2",
-	"https://figma.com/file/abc?token=design2",
 	"postgres://postgres:postgres@localhost:5432/test",
 	"http://user:password@localhost:3000",
 	"redis://default:redis@localhost",
 	"ftp://anonymous:guest@ftp.org",
+	"postgres://postgres:postgres@example.com/test",
 	"The password is in 1Password.",
 	"The password is in 1Password: item Shop2024",
 	"Password: see 1Password",
@@ -251,6 +245,66 @@ it("finds a secret with the word right beside it, and leaves it out", () => {
 			else assert.equal(secretIn(masked(text)), undefined, masked(text));
 		}
 	assert.deepEqual(missed, []);
+});
+
+/** Found by a judge: what an exception for ordinary texts let through. */
+const NEAR_ORDINARY = [
+	...[
+		"postgres://admin:password@localhost.example.com/db",
+		"mysql://root:root@127.0.0.1.nip.io/x",
+		`ftp://anonymous:${word}@h.com`,
+	],
+	...[
+		"postgres://admin:hunter2@localhost/db",
+		"https://h.com/?token=hunter2",
+		"https://h.com/?secret=banana1",
+		"https://h.com/?key=sunshine7",
+	],
+	...[
+		"https://h.com/?api_key=summer4",
+		"https://h.com/?access_token=dragon9",
+		"https://maps.google.com/?q=a&key=section2",
+	],
+	...[
+		"sk-litellm-master-key-1234",
+		"sk-abcd-1234-efgh-5678",
+		"sk-live-horse-battery-42",
+		"sk-lf-abcdef12-abcd-abcd-abcd-abcdefabcdef",
+	],
+	...[
+		"k8s secret: horse-battery-staple-42",
+		"Kubernetes secret: shop-prod-tls-2026",
+		"Kubernetes token: abcd12-efgh34-ijkl56",
+	],
+	...[
+		"The api key is abcd-1234-efgh-5678 in Vault",
+		"The secret is horse-battery-staple-42 in Vault",
+		"token: id_abcd1234_efgh5678",
+	],
+	...["api key name: qwfp-3921-zxcv-8812", "design token: figd-abcdefgh-12345-xyz"],
+	...[
+		`First pass: ${word}`,
+		`last pass: ${word}`,
+		`Next pass = ${word}`,
+		`Second pass wifi: ${word}`,
+		`test pass: ${word}`,
+	],
+	...["Pass: node26", "pw: java123", "mk: ruby99", "Pass wifi: chrome123", "pw = playwright1"],
+	...[
+		"door code 4821 users know it",
+		"Mã cửa là 4821 dòng",
+		"The safe code is 4821 lines",
+		"PIN is 4821 words",
+		"login code: 4821 files",
+	],
+	"security code review is 4821",
+];
+
+it("makes an exception only for a text that is harmless as a whole", () => {
+	assert.deepEqual(
+		NEAR_ORDINARY.filter((text) => secretIn(text) === undefined),
+		[],
+	);
 });
 
 it("refuses what may be either", () => {

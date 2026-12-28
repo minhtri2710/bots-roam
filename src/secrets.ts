@@ -51,12 +51,11 @@ const SET =
 const BEFORE =
 	/(?<!\S)(\S{4,200})\s+(?:is|was|as|là|làm)\s+(?:the|my|our|his|her|their|a)?\s*(?:[^\s:=.,;!?()]{1,30}\s+){0,2}?(?=(?:password|passcode|passphrase|mật khẩu)(?![\p{L}\d]))/giu;
 const PASS = new RegExp(
-	String.raw`(?<![\p{L}\d]|\b(?:tests?:?|first|second|third|last|next|boarding|backstage)\s{1,3})(?:pass|mk|pw)(?:${PLACE}\s*[:=]|\s(?:[^\s:=.,;!?()]{1,30}\s+){0,3}?là\s)\s*(\S{1,200})`,
+	String.raw`(?<![\p{L}\d])(?:pass|mk|pw)(?:${PLACE}\s*[:=]|\s(?:[^\s:=.,;!?()]{1,30}\s+){0,3}?là\s)\s*(\S{1,200})`,
 	"giu",
 );
 /** "pass hunter2" is mostly the verb: only a value of capitals, small letters and digits counts. */
-const PASS_NEXT =
-	/(?<![\p{L}\d]|\b(?:tests?:?|first|second|third|last|next|boarding|backstage)\s{1,3})(?:pass|mk|pw)\s+(\S{8,200})(?!\s+(?:to|into|as|through|along|in|on)(?!\p{L}))/giu;
+const PASS_NEXT = /(?<![\p{L}\d])(?:pass|mk|pw)\s+(\S{8,200})(?!\s+(?:to|into|as|through|along|in|on)(?!\p{L}))/giu;
 
 const MANAGER = /\b(?:1password|bitwarden|vaultwarden|keepass\w*|lastpass|dashlane|keychain|nordpass|vault)\b/i;
 /** Said of a password or a code, these name something about it, not the value. */
@@ -81,14 +80,16 @@ function inside(value: string): string {
 	if (POINTS.test(said) || /(?:^|[-_ ])(?:your|my|password|secret|value)(?:$|[-_ ])/i.test(said)) return value;
 	return isMixed(said) || (/^[[<{]+$/.test(mark) && /^(?=.*\d)(?=.*\p{L})\S{6,}$/u.test(said)) ? said : value;
 }
-/** Words and small numbers joined by dashes: a name. */
-const isName = (value: string) =>
-	/^(?:[a-z]{1,15}\d{0,5}|\d{1,4}(?:px)?)(?:[-_]{1,2}(?:[a-z]{1,15}\d{0,5}|\d{1,4}(?:px)?))+$/.test(value);
-/** Before the word for a key: what it is then is a name. */
-const NAMES = /(?<!\p{L})(?:kubernetes|k8s|design)\s$/iu;
-/** "Pass: node26": a program and its version. */
-const VERSION =
-	/^(?:node|npm|python|java|ruby|php|postgres|playwright|chrome|safari|firefox|ios|macos|android)-?\d{1,3}$/i;
+/** "First pass: v2_draft": a round, and no password. */
+const ROUND = /(?<![\p{L}\d])(?:tests?:?|first|second|third|last|next|boarding|backstage)\s{1,3}$/iu;
+/** Words joined by dashes with one number among them: a name, where the text says that it is one. */
+const NAME = /^[a-z]{2,15}(?:[-_][a-z]{1,15})*[-_]v?\d{1,4}(?:[-_][a-z]{2,15})*$/;
+const KEY_FILE = /^id_(?:rsa|dsa|ecdsa|ed25519)(?:_[a-z]{1,15})?$/;
+const DESIGN = /^(?:color|colour|spacing|space|size|font|radius|border|shadow)(?:-[a-z]{1,10}|-\d{1,4}(?:px)?){1,4}$/;
+/** scikit-learn's own names. */
+const SK_LEARN = /^sk-(?:learn|toggleable)(?:[-_]{1,2}(?:[a-z]{1,15}\d?|20\d\d))+$/;
+/** What an address of a page of instructions has in place of a password. */
+const SAMPLE = /^(?:postgres|password|redis|root|guest)$/;
 const isPlain = (value: string) =>
 	value === "" || ORDINARY.test(value) || POINTS.test(value) || AMOUNT.test(value) || MANAGER.test(value);
 const LONG = /[a-z\d]{24}/i;
@@ -134,10 +135,12 @@ function* named(text: string, name: RegExp, kind: "password" | "key"): Generator
 			const isTo = /thành[\s:]*$/iu.test(all.slice(0, -said.length));
 			const about = (suffix.replaceAll("_", " ") + between).replace(isTo ? /đổi\s*$/iu : /$^/, "");
 			const isAbout = ABOUT.test(about) || MANAGER.test(about);
-			if (kind === "key" && isName(trimmed(said))) {
-				const isNamed =
-					/(?<!\p{L})name[\s\p{L}]*$/iu.test(about) || NAMES.test(text.slice(Math.max(0, index - 12), index));
-				if (isNamed || said.startsWith("id_") || (/^\s+in\s/.test(how.after) && MANAGER.test(how.after))) continue;
+			if (kind === "key") {
+				const value = trimmed(said);
+				const isNamed = /(?<!\p{L})name\s*$/iu.test(about) && NAME.test(value);
+				const isDesign =
+					DESIGN.test(value) && /(?<!\p{L})design\s$/iu.test(text.slice(Math.max(0, index - 8), index));
+				if (isNamed || isDesign || KEY_FILE.test(value)) continue;
 			}
 			if (kind === "key" ? !isAbout && isKey(said) && (!isBare || LONG.test(said)) : isPassword(said, how))
 				if (!isAbout || isMixed(inside(trimmed(said)))) yield { kind, from, to: to - (quotes ? 1 : 0) };
@@ -162,12 +165,17 @@ function* passwords(text: string): Generator<Found> {
 	for (const { 1: said, index } of text.matchAll(BEFORE))
 		if (!isPlain(trimmed(said!)) && isOdd(trimmed(said!)))
 			yield { kind: "password", from: index, to: index + said!.length };
+	const isRound = (index: number) => ROUND.test(text.slice(Math.max(0, index - 14), index));
 	for (const form of [PASS, SET])
 		for (const { 0: all, 1: said, index } of text.matchAll(form))
-			if (!isPlain(trimmed(said!)) && isOdd(trimmed(said!)) && (form === SET || !VERSION.test(trimmed(said!))))
+			if (
+				!isPlain(trimmed(said!)) &&
+				isOdd(trimmed(said!)) &&
+				(form === SET || isMixed(trimmed(said!)) || !isRound(index))
+			)
 				yield { kind: "password", from: index + all.length - said!.length, to: index + all.length };
 	for (const { 0: all, 1: said, index } of text.matchAll(PASS_NEXT))
-		if (!isPlain(trimmed(said!)) && isMixed(trimmed(said!)))
+		if (!isPlain(trimmed(said!)) && isMixed(trimmed(said!)) && !isRound(index))
 			yield { kind: "password", from: index + all.length - said!.length, to: index + all.length };
 	const phrase = /\b(?:seed|recovery) phrase\s*(?:is|:|=)?\s*((?:[a-z]{3,8}[\s,]+){11,23}[a-z]{3,8})\b/gi;
 	for (const { 0: all, 1: said, index } of text.matchAll(phrase))
@@ -175,7 +183,7 @@ function* passwords(text: string): Generator<Found> {
 }
 
 const CODE_NAME = `(?:OTP|code (?:to|for|of) the (?:(?:front|back|main|garage|office) )?(?:door|gate|alarm|safe|lock)|CVV2?|CVC2?|(?:one[- ]time|verification|security|confirmation|2FA|MFA|login|sign-in|auth(?:entication)?|unlock|door|gate|alarm|PIN|access|entry|safe|voicemail) (?:pass)?codes?|mã (?:PIN|OTP|xác nhận|xác thực|xác minh|bảo mật|mở khóa|mở khoá|CVV)|mã (?:số )?(?:(?:mở|khóa|khoá) )?(?:cửa|két|cổng|nhà))`;
-const DIGITS = String.raw`((?:[A-Z]-)?\d(?:[ -]?\d){2,7})(?![\d]|[-/.:,]\d|[-\s]?\p{L}{0,3}\d|\s(?:lines?|characters|words|bytes|files|users|dòng|ký tự)(?!\p{L}))`;
+const DIGITS = String.raw`((?:[A-Z]-)?\d(?:[ -]?\d){2,7})(?![\d]|[-/.:,]\d|[-\s]?\p{L}{0,3}\d)`;
 const JOINT = String.raw`(?:\s*[:=→]|\s+(?:is|was|are|là))(?:\s+(?:now|still|hiện là))?`;
 const CODES = [
 	new RegExp(
@@ -195,8 +203,13 @@ const CODES = [
 	),
 ];
 
-/** After "security code", these make it the program's. */
+/** After "security code", these make it the program's, and the number a year. */
 const WORK = /^\s(?:review|scan\p{L}*|rewrite|audit|year)(?!\p{L})/iu;
+const YEAR = /^20\d\d$/;
+/** Of a program's code, a number of lines is its length. */
+const LINES = /^\slines(?!p{L})/;
+const OF_PROGRAM =
+	/^(?:login|sign-in|auth(?:entication)?|verification|security|confirmation|access|entry) code(?!p{L})/i;
 
 function* codes(text: string): Generator<Found> {
 	for (const [at, form] of CODES.entries())
@@ -204,8 +217,10 @@ function* codes(text: string): Generator<Found> {
 			const isFirst = at === CODES.length - 1;
 			const [said, about] = isFirst ? [one, ""] : [two, one];
 			const least = /CV[VC]/i.test(all) ? 3 : 4;
-			if (said.replace(/\D/g, "").length < least || ABOUT.test(about) || WORK.test(about)) continue;
-			if (isFirst && WORK.test(text.slice(index + all.length, index + all.length + 12))) continue;
+			if (said.replace(/\D/g, "").length < least || ABOUT.test(about)) continue;
+			const after = text.slice(index + all.length, index + all.length + 12);
+			if (YEAR.test(said) && WORK.test(isFirst ? after : about)) continue;
+			if (OF_PROGRAM.test(all) && LINES.test(after)) continue;
 			// Without a word that joins them, other words between tell of something else.
 			if (
 				at === 2 &&
@@ -241,12 +256,12 @@ function* cards(text: string): Generator<Found> {
 
 function* signIns(text: string): Generator<Found> {
 	for (const { 0: all, 1: user, 2: said, 3: here = "", index } of text.matchAll(
-		/\b[a-z][a-z\d+.-]{1,20}:\/\/([^\s/?#@:]{0,100}):([^\s/?#@]{1,200})@(localhost|127\.0\.0\.1)?/gi,
+		/\b[a-z][a-z\d+.-]{1,20}:\/\/([^\s/?#@:]{0,100}):([^\s/?#@]{1,200})@((?:localhost|127\.0\.0\.1|example\.com)(?![\w.-]))?/gi,
 	))
 		if (
 			!POINTS.test(said!) &&
-			user !== "anonymous" &&
-			!(here !== "" && /^(?:postgres|password|redis|root|guest)$/.test(said!))
+			!(user === "anonymous" && /^(?:anonymous|guest)$/.test(said!)) &&
+			!(here !== "" && SAMPLE.test(said!))
 		) {
 			const to = index + all.length - here.length - 1;
 			yield { kind: "signIn", from: to - said!.length, to };
@@ -256,11 +271,7 @@ function* signIns(text: string): Generator<Found> {
 	const query =
 		/[?&#](?:access_token|refresh_token|token|api[_-]?key|key|secret|password|passwd|pwd|pw|sig|signature|auth|x-amz-signature)=([^&\s#"'<>]{1,500})/gi;
 	for (const { 0: all, 1: said, index } of text.matchAll(query))
-		if (
-			!isPlain(said!) &&
-			said!.length >= 6 &&
-			(/^.p(?:ass|w)/i.test(all) || (/\d/.test(said!) && !/^[a-z]{3,12}\d$/.test(said!)))
-		)
+		if (!isPlain(said!) && said!.length >= 6 && (/^.p(?:ass|w)/i.test(all) || /\d/.test(said!)))
 			yield { kind: "signIn", from: index + all.length - said!.length, to: index + all.length };
 }
 
@@ -268,7 +279,7 @@ function* shapes(text: string): Generator<Found> {
 	for (const { 0: said, index } of text.matchAll(PRIVATE_KEY))
 		yield { kind: "privateKey", from: index, to: index + said.length };
 	for (const { 0: said, index } of text.matchAll(KEYS))
-		if (!said.startsWith("sk-") || !isName(said)) yield { kind: "key", from: index, to: index + said.length };
+		if (!SK_LEARN.test(said)) yield { kind: "key", from: index, to: index + said.length };
 	yield* signIns(text);
 	yield* cards(text);
 	yield* named(text, KEY_NAME, "key");
