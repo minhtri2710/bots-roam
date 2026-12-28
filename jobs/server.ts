@@ -528,7 +528,13 @@ export async function takeBack({ id, person, ...said }: Pressed, ctx: Call): Pro
 	// Before the stop is looked at: one that begins after that raises it.
 	const stops = await store.stops({}, ctx);
 	const job = (await store.jobs.one.page({ id }, 1, ctx)).items[0];
-	if (job === undefined || !(await mayWrite(person, job, ctx))) throw notBack("there is no such job here", "backGone");
+	const changed = () => notBack("the job changed since you read it: look again", "backChanged");
+	if (job === undefined || !(await mayWrite(person, job, ctx))) {
+		// Closed, its session may be archived: who is Editor in the project still sees the job.
+		const isChanged = job !== undefined && (job.state !== "reported" || job.changedAt !== said.reportedAt);
+		if (isChanged && (await mayEdit(person, job.bot, job.project, ctx))) throw changed();
+		throw notBack("there is no such job here", "backGone");
+	}
 	const why = await hindrance(job, ctx);
 	if (why !== null) throw notBack(HINDERED[why], NOT_BACK[why]);
 	// Else it would be closed before the note is sent.
@@ -541,7 +547,7 @@ export async function takeBack({ id, person, ...said }: Pressed, ctx: Call): Pro
 	const { max } = (await jobSettingsOf(job.project, job.bot, ctx)).jobSettings.value;
 	const done = await store.sendBack({ id, person, ...said, max, stops }, ctx);
 	if (done === "stopped") throw stopping();
-	if (done === "changed") throw notBack("the job changed since you read it: look again", "backChanged");
+	if (done === "changed") throw changed();
 	if (done === "full") throw notBack("the project has as many open jobs as it may have", "backFull");
 	if (done === "day") throw notBack(`a coordinator may have ${COORDINATOR_JOBS_A_DAY} jobs in 24 hours`, "backDay");
 }

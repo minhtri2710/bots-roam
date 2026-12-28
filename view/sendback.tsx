@@ -1,7 +1,8 @@
 // "Send back" on a reported job: a note, sent into its session as the person's own message, and under Details the reports that
 // were sent back before.
 import { Button, ControlAndLabel, TextArea } from "@earendil-works/elanor-react";
-import { ErrorLine, SheetFrame, useAction, useHeld, useMessages, useSheet } from "@earendil-works/pi-roam/v1/web";
+import type { EpochMs } from "@earendil-works/pi-roam/v1";
+import { ErrorLine, SheetFrame, useAction, useHeld, useMessages } from "@earendil-works/pi-roam/v1/web";
 import { useState } from "react";
 import type { Job } from "../contract.ts";
 import { BACK_NOTE_MAX, isBackUnsent, JobBack } from "../jobs/contract.ts";
@@ -12,40 +13,43 @@ import styles from "./view.module.css";
 const NOTHING = [] as const;
 const EARLIER = ["earlier"] as const;
 
-/** Nothing for who may not send it back. */
-export function SendBack({ job }: { readonly job: Job }) {
+/** Nothing for who may not send it back. `onBack` opens the form, see `useOver`. */
+export function SendBack({ job, onBack }: { readonly job: Job; readonly onBack: (job: Job) => void }) {
 	const { t } = useMessages(messages);
-	const sheet = useSheet();
-	const offered = job.state === "reported" && job.canAct && !job.hidden;
-	// Open, it stays with what is typed in it, also when the job changes.
-	if (!offered && !sheet.isOpen("back")) return null;
+	if (job.state !== "reported" || !job.canAct || job.hidden) return null;
 	return (
-		<>
-			{offered ? (
-				<Button hierarchy="secondary" onClick={() => sheet.open("back")}>
-					{t("sendBack")}
-				</Button>
-			) : null}
-			{sheet.isOpen("back") ? <BackForm job={job} onClose={sheet.close} /> : null}
-		</>
+		<Button data-back={job.id} hierarchy="secondary" onClick={() => onBack(job)}>
+			{t("sendBack")}
+		</Button>
 	);
 }
 
-function BackForm({ job, onClose }: { readonly job: Job; readonly onClose: () => void }) {
+/** `reportedAt`: the report the person opened this on, not one that came since. `title`: none where they don't see the job now. */
+export function BackForm({
+	job,
+	reportedAt,
+	title,
+	onSent,
+	onClose,
+}: {
+	readonly job: string;
+	readonly reportedAt: EpochMs;
+	readonly title: string | undefined;
+	readonly onSent: () => void;
+	readonly onClose: () => void;
+}) {
 	const { t } = useMessages(messages);
-	const hold = useHeld(JobBack, { job: job.id }, NOTHING);
+	const hold = useHeld(JobBack, { job }, NOTHING);
 	const held = hold.kind === "ready" ? hold.held : undefined;
 	const action = useAction(held);
 	const [note, setNote] = useState("");
-	/** The report the person opened this on, not one that came since. */
-	const [reportedAt] = useState(job.changedAt);
 	const send = async () => {
 		if (held === undefined) return;
 		if ((await action.run((ctx) => held.plain.send({ reportedAt, note: note.trim() }, ctx))).kind === "done")
-			onClose();
+			onSent();
 	};
 	return (
-		<SheetFrame onClose={onClose} title={t("backTitle", job.title)}>
+		<SheetFrame onClose={onClose} title={title === undefined ? t("backTitleGone") : t("backTitle", title)}>
 			<form
 				className={styles.form}
 				onSubmit={(event) => {
