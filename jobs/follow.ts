@@ -14,12 +14,14 @@ import {
 	reportError,
 	type SessionId,
 	SessionRequests,
+	sleep,
 	ThingPlace,
 	ThingsList,
 	until,
 	uuidv7,
 	Workspace,
 	type WorkspaceId,
+	withCancel,
 	withTicks,
 } from "@earendil-works/pi-roam/v1";
 import { makeWorkspace, RequestOutcomeOf, raiseAsServer, Things } from "@earendil-works/pi-roam/v1/server";
@@ -58,6 +60,8 @@ const ANSWER_MS = 60_000;
 /** How long a session may take to show the run that a retry started, in place of the one before. */
 const RETRY_MS = 10_000;
 const DETAIL_MAX = 1_000;
+/** How often it is looked whether a session that takes long to get a message is still there. */
+const GONE_MS = 1_000;
 /** How long after its mark an archiving still counts as this plugin's own. */
 const ARCHIVING_MS = 2_000;
 /** Pi's own Stop reaches the main agent alone. */
@@ -297,8 +301,22 @@ async function open(job: JobRow, ctx: Call): Promise<void> {
 	}
 }
 
-const send = async (session: SessionId, text: string, requestId: string, ctx: Call) =>
-	(await ctx.get(SessionControl, { session })).send({ text, author: AUTHOR, requestId, whenBusy: "followUp" }, ctx);
+/** Gives up once the session is gone: Pi would wait a minute for it, and every other job with it. */
+async function send(session: SessionId, text: string, requestId: string, ctx: Call): Promise<void> {
+	const message = { text, author: AUTHOR, requestId, whenBusy: "followUp" } as const;
+	const sending = async () => void (await (await ctx.get(SessionControl, { session })).send(message, ctx));
+	const { context, cancel } = withCancel(ctx);
+	const gone = async () => {
+		do await sleep(GONE_MS, context);
+		while ((await rowNow(session, ctx)) !== undefined);
+		throw new Error(`session ${session} went while it was sent a message`);
+	};
+	try {
+		await Promise.race([sending(), gone()]);
+	} finally {
+		cancel();
+	}
+}
 
 /** The last thing the session's agent said, which stands where a report is missing. */
 export async function lastAnswer(session: SessionId, ctx: Call) {

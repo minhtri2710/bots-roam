@@ -890,6 +890,22 @@ it("opens at once after Always allow, tells of a decline once, and refuses where
 	await assert.rejects(openJob(boss, project), /a person who is Editor there can change that/);
 });
 
+it("goes on with other jobs when a session is deleted while it is being told of its own", async () => {
+	const [project, other] = [await newProject(), await newProject()];
+	const [boss, next] = [await newCoordinator(), await newCoordinator()];
+	const { job } = await openJob(boss, project);
+	await respond(await requested(job), null);
+	assert.notEqual((await becomes(job, "closed")).tell, 0, "it is told already");
+	await asOwner(async (ctx) => {
+		const at = withTicks(await ctx.get(Workspace, { workspace: pi }), "move")!;
+		await at.removeWorkspace({ workspace: place(boss.session) }, ctx);
+	});
+	// Each within 20 seconds; Pi waits 60 for a session that is gone.
+	await requested((await openJob(next, other)).job);
+	const row = await becomes(job, ({ tell }) => tell === 0, "done with");
+	assert.deepEqual([row.state, row.why, row.closed?.note], ["closed", "declined", "Not now."]);
+});
+
 it("lets only people with Editor change the setting, stop or close a job", async () => {
 	const project = await newProject([code("await new Promise(() => {})"), "Never."], ON);
 	const boss = await newCoordinator();

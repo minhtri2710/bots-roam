@@ -18,6 +18,7 @@
   session or its jobs.
 - No list of jobs shows the title, goal or "done when" of a job that such a session asks for until a person allows the job. Then
   everyone who can open the project sees them, and the request says so.
+- Deleting a coordinator's session while it is being told of a job no longer holds up all other jobs for a minute.
 - The request to open a job and the one to apply a proposed role or character write out hidden characters in their text.
 
 ## [0.9.0]
