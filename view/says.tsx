@@ -129,6 +129,13 @@ function Named({ found }: { readonly found: Found }) {
 	);
 }
 
+/** Whether `Doubts` has something to say. */
+const isDoubted = (found: Found | undefined, alike: Alike | undefined): boolean =>
+	found?.kind === "missing" ||
+	found?.kind === "failed" ||
+	alike?.kind === "failed" ||
+	(alike?.kind === "ready" && alike.others.length > 0);
+
 /** What a reader must know of a target besides its name. */
 function Doubts({ found, alike }: { readonly found: Found; readonly alike: Alike | undefined }) {
 	const { t } = useMessages(messages);
@@ -200,11 +207,13 @@ function Sets({ said }: { readonly said: Said }) {
 
 /**
  * The sentence for a call, or null for one nobody here knows; `waits` until the reader has all there is to see before
- * a yes. `own`: the session that calls.
+ * a yes. `own`: the session that calls. `brief`: the sentence, and only that there
+ * is a warning where the whole has one: nobody says yes to it.
  */
 export function useSays(
 	input: Static<typeof CallRequest.input> | undefined,
 	own: string | undefined,
+	brief = false,
 ): { waits: boolean; says: ReactNode } {
 	const { t } = useMessages(messages);
 	const said = useMemo(() => (input && own !== undefined ? saidOf(input, own) : undefined), [input, own]);
@@ -237,7 +246,7 @@ export function useSays(
 							text={t(said.act, slot(0))}
 						/>
 					</p>
-					{said.isAlone ? <p>{t("leftAlone")}</p> : null}
+					{said.isAlone && !brief ? <p>{t("leftAlone")}</p> : null}
 					{rows.map(({ id, title }) =>
 						title === undefined ? (
 							<p className={styles.stale} key={id}>
@@ -252,8 +261,13 @@ export function useSays(
 	const all = [found, to];
 	if (all.some((one) => one?.kind === "loading"))
 		return { waits: true, says: <p className={styles.quiet}>{t("loading")}</p> };
+	const waits = [alike, alikeTo].some((one) => one?.kind === "loading");
+	// The sentence alone would read as harmless until the names are compared.
+	if (brief && waits) return { waits, says: <p className={styles.quiet}>{t("loading")}</p> };
+	const hasHidden = "name" in said && said.name !== undefined && newName(said.name).some(({ isHidden }) => isHidden);
+	const hasWarning = hasHidden || isDoubted(found, alike) || isDoubted(to, alikeTo);
 	return {
-		waits: [alike, alikeTo].some((one) => one?.kind === "loading"),
+		waits,
 		says: (
 			<div className={styles.says} data-says="">
 				<p>
@@ -262,9 +276,10 @@ export function useSays(
 						text={said.act === "move" ? t("move", slot(0), slot(1)) : t(said.act, slot(0))}
 					/>
 				</p>
-				<Sets said={said} />
-				{found === undefined ? null : <Doubts alike={alike} found={found} />}
-				{to === undefined ? null : <Doubts alike={alikeTo} found={to} />}
+				{brief && hasWarning ? <p className={styles.stale}>{t("hasWarning")}</p> : null}
+				{brief ? null : <Sets said={said} />}
+				{brief || found === undefined ? null : <Doubts alike={alike} found={found} />}
+				{brief || to === undefined ? null : <Doubts alike={alikeTo} found={to} />}
 			</div>
 		),
 	};

@@ -8,7 +8,8 @@ import {
 	componentPage,
 } from "@earendil-works/pi-roam/v1/testing/component";
 import { waitFor } from "@testing-library/dom";
-import { Lookalikes, SUBAGENTS_OWN } from "../gate/contract.ts";
+import { WHY_AFTER_EVENTS, WHY_PASSED_ON } from "../calendar/text.ts";
+import { Lookalikes, SUBAGENTS_OWN, WHY_HELD } from "../gate/contract.ts";
 import { shownOf } from "../gate/shown.ts";
 import { CallForm } from "../view/requests.tsx";
 import { archivePlace, newCoordinator, newProject, newSession, renamePlace } from "./world.node.ts";
@@ -22,12 +23,13 @@ async function world(options: ComponentPageOptions = {}) {
 	const page = await componentPage(options);
 	const shop = await newProject(page.team, "Shop");
 	const boss = await newSession(page.team, "Boss");
-	const draw = (tool: string, args: unknown, from?: string) => {
+	const draw = (tool: string, args: unknown, from?: string, more: object = {}) => {
 		const input = { tool, arguments: shownOf(args), ...(from === undefined ? {} : { from }) };
 		const form = {
 			...{ input, session: boss, canAnswer: true, compact: false, pending: false, refreshing: false, failed: false },
 			answer: async () => {},
 			decline: async () => {},
+			...more,
 		};
 		page.render(<CallForm {...(form as unknown as Parameters<typeof CallForm>[0])} />);
 	};
@@ -50,6 +52,81 @@ it("names the session a message goes to and its project, live", async () => {
 	await renamePlace(place(news), "Delete the news");
 	await said(page, /^Sends a message to Delete the news \(/);
 });
+
+const IN_CHAT = { compact: true, why: WHY_HELD };
+const start = () => document.querySelector("[data-call-start]")?.textContent?.replace(/\s+/g, " ") ?? "";
+
+it("says in the chat what a held call does, that this is a part, and allows nothing there", async () => {
+	const { page, shop, draw } = await world();
+	const news = await newSession(shop.project, "Write the news");
+	draw(SEND, { session: news, message: "Hi" }, MESSAGES, IN_CHAT);
+	const says = /^Sends a message to Write the news \(.*Shop\)\.This is only a part\./;
+	await waitFor(() => assert.match(start(), says), { timeout: 10_000 });
+	page.screen.getByRole("button", { name: "Look at it" });
+	assert.ok(page.screen.queryByRole("button", { name: /Allow/ }) === null);
+});
+
+const WARNS = /There is a warning about this call\./;
+
+it("says in the chat that there is a warning about a similar name, without that name, and none before it is looked up", async () => {
+	const { page, shop, draw } = await world();
+	const cart = await newSession(shop.project, "Fix the cart");
+	const answer = page.calls.holdAnswer(Lookalikes, "of");
+	draw(SEND, { session: cart, message: "Hi" }, MESSAGES, IN_CHAT);
+	await answer.made;
+	await waitFor(() => assert.match(start(), /^Looking up what this is about/), { timeout: 10_000 });
+	assert.doesNotMatch(start(), /Sends a message/);
+	answer.refuse(new Error("lost"));
+	await waitFor(() => assert.match(start(), WARNS), { timeout: 10_000 });
+	await newSession(page.team, "Fix the card");
+	draw(SEND, { session: cart, message: "Hello" }, MESSAGES, IN_CHAT);
+	await waitFor(() => assert.match(start(), /^Sends a message to Fix the cart \(.*There is a warning/), {
+		timeout: 10_000,
+	});
+	assert.doesNotMatch(document.body.textContent!, /Fix the card/);
+});
+
+it("says in the chat that there is a warning about a new name with hidden signs, and none about a plain one", async () => {
+	const { page, shop, draw } = await world();
+	const news = await newSession(shop.project, "Write the news");
+	const rename = (name: string) => draw("pi__things__workspace__rename", { workspace: news, name }, PLACES, IN_CHAT);
+	rename("Tin\u200b tức");
+	await waitFor(() => assert.match(start(), /^Renames Write the news \(.*There is a warning/), { timeout: 10_000 });
+	assert.doesNotMatch(document.body.textContent!, /U\+200B/);
+	rename("Tin tức");
+	await waitFor(() => assert.match(start(), /^Renames Write the news \(.*Shop\)\.This is only a part/), {
+		timeout: 10_000,
+	});
+	await page.loaded();
+	assert.doesNotMatch(start(), WARNS);
+});
+
+it("shows in the chat the start of any other call, with hidden characters written out, and says when it is cut", async () => {
+	const { draw } = await world();
+	draw("bash", { command: "git push" }, undefined, IN_CHAT);
+	await waitFor(() => assert.equal(start(), '{ "command": "git push" }'));
+	draw("bash", { command: `a\u202eb\u0085\u200b${"x".repeat(400)} rm -rf /` }, undefined, IN_CHAT);
+	await waitFor(() => assert.match(start(), /a\\u\{202e\}b\\u\{85\}\\u\{200b\}x+This is only a part\./));
+	assert.doesNotMatch(start(), /rm -rf/);
+	draw("bash", { command: "ls", a: 1, b: 2, c: 3 }, undefined, IN_CHAT);
+	await waitFor(() => assert.match(start(), /"command": "ls".*This is only a part\./));
+	assert.doesNotMatch(start(), /"c"/);
+});
+
+for (const [name, why] of [
+	["after events", WHY_AFTER_EVENTS],
+	["passed on", WHY_PASSED_ON],
+	["with more after the ordinary one", `${WHY_HELD}\nAnd more.`],
+	["none", ""],
+] as const)
+	it(`shows nothing of a call in the chat under another reason: ${name}`, async () => {
+		const { page, draw } = await world();
+		draw("bash", { command: "echo Dentist" }, undefined, { compact: true, why });
+		await page.screen.findByRole("button", { name: "Look at it" });
+		await page.loaded();
+		assert.equal(start(), "");
+		assert.doesNotMatch(document.body.textContent!, /Dentist/);
+	});
 
 it("says plainly that an id isn't found, and shows nothing the agent hid in it", async () => {
 	const { page, draw } = await world();

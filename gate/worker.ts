@@ -55,7 +55,17 @@ import { BotKind, CoordinatorKind } from "../contract.ts";
 import { botsPlugin } from "../plugin.ts";
 import { ownExtension } from "../src/names.ts";
 import { block, line } from "../src/words.ts";
-import { Approver, CALL_MAX, CallRequest, Gate, LOOK_AT, LookedAt, REF_MAX, SUBAGENTS_OWN } from "./contract.ts";
+import {
+	Approver,
+	CALL_MAX,
+	CallRequest,
+	Gate,
+	LOOK_AT,
+	LookedAt,
+	REF_MAX,
+	SUBAGENTS_OWN,
+	WHY_HELD,
+} from "./contract.ts";
 import { shownOf } from "./shown.ts";
 
 const of = (name: string, verbs: readonly string[]) => verbs.map((verb) => agentTool(name, verb));
@@ -115,7 +125,6 @@ async function originOf(
 }
 const isFree = (tool: string, from: string, api: HookApi): boolean =>
 	from === replyOf(api.conversationId) ? tool === "reply" : FREE.get(from)?.includes(tool) === true;
-const WHY = "A coordinator's session acts outside its own tools only with a person's yes to each call.";
 const ASKED = "bots.asked";
 /** `from`: whose tool it was then; not there where nobody could tell. */
 type Asked = { request: RequestId; shown: string; from?: string };
@@ -290,7 +299,7 @@ const heldBy =
 			const isPlain = from === undefined || call.name !== CONFIGURE || isMain(api.conversationId);
 			const its = !isPlain && (await isSubagent(api.conversationId, context)) ? { from: SUBAGENTS_OWN } : {};
 			const input = { tool: call.name, arguments: shown, ...(isPlain ? whose : its) };
-			const reasons = [WHY];
+			const reasons = [WHY_HELD];
 			if (mark !== null && call.name === SEND) reasons[0] = WHY_PASSED_ON;
 			else if (mark !== null) reasons[0] = await whyAfterEvents(call.arguments, context);
 			if (mark === "full" && !holds) reasons.push(WAY_OUT);

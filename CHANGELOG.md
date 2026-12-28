@@ -40,6 +40,9 @@
 - No list of jobs shows the title, goal or "done when" of a job that such a session asks for until a person allows the job. Then
   everyone who can open the project sees them, and the request says so.
 - Deleting a coordinator's session while it is being told of a job no longer holds up all other jobs for a minute.
+- The card of a held call in the chat says what the call does, or shows its start, and says when that is only a part. Where the
+  full view has a warning, about a similar name for one, the card says that there is one. You still allow it only where the
+  whole call is shown. Of a session with the calendar's rule the card shows nothing of the call.
 - The request to open a job and the one to apply a proposed role or character write out hidden characters in their text.
 - Talk live with a coordinator: press the microphone once and speak. Your words appear while you speak, a pause sends them after
   a second to cancel, and the answer is read aloud while it is still being written. Press again to end. Speech stays on the Mac
