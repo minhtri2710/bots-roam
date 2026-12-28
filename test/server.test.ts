@@ -169,7 +169,7 @@ it("tells a person in plain words why the memory didn't change", () =>
 			return error.details?.message?.key;
 		};
 		const { id, rev } = edit.memory.value.entries[0]!;
-		const [change] = await edit.memoryChanges({}, ctx);
+		const change = (await edit.memoryChanges({}, ctx)).find(({ undone }) => undone);
 		const long = { section: "facts", text: "x".repeat(2_000), confidence: "high" } as const;
 		const pin = { section: "facts", text: "The PIN is 4821.", confidence: "high" } as const;
 		assert.deepEqual(
