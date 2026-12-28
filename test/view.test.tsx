@@ -658,8 +658,10 @@ it("frames Open session, not Accept, for a job that nothing proves", async () =>
 	const all = await at.screen.findByRole("region", { name: "Needs you" });
 	const jobs = within(all);
 	await waitFor(() => assert.equal(jobs.getAllByRole("button", { name: "Accept and archive session" }).length, 3));
-	const order = [...all.querySelectorAll("[data-bot-job]")].map((row) =>
-		[...row.querySelectorAll("a, button")].map((x) => x.textContent).filter((x) => /Accept|Open session/.test(x!)),
+	const order = ["Job bad", "Job cut", "Job done"].map((title) =>
+		[...jobs.getByText(title).closest("li")!.querySelectorAll("a, button")]
+			.map((x) => x.textContent)
+			.filter((x) => /Accept|Open session/.test(x!)),
 	);
 	assert.ok(jobs.queryByRole("button", { name: "Answer" }) === null, "its request was answered");
 	const accept = "Accept and archive session";
