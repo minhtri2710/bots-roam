@@ -2,7 +2,7 @@
 // the way there, and answers nothing. On a page of a real browser with a real server.
 import assert from "node:assert/strict";
 import { it } from "node:test";
-import type { SessionId, WorkspaceId } from "@earendil-works/pi-roam/v1";
+import { Request, type SessionId, type WorkspaceId } from "@earendil-works/pi-roam/v1";
 import { type ComponentPage, componentPage } from "@earendil-works/pi-roam/v1/testing/component";
 import { componentOf, useThing } from "@earendil-works/pi-roam/v1/web";
 import { TitleBarItem } from "@earendil-works/pi-roam/v1/web/chrome";
@@ -137,6 +137,73 @@ it("keeps what a person typed when the session is marked meanwhile, to copy and 
 		at.calls.log.filter(({ method }) => method === "answer" || method === "decline"),
 		[],
 	);
+});
+
+/** A question of the marked session, open in the sheet and at rest: Pi's form comes back as a new one after each change. */
+async function opened(choices?: string[]) {
+	const { at, marked } = await world();
+	await ask(marked, "Dentist at nine?", choices);
+	at.render(<Needs />);
+	const needs = within(await at.screen.findByRole("region", { name: "Needs you" }));
+	await at.loaded();
+	await at.user.click(await needs.findByRole("button", { name: "Dentist at nine?" }));
+	const sheet = async () => within(await at.screen.findByRole("dialog", { name: "Needs you" }));
+	await (await sheet()).findByRole("button", { name: /^Submit/ });
+	await at.loaded();
+	const answers = () => at.calls.log.filter(({ method }) => method === "answer").length;
+	return { at, marked, sheet, answers };
+}
+
+for (const [what, end, says] of [
+	["arrives", "release", /^Your answer was sent/],
+	["fails", "refuse", /Look in the session before you answer again/],
+] as const)
+	it(`says what became of an answer that was on its way when the mark came: it ${what}`, async () => {
+		const { at, marked, sheet, answers } = await opened();
+		await at.user.type(await (await sheet()).findByRole("textbox"), "Rather at ten");
+		const held = at.calls.hold(Request, "answer");
+		try {
+			await at.user.click(await (await sheet()).findByRole("button", { name: /^Submit/ }));
+			await waitFor(() => assert.equal(answers(), 1));
+			await mark(marked);
+			await waitFor(() => tellsNothing());
+			const now = await sheet();
+			await now.findByText("Your answer is being sent.");
+			assert.equal(now.getByRole<HTMLTextAreaElement>("textbox", { name: "What you wrote" }).value, "Rather at ten");
+			assert.equal(now.queryByText(/nothing is sent/), null);
+			if (end === "release") held.release();
+			else held.refuse(new Error("The link was lost."));
+			await now.findByText(says);
+			assert.equal(now.queryByRole("link", { name: UNNAMED }) === null, String(says).includes("was sent"));
+			assert.equal(answers(), 1);
+		} finally {
+			held.release();
+		}
+	});
+
+it("closes when the server had the answer before the mark, though its reply is still on its way", async () => {
+	const { at, marked, sheet } = await opened();
+	await at.user.type(await (await sheet()).findByRole("textbox"), "Rather at ten");
+	const held = at.calls.holdAnswer(Request, "answer");
+	try {
+		await at.user.click(await (await sheet()).findByRole("button", { name: /^Submit/ }));
+		await held.answered;
+		await mark(marked);
+		await waitFor(() => assert.equal(at.screen.queryByRole("dialog", { name: "Needs you" }), null));
+	} finally {
+		held.release();
+	}
+});
+
+it("says that a picked choice was not sent when the session is marked meanwhile", async () => {
+	const { at, marked, sheet, answers } = await opened(["Dr Tooth", "Nobody"]);
+	await at.user.click(await (await sheet()).findByRole("radio", { name: "Nobody" }));
+	await mark(marked);
+	await waitFor(() => tellsNothing());
+	const now = await sheet();
+	await now.findByText(/^Your choice was not sent/);
+	now.getByRole("link", { name: UNNAMED });
+	assert.equal(answers(), 0);
 });
 
 it("says in the rail only that a marked session needs its reader", async () => {
