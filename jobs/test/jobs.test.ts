@@ -2834,6 +2834,36 @@ it("says that a note was not sent when the session was made Private first, to no
 	assert.ok(!JSON.stringify(await seeJobs(boss)).includes("Words for it."));
 });
 
+it("goes on with other jobs when a session is deleted while it is being sent a note, and stores that it wasn't sent", async () => {
+	const [boss, next] = [await newCoordinator(), await newCoordinator()];
+	const [project, other] = [await newProject(reporting("First."), ON), await newProject()];
+	const { job } = await openJob(boss, project);
+	const { changedAt, session } = await becomes(job, "reported");
+	const remove = () =>
+		asOwner(async (ctx) =>
+			withTicks(await ctx.get(Workspace, { workspace: project.app }), "move")!.removeWorkspace(
+				{ workspace: place(session!) },
+				ctx,
+			),
+		);
+	const began = Date.now();
+	await asServer(async (ctx) => {
+		const store = await ctx.get(JobStore, {});
+		await store.sendBack({ ...pressOf(job, changedAt, "Words for it."), max: 1 }, ctx);
+		// After the look whether the session is there, and before the note goes out.
+		await assert.rejects(followJob(job, t.host, crossed(ctx, "backs", remove)), /went while it was sent a message/);
+	});
+	// Pi waits 60 seconds for a session that is gone.
+	assert.ok(Date.now() - began < 20_000, `it took ${Date.now() - began} ms`);
+	await requested((await openJob(next, other)).job);
+	const row = await becomes(job, "closed");
+	assert.deepEqual([row.why, row.detail], ["gone", BACK_UNSENT]);
+	const [back] = await asServer(
+		async (ctx) => (await (await ctx.get(JobStore, {})).backs.of.page({ id: job }, 1, ctx)).items,
+	);
+	assert.deepEqual([back!.note, back!.sent], ["Words for it.", false]);
+});
+
 it("refuses a plugin that sends a job back, and says why", async () => {
 	const boss = await newCoordinator();
 	const project = await newProject(reporting("First."), ON);
