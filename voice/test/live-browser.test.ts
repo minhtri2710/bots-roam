@@ -201,7 +201,8 @@ it(
 		await live("sending");
 		await shot("sending-390");
 		await press(named("Cancel"));
-		await b.wait(`/build of the shop/i.test(${field})`);
+		// macOS also hears "at the shop".
+		await b.wait(`/check the build .*shop/i.test(${field})`);
 		await shot("cancelled-390");
 		assert.equal((await answers()).length, 1);
 		assert.ok(await b.evaluate("document.documentElement.scrollWidth <= innerWidth"));
