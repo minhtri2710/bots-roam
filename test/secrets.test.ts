@@ -166,10 +166,120 @@ it("takes ordinary things for no secret, and leaves their text as it is", () => 
 	for (const text of ORDINARY) assert.equal(masked(text), text);
 });
 
-it("reads a long text in no time, also one made to be slow", () => {
-	for (const part of ["a", "password ", "sk-", "4 ", "a.", "PIN a ", "eyJ-", "x:", "-----BEGIN "]) {
+/** What each form begins with, and what may go on for long after it. */
+const OPENINGS = [
+	...[
+		"",
+		"password",
+		"password is",
+		"password:",
+		'password: "',
+		"the password was changed to",
+		"mật khẩu",
+		"mã khôi phục",
+	],
+	...["pass", "mk", "pw =", "recovery phrase", "seed phrase is", "api key", "token =", "khoá api", "secret"],
+	...[
+		"PIN",
+		"pin:",
+		"OTP",
+		"mã PIN",
+		"door code",
+		"code to the door",
+		"verification code is",
+		"CVV",
+		"4821 is the",
+		"4821 is",
+	],
+	...[
+		"sk-",
+		"sk_live_",
+		"ghp_",
+		"github_pat_",
+		"glpat-",
+		"xoxb-",
+		"xapp-",
+		"hooks.slack.com/services/",
+		"AKIA",
+		"AIza",
+		"ya29.",
+	],
+	...[
+		"GOCSPX-",
+		"npm_",
+		"hf_",
+		"pypi-",
+		"dop_v1_",
+		"SG.",
+		"eyJ",
+		"eyJaaaaaaaaaa.eyJ",
+		"12345678:AA",
+		"private-",
+		"Bearer ",
+	],
+	...[
+		"discord.com/api/webhooks/",
+		"-----BEGIN ",
+		"-----BEGIN PRIVATE KEY-----",
+		"AGE-SECRET-KEY-1",
+		"4111 1111",
+		"aaaa is the",
+	],
+	...["https://", "https://a:", "https://a/?token=", "?key="],
+];
+const FILLS = [
+	" ",
+	"\t",
+	"\n",
+	"\u00a0",
+	"a",
+	"Z",
+	"1",
+	"-",
+	".",
+	",",
+	":",
+	"=",
+	'"',
+	"_",
+	"a ",
+	"1 ",
+	"a1",
+	"a, ",
+	"abc ",
+	" \n",
+	"- ",
+];
+
+it("leaves a secret out at its place, and the blanks around as they are", () => {
+	const text = `One  two\n\n\nPassword is \t  ${word}  \n\n and   PIN:\n\n 4821  .`;
+	assert.equal(
+		masked(text),
+		"One  two\n\n\nPassword is \t  [password left out]  \n\n and   PIN:\n\n [code left out]  .",
+	);
+});
+
+it("reads a long text in no time, also one made to be slow", { timeout: 100_000 }, () => {
+	const slow: string[] = [];
+	const read = (what: string, text: string) => {
 		const start = performance.now();
-		masked(part.repeat(200_000 / part.length));
-		assert.ok(performance.now() - start < 2_000, part);
+		masked(text);
+		const took = Math.round(performance.now() - start);
+		if (took > 500) slow.push(`${JSON.stringify(what)}: ${took} ms`);
+	};
+	const long = (part: string) => part.repeat(Math.ceil(200_000 / part.length));
+	for (const opening of OPENINGS) {
+		if (opening !== "")
+			for (const end of ["", " ", "\n"]) read(`${opening}${end}, again and again`, long(opening + end));
+		for (const fill of FILLS) {
+			// A smaller one first: a slow form would hold the test up for minutes.
+			const start = performance.now();
+			masked(opening + fill.repeat(20_000 / fill.length));
+			if (performance.now() - start > 100) slow.push(`${JSON.stringify([opening, fill])}, 20,000 characters`);
+			else read(`${opening}|${fill}`, `${opening}${long(fill)}`);
+		}
 	}
+	for (const secret of [`password: ${word}  `, "PIN 4821\n\n", `${card.join(" ")},  `])
+		read(`${secret}, again and again`, long(secret));
+	assert.deepEqual(slow, []);
 });

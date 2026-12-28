@@ -195,9 +195,33 @@ const seen = (text: string) =>
 		.replace(/\p{Cf}/gu, "")
 		.replace(/\u00a0/g, " ");
 
+/**
+ * `text` with each run of blanks as one, and where each of its characters stands in `text`. Every form reads this one: over
+ * a long run of blanks some would go back and forth for minutes.
+ */
+function tight(text: string): { short: string; at: (index: number) => number } {
+	const cuts: { readonly from: number; readonly gone: number }[] = [];
+	let gone = 0;
+	const short = text.replace(/\s{2,}/g, (run, index: number) => {
+		cuts.push({ from: index + 1 - gone, gone: gone + run.length - 1 });
+		gone += run.length - 1;
+		return run.includes("\n") ? "\n" : " ";
+	});
+	const at = (index: number) => {
+		let [low, high] = [0, cuts.length];
+		while (low < high) {
+			const middle = (low + high) >> 1;
+			if (cuts[middle]!.from <= index) low = middle + 1;
+			else high = middle;
+		}
+		return index + (cuts[low - 1]?.gone ?? 0);
+	};
+	return { short, at };
+}
+
 /** What kind of secret is in `text`, the plainest first. */
 export function secretIn(text: string): SecretKind | undefined {
-	for (const { kind } of shapes(seen(text))) return kind;
+	for (const { kind } of shapes(tight(seen(text)).short)) return kind;
 	return undefined;
 }
 
@@ -212,11 +236,13 @@ const LEFT_OUT: Record<SecretKind, string> = {
 /** `text` with every secret left out. */
 export function masked(text: string): string {
 	const clear = seen(text);
-	const found = [...shapes(clear)].sort((a, b) => a.from - b.from || b.to - a.to);
+	const { short, at } = tight(clear);
+	const found = [...shapes(short)].sort((a, b) => a.from - b.from || b.to - a.to);
 	if (found.length === 0) return text;
 	let out = "";
 	let done = 0;
-	for (const { kind, from, to } of found) {
+	for (const { kind, ...one } of found) {
+		const [from, to] = [at(one.from), at(one.to - 1) + 1];
 		if (from >= done) out += clear.slice(done, from) + LEFT_OUT[kind];
 		done = Math.max(done, to);
 	}

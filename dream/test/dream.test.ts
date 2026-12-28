@@ -263,6 +263,26 @@ it("ends a run without a change when the bot was paused meanwhile", async () => 
 	assert.equal(entries.length, 0);
 });
 
+it("lets the server answer while it reads a message made to be slow", async () => {
+	const app = await newProject();
+	const session = await newSession(app, "One");
+	for (const opening of ["recovery phrase", "password is"]) await say(session, `${opening}${" ".repeat(64_000)}x`);
+	let last = performance.now();
+	let longest = 0;
+	const tick = setInterval(() => {
+		const now = performance.now();
+		longest = Math.max(longest, now - last);
+		last = now;
+	}, 5);
+	try {
+		await dreamNow(app);
+		assert.deepEqual((await settled(app, 1)).runs[0]!.sessions, [session]);
+	} finally {
+		clearInterval(tick);
+	}
+	assert.ok(longest < 1_000, `it stood still for ${Math.round(longest)} ms`);
+});
+
 it("reads no private session, and no more than the budget", async () => {
 	const app = await newProject();
 	const secret = await newSession(app, "Secret");
