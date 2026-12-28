@@ -174,7 +174,15 @@ it("writes down English speech where macOS has the model", MAC, async (test) => 
 		const { listen } = await one.check({ session }, ctx);
 		if (listen !== "ready") return test.skip(`no English here: ${listen}`);
 		const file = join(t.home, "said.wav");
-		execFileSync("/usr/bin/say", ["-v", "Samantha", "-o", file, `--data-format=LEI16@${RATE}`, "--", SAID]);
+		const args = ["-v", "Samantha", "-o", file, `--data-format=LEI16@${RATE}`, "--", SAID];
+		// macOS's `say` now and then never ends; here it only makes the recording.
+		for (let tries = 1; ; tries++)
+			try {
+				execFileSync("/usr/bin/say", args, { timeout: 10_000, killSignal: "SIGKILL" });
+				break;
+			} catch (error) {
+				if ((error as { code?: string }).code !== "ETIMEDOUT" || tries === 5) throw error;
+			}
 		const wav = await readFile(file);
 		const pcm = wav.subarray(wav.indexOf("data") + 8);
 		const samples = Float32Array.from({ length: pcm.length >> 1 }, (_none, at) => pcm.readInt16LE(at * 2) / 0x8000);

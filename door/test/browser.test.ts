@@ -275,7 +275,17 @@ before(async () => {
 	folder = await mkdtemp(join(tmpdir(), "bots-door-"));
 	process.env.SAID = join(folder, "said.wav");
 	const say = ["-v", "Samantha", "-o", process.env.SAID, "--data-format=LEI16@48000", "--"];
-	execFileSync("/usr/bin/say", [...say, "Please check the build of the shop."]);
+	// macOS's `say` now and then never ends; here it only makes the recording.
+	for (let tries = 1; ; tries++)
+		try {
+			execFileSync("/usr/bin/say", [...say, "Please check the build of the shop."], {
+				timeout: 10_000,
+				killSignal: "SIGKILL",
+			});
+			break;
+		} catch (error) {
+			if ((error as { code?: string }).code !== "ETIMEDOUT" || tries === 5) throw error;
+		}
 });
 after(async () => {
 	if (folder !== undefined) await rm(folder, { recursive: true });

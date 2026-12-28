@@ -10,6 +10,7 @@ const en = {
 	archive: (target: string) => `Archives ${target} with everything in it. You can restore it.`,
 	restore: (target: string) => `Restores ${target} from the archive.`,
 	configure: (target: string) => `Changes the settings of ${target}.`,
+	configureOwn: (target: string) => `Changes the settings of one subagent in ${target}, not the session's own.`,
 	takeAway: (target: string) =>
 		`Takes the project ${target} out of Pi: archives it with its sessions and the projects inside it. You can restore it. Its folder stays.`,
 	rename: (target: string) => `Renames ${target}.`,
@@ -54,6 +55,7 @@ const vi: CatalogShape<typeof en> = {
 	archive: (target) => `Lưu trữ ${target} cùng mọi thứ bên trong. Bạn có thể khôi phục lại.`,
 	restore: (target) => `Khôi phục ${target} từ kho lưu trữ.`,
 	configure: (target) => `Đổi cài đặt của ${target}.`,
+	configureOwn: (target) => `Chỉ đổi cài đặt của một agent phụ trong ${target}, không đổi cài đặt của chính phiên đó.`,
 	takeAway: (target) =>
 		`Đưa dự án ${target} ra khỏi Pi: lưu trữ nó cùng các phiên và các dự án bên trong. Bạn có thể khôi phục lại. Thư mục của nó vẫn còn.`,
 	rename: (target) => `Đổi tên ${target}.`,

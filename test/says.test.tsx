@@ -8,7 +8,7 @@ import {
 	componentPage,
 } from "@earendil-works/pi-roam/v1/testing/component";
 import { waitFor } from "@testing-library/dom";
-import { Lookalikes } from "../gate/contract.ts";
+import { Lookalikes, SUBAGENTS_OWN } from "../gate/contract.ts";
 import { shownOf } from "../gate/shown.ts";
 import { CallForm } from "../view/requests.tsx";
 import { archivePlace, newCoordinator, newProject, newSession, renamePlace } from "./world.node.ts";
@@ -127,6 +127,12 @@ it("says who may see a session after the call, and which settings it only names"
 	await said(page, /^Changes the settings of Boss \(.*only people with a role in it/);
 	draw(MAKE, { workspace: shop.project, name: "New", shared: false }, SESSIONS);
 	await said(page, /^Makes a new session in Shop .*only people with a role in it/);
+});
+
+it("says when only a subagent's own settings change", async () => {
+	const { page, draw } = await world();
+	draw(CONFIGURE, { thinking: "low" }, SUBAGENTS_OWN);
+	await said(page, /^Changes the settings of one subagent in Boss \(.*\), not the session's own\..*thinking level/);
 });
 
 it("says that what is in a project goes with it, and that it can come back", async () => {

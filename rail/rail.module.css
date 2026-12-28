@@ -1,6 +1,5 @@
 /* On the rail's own grid where it gives one: a face starts where the rows' icons do. */
-.list,
-.jobs {
+.list {
 	display: grid;
 	grid-template-columns: minmax(0, 1fr);
 	margin: 0;
@@ -17,8 +16,7 @@
 	border-radius: var(--semantic-dimension-radius-small);
 }
 
-.chat,
-.job {
+.chat {
 	display: flex;
 	flex: 1;
 	align-items: center;
@@ -101,27 +99,18 @@ button.chat[aria-disabled="true"] {
 	flex: none;
 }
 
-.jobs {
-	padding-inline-start: 1.5rem;
-}
-
-.job {
-	min-block-size: var(--semantic-dimension-size-medium);
-	border-radius: var(--semantic-dimension-radius-small);
-}
-
 /* Its words start where the faces do. */
 .fold {
 	padding-inline-start: var(--semantic-dimension-space-gap-small);
 }
 
-.row[data-current] {
-	background: var(--semantic-color-background-fill-ghost-neutral-active);
+/* Its chat is open. The fill is at the rail's own row of the session; this one stays to see where that is folded away. */
+.row[data-current] .name {
+	font-weight: var(--semantic-font-weight-ui-selected);
 }
 
 .chat:focus-visible,
-.headFold:focus-visible,
-.job:focus-visible {
+.headFold:focus-visible {
 	outline: var(--semantic-dimension-border-width-focus-ring) solid var(--semantic-color-focus-ring);
 	outline-offset: -2px;
 }
@@ -248,8 +237,7 @@ button.chat[aria-disabled="true"] {
 	}
 
 	.row:hover,
-	.head:has(> .headFold):hover,
-	a.job:hover {
+	.head:has(> .headFold):hover {
 		background: var(--semantic-color-background-fill-ghost-neutral-hover);
 	}
 }

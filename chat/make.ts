@@ -23,7 +23,7 @@ export function useMakeChat(place: WorkspaceId, coordinator: CoordinatorId, name
 	const here = useWorkspace(needed ? place : undefined, NOTHING);
 	const hold = useThing(CoordinatorKind, place, needed ? coordinator : undefined, NOTHING);
 	const action = useAction();
-	/** One that was made but not given yet: another press doesn't make a second. */
+	/** The one made last: another press before its row shows it doesn't make a second. */
 	const made = useRef<WorkspaceId>(undefined);
 	const make = here.kind === "ready" ? here.held.can.make?.makeWorkspace : undefined;
 	const takeOn = hold.kind === "ready" ? hold.held.can.edit?.takeOn : undefined;
@@ -33,7 +33,15 @@ export function useMakeChat(place: WorkspaceId, coordinator: CoordinatorId, name
 			: async () => {
 					if (action.pending) return;
 					const done = await action.run(async (ctx) => {
-						made.current ??= (await make({ kind: SessionWorkspace.name, name, input: {} }, ctx)).workspace;
+						const last = made.current;
+						if (last !== undefined)
+							try {
+								await takeOn({ session: sessionOf(last) }, ctx);
+								return last;
+							} catch {
+								// Archived, deleted or no longer open to the reader: they get another.
+							}
+						made.current = (await make({ kind: SessionWorkspace.name, name, input: {} }, ctx)).workspace;
 						await takeOn({ session: sessionOf(made.current) }, ctx);
 						return made.current;
 					});

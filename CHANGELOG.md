@@ -2,6 +2,16 @@
 
 ## [Unreleased]
 
+- A failed job says why in its row, and each job how long ago it changed; the full date shows when the pointer rests on it.
+- A question under "Needs you", and one a job waits for, opens over the page, so you answer it without leaving the chat. The
+  session that asks is one link away.
+- Without a coordinator the sheet has one button, "Make a coordinator", which makes it and starts its chat, for who may make one
+  in Pi. If its chat can't be started, the next press goes on from there.
+- The settings hide how often to look, how often to dream and how long a session is idle while that part is off. What was set
+  stays.
+
+## [0.9.0]
+
 - The chat is the one place for bots: a press on one in the coding rail opens its chat, and starts one for a coordinator that has
   none. What there is to know about a bot opens beside the chat. The Bots page stays, under "Whole page" in the "..." menu of a
   bot; the "Bots" button at the head of the rail and the button at the end of each row are gone.
@@ -13,16 +23,29 @@
   each job is there once. "Stop all work" stands beside "Running", and at the top once it was pressed.
 - What needs you stands out in the rail, and Pi's own list there no longer has each bot a second time. Old links still open.
 - "Needs you" shows five questions and jobs together, the rest with a press; a notice still comes for what is folded there.
+- Each bot is in the rail once: the list of who works for a coordinator is gone from under it. Its row counts the jobs, and beside
+  its chat each is named.
+- Only one row in the rail is filled: that of the open session. The bot it belongs to has its name in bold.
 - On a phone the "..." of a bot in the rail and the buttons of a job are larger.
 - With several coordinators and none picked, the sheet begins with the first that has a chat.
+- An accepted job's report is closed to its coordinator also when you make the session Private at the moment Bots archives it,
+  or make it Private and archive it right after a restart that kept Bots from archiving it.
+
+## [0.8.1]
+
+- Another plugin can no longer switch off a Stop's hooks or Dream Mode by giving its own extension the name of this plugin's.
+- A project is taken out of Pi only when the person who allows the call may archive it. Before, it was enough that the person who
+  started the run may, and anyone with Participant in the session could say yes.
+- The id of a Private session no longer reaches people who can't open it, nor other sessions' agents: not in a coordinator's
+  sessions, nor in memories, dreams, jobs and proposals. They can't let such a session go or remove its role either.
+- The card of a held call says when a subagent changes only its own settings.
+- An answer read aloud no longer fails after a silent minute because macOS's `say` hung: it is ended after 10 seconds and
+  tried again, up to three times in all.
 - When an Admin turns Hex on or off, an open coordinator's sheet says at once who hears you and whether the microphone works.
-- A failed job says why in its row, and each job how long ago it changed; the full date shows when the pointer rests on it.
-- A question under "Needs you", and one a job waits for, opens over the page, so you answer it without leaving the chat. The
-  session that asks is one link away.
-- Without a coordinator the sheet has one button, "Make a coordinator", which makes it and starts its chat, for who may make one
-  in Pi. If its chat can't be started, the next press goes on from there.
-- The settings hide how often to look, how often to dream and how long a session is idle while that part is off. What was set
-  stays.
+- An accepted job's report stays open to its coordinator also when the server ends just as Bots archives the session.
+- When a bot's last 5 dreams failed, its page says so and why the last one did. It no longer says that they changed nothing,
+  nor advises to turn Dream Mode off for it.
+- When two people change a bot's look at the same time, the later change decides the shape too.
 
 ## [0.8.0]
 

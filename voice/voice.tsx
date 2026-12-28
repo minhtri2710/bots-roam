@@ -4,6 +4,7 @@ import { type SessionId, str, type WorkspaceId } from "@earendil-works/pi-roam/v
 import {
 	CloseIcon,
 	ErrorLine,
+	InfoIcon,
 	Popover,
 	type Popup,
 	plugin,
@@ -200,8 +201,11 @@ function Talk({ held, session, onText, onTalking, hex, line, noVoice, popup, row
 	const { phase, seconds, note, hexFailed, error, button, discard } = useTalking({ held, session, onText, onTalking });
 	const [told, setTold] = usePageSlot(Told);
 	const hears = hex ? "hex" : "macos";
-	/** Nothing is recorded before the reader was told where it goes, and again when another program hears them. */
-	const isFirst = told !== hears;
+	/**
+	 * Nothing is recorded before the reader was told where it goes, and again when another program hears them; a recording
+	 * that runs keeps its button.
+	 */
+	const isFirst = told !== hears && phase === "idle";
 	const name = t(phase === "recording" ? "stopTalking" : "talk");
 	const openDetails = () => popup.onOpenChange(true);
 	const said = () => {
@@ -223,6 +227,18 @@ function Talk({ held, session, onText, onTalking, hex, line, noVoice, popup, row
 				</>
 			) : words === undefined ? null : (
 				line(words)
+			)}
+			{phase === "recording" ? null : (
+				<IconButton
+					aria-haspopup="dialog"
+					aria-label={c("details")}
+					data-voice-about=""
+					hierarchy="tertiary"
+					onClick={openDetails}
+					title={c("details")}
+				>
+					<InfoIcon />
+				</IconButton>
 			)}
 			<IconButton
 				aria-label={name}

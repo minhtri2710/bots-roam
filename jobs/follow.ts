@@ -56,6 +56,8 @@ const ANSWER_MS = 60_000;
 /** How long a session may take to show the run that a retry started, in place of the one before. */
 const RETRY_MS = 10_000;
 const DETAIL_MAX = 1_000;
+/** How long after its mark an archiving still counts as this plugin's own. */
+const ARCHIVING_MS = 2_000;
 /** Pi's own Stop reaches the main agent alone. */
 export const STOPPED_IN_SESSION =
 	"Stopped in its session: subagents at work there go on until they are done, or until the job is dropped.";
@@ -151,8 +153,8 @@ export async function answered(request: RequestId, ctx: Call): Promise<void> {
 	await until((await ctx.get(RequestOutcomeOf, { request })).outcome, ({ kind }) => kind !== "open", ctx);
 }
 
-/** Takes job `id` as far as it goes now. */
-export async function followJob(id: string, host: Server, ctx: Call): Promise<void> {
+/** Takes job `id` as far as it goes now. `since`: when this server began. */
+export async function followJob(id: string, host: Server, ctx: Call, since = epochNow()): Promise<void> {
 	const store = await ctx.get(JobStore, {});
 	const now = async () => (await store.jobs.one.page({ id }, 1, ctx)).items[0];
 	let job = await now();
@@ -176,7 +178,7 @@ export async function followJob(id: string, host: Server, ctx: Call): Promise<vo
 	if (job?.retrying) await retry(job, ctx);
 	job = await now();
 	if (job !== undefined && job.tell > 0) await tell(job, ctx);
-	if (job !== undefined && job.todo !== "none") await finish(job, host, ctx);
+	if (job !== undefined && job.todo !== "none") await finish(job, host, ctx, since);
 }
 
 async function followRequest(job: JobRow, ctx: Call): Promise<void> {
@@ -432,12 +434,21 @@ async function tell(job: JobRow, ctx: Call): Promise<void> {
 }
 
 /** Archives an accepted job's session once it rests, its subagents too, with no terminal open. */
-async function finish(job: JobRow, host: Server, ctx: Call): Promise<void> {
+async function finish(job: JobRow, host: Server, ctx: Call, since: EpochMs): Promise<void> {
 	const { id, session, project } = job;
 	const store = await ctx.get(JobStore, {});
 	const row = session === null ? undefined : await rowNow(session, ctx);
-	if (session === null || row === undefined) {
+	if (session === null) {
 		await store.done({ id, archivedAt: null }, ctx);
+		return;
+	}
+	if (row === undefined) {
+		// The last server may have ended right after this plugin archived it. Without its mark, or since this one began, a
+		// person did, and nobody can ask whether the session was made Private before that.
+		const marked = await store.archivedAt({ id }, ctx);
+		const at = marked === null ? null : await archivedAtOf(session, project, host, ctx);
+		const isOwn = at !== null && at < since && at >= marked! && at - marked! <= ARCHIVING_MS;
+		await store.done({ id, archivedAt: isOwn ? at : null }, ctx);
 		return;
 	}
 	if (row.attention === "working" || (row.summary?.busy ?? 1) > 0) return;
@@ -446,9 +457,27 @@ async function finish(job: JobRow, host: Server, ctx: Call): Promise<void> {
 	if (!(await (await ctx.get(DreamWork, { session })).idle({}, ctx))) return;
 	const above = withTicks(await ctx.get(Workspace, { workspace: row.parent }), "move");
 	if (above === undefined) throw new Error(`the session of a job in ${project} can't be archived`);
+	// Followed until it is archived, as nobody can ask that of it afterwards. Pi makes one change at a time and tells of
+	// each before the next, so what came before the archiving is known once that has answered.
+	const { info } = await ctx.get(Workspace, { workspace: asWorkspace(session) });
+	const watch = await info.watch(ctx);
+	let stayed = true;
+	watch.start(async (call) => {
+		if (call.kind !== "value") return;
+		const { value } = call;
+		if (!value.present || value.private || value.parent !== row.parent) stayed = false;
+	});
 	const wasSeen = await isSeen(job, ctx);
-	await above.archiveWorkspace({ workspace: asWorkspace(session), archived: true }, ctx);
-	await store.done({ id, archivedAt: wasSeen ? await archivedAtOf(session, project, host, ctx) : null }, ctx);
+	await store.archiving({ id, at: wasSeen ? epochNow() : null }, ctx);
+	try {
+		await above.archiveWorkspace({ workspace: asWorkspace(session), archived: true }, ctx);
+	} catch (error) {
+		// Else a person's archiving right after it would count as this plugin's.
+		await store.archiving({ id, at: null }, ctx);
+		throw error;
+	}
+	const isOpen = wasSeen && stayed;
+	await store.done({ id, archivedAt: isOpen ? await archivedAtOf(session, project, host, ctx) : null }, ctx);
 }
 
 /** When `session` was archived in `project`; null: it isn't. An archive list is a person's: read as the machine's owner. */

@@ -328,7 +328,7 @@ it("says Stopping of the same job in the rail, the project list, the brief and t
 			<BriefSettings workspace={at.team} />
 		</>,
 	);
-	const rail = () => document.querySelector("[data-rail-job] [data-rail-line]")?.textContent;
+	const rail = () => document.querySelector('[data-rail-bot="Shop"] [data-rail-line]')?.textContent;
 	await waitFor(() => assert.equal(rail(), "Stopping Fix the total"));
 	await at.screen.findByText(/Shop · 1 stopping|^1 stopping$/);
 	await at.user.click(await button(at, wordsIn("en").show));

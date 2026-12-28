@@ -201,6 +201,7 @@ const en = {
 	dreamsIdle: (runs: number) => `The last ${runs} dreams changed nothing.`,
 	dreamsIdleOff: "To save tokens, turn Dream Mode off for this bot: in the Bots settings that apply here.",
 	dreamFailed: (why: string) => `Failed: ${why}`,
+	dreamsFailed: (runs: number) => `The last ${runs} dreams failed.`,
 
 	needsYou: "Needs you",
 	inboxUnread: "The Inbox couldn't be read, so more may wait for you there. Reload the page to try again.",
@@ -322,8 +323,13 @@ const en = {
 
 export const messages = botsPlugin.messages<typeof en, "view">({ en }, "view");
 
-/** What a job's row and the request to open one say, where a person allows and stops work; the rest is English alone. */
+/**
+ * What a job's row and the request to open one say, where a person allows and stops work, and that dreams failed; the rest
+ * is English alone.
+ */
 const vi: Partial<typeof en> = {
+	dreamFailed: (why) => `Thất bại: ${why}`,
+	dreamsFailed: (runs) => `${runs} lần Dream gần nhất đều thất bại.`,
 	jobAsked: "Đang chờ đồng ý",
 	jobOpening: "Đang mở",
 	jobRunning: "Đang làm",
