@@ -25,6 +25,7 @@ it("connects a calendar, says how it is, and never shows the link again", async 
 	const { screen, user, press, sheet, calls, loaded } = await shown();
 	await screen.findByText("No calendar is connected.");
 	await screen.findByText(/goes to its model provider/);
+	await screen.findByText(/once you allow the job, everyone who can open the project sees it\./);
 	await press("Connect");
 	const form = await sheet();
 	const field = form.getByLabelText("Secret address in iCal format");
@@ -80,6 +81,7 @@ it("speaks Vietnamese", async () => {
 		expectErrors: "the rest of Bots and Pi's own words have no Vietnamese",
 	});
 	await screen.findByText("Chưa kết nối lịch nào.");
+	await screen.findByText(/khi bạn đồng ý mở việc đó, ai mở được dự án đều thấy\./);
 	await press("Kết nối");
 	(await sheet()).getByLabelText("Địa chỉ bí mật ở định dạng iCal");
 	for (const error of errors) {

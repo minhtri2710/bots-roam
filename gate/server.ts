@@ -22,6 +22,7 @@ import { nearestDefaults } from "@earendil-works/pi-roam/v1/server/sessions";
 import type { CoordinatorId } from "../contract.ts";
 import { holds, isSeen } from "../jobs/follow.ts";
 import { JobStore } from "../jobs/store.ts";
+import { wordsOf } from "../jobs/words.ts";
 import { gh, git, githubRepo, whole } from "../looks/run.ts";
 import { BotsStore } from "../src/store.ts";
 import { Approver, Gate, type LOOK_AT, LOOKED_MAX, type LookedAt } from "./contract.ts";
@@ -48,7 +49,8 @@ export function serveGate(host: FacetHost<PiRoamPrincipal>): void {
 					return runtime.value.host.root(async (root) => {
 						const mine = (await store.sessions.of.page({ session }, 1, root)).items[0];
 						const row = (await (await root.get(JobStore, {})).jobs.one.page({ id: job }, 1, root)).items[0];
-						return mine !== undefined && row?.coordinator === mine.coordinator ? row.title : null;
+						if (mine === undefined || row?.coordinator !== mine.coordinator) return null;
+						return (await wordsOf(row, root, session)).title;
 					}, ctx);
 				},
 			};

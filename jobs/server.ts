@@ -69,6 +69,7 @@ import {
 	stopStep,
 } from "./follow.ts";
 import { allOf, type JobRow, JobStore, serveJobStore } from "./store.ts";
+import { wordsOf } from "./words.ts";
 
 type Call = Ctx<PiRoamPrincipal>;
 type Runtime = Watchable<{ readonly host: Pick<Host<PiRoamPrincipal>, "root" | "hold"> }>;
@@ -100,11 +101,12 @@ export const attachJobs = (
 ) =>
 	attachHeld<JobRow[], Job[]>(host, stored, async (rows, held, server, live) => {
 		const seen: Job[] = [];
-		for (const row of rows) {
-			const at = await givenAt(held, server, row.project, caller, live);
-			if (at === undefined || !Object.hasOwn(at, row.project)) continue;
-			const canAct = at[row.bot]?.ticks.includes("edit") === true;
+		for (const stored of rows) {
+			const at = await givenAt(held, server, stored.project, caller, live);
+			if (at === undefined || !Object.hasOwn(at, stored.project)) continue;
+			const canAct = at[stored.bot]?.ticks.includes("edit") === true;
 			if (mine && !canAct) continue;
+			const row = { ...stored, ...(await host().root((root) => wordsOf(stored, root), live)) };
 			const within = row.session === null ? undefined : (row.session as unknown as WorkspaceId);
 			const hidden =
 				within !== undefined &&
@@ -366,8 +368,9 @@ export function coordinatorMembers(
 					if (project !== undefined && row.project !== project) continue;
 					const gone = row.why === "gone" || !(await isOpenTo(row, runtime.value.host, root));
 					await noteWords(reader, gone ? { ...row, report: null, detail: "", left: "" } : row, root);
-					const { id: job, title, closed, changedAt } = row;
-					const { state, why, detail } = shownOf(row);
+					const { title, detail: said, closed } = await wordsOf(row, root, reader);
+					const { id: job, changedAt } = row;
+					const { state, why, detail } = shownOf({ ...row, detail: said });
 					const base = { job, project: row.project, title, gone, changedAt };
 					jobs.push(
 						gone

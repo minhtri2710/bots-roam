@@ -378,9 +378,16 @@ the description only when it asks for it.
   calendar can open, with nothing Private from it up to Pi. Otherwise it is refused, also in a run with a message of somebody else
   or of another session's agent. With a second owner it is read nowhere, since owners open everything.
 - **Where it goes**: what the coordinator reads goes to its model provider and stays in that conversation, also in the summary
-  that a compaction makes of it. Dream Mode leaves the session out. What its agent then writes, a question or a job's title, can
-  repeat an event: it stands in your Inbox and on the Bots page, and the daily brief may name it, in the session that its owner
-  alone can open. The brief's own entry is read by no agent.
+  that a compaction makes of it. Dream Mode leaves the session out. What its agent then writes, a question or a job, can repeat an
+  event. A question stands in your Inbox, and the daily brief may name it, in the session that its owner alone can open. The
+  brief's own entry is read by no agent.
+- **A job it asks for** shows its title, goal and "done when" on the request to open it, in the Inbox of those who may answer, and
+  in the session's own conversation. Until one of them allows it, every other place says "A job nobody has said yes to": the rail, the door, the view beside the chat,
+  the Bots page, the brief, and what other agents read of jobs and waits. That stays so for a job that was
+  declined, expired or dropped before a yes, once the session is deleted, and where Bots can't tell whether it read the calendar.
+  After a yes everyone who can open the project sees these words in those places, and the job's session is named after the title.
+  The request says so. Where jobs are always allowed, such a session's job still waits for a yes; only a job of a session without
+  this rule opens, and shows, at once.
 - **A notice carries none of it**, also with **Show details** on: where a session under this rule or the lighter one below asks,
   answers, or asked for, worked on or closed the job it is about, the notice says only that something waits and links there. It
   names no session, question or job, whoever wrote them, also once that session is deleted. The same where Bots can't tell. The

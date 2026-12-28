@@ -25,7 +25,7 @@ import {
 import { makeWorkspace, RequestOutcomeOf, raiseAsServer, Things } from "@earendil-works/pi-roam/v1/server";
 import { SessionControl, SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import { markOf, note, noteTold } from "../calendar/mark.ts";
-import { WHY_PASSED_ON, WHY_PROPOSED, WHY_UNREAD } from "../calendar/text.ts";
+import { WHY_PASSED_ON, WHY_PROPOSED, WHY_SEEN, WHY_UNREAD } from "../calendar/text.ts";
 import {
 	type BotId,
 	BotKind,
@@ -199,7 +199,7 @@ async function followRequest(job: JobRow, ctx: Call): Promise<void> {
 				{
 					workspace: project,
 					input: { job: id, workspace: project, bot, ...names, title, goal, doneWhen },
-					why: (await markOf(job.asker, ctx)) === null ? asks : `${asks}\n${WHY_PASSED_ON}`,
+					why: (await markOf(job.asker, ctx)) === null ? asks : `${asks}\n${WHY_PASSED_ON}\n${WHY_SEEN}`,
 					by: { kind: "agent", session: job.asker },
 					key: id,
 				},

@@ -12,6 +12,7 @@ import { fileURLToPath } from "node:url";
 import {
 	type Ctx,
 	BACKGROUND_CONTEXT as context,
+	epochNow,
 	type FolderPath,
 	idOf,
 	type PiRoamPrincipal,
@@ -311,7 +312,7 @@ const newJob = (boss: Boss, { app, bot, name }: App, title = "Fix it", asker = b
 			ctx,
 		);
 		// Without a request of its own the loop of the jobs would ask for it.
-		await store.step({ id, from: ["asked"], to: { state: "failed", why: "not-made" } }, ctx);
+		await store.step({ id, from: ["asked"], to: { state: "failed", why: "not-made", openedAt: epochNow() } }, ctx);
 		return id;
 	});
 

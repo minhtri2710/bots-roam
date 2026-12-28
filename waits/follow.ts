@@ -8,6 +8,7 @@ import { isPaused } from "../dream/dream.ts";
 import { type Bot, type Call, settingsAt } from "../dream/places.ts";
 import { botOf, holds, homeOf, isSeen, noteWords, sessionsWith } from "../jobs/follow.ts";
 import { allOf, type JobRow, JobStore } from "../jobs/store.ts";
+import { wordsOf } from "../jobs/words.ts";
 import { isQuiet, listenerOf } from "../looks/look.ts";
 import { spentAt } from "../looks/spent.ts";
 import { AUTHOR } from "../looks/text.ts";
@@ -66,7 +67,7 @@ export async function findNow({ coordinator, project, what, ref }: Ask, ctx: Cal
 	const job = await jobOf(ref, ctx);
 	if (job?.coordinator !== coordinator || job.project !== project) return null;
 	const how = job.state !== "closed" ? "" : job.why === "gone" ? "gone" : (job.closed?.outcome ?? "dropped");
-	return { title: job.title, url: "", how, broken: "" };
+	return { title: (await wordsOf(job, ctx)).title, url: "", how, broken: "" };
 }
 
 /** Every coordinator's waits as they are at `now`. */
@@ -156,12 +157,15 @@ async function tell(wake: string, rows: readonly WaitRow[], other: SessionId, ct
 	const { coordinator, session } = first;
 	const said: WaitRow[] = [];
 	for (const row of rows) {
+		const job = row.what === "job" ? await jobOf(row.ref, ctx) : undefined;
 		const seen =
 			row.state !== "gone" &&
 			(await isSeen({ ...row, session: null }, ctx)) &&
-			(row.what !== "job" || (await jobOf(row.ref, ctx)) !== undefined);
+			(row.what !== "job" || job !== undefined);
 		if (seen && (await isHeldAt(row.project, ctx))) return;
-		said.push(seen ? row : { ...row, state: "gone" });
+		// What may be told of a job changes with a person's yes.
+		const title = job === undefined ? row.title : (await wordsOf(job, ctx)).title;
+		said.push(seen ? { ...row, title } : { ...row, state: "gone" });
 	}
 	const to = session !== null && (await holds({ coordinator, asker: session }, ctx)) ? session : other;
 	// Before a word of it is sent.

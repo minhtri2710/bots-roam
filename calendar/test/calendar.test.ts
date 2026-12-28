@@ -55,15 +55,18 @@ import {
 } from "@earendil-works/pi-roam/v1/testing";
 import { AboutMe } from "../../about/contract.ts";
 import { isPersonal } from "../../about/server.ts";
+import { briefOf, coordinatorAt } from "../../brief/brief.ts";
 import { BriefWork } from "../../brief/contract.ts";
-import { BotKind, type CoordinatorId, CoordinatorKind, ProfileRequest } from "../../contract.ts";
+import { BotKind, type CoordinatorId, CoordinatorKind, type Job, ProfileRequest } from "../../contract.ts";
 import { lineOf } from "../../dream/text.ts";
-import { CallRequest } from "../../gate/contract.ts";
+import { CallRequest, Gate } from "../../gate/contract.ts";
 import { followJob, followProposal, noteWords } from "../../jobs/follow.ts";
-import { JobStore } from "../../jobs/store.ts";
+import { type JobRow, JobStore } from "../../jobs/store.ts";
+import { WITHHELD, wordsOf } from "../../jobs/words.ts";
 import { CalendarLink, CalendarReader } from "../contract.ts";
 import { SIZE_MAX } from "../fetch.ts";
 import { CalendarFile } from "../ical.ts";
+import { clearLeft } from "../left.ts";
 import { note, markOf as sessionMark } from "../mark.ts";
 import { calendarGone, eventsOfToday } from "../server.ts";
 import { CalendarStore } from "../store.ts";
@@ -480,6 +483,137 @@ it("asks a person for every job once the session read the calendar, also where j
 	assert.deepEqual(await jobs(later), [["Later run", "asked"]]);
 	await sleep(500);
 	assert.deepEqual(await jobs(later), [["Later run", "asked"]]);
+});
+
+it("gives nobody the words of a job that a marked session asked for, until a person allows it", async () => {
+	const WORDS = /entist/;
+	const project = await projectWhere("ask", ["Over."]);
+	const viewer = await person(t, { name: "Vic", in: [project], role: "viewer" }, context);
+	const open = code(
+		`await ${C}open_job({ project: "${project}", title: "Dentist at nine", goal: "Pay the dentist.", doneWhen: "The dentist is paid." });`,
+	);
+	const jobOf = ({ coordinator }: Boss) =>
+		asServer(async (ctx) => {
+			const { jobs } = await ctx.get(JobStore, {});
+			const of = async (closed: boolean) => (await jobs.ofCoordinator.page({ coordinator, closed }, 1, ctx)).items;
+			return [...(await of(false)), ...(await of(true))][0]!;
+		});
+	const asks = async (one: Boss) => {
+		await go(one);
+		await reached(async () => (await jobOf(one)).request !== null, "nobody is asked");
+		return jobOf(one);
+	};
+	/** The job in the bot's list, as the owner and as a mere viewer get it once it `fits`. */
+	const listed = (id: string, fits: (job: Job) => boolean) =>
+		Promise.all(
+			[owner, viewer].map((who) =>
+				asPerson(who, async (ctx) => {
+					const thing = idOf(BotKind, await botRow(project, ctx))!;
+					const { jobs } = withTicks(await ctx.get(BotKind.contract, { workspace: project, thing }), "follow")!;
+					const is = (job: Job) => job.id === id && fits(job);
+					return (await until(jobs, (all) => all.some(is), within("the job", ctx))).find(is)!;
+				}),
+			),
+		);
+	const hidden = async (id: string, fits: (job: Job) => boolean, when: string) => {
+		for (const job of await listed(id, fits)) {
+			assert.doesNotMatch(JSON.stringify(job), WORDS, when);
+			assert.deepEqual([job.title, job.goal, job.doneWhen], [WITHHELD.title, WITHHELD.goal, WITHHELD.doneWhen]);
+		}
+	};
+	const answer = (request: RequestId, choice: "approve" | null) =>
+		asOwner(async (ctx) => {
+			const may = withTicks(await ctx.get(Request, { request }), "respond")!;
+			await (choice === null ? may.decline({}, ctx) : may.answer({ answer: { choice } }, ctx));
+		});
+	const seenBy = ({ session }: Boss, coordinator: CoordinatorId) =>
+		asAgent(session, async (ctx) => {
+			const held = await ctx.get(CoordinatorKind.contract, { workspace: place(session), thing: coordinator });
+			const list = await withTicks(held, "work")!.seeJobs({}, ctx);
+			return JSON.stringify([list, await (await ctx.get(Gate, {})).jobTitle({ job: list[0]!.job }, ctx)]);
+		});
+
+	const one = await reader([open]);
+	const { id, request } = await asks(one);
+	await hidden(id, ({ state }) => state === "asked", "before the yes");
+	const card = await asOwner(async (ctx) => (await ctx.get(Request, { request: request! })).read!({}, ctx));
+	assert.deepEqual((card.input as { goal: string }).goal, "Pay the dentist.");
+	assert.match(card.why, /Once you allow it, everyone who can open the project sees/);
+	const beside = await plain([]);
+	await asOwner(async (ctx) => {
+		const held = await ctx.get(CoordinatorKind.contract, { workspace: pi, thing: one.coordinator });
+		await withTicks(held, "edit")!.takeOn({ session: beside.session }, ctx);
+	});
+	assert.doesNotMatch(await seenBy(beside, one.coordinator), WORDS, "another session of the coordinator");
+	assert.match(await seenBy(one, one.coordinator), /Dentist at nine.*Dentist at nine/, "its own words");
+	const brief = () =>
+		asServer(async (ctx) => {
+			const about = { person: owner.person, zone: "UTC", language: "en", since: 0, until: Date.now() + 1 } as const;
+			const its = (await coordinatorAt(one.coordinator, ctx))!;
+			return JSON.stringify(await briefOf(its, { ...about, session: one.session }, t.host, ctx));
+		});
+	const early = await brief();
+	assert.ok(early.includes(request!), "the brief has the request");
+	assert.doesNotMatch(early, WORDS, "the brief");
+	await answer(request!, "approve");
+	for (const job of await listed(id, ({ state }) => state !== "asked"))
+		assert.deepEqual(
+			[job.title, job.goal, job.doneWhen],
+			["Dentist at nine", "Pay the dentist.", "The dentist is paid."],
+		);
+	assert.match(await seenBy(beside, one.coordinator), WORDS);
+
+	const no = await reader([open]);
+	const declined = await asks(no);
+	await answer(declined.request!, null);
+	await hidden(declined.id, ({ state }) => state === "closed", "after a no");
+	const waits = await plain([]);
+	await asOwner(async (ctx) => {
+		const held = await ctx.get(CoordinatorKind.contract, { workspace: pi, thing: no.coordinator });
+		await withTicks(held, "edit")!.takeOn({ session: waits.session }, ctx);
+	});
+	const over = await asAgent(waits.session, async (ctx) => {
+		const at = { workspace: place(waits.session), thing: no.coordinator };
+		const held = withTicks(await ctx.get(CoordinatorKind.contract, at), "work")!;
+		return held.waitFor({ project, what: "job", ref: declined.id, hours: 1 }, ctx);
+	});
+	assert.equal(over.state, "already");
+	assert.doesNotMatch(over.text, WORDS, "a wait");
+	await reached(async () => (await jobOf(no)).tell === 0, "it isn't told of the no");
+	await asOwner(async (ctx) => {
+		const at = withTicks(await ctx.get(Workspace, { workspace: pi }), "move")!;
+		await at.removeWorkspace({ workspace: place(no.session) }, ctx);
+	});
+	await sleep(1_000);
+	await asServer(clearLeft);
+	await hidden(declined.id, () => true, "its session deleted");
+
+	const free = await boss([open]);
+	const shown = await asks(free);
+	for (const job of await listed(shown.id, ({ state }) => state === "asked")) assert.match(job.title, WORDS);
+
+	// By what is stored: who approved it is unknown where the project had no room, or where jobs open by themselves.
+	const title = (row: JobRow, broken = false) =>
+		asServer(async (ctx) => {
+			const get = ctx.get.bind(ctx) as (contract: { name: string }, params: object) => unknown;
+			const value = (contract: { name: string }, params: object) => {
+				if (broken && contract.name === CalendarStore.name) throw new Error("broken");
+				return get(contract, params);
+			};
+			return (await wordsOf(row, Object.defineProperty(ctx, "get", { value }))).title;
+		});
+	const row = { ...declined, approvedBy: null, openedAt: null } as JobRow;
+	for (const [state, why, is] of [
+		["asked", "none", false],
+		["failed", "not-made", false],
+		...(["declined", "expired", "gone", "let-go"] as const).map((one) => ["closed", one, false] as const),
+		["closed", "none", false],
+		["opening", "none", true],
+		...(["full", "paused", "off"] as const).map((one) => ["failed", one, true] as const),
+	] as const)
+		assert.equal(await title({ ...row, state, why }), is ? row.title : WITHHELD.title, `${state} ${why}`);
+	assert.equal(await title(shown), shown.title);
+	assert.equal(await title(shown, true), WITHHELD.title, "a mark that can't be read");
 });
 
 it("closes no job without a person's yes once the session read the calendar, neither accepted nor dropped", async () => {
