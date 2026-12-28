@@ -11,7 +11,7 @@ import {
 	type ThingListRow,
 	type WorkspaceId,
 } from "@earendil-works/pi-roam/v1";
-import { Project } from "@earendil-works/pi-roam/v1/coding";
+import { CodingApp, Project } from "@earendil-works/pi-roam/v1/coding";
 import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import {
 	AppCannotShow,
@@ -32,6 +32,7 @@ import {
 	useWorkspace,
 } from "@earendil-works/pi-roam/v1/web";
 import { type ReactNode, useState } from "react";
+import { useMakeAt } from "../chat/make.ts";
 import {
 	BotKind,
 	BotProjects,
@@ -284,18 +285,22 @@ function NewCoordinator({
 }) {
 	const { t } = useMessages(messages);
 	const links = useLinks();
-	const makeIn = useMakeIn();
-	const action = useAction();
+	const { made, start, isLoading, pending, error } = useMakeAt(at);
 	return (
 		<BotForm
-			action={action}
+			action={{ pending: pending || isLoading, error }}
 			first={{ name: "", role: "", soul: "", look }}
 			onClose={onClose}
-			onSave={async ({ name, ...input }) => {
-				const done = await action.run((ctx) => makeIn(at, CoordinatorKind, { name, input }, ctx));
+			folds
+			onSave={async (draft) => {
+				// The sheet may still be there for a moment.
+				if (made.isDone) return;
+				const done = await start(at, draft);
 				if (done.kind !== "done") return;
 				onClose();
-				links.open({ kind: "thing", workspace: at, thing: done.value.thing }, TO_BOTS);
+				const { coordinator, session } = done.value;
+				if (session === null) links.open({ kind: "thing", workspace: at, thing: coordinator }, TO_BOTS);
+				else links.open({ kind: "workspace", workspace: session }, { kind: "app", app: CodingApp });
 			}}
 			title={t("newCoordinator")}
 		/>

@@ -27,7 +27,7 @@ const en = {
 	pickUnread: "Which coordinator you picked couldn't be read, so none is shown. Reload the page to try again.",
 	slow: "This takes longer than usual. Reload the page to try again.",
 	pickedGone: "The conversation you picked is no longer there. Choose whom to talk to.",
-	none: "There is no coordinator yet. Make one in the Bots app with New coordinator, then give it a session on its page. You talk to it here.",
+	none: "There is no coordinator yet. Make one in the Bots app with New coordinator. You talk to it here.",
 	openBots: "Open Bots",
 	looks: "Looks at projects",
 	looksBroken: (n: number) => (n === 1 ? "1 look failed" : `${n} looks failed`),

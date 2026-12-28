@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+- Save on a new coordinator opens its chat, for who may make a session there; before, you had to make a session and let it take the
+  coordinator on. If the chat can't be started, the next press goes on from there.
+- The form for a new coordinator shows its name and look first; role, soul and the details of the look are folded. Editing shows
+  every field, as before.
+- A coordinator's new chat begins with one line, "I'm Goat. What should I take care of?", also in Vietnamese. No model reads it.
 - A failed job says why in its row, and each job how long ago it changed; the full date shows when the pointer rests on it.
 - A question under "Needs you", and one a job waits for, opens over the page, so you answer it without leaving the chat. The
   session that asks is one link away. After an answer the focus is at the list, not behind the sheet.

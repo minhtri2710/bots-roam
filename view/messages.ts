@@ -66,6 +66,7 @@ const en = {
 
 	look: "Look",
 	shuffle: "Surprise me",
+	restOfBot: "Role, soul and details of the look",
 	color: "Color",
 	ownColor: "Own color",
 	shape: "Shape",

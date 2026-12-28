@@ -16,6 +16,7 @@ const en = {
 		"There is no coordinator yet. It hands work to your projects and tells you what came of it. You talk to it here.",
 	makeCoordinator: "Make a coordinator",
 	coordinatorName: "Coordinator",
+	greeting: (name: string) => `I'm ${name}. What should I take care of?`,
 	allBots: "All bots and coordinators",
 	allBotsLine: "See them on one page, and make a new coordinator there.",
 
@@ -46,6 +47,7 @@ const vi: CatalogShape<typeof en> = {
 		"Chưa có điều phối viên nào. Điều phối viên giao việc cho các dự án của bạn và báo lại kết quả. Bạn trò chuyện với nó ở đây.",
 	makeCoordinator: "Tạo điều phối viên",
 	coordinatorName: "Điều phối viên",
+	greeting: (name) => `Tôi là ${name}. Bạn muốn giao cho tôi việc gì?`,
 	allBots: "Mọi bot và điều phối viên",
 	allBotsLine: "Xem tất cả trên một trang và tạo điều phối viên mới ở đó.",
 

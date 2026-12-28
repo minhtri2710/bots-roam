@@ -7,27 +7,33 @@ import {
 	type FacetHost,
 	invalid,
 	type PiRoamPrincipal,
+	type Self,
 	until,
 } from "@earendil-works/pi-roam/v1";
 import { conversationId } from "@earendil-works/pi-roam/v1/harness";
 import { SessionHarness, SessionSettings } from "@earendil-works/pi-roam/v1/worker/harness";
 import { BriefEntry, BriefWork } from "./contract.ts";
 
+/** The session's main conversation, once its worker has it. */
+export function mainConversation(self: Pick<Self<PiRoamPrincipal>, "registry">) {
+	const harness = self.registry(SessionHarness);
+	const settings = self.registry(SessionSettings);
+	return async (ctx: Parameters<typeof until>[2]) => {
+		const open = (await until(harness, (one) => one !== undefined, ctx))!;
+		const now = await until(settings, (one) => one !== undefined && one !== null, ctx);
+		await open.ready(ctx);
+		if (now?.known !== true || open.closing) throw invalid("args", "bots: this session's work ended");
+		const conversation = await open.durable.conversation(conversationId(now.main), ctx);
+		if (conversation === undefined) throw invalid("args", "bots: the session has no conversation");
+		return conversation;
+	};
+}
+
 export function briefWorker(host: FacetHost<PiRoamPrincipal>): void {
 	host.serve(
 		BriefWork,
 		(_params, _principal, _admitted, self) => {
-			const harness = self.registry(SessionHarness);
-			const settings = self.registry(SessionSettings);
-			const main = async (ctx: Parameters<typeof until>[2]) => {
-				const open = (await until(harness, (one) => one !== undefined, ctx))!;
-				const now = await until(settings, (one) => one !== undefined && one !== null, ctx);
-				await open.ready(ctx);
-				if (now?.known !== true || open.closing) throw invalid("args", "bots: this session's work ended");
-				const conversation = await open.durable.conversation(conversationId(now.main), ctx);
-				if (conversation === undefined) throw invalid("args", "bots: the session has no conversation");
-				return conversation;
-			};
+			const main = mainConversation(self);
 			return {
 				give: async ({ id, brief }, ctx) => {
 					const conversation = await main(ctx);

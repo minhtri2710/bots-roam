@@ -34,6 +34,7 @@ import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import { aboutMembers, serveAbout } from "./about/server.ts";
 import { AboutStore } from "./about/store.ts";
 import { briefGone, serveBriefs } from "./brief/server.ts";
+import { serveGreeter } from "./chat/server.ts";
 import {
 	type BotId,
 	BotKind,
@@ -274,6 +275,7 @@ export default defineFacet((host, self) => {
 	serveRemind(host);
 	serveAbout(host);
 	serveBriefs(host);
+	serveGreeter(host);
 	serveDoor(host);
 	serveStopAll(host);
 	host.serve(OwnPause, ({ coordinator }, self) => {

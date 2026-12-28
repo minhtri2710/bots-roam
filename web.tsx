@@ -12,6 +12,8 @@ import { CodingRailActions, CodingRailSections } from "@earendil-works/pi-roam/v
 import { composerPart, entryRenderer, SessionParts, sidePart } from "@earendil-works/pi-roam/v1/web/transcript";
 import { BriefEntry } from "./brief/contract.ts";
 import { BriefEntryView } from "./brief/view.tsx";
+import { GreetingEntry } from "./chat/contract.ts";
+import { GreetingView } from "./chat/greeting.tsx";
 import { messages as chatMessages } from "./chat/messages.ts";
 import { BotKind, BotsApp, CoordinatorKind, JobRequest, messages, ProfileRequest, SettingsKind } from "./contract.ts";
 import { Door, OpenDoor } from "./door/door.tsx";
@@ -76,6 +78,7 @@ export default defineFacet((_host, self) => {
 	requestForm(self, PersonRequest, ofBots(AskForm), { icon: SmartToyIcon, description: AskDescription });
 	requestForm(self, CallRequest, ofBots(CallForm), { icon: SmartToyIcon, description: CallDescription });
 	entryRenderer(self, BriefEntry, ofBots(BriefEntryView));
+	entryRenderer(self, GreetingEntry, ofBots(GreetingView));
 	pageHold(self, ofBots(Door));
 	pageHold(self, ofBots(NoticesHold));
 	pageHold(self, StrayClicks);

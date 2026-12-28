@@ -6,8 +6,10 @@ across projects, and a session can have a standing role such as Reviewer that th
 ## Use
 
 **The chat** is where you work with bots: a press on one in the coding rail opens its chat, and what there is to know and change
-about it opens beside that. **The Bots app** has all of them on one page, and is where you make a coordinator; the first one you
-can also make in the Coordinator sheet, with "Make a coordinator", which starts its chat too. The app is in Switch
+about it opens beside that. **The Bots app** has all of them on one page, and is where you make a coordinator: give it a name and
+a look, and Save opens its chat; its role, soul and the details of the look are folded below. The first one you can also make in
+the Coordinator sheet, with "Make a coordinator". Who may make a coordinator there but no session gets its page instead. A new
+chat begins with one line from the coordinator, in English or Vietnamese; no model reads it and no run starts. The app is in Switch
 app, and opens from "Whole page" in the "..." menu of a bot in the rail, "Bot" in a project's menu and the settings of Bots.
 "Special thread" in a session's menu opens the view beside its chat. In the app, left are the coordinators and the projects with
 their bots, what their sessions do in words, and the sessions; right is the one you picked: who it is, its memory with the
@@ -564,6 +566,6 @@ Only a session's main agent can send. The receiver may answer each message once;
 
 `npm ci`, `npm run link`, then `npm run check` and `npm test`. The page tests need a Chromium (`CHROMIUM_BIN`, an installed
 Chrome or Chromium, or Playwright's) and fail without one. The tests of the whole app in a browser are run by themselves; the
-heads of `brief/test/browser.test.ts`, `door/test/browser.test.ts`, `notices/test/browser.test.ts`,
+heads of `brief/test/browser.test.ts`, `chat/test/browser.test.ts`, `door/test/browser.test.ts`, `notices/test/browser.test.ts`,
 `side/test/browser.test.ts`, `stopall/test/browser.test.ts`, `voice/test/browser.test.ts` and
 `waits/test/browser.test.ts` say how.

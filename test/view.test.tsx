@@ -251,6 +251,86 @@ it("forgets why a form was not saved once it is closed", async () => {
 	);
 });
 
+/** How many coordinators and sessions the page made, and how many of these took one on. */
+const madeBy = (at: ComponentPage) => ["makeThing", "makeWorkspace", "takeOn"].map((name) => calls(at, name).length);
+const nameIt = async (at: ComponentPage, name: string) =>
+	at.user.type(await at.screen.findByRole("textbox", { name: "Name" }), name);
+const lastMove = (at: ComponentPage) => at.moves.at(-1)?.to ?? "";
+
+it("asks for a new coordinator's name and look first, the rest folded, and keeps what is written there", async () => {
+	const at = await opened(await world());
+	await at.user.click(await button(at, "New coordinator"));
+	await nameIt(at, "Ann");
+	await button(at, "Surprise me");
+	assert.equal(at.screen.queryByRole("textbox", { name: "Role" }), null);
+	assert.equal(at.screen.queryByRole("group", { name: "Shape" }), null);
+	const rest = await button(at, "Role, soul and details of the look");
+	await at.user.click(rest);
+	await at.user.type(await at.screen.findByRole("textbox", { name: "Role" }), "Keeper");
+	await at.screen.findByRole("group", { name: "Shape" });
+	await at.user.click(rest);
+	assert.equal(at.screen.queryByRole("textbox", { name: "Role" }), null);
+	await at.user.click(await button(at, "Save"));
+	await waitFor(() => assert.deepEqual(madeBy(at), [1, 1, 1]));
+	const { name, input } = calls(at, "makeThing")[0] as { name: string; input: { role: string } };
+	assert.deepEqual([name, input.role], ["Ann", "Keeper"]);
+});
+
+it("has every field in sight when a coordinator is edited", async () => {
+	const at = await world();
+	const { coordinator } = await at.otto();
+	await opened(at, { focus: { kind: "thing", workspace: at.team, thing: coordinator } });
+	await at.user.click(await button(at, "Edit"));
+	for (const name of ["Name", "Role", "Soul"]) await at.screen.findByRole("textbox", { name });
+	for (const name of ["Color", "Shape", "Expression", "Motion"]) await at.screen.findByRole("group", { name });
+	assert.equal(at.screen.queryByRole("button", { name: "Role, soul and details of the look" }), null);
+});
+
+it("gives a new coordinator a chat and opens it, once also when Save is pressed twice", async () => {
+	const at = await opened(await world());
+	await at.user.click(await button(at, "New coordinator"));
+	await nameIt(at, "Ann");
+	await at.user.dblClick(await button(at, "Save"));
+	await closedSheet(at);
+	await at.loaded();
+	assert.deepEqual(madeBy(at), [1, 1, 1]);
+	const { session } = calls(at, "takeOn")[0] as { session: SessionId };
+	assert.ok(lastMove(at).includes(session), lastMove(at));
+	assert.equal((calls(at, "makeWorkspace")[0] as { name: string }).name, "Ann");
+	await waitFor(() => assert.equal(calls(at, "greet").length, 1));
+});
+
+it("goes on with the new coordinator when its chat couldn't be made, as it is written now", async () => {
+	const at = await opened(await world());
+	at.calls.refuse(Workspace, "makeWorkspace", invalid("args", "bots: no room"));
+	await at.user.click(await button(at, "New coordinator"));
+	await nameIt(at, "Ann");
+	await at.user.click(await button(at, "Save"));
+	await at.screen.findByText(/no room/);
+	assert.deepEqual(madeBy(at), [1, 1, 0]);
+	await nameIt(at, "a");
+	await at.user.click(await button(at, "Save"));
+	await closedSheet(at);
+	assert.deepEqual(madeBy(at), [1, 2, 1]);
+	assert.equal((calls(at, "editProfile")[0] as { name: string }).name, "Anna");
+	assert.equal((calls(at, "makeWorkspace")[1] as { name: string }).name, "Anna");
+	await at.screen.findByRole("link", { name: /^Anna/ });
+});
+
+it("opens the page of a new coordinator where its maker can make no session", async () => {
+	const at = await world();
+	// The reader has nothing above this session, and a session holds no other.
+	const alone = asPlace(await newSession(at.team, "Alone"));
+	await opened(at, { path: [row(alone, SessionWorkspace.name, "Alone")] });
+	await at.user.click(await button(at, "New coordinator"));
+	await nameIt(at, "Ann");
+	await at.user.click(await button(at, "Save"));
+	await closedSheet(at);
+	await at.loaded();
+	assert.deepEqual(madeBy(at), [1, 0, 0]);
+	assert.match(lastMove(at), /beowulf\.bots/);
+});
+
 it("says so when another person changed the role that is being edited", async () => {
 	const at = await world();
 	const session = await at.session("Landing");
