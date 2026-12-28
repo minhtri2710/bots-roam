@@ -69,6 +69,9 @@ export function BotForm({
 	/** Why the last Save failed. It stays while the next one runs: without it Save moves from under a double click. */
 	const [error, setError] = useState(action.error);
 	if (!action.pending && error !== action.error) setError(action.error);
+	/** How high what a Save said was at the next one: a shorter answer leaves Save, and the form's edge, where they were. */
+	const says = useRef<HTMLDivElement>(null);
+	const [height, setHeight] = useState(0);
 	const set = (fields: Partial<Draft>) => setDraft((now) => ({ ...now, ...fields }));
 	const { look } = draft;
 	const setLook = (fields: Partial<Look>) => set({ look: { ...look, ...fields } });
@@ -137,6 +140,7 @@ export function BotForm({
 				onSubmit={(event) => {
 					event.preventDefault();
 					if (!isMeant(event)) return;
+					setHeight(says.current?.getBoundingClientRect().height ?? 0);
 					onSave({ ...draft, name: draft.name.trim(), role: draft.role.trim(), soul: draft.soul.trim() });
 				}}
 			>
@@ -167,8 +171,12 @@ export function BotForm({
 				) : (
 					looks
 				)}
-				<SaveError {...{ changed, error }} />
-				{note}
+				{error === undefined && note === null && height === 0 ? null : (
+					<div className={styles.answer} ref={says} style={{ minBlockSize: height }}>
+						<SaveError {...{ changed, error }} />
+						{note}
+					</div>
+				)}
 				<div className={styles.ends}>
 					<Button hierarchy="secondary" onClick={onClose}>
 						{t("cancel")}

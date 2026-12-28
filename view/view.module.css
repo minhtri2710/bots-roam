@@ -230,6 +230,14 @@
 	overflow-wrap: anywhere;
 }
 
+/* What a Save said. Where it is kept higher than its words, the room is below them. */
+.answer {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	align-content: start;
+	gap: var(--semantic-dimension-space-gap-large);
+}
+
 /* It leaves the form, so it stays out of Save's column: a second click there is on nothing. */
 .openIt {
 	justify-self: start;

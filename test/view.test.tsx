@@ -319,8 +319,8 @@ it("goes on with the new coordinator when its chat couldn't be made, as it is wr
 });
 
 /** A new coordinator Ann whose chat was refused: its form is still open. */
-async function halfway(at: At): Promise<CoordinatorId> {
-	at.calls.refuse(Workspace, "makeWorkspace", invalid("args", "bots: no room"));
+async function halfway(at: At, why = "no room"): Promise<CoordinatorId> {
+	at.calls.refuse(Workspace, "makeWorkspace", invalid("args", `bots: ${why}`));
 	await at.user.click(await button(at, "New coordinator"));
 	await nameIt(at, "Ann");
 	await at.user.click(await button(at, "Save"));
@@ -559,6 +559,24 @@ it("says that the half made coordinator was deleted, and makes a new one with th
 	assert.equal((calls(at, "makeThing").at(-1) as { name: string }).name, "Anna");
 	await waitFor(() => assert.match(lastMove(at), /app=pi\.coding\.app/));
 });
+
+for (const [what, says] of [
+	["someone else's change", /changed Ann meanwhile/],
+	["that it is gone", /^Ann is gone/],
+	["a short error", /^bots: no$/],
+] as const)
+	it(`keeps the form under a second click when ${what} takes the place of a long error`, async () => {
+		const at = await opened(await world());
+		await at.setViewport({ width: 1280, height: 900, phone: false });
+		const coordinator = await halfway(at, "no room here ".repeat(120));
+		if (says.test("bots: no")) at.calls.refuse(Workspace, "makeWorkspace", invalid("args", "bots: no"));
+		else if (says.test("Ann is gone")) await at.things.remove({ workspace: at.team, thing: coordinator });
+		else {
+			await editCoordinator(at.team, coordinator, { rev: 0, soul: "Theirs." });
+			await nameIt(at, "a");
+		}
+		for (const under of await underSave(at, says)) assert.ok(["nothing", "Save"].includes(under), under);
+	});
 
 it("opens the page of a new coordinator where its maker can make no session", async () => {
 	const at = await world();
