@@ -1303,8 +1303,9 @@ it("asks before a rename under the light mark too, by either tool, and before no
 
 it("asks under the light mark before a session or a project is made, since each gets a name", async () => {
 	const project = await projectWhere("ask");
-	const session = `text("MADE " + JSON.stringify(await tools.pi__sessions__session__make(${JSON.stringify({ workspace: project, name: "Dentist" })})));`;
-	const place = `text("MADE " + JSON.stringify(await tools.pi__coding__project__make(${JSON.stringify({ workspace: pi, name: "Dentist", folder })})));`;
+	// A name in no other test here: a request of an unmarked session shows its words.
+	const session = `text("MADE " + JSON.stringify(await tools.pi__sessions__session__make(${JSON.stringify({ workspace: project, name: "Florist" })})));`;
+	const place = `text("MADE " + JSON.stringify(await tools.pi__coding__project__make(${JSON.stringify({ workspace: pi, name: "Florist", folder })})));`;
 	const spawn = 'await tools.pi__subagents__tools__spawn({ name: "helper", task: "Go.", context: "fresh" });';
 	// So that Pi lets its agents make something there.
 	const maker = async (script: string[]) => {
@@ -1330,10 +1331,10 @@ it("asks under the light mark before a session or a project is made, since each 
 			await say(one);
 			const [held] = await heldCalls(one, 1);
 			assert.equal(held!.tool, tool);
-			assert.match(held!.shown, /Dentist/, "its own chat shows the name");
+			assert.match(held!.shown, /Florist/, "its own chat shows the name");
 			const asks = await asServer((ctx) => asksOf(owner.person, t.host, ctx));
 			assert.equal(asks.find(({ request }) => request === held!.request)?.named, false, tool);
-			assert.doesNotMatch(JSON.stringify(asks), /Dentist/, `${tool}: no other place does`);
+			assert.doesNotMatch(JSON.stringify(asks), /Florist/, `${tool}: no other place does`);
 			await settle(held!.request, yes);
 			await answered(one, 0, 1);
 			assert.equal(await isMade(one), yes, `${tool}: as the person said`);
