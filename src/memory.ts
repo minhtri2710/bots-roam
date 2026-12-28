@@ -156,6 +156,8 @@ export function undoMemory(kept: Kept, id: string): Kept {
 	});
 	const there = new Set(entries.map((entry) => entry.id));
 	for (const entry of before.values()) if (!added.has(entry.id) && !there.has(entry.id)) entries.push(entry);
+	const said = new Map(kept.memory.entries.map(({ id, text }) => [id, text]));
+	for (const { id, text } of entries) if (said.get(id) !== text) refuseSecret(text);
 	const length = size(entries);
 	if (length > MEMORY_MAX && length > size(kept.memory.entries))
 		throw new MemoryError(

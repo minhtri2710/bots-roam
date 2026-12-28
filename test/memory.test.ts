@@ -204,6 +204,29 @@ it("forgets what an entry said before, and an undo then leaves the entry as it i
 	assert.ok(!JSON.stringify(forgetText(undone, { change: "a", entry: id, side: "added" })).includes("old word"));
 });
 
+it("brings no old secret back by an undo, and says why", () => {
+	const word = ["Tr0ub", "4dor"].join("");
+	const secret = `The password is ${word}`;
+	const clean = edit(NO_MEMORY, "a", { add: [fact("one"), fact("two")] });
+	const old = JSON.parse(JSON.stringify(clean).replaceAll('"one"', JSON.stringify(secret))) as Kept;
+	const [first, second] = old.memory.entries;
+	const removed = edit(old, "b", { remove: [first!, second!] });
+	assert.throws(
+		() => undoMemory(removed, "b"),
+		(error: Error) =>
+			/looks like a password/.test(error.message) && !JSON.stringify([error, error.message]).includes(word),
+	);
+	// Without the secret the rest comes back.
+	const gone = forgetText(removed, { change: "b", entry: first!.id, side: "removed" });
+	assert.deepEqual(texts(undoMemory(gone, "b")), ["two"]);
+	// One that is still there may stay when something else of it is undone.
+	const sorted = edit(old, "c", { update: [{ id: first!.id, rev: first!.rev, section: "lessons" }] });
+	assert.deepEqual(
+		undoMemory(sorted, "c").memory.entries.map(({ section }) => section),
+		["facts", "facts"],
+	);
+});
+
 it("refuses to grow past the limit, not to shrink", () => {
 	const full = Array.from({ length: MEMORY_MAX / 2_000 }, () => fact("x".repeat(2_000)));
 	const kept = edit(NO_MEMORY, "a", { add: full });
