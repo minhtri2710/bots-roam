@@ -82,7 +82,7 @@ gives it as notes, below what a person says and what the code shows. A memory, a
 access keys, passwords, PINs and one-time codes, card numbers or links with a sign-in in them, whoever writes them: nothing is
 saved then, and the refusal says of what kind it is without repeating it. Entries from before that check stay as they are,
 but once removed, an undo doesn't bring one with a secret back: it brings back the others and says how many it left out. If there
-are no others, it is refused.
+are no others, the undo is refused, also for a harmless entry that only looks like a secret, such as "Pin: 2600".
 
 Under Changes, a text that no entry says any more has "Forget for good", for who may edit the memory. After one question it goes
 from every change kept, with the notes of those changes, and can't be undone. Undo still takes back the rest of such a change.
@@ -698,14 +698,17 @@ Only a session's main agent can send. The receiver may answer each message once;
   the instruction to the model not to keep secrets.
 - That list is a net, not a guarantee: it knows forms and the words beside a value, in English and Vietnamese. In our tests it
   missed: a password with no such word before it ("admin/...", "ann / ... is the login", `ann:...@h.com`), or in the next sentence;
-  one that is itself a word such sentences often have there ("the password is temporary");
+  one that is itself a word such sentences often have there ("the password is temporary", "the password is default"); after "pass"
+  alone, four or five digits or a word with digits ("pass 4821", "pass hunter22"), and digits before a word like "users" or "rows";
+  a sign-in pair whose password is a plain word ("Login for staging: ann / sunshine") or stands after a dash or only a space;
   one that looks like a path or a variable (`MY_PASS_2024`), stands in brackets with "my" or "your", has a bracket right behind it
   ("password: ...("), or is said to be for a password manager; the word itself misspelt, spaced out, in tags or in another language
-  ("p4ssword", "Passwort"); six digits after "pass" alone; a PIN in words, or with only a place or a device beside it ("Garage: 4821",
-  "phone unlock is 4821"); a key that begins with "SK-" in capitals or is spaced out, and a license key; a card number with letters
+  ("p4ssword", "Passwort"); a PIN in words, or with only a place or a device beside it ("Garage: 4821",
+  "phone unlock is 4821"); a key that begins with "SK-" in capitals or is spaced out, a license key, and a key of plain letters shorter than 24
+  ("Cookie secret: ..."); a card number with letters
   right before it, or one whose check digit is wrong; an IBAN; a PuTTY key file; and a secret in the path of a link.
 - In doubt it refuses, since a refused text can be written again without the value. In our tests it also refused these harmless ones:
-  "Pin: 2600", "PIN 5432 is used", "The confirmation code for booking is ..." with a number, "Pass: node26", "MK: Mekong2",
+  "Pin: 2600", "PIN 5432 is used", "The confirmation code for booking is ..." with a number, "Pass: node26", "Pass 200000 as the limit", "MK: Mekong2",
   "Mã cổng 8080 là của web", "Kubernetes secret: shop-prod-tls-2026", "The password is Ann's job" and other sentences that go on
   after "password is" with a word it doesn't know, "Sign in with GitHub and Google2FA", order and tracking numbers that are also valid
   card numbers, links with `key=`, `auth=` or `token=` and a value, and "Bearer" or "key" before a long word with digits.
