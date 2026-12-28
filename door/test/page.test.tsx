@@ -237,11 +237,21 @@ for (const viewport of [
 		await at.user.click(row);
 		const sheet = await over(at);
 		await at.user.type(await sheet.findByRole("textbox"), "The shop's");
-		await at.user.dblClick(sheet.getByRole("button", { name: "Submit" }));
+		// The sheet may be closed before the second press, which then lands on what is behind it.
+		let isBehind = false;
+		await at.user.dblClick(sheet.getByRole("button", { name: "Submit" })).catch((error: Error) => {
+			if (!/^the (press|release) meant for .* landed on /s.test(error.message)) throw error;
+			isBehind = true;
+		});
 		await overGone(at);
 		await waitFor(() => assert.ok(at.screen.queryByRole("button", { name: "Which cart?" }) === null));
 		await at.loaded();
-		assert.equal(document.activeElement?.getAttribute("aria-label"), "Needs you", "not behind the sheet");
+		const focused = document.activeElement!;
+		// A press on what does nothing takes the focus to the door itself or to nothing: no key presses anything there.
+		if (isBehind)
+			assert.ok(!focused.matches("a, button, input, textarea, [role=button]"), focused.outerHTML.slice(0, 200));
+		else assert.equal(focused.getAttribute("aria-label"), "Needs you", "not behind the sheet");
+		assert.ok(at.screen.queryByRole("dialog", { name: "Coordinator" }) !== null, "the door stays open");
 		assert.deepEqual(answers(at), [{ text: "The shop's" }]);
 		await at.screen.findByRole("region", { name: "Conversation with Otto" });
 		assert.equal(location.href, href);
