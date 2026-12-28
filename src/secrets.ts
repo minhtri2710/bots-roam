@@ -10,6 +10,8 @@ const PRIVATE_KEY =
 const KEYS = new RegExp(
 	[
 		/\bsk-(?=[\w-]{0,200}\d)[\w-]{16,}/,
+		/\bsk-(?:proj|ant|svcacct)-[\w-]{16,}/,
+		/\b[Aa]uthorization["']?\s?[:=]\s?["']?Basic [\w+/]{8,}=*/,
 		/\b[rs]k_(?:live|test)_\w{16,}/,
 		/\bgh[pousr]_\w{20,}|\bgithub_pat_\w{20,}|\bglpat-[\w-]{16,}/,
 		/\bxox[a-z]-[\w-]{10,}|\bxapp-[\w-]{20,}|\bhooks\.slack\.com\/services\/[\w/]{20,}/,
@@ -27,19 +29,34 @@ const KEYS = new RegExp(
 );
 
 const PASSWORD =
-	/(?<![\p{L}\d])(?:passwords?|passwd|pwd|passphrase|passcode|m[aậ]t kh[aẩ]u|(?:recovery|backup) codes?|mã khôi phục)(?![\p{L}\d])/giu;
+	/(?<![\p{L}\d])(?:passwords?|passwd|pwd|passphrase|passcode|m[aậ]t ?kh[aẩ]u|mật mã|(?:recovery|backup) codes?|mã khôi phục)(?![\p{L}\d])/giu;
 const KEY_NAME =
-	/(?<![\p{L}\d])(?:(?:api|access|secret|auth|client|refresh|bot|deploy)[\s_-]?(?:key|token|secret)|token|secret|kh(?:oá|óa) (?:api|bí mật))(?![\p{L}\d])/giu;
+	/(?<![\p{L}\d])(?:(?:api|access|secret|auth|client|refresh|bot|deploy)[\s_-]?(?:key|token|secret)|token|secret|key|kh(?:oá|óa) (?:api|bí mật))(?![\p{L}\d])/giu;
 /** After such a word: up to ten others, what joins them to a value, and the value, in quotes or up to the next space. */
 const VALUE =
-	/^(_\w{1,30})?["'`”’*]{0,3}((?:\s+[^\s:=.;!?]{1,30}){0,10}?)(?:\s*([:=→]|=>|->)|\s+(?:is|are|was|là|la|thành)(?=[\s:])|['’]s(?=\s))(?:\s*(?:now|currently|still|again|(?:changed|set|reset) to|hiện là|bây giờ là|vẫn là)(?=[\s:]))?[\s:*]*(?:"([^"\n]{1,200})"|'([^'\n]{1,200})'|`([^`\n]{1,200})`|“([^”\n]{1,200})”|(\S{1,200}))/iu;
-/** Right after the word, with nothing between: "password hunter2". */
-const NEXT = /^\s+["'`“]?((?=\S{0,200}\d)(?=\S{0,200}\p{L})\S{6,200})/u;
+	/^(_\w{1,30})?["'`”’*]{0,3}((?:\s+[^\s:=.;!?]{1,30}){0,10}?)(?:\s*([:=→]|=>|->)|\s*(?:\||\s[-–—](?=\s))|\s+(?:is|are|was|(?:has|have) been|(?:would|will|should) be|là|la|thành)(?=[\s:])|['’]s(?=\s))(?:\s*(?:now|currently|still|again|(?:changed|set|reset) to|hiện là|bây giờ là|vẫn là)(?=[\s:]))?[\s:*]*(?:"([^"\n]{1,200})"|'([^'\n]{1,200})'|`([^`\n]{1,200})`|“([^”\n]{1,200})”|(\S{1,200}))/iu;
+/** What a secret is for, between the word and the value. */
+const PLACE = String.raw`(?:\s+(?:\([^()\n]{1,40}\)|wi-?fi|admin|root|router|thẻ|cửa|card|door|sim)(?!\p{L})){0,2}`;
+/** Right after the word: "password hunter2", "passcode 482193". */
+const NEXT = new RegExp(
+	String.raw`^${PLACE}\s+["'\x60“]?((?=\S{0,200}\d)(?=\S{0,200}\p{L})\S{6,200}|\d(?:-?\d){5,18}(?![\p{L}\d]))`,
+	"iu",
+);
+/** After the word for a key, with up to three others between. */
+const NEXT_KEY = /^((?:\s+[^\s:=.;!?]{1,30}){0,3}?)\s+["'`“]?((?=[\w+/=-]{0,200}\d)[\w+/=-]{16,200})(?![\w+/=-])/;
+/** "Set the password to hunter2". */
+const SET =
+	/(?<!\p{L})(?:set|chang|reset|updat)\p{L}{0,5}\s+(?:[^\s:=.,;!?]{1,30}\s+){0,3}?(?:password|passcode|passphrase)\s+(?:[^\s:=.,;!?]{1,30}\s+){0,3}?to\s+(\S{1,200})/giu;
 /** Before the word: "hunter2 is the password". */
 const BEFORE =
 	/(?<!\S)(\S{4,200})\s+(?:is|was|as|là|làm)\s+(?:the|my|our|his|her|their|a)?\s*(?:[^\s:=.,;!?()]{1,30}\s+){0,2}?(?=(?:password|passcode|passphrase|mật khẩu)(?![\p{L}\d]))/giu;
-const PASS =
-	/(?<![\p{L}\d]|\btests?:?\s{1,3})(?:pass|mk|pw)\s*(?:[:=]|\s(?:[^\s:=.,;!?()]{1,30}\s+){0,3}?là\s)\s*(\S{1,200})/giu;
+const PASS = new RegExp(
+	String.raw`(?<![\p{L}\d]|\btests?:?\s{1,3})(?:pass|mk|pw)(?:${PLACE}\s*[:=]|\s(?:[^\s:=.,;!?()]{1,30}\s+){0,3}?là\s)\s*(\S{1,200})`,
+	"giu",
+);
+/** "pass hunter2" is mostly the verb: only a value of capitals, small letters and digits counts. */
+const PASS_NEXT =
+	/(?<![\p{L}\d]|\btests?:?\s{1,3})(?:pass|mk|pw)\s+(\S{8,200})(?!\s+(?:to|into|as|through|along|in|on)(?!\p{L}))/giu;
 
 const MANAGER = /\b(?:1password|bitwarden|vaultwarden|keepass\w*|lastpass|dashlane|keychain|nordpass|vault)\b/i;
 /** Said of a password or a code, these name something about it, not the value. */
@@ -53,18 +70,33 @@ const POINTS =
 const AMOUNT = /^\d{1,3}(?:\+|[-–]\d{1,3})?$/;
 
 const trimmed = (text: string) => text.replace(/^["'`“(]+|["'`”),.;:!?]+$/gu, "");
+/** Capitals, small letters and digits in one word, which is no path and no address. */
+const isMixed = (value: string) =>
+	value.length >= 8 && /\d/.test(value) && /\p{Lu}/u.test(value) && /\p{Ll}/u.test(value) && !/[/.(]/.test(value);
+/** A value in brackets or behind a sign is mostly a place for one, or a variable: what it says itself, if it is none. */
+function inside(value: string): string {
+	const [mark = ""] = /^[[<{$%]+/.exec(value) ?? [];
+	if (mark === "") return value;
+	const said = value.slice(mark.length).replace(/[\]>}]+$/, "");
+	if (POINTS.test(said) || /(?:^|[-_ ])(?:your|my|password|secret|value)(?:$|[-_ ])/i.test(said)) return value;
+	return isMixed(said) || (/^[[<{]+$/.test(mark) && /^(?=.*\d)(?=.*\p{L})\S{6,}$/u.test(said)) ? said : value;
+}
 const isPlain = (value: string) =>
 	value === "" || ORDINARY.test(value) || POINTS.test(value) || AMOUNT.test(value) || MANAGER.test(value);
+const LONG = /[a-z\d]{24}/i;
 /** Whether a word is none a sentence would have there. */
 const isOdd = (value: string) =>
 	value.length >= 4 &&
 	((/\d/.test(value) && /\p{L}/u.test(value)) || /^\d+$/.test(value) || /[@#$%^&*!_+=~|\\]/.test(value));
 
 function isPassword(said: string, { quotes, joined, after }: { quotes: boolean; joined: boolean; after: string }) {
-	const value = trimmed(said);
+	const value = inside(trimmed(said));
 	if (isPlain(value)) return false;
 	if (quotes) return joined || !/\s/.test(value);
-	return isOdd(value) || (joined && value.length >= 3 && /\p{L}/u.test(value) && /[.!]?\s*(?:\n|$)/uy.test(after));
+	return (
+		isOdd(value) ||
+		(joined && value.length >= 3 && /\p{L}/u.test(value) && /[.!]?\s*(?:\n|$)|[,;] ?[\p{L} ]{1,20}[:=]/uy.test(after))
+	);
 }
 const isKey = (said: string) => {
 	const value = trimmed(said);
@@ -73,8 +105,11 @@ const isKey = (said: string) => {
 
 function* named(text: string, name: RegExp, kind: "password" | "key"): Generator<Found> {
 	for (const { 0: word, index } of text.matchAll(name)) {
+		const isBare = /^key$/i.test(word);
 		const start = index + word.length;
 		const rest = text.slice(start, start + 600);
+		// What `masked` put there itself.
+		if (rest.startsWith(" left out]")) continue;
 		const found = VALUE.exec(rest);
 		if (found !== null) {
 			const [all, suffix = "", between = "", joint, ...values] = found;
@@ -82,14 +117,29 @@ function* named(text: string, name: RegExp, kind: "password" | "key"): Generator
 			const quotes = values[4] === undefined;
 			const to = start + all.length;
 			const from = to - said.length - (quotes ? 1 : 0);
-			const how = { quotes, joined: joint !== undefined, after: text.slice(to, to + 20) };
-			const about = suffix.replaceAll("_", " ") + between;
-			if (!ABOUT.test(about) && !MANAGER.test(about) && (kind === "key" ? isKey(said) : isPassword(said, how)))
-				yield { kind, from, to: to - (quotes ? 1 : 0) };
+			// A comma after the value was read with it.
+			const how = {
+				quotes,
+				joined: joint !== undefined,
+				after: (/[,;]$/.exec(said)?.[0] ?? "") + text.slice(to, to + 30),
+			};
+			const isTo = /thành[\s:]*$/iu.test(all.slice(0, -said.length));
+			const about = (suffix.replaceAll("_", " ") + between).replace(isTo ? /đổi\s*$/iu : /$^/, "");
+			const isAbout = ABOUT.test(about) || MANAGER.test(about);
+			if (kind === "key" ? !isAbout && isKey(said) && (!isBare || LONG.test(said)) : isPassword(said, how))
+				if (!isAbout || isMixed(inside(trimmed(said)))) yield { kind, from, to: to - (quotes ? 1 : 0) };
+			if (kind === "password" || !isAbout) continue;
+		}
+		if (kind === "key") {
+			const next = found === null ? NEXT_KEY.exec(rest) : null;
+			if (next === null || ABOUT.test(next[1]!) || MANAGER.test(next[1]!) || !isKey(next[2]!)) continue;
+			const said = next[2]!;
+			if (isBare ? LONG.test(said) : /[a-z\d]{16}/i.test(said) || isMixed(said.replaceAll("/", "")))
+				yield { kind, from: start + next[0].length - said.length, to: start + next[0].length };
 			continue;
 		}
-		const next = kind === "password" ? NEXT.exec(rest) : null;
-		if (next !== null && !isPlain(trimmed(next[1]!)) && isOdd(trimmed(next[1]!)))
+		const next = NEXT.exec(rest);
+		if (next !== null && !isPlain(trimmed(next[1]!)) && isOdd(trimmed(next[1]!).replace(/(?<=\d)-(?=\d)/g, "")))
 			yield { kind, from: start + next[0].length - next[1]!.length, to: start + next[0].length };
 	}
 }
@@ -99,29 +149,33 @@ function* passwords(text: string): Generator<Found> {
 	for (const { 1: said, index } of text.matchAll(BEFORE))
 		if (!isPlain(trimmed(said!)) && isOdd(trimmed(said!)))
 			yield { kind: "password", from: index, to: index + said!.length };
-	for (const { 0: all, 1: said, index } of text.matchAll(PASS))
-		if (!isPlain(trimmed(said!)) && isOdd(trimmed(said!)))
+	for (const form of [PASS, SET])
+		for (const { 0: all, 1: said, index } of text.matchAll(form))
+			if (!isPlain(trimmed(said!)) && isOdd(trimmed(said!)))
+				yield { kind: "password", from: index + all.length - said!.length, to: index + all.length };
+	for (const { 0: all, 1: said, index } of text.matchAll(PASS_NEXT))
+		if (!isPlain(trimmed(said!)) && isMixed(trimmed(said!)))
 			yield { kind: "password", from: index + all.length - said!.length, to: index + all.length };
 	const phrase = /\b(?:seed|recovery) phrase\s*(?:is|:|=)?\s*((?:[a-z]{3,8}[\s,]+){11,23}[a-z]{3,8})\b/gi;
 	for (const { 0: all, 1: said, index } of text.matchAll(phrase))
 		yield { kind: "password", from: index + all.length - said!.length, to: index + all.length };
 }
 
-const CODE_NAME = `(?:OTP|code (?:to|for|of) the (?:door|gate|alarm|safe|lock)|CVV2?|CVC2?|(?:one[- ]time|verification|security|confirmation|2FA|MFA|login|sign-in|auth(?:entication)?|unlock|door|gate|alarm|PIN) (?:pass)?codes?|mã (?:PIN|OTP|xác nhận|xác thực|xác minh|bảo mật|mở khóa|mở khoá|cửa|CVV))`;
+const CODE_NAME = `(?:OTP|code (?:to|for|of) the (?:(?:front|back|main|garage|office) )?(?:door|gate|alarm|safe|lock)|CVV2?|CVC2?|(?:one[- ]time|verification|security|confirmation|2FA|MFA|login|sign-in|auth(?:entication)?|unlock|door|gate|alarm|PIN|access|entry|safe|voicemail) (?:pass)?codes?|mã (?:PIN|OTP|xác nhận|xác thực|xác minh|bảo mật|mở khóa|mở khoá|CVV)|mã (?:số )?(?:(?:mở|khóa|khoá) )?(?:cửa|két|cổng|nhà))`;
 const DIGITS = String.raw`((?:[A-Z]-)?\d(?:[ -]?\d){2,7})(?![\d]|[-/.:,]\d|[-\s]?\p{L}{0,3}\d)`;
 const JOINT = String.raw`(?:\s*[:=→]|\s+(?:is|was|are|là))(?:\s+(?:now|still|hiện là))?`;
 const CODES = [
 	new RegExp(
-		String.raw`(?<![\p{L}\d])${CODE_NAME}((?:\s+[^\s:=.,;!?()\d]{1,30}){0,4}?)${JOINT}\s*["'*]*${DIGITS}`,
+		String.raw`(?<![\p{L}\d])${CODE_NAME}((?:\s+[^\s:=.,;!?()\d]{1,30}){0,4}?)${JOINT}\s*["'*#]*${DIGITS}`,
 		"giu",
 	),
-	new RegExp(String.raw`(?<![\p{L}\d])${CODE_NAME}()\s+${DIGITS}`, "giu"),
+	new RegExp(String.raw`(?<![\p{L}\d])${CODE_NAME}()${PLACE}\s+${DIGITS}`, "giu"),
 	// In small letters it is mostly the verb, or a pin of a chip.
 	new RegExp(
-		String.raw`(?<![\p{L}\d])PINs?((?:\s+[^\s:=.,;!?()\d]{1,30}){0,4}?)(?:${JOINT})?\s*["'*]*${DIGITS}`,
+		String.raw`(?<![\p{L}\d])PINs?((?:\s+[^\s:=.,;!?()\d]{1,30}){0,4}?)(?:${JOINT})?\s*["'*#]*${DIGITS}`,
 		"gu",
 	),
-	new RegExp(String.raw`(?<![\p{L}\d])[Pp]in()${JOINT}\s*["'*]*${DIGITS}`, "gu"),
+	new RegExp(String.raw`(?<![\p{L}\d])[Pp]in()(?:${JOINT})?\s*["'*#]*${DIGITS}`, "gu"),
 	new RegExp(
 		String.raw`(?<![\p{L}\d.:/-])(\d{4,8})()\s+(?:is|was|là)\s+(?:the |my |our |his |her |your )?(?:[^\s\d]{1,30}\s+){0,2}?(?:PIN(?!\p{L})|${CODE_NAME})`,
 		"gu",
@@ -162,6 +216,10 @@ function isCard(digits: string): boolean {
 function* cards(text: string): Generator<Found> {
 	for (const { 0: said, index } of text.matchAll(/(?<![\w.]|\d[ -])\d(?:[ -]?\d){12,18}(?![\w]|[ -]?\d)/g))
 		if (isCard(said.replace(/\D/g, ""))) yield { kind: "card", from: index, to: index + said.length };
+	// In groups of four, however they are parted, and either with what stands behind it.
+	const groups = /(?<![\w.]|\d[ -])(?:\d{4}(?:[\s.–—-]\d{4}){3}|\d{16})(?!\w)/g;
+	for (const { 0: said, index } of text.matchAll(groups))
+		if (isCard(said.replace(/\D/g, ""))) yield { kind: "card", from: index, to: index + said.length };
 }
 
 function* signIns(text: string): Generator<Found> {
@@ -170,10 +228,12 @@ function* signIns(text: string): Generator<Found> {
 	))
 		if (!POINTS.test(said!))
 			yield { kind: "signIn", from: index + all.length - 1 - said!.length, to: index + all.length - 1 };
+	for (const { 1: said, index } of text.matchAll(/(?<=:\/\/)((?=[\w-]{0,200}\d)[\w-]{20,200})@/g))
+		yield { kind: "signIn", from: index, to: index + said!.length };
 	const query =
-		/[?&#](?:access_token|refresh_token|token|api[_-]?key|key|secret|password|passwd|pwd|sig|signature|auth|x-amz-signature)=([^&\s#"'<>]{1,500})/gi;
+		/[?&#](?:access_token|refresh_token|token|api[_-]?key|key|secret|password|passwd|pwd|pw|sig|signature|auth|x-amz-signature)=([^&\s#"'<>]{1,500})/gi;
 	for (const { 0: all, 1: said, index } of text.matchAll(query))
-		if (!POINTS.test(said!) && said!.length >= 6 && /\d/.test(said!))
+		if (!isPlain(said!) && said!.length >= 6 && (/\d/.test(said!) || /^.p(?:ass|w)/i.test(all)))
 			yield { kind: "signIn", from: index + all.length - said!.length, to: index + all.length };
 }
 
@@ -193,6 +253,7 @@ const seen = (text: string) =>
 	text
 		.normalize("NFC")
 		.replace(/\p{Cf}/gu, "")
+		.replace(/[\uff01-\uff5e]/g, (wide) => String.fromCharCode(wide.charCodeAt(0) - 0xfee0))
 		.replace(/\u00a0/g, " ");
 
 /**

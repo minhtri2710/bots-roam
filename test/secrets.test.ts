@@ -90,6 +90,59 @@ const SECRETS: Record<SecretKind, readonly (readonly [text: string, secret: stri
 	],
 };
 
+/** Found by a judge: the word stands right beside the value. */
+const BESIDE: Record<string, readonly string[]> = {
+	[word]: [
+		...[
+			"Set password to W",
+			"We set the password to W",
+			"Password has been set to W",
+			"password will be W",
+			"password - W",
+		],
+		...[
+			"password – W",
+			"Password (wifi) W",
+			"pass W",
+			"Pass wifi: W",
+			"password | W",
+			"| Password | W |",
+			"password: [W]",
+		],
+		...[
+			"password: <W>",
+			"password: {W}",
+			"password: $W",
+			"password： W",
+			"ｐａｓｓｗｏｒｄ: W",
+			"password for the form page is W",
+		],
+		...["The password from 1Password is W", "mật khẩu đã đổi thành W", "matkhau: W", "mk wifi: W", "mật mã: W"],
+		"https://h.com/?pw=W",
+	],
+	[long]: [
+		...["API key W", "api key for prod W", "token W", "client secret W", "aws secret W", "The key is W", "key: W"],
+		"https://W@github.com/a/b",
+	],
+	letmein: ["password: W, user: ann", "https://h.com/?password=W"],
+	JBSWY3DPEHPK3PXP: ["TOTP secret W"],
+	"YW5uOlRyMHViNGRvcg==": ["Authorization: Basic W"],
+	"sk-proj-abcdefghijklmnopqrstuvwx": ["Use W here"],
+	"482193": ["passcode W", "access code W"],
+	"88888888": ["mật khẩu wifi W"],
+	"1234-5678": ["backup code W"],
+	"4821": [
+		...["pin W", "entry code is W", "safe code W", "code for the front door: W", "The gate code: #W", "Mã PIN thẻ W"],
+		...["Mã mở cửa: W", "mã khóa cửa là W", "mã số két là W", "mật mã là W"],
+	],
+	[card.join(".")]: ["Card W"],
+	[card.join("–")]: ["Card W"],
+	[card.join("  ")]: ["Card W"],
+	[card.join("\n")]: ["Card W"],
+	[card.join(" ")]: ["Card W 123", "Card W exp 12/29"],
+	[card.join("")]: ["Card W 123"],
+};
+
 const ORDINARY = [
 	"The password is in 1Password.",
 	"The password is in 1Password: item Shop2024",
@@ -160,6 +213,17 @@ for (const [kind, all] of Object.entries(SECRETS))
 		}
 	});
 
+it("finds a secret with the word right beside it, and leaves it out", () => {
+	const missed: string[] = [];
+	for (const [secret, all] of Object.entries(BESIDE))
+		for (const form of all) {
+			const text = form.replace(/\bW\b/, () => secret);
+			if (secretIn(text) === undefined || masked(text).includes(secret)) missed.push(text);
+			else assert.equal(secretIn(masked(text)), undefined, masked(text));
+		}
+	assert.deepEqual(missed, []);
+});
+
 it("takes ordinary things for no secret, and leaves their text as it is", () => {
 	const wrong = ORDINARY.filter((text) => secretIn(text) !== undefined).map((text) => [secretIn(text), text]);
 	assert.deepEqual(wrong, []);
@@ -225,6 +289,16 @@ const OPENINGS = [
 		"4111 1111",
 		"aaaa is the",
 	],
+	...[
+		"password -",
+		"password (a) wifi",
+		"set the password to",
+		"authorization: Basic",
+		"key",
+		"key for a",
+		"code for the front door",
+	],
+	...["mã số két", "pass wifi", "https://aaaaaaaaaaaaaaaaaaaaa1", "4111.1111."],
 	...["https://", "https://a:", "https://a/?token=", "?key="],
 ];
 const FILLS = [
