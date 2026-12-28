@@ -10,15 +10,10 @@ const en = {
 	cancel: "Cancel",
 	earlier: (name: string, when: string) => `Earlier report, sent back by ${name} ${when}`,
 	backWrote: "Note",
-	changed: (branch: string, files: number, plus: number, minus: number, isPart: boolean) =>
-		`Changes on ${branch || "no branch"}: ${files} ${files === 1 ? "file" : "files"}, ${isPart ? "at least " : ""}+${plus} −${minus}`,
-	noChanges: (branch: string) => `Nothing new on ${branch || "no branch"}`,
-	changedFolder: (path: string, files: number) => `${path}/ (${files} new files)`,
-	changedMore: (n: number) => `${n} more in the diff`,
-	changesShared:
-		"What it changed can't be told apart: its session works in the project's own folder, where other changes may be too.",
-	changesNoBase: "What it changed can't be shown: Pi finds no main branch to compare its branch with.",
-	changesUnread: (why: string) => `What it changed can't be read: ${why}`,
+	changed: (branch: string) => (branch ? `Changes on ${branch}` : "Changes, on no branch"),
+	changesApart:
+		"What it changed can't be told apart: its session works in no git worktree of its own, so other changes may be there too.",
+	changesUnread: "What it changed can't be read now.",
 	backEmpty: "Write what is still missing.",
 	backGone: "This job isn't there for you any more.",
 	backHidden:
@@ -43,15 +38,10 @@ const vi: typeof en = {
 	cancel: "Hủy",
 	earlier: (name, when) => `Báo cáo trước, ${name} trả lại lúc ${when}`,
 	backWrote: "Ghi chú",
-	changed: (branch, files, plus, minus, isPart) =>
-		`Thay đổi trên ${branch || "không có nhánh"}: ${files} tệp, ${isPart ? "ít nhất " : ""}+${plus} −${minus}`,
-	noChanges: (branch) => `Không có gì mới trên ${branch || "không có nhánh"}`,
-	changedFolder: (path, files) => `${path}/ (${files} tệp mới)`,
-	changedMore: (n) => `Còn ${n} mục trong phần so sánh`,
-	changesShared:
-		"Không tách riêng được những gì việc này đã đổi: phiên của nó làm ngay trong thư mục của dự án, nơi có thể có cả thay đổi khác.",
-	changesNoBase: "Không hiện được những gì việc này đã đổi: Pi không tìm thấy nhánh chính để so sánh.",
-	changesUnread: (why) => `Không đọc được những gì việc này đã đổi: ${why}`,
+	changed: (branch) => (branch ? `Thay đổi trên ${branch}` : "Thay đổi, không có nhánh"),
+	changesApart:
+		"Không tách riêng được những gì việc này đã đổi: phiên của nó không làm trong git worktree riêng, nên ở đó có thể có cả thay đổi khác.",
+	changesUnread: "Hiện không đọc được những gì việc này đã đổi.",
 	backEmpty: "Hãy viết còn thiếu gì.",
 	backGone: "Bạn không còn thấy được việc này.",
 	backHidden:

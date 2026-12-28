@@ -3,6 +3,7 @@ import {
 	bool,
 	EpochMs,
 	int,
+	lit,
 	method,
 	obj,
 	Server,
@@ -10,6 +11,7 @@ import {
 	SessionId,
 	type Static,
 	str,
+	union,
 } from "@earendil-works/pi-roam/v1";
 import { JobId, JobReport } from "../contract.ts";
 import { botsPlugin } from "../plugin.ts";
@@ -36,6 +38,26 @@ export const JobBack = botsPlugin.remote("job-back", {
 		 */
 		send: method(obj({ reportedAt: EpochMs, note: str({ min: 1, max: BACK_NOTE_MAX }) })),
 	},
+});
+
+export const Changes = union([
+	/** Its session works in no folder, or in one of no repository. */
+	obj({ kind: lit("none") }),
+	/** Its session stands where other people's work may be too. */
+	obj({ kind: lit("apart") }),
+	obj({ kind: lit("unread") }),
+	/** In a worktree of its own; no branch: "". */
+	obj({ kind: lit("branch"), branch: str() }),
+]);
+export type Changes = Static<typeof Changes>;
+
+/** For people who can open the job's session. */
+export const JobChanges = botsPlugin.remote("job-changes", {
+	version: 1,
+	params: { job: JobId },
+	hostAddress: () => Server(),
+	admission: obj({}),
+	methods: { read: method(obj({}), Changes) },
 });
 
 /** For a session's worker alone: a run of its main conversation was stopped, so its job, if it has one, is stopped too. */

@@ -172,7 +172,7 @@ export function JobRow({ job, name, linked = false }: { job: Job; name: string; 
 			<p className={styles.quiet}>{[stateOfJob(job, t), name, t("when", job.changedAt)].join(" · ")}</p>
 			{why === undefined ? null : <p className={styles.quiet}>{why}</p>}
 			{job.hidden ? <p className={styles.quiet}>{t("jobHidden")}</p> : null}
-			<Changed job={job} open={open} />
+			<Changed job={job} />
 			<BackUnsent job={job} />
 			{report === null ? null : (
 				<div className={styles.said}>

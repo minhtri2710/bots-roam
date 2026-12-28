@@ -29,6 +29,8 @@ import {
 	withCancel,
 } from "@earendil-works/pi-roam/v1";
 import { callerOfPrincipal, ServerRuntime, Things } from "@earendil-works/pi-roam/v1/server";
+import { MachineConnections, type MachineKeep, reachMachine } from "@earendil-works/pi-roam/v1/server/environments";
+import { inFolders, placeReachNow, reachablePath } from "@earendil-works/pi-roam/v1/server/files";
 import {
 	type BotId,
 	COORDINATOR_JOBS_A_DAY,
@@ -41,7 +43,7 @@ import {
 	type Proposal,
 	REPORT_MAX,
 } from "../contract.ts";
-import { heldBot, rowNow, settingsAt } from "../dream/places.ts";
+import { heldBot, locationOf, rowNow, settingsAt } from "../dream/places.ts";
 import { botsPlugin } from "../plugin.ts";
 import { peopleOnly } from "../src/people.ts";
 import { standingNow } from "../src/place.ts";
@@ -50,7 +52,8 @@ import { EVERY } from "../src/store.ts";
 import { byShown, UNNAMED } from "../src/stored.ts";
 import { titled } from "../src/words.ts";
 import { stopNow } from "../stopall/store.ts";
-import { JobBack, JobRun } from "./contract.ts";
+import { readChanges } from "./changes.ts";
+import { type Changes, JobBack, JobChanges, JobRun } from "./contract.ts";
 import {
 	answered,
 	archivedAtOf,
@@ -518,6 +521,26 @@ export async function takeBack({ id, person, ...said }: Pressed, ctx: Call): Pro
 	if (done === "day") throw notBack(`a coordinator may have ${COORDINATOR_JOBS_A_DAY} jobs in 24 hours`, "backDay");
 }
 
+/** The job's branch, for a caller who may open its session: by the rules of Pi's own review, which the row links to. */
+async function changesOf(job: JobRow, caller: Caller, keep: MachineKeep, root: Call): Promise<Changes> {
+	const workspace = job.session as unknown as WorkspaceId;
+	const at = await locationOf(job.session!, root);
+	if (at === null) return { kind: "none" };
+	const things = await root.get(Things, {});
+	const reach = await placeReachNow(things, { workspace, machine: at.machine }, caller, root);
+	const on = reach.kind === "none" ? undefined : await reachMachine(things, keep, workspace, at.machine, root);
+	if (reach.kind === "none" || on === undefined) return { kind: "unread" };
+	return readChanges(
+		on.env,
+		{
+			folder: await reachablePath(on, reach, workspace, at.folder, root),
+			since: job.askedAt,
+			mayRead: (repository) => reach.kind === "use" || inFolders(reach.folders, repository),
+		},
+		root,
+	);
+}
+
 const NEEDS: readonly JobRow["state"][] = ["waiting", "failed", "stopped", "reported"];
 
 export function serveJobs(host: FacetHost<PiRoamPrincipal>): void {
@@ -577,6 +600,35 @@ export function serveJobs(host: FacetHost<PiRoamPrincipal>): void {
 					);
 					ring();
 					return null;
+				},
+			};
+		},
+		peopleOnly,
+	);
+	host.serve(
+		JobChanges,
+		({ job: id }, principal, _admitted, own) => {
+			const caller = callerOfPrincipal(principal);
+			const store = own.get(JobStore, {});
+			const runtime = own.registry(ServerRuntime);
+			const keep = own.registry(MachineConnections);
+			return {
+				read: async (_args, ctx) => {
+					const job = (await store.jobs.one.page({ id }, 1, ctx)).items[0];
+					const within = job?.session as unknown as WorkspaceId | null | undefined;
+					const isOpen =
+						within != null &&
+						(await (
+							await ctx.get(Things, {})
+						).answerOf({ workspace: within, thing: within, callerKey: callerKeyOf(caller) }, ctx)) !== null;
+					if (job === undefined || !isOpen) throw refused("no such job here");
+					try {
+						return await runtime.value.host.root((root) => changesOf(job, caller, keep.value, root), ctx);
+					} catch {
+						// Its words may name a folder of the machine.
+						ctx.abortSignal?.throwIfAborted();
+						return { kind: "unread" };
+					}
 				},
 			};
 		},

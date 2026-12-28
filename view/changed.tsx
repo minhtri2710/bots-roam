@@ -1,101 +1,57 @@
-// "What changed" on a job's row: its branch, files and lines, and a link to the diff in Pi's Changes pane.
+// "What changed" on a job's row: its branch, with a link to the diff in Pi's Changes pane.
 import type { SessionId } from "@earendil-works/pi-roam/v1";
 import { CodingApp } from "@earendil-works/pi-roam/v1/coding";
-import { Vcs } from "@earendil-works/pi-roam/v1/vcs";
 import { useAction, useHeld, useLinks, useMessages } from "@earendil-works/pi-roam/v1/web";
-import { useConversationLocation, useNearestDefaults } from "@earendil-works/pi-roam/v1/web/sessions";
+import { useConversationLocation } from "@earendil-works/pi-roam/v1/web/sessions";
 import { ChangesPaneToken } from "@earendil-works/pi-roam/v1/web/vcs";
 import { useEffect, useState } from "react";
 import type { Job } from "../contract.ts";
+import { type Changes, JobChanges } from "../jobs/contract.ts";
 import { messages } from "../jobs/messages.ts";
-import { type Changes, readChanges } from "./changes.ts";
 import styles from "./view.module.css";
 
 const NOTHING = [] as const;
 const PIECE = ["~side", ChangesPaneToken.part] as const;
-/** The files named under Details; the rest are in the diff. */
-const NAMED = 20;
 
-/** Nothing for who can't open its session, and once the job is closed. `open`: its Details are. */
-export function Changed({ job, open }: { readonly job: Job; readonly open: boolean }) {
+/** Nothing for who can't open its session, and once the job is closed. */
+export function Changed({ job }: { readonly job: Job }) {
 	const { session, state, hidden } = job;
 	if (session === null || hidden || state === "closed") return null;
-	return <ChangedIn job={job} open={open} session={session} />;
+	return <ChangedIn job={job} session={session} />;
 }
 
-type Answer = { readonly changes: Changes } | { readonly error: string };
-
-function ChangedIn({ job, session, open }: { readonly job: Job; readonly session: SessionId; readonly open: boolean }) {
+function ChangedIn({ job, session }: { readonly job: Job; readonly session: SessionId }) {
 	const { t } = useMessages(messages);
 	const links = useLinks();
 	const where = useConversationLocation(session, undefined);
-	const defaults = useNearestDefaults(job.project);
-	const hold = useHeld(Vcs, { session }, NOTHING);
+	const hold = useHeld(JobChanges, { job: job.id }, NOTHING);
 	const held = hold.kind === "ready" ? hold.held : undefined;
 	const { overlap } = useAction(held);
-	const [answer, setAnswer] = useState<Answer>();
+	const [answer, setAnswer] = useState<Changes>();
 	const at = where.kind === "ready" ? where.chosen : null;
-	const starts = defaults.kind === "ready" ? (defaults.defaults?.location ?? null) : undefined;
-	const project = starts?.kind === "folder" ? starts.location : null;
-	const isReady = held !== undefined && at !== null && starts !== undefined;
-	const key = isReady ? JSON.stringify([at, project, job.changedAt, open]) : undefined;
-	// Read again when the job or its folder changed, and when its Details are opened.
+	const key = at === null ? undefined : JSON.stringify([at, job.changedAt]);
+	// Read again when the job or its folder changed.
 	useEffect(() => {
 		if (key === undefined || held === undefined) return;
 		let isOver = false;
-		const [at, project] = JSON.parse(key);
-		void overlap((ctx) => readChanges(held.plain, { at, project }, ctx)).then((result) => {
+		void overlap((ctx) => held.plain.read({}, ctx)).then((result) => {
 			if (isOver) return;
-			if (result.kind === "done") setAnswer({ changes: result.value });
-			else if (result.kind === "failed") setAnswer({ error: result.error });
+			if (result.kind === "done") setAnswer(result.value);
+			else if (result.kind === "failed") setAnswer({ kind: "unread" });
 		});
 		return () => {
 			isOver = true;
 		};
 	}, [key, held, overlap]);
-	if (answer === undefined) return null;
-	if ("error" in answer) return <p className={styles.quiet}>{t("changesUnread", answer.error)}</p>;
-	const { changes } = answer;
-	if (changes.kind === "none") return null;
-	if (changes.kind !== "read")
-		return <p className={styles.quiet}>{t(changes.kind === "shared" ? "changesShared" : "changesNoBase")}</p>;
-	const { branch, files, folders, cut } = changes;
-	const count = folders.reduce((sum, folder) => sum + folder.files, files.length);
-	const sum = (of: "additions" | "deletions") => files.reduce((all, file) => all + file[of], 0);
-	const names = [
-		...files.map(({ path, additions, deletions, binary }) => (binary ? path : `${path} +${additions} −${deletions}`)),
-		...folders.map(({ path, files }) => t("changedFolder", path, files)),
-	];
-	const isPart = cut || folders.length > 0;
+	if (answer === undefined || answer.kind === "none") return null;
+	if (answer.kind !== "branch")
+		return <p className={styles.quiet}>{t(answer.kind === "apart" ? "changesApart" : "changesUnread")}</p>;
+	const href = links.href({ kind: "workspace", workspace: session }, { kind: "app", app: CodingApp, piece: PIECE });
 	return (
-		<>
-			<p className={styles.text} data-job-changes="">
-				{count === 0 ? (
-					t("noChanges", branch)
-				) : (
-					<a
-						className={styles.link}
-						href={links.href(
-							{ kind: "workspace", workspace: session },
-							{ kind: "app", app: CodingApp, piece: PIECE },
-						)}
-					>
-						{t("changed", branch, count, sum("additions"), sum("deletions"), isPart)}
-					</a>
-				)}
-			</p>
-			{open && count > 0 ? (
-				<ul className={styles.list}>
-					{names.slice(0, NAMED).map((name) => (
-						<li className={styles.text} key={name}>
-							{name}
-						</li>
-					))}
-					{names.length > NAMED ? (
-						<li className={styles.quiet}>{t("changedMore", names.length - NAMED)}</li>
-					) : null}
-				</ul>
-			) : null}
-		</>
+		<p className={styles.text} data-job-changes="">
+			<a className={styles.link} href={href}>
+				{t("changed", answer.branch)}
+			</a>
+		</p>
 	);
 }

@@ -451,23 +451,18 @@ it("sends a reported job back with a note, and shows the earlier report under De
 	jobs.getByText("It is still slow.");
 });
 
-it("shows what a job changed in its own worktree, with its files under Details and a link to the diff", async () => {
+it("names the branch of a job's own worktree, with a link to the diff", async () => {
 	const at = await world();
 	const session = await at.session("Done");
-	const own = await newWorktree(at.team, "Shop");
 	const job = await newJob(await at.otto(), "Job done", { ...REPORTED, session });
+	const own = await newWorktree(at.team, "Shop");
 	await opened(at, at.inShop);
 	const jobs = await region(at, "Jobs");
 	await jobs.findByText(/^What it changed can't be told apart/);
-	assert.equal(jobs.queryByText(/someone-elses/), null);
+	assert.equal(jobs.queryByRole("link", { name: /^Changes/ }), null);
 	await moveSession(session, own);
-	const link = await jobs.findByRole("link", { name: "Changes on job-fix: 2 files, +3 −0" });
+	const link = await jobs.findByRole("link", { name: "Changes on job-fix" });
 	assert.match(hrefOf(link), /~side\/pi\.vcs\.changes/);
-	assert.equal(jobs.queryByText(/cart\.txt/), null);
-	await at.user.click(jobs.getByRole("button", { name: "Details" }));
-	await jobs.findByText("cart.txt +2 −0");
-	jobs.getByText("price.txt +1 −0");
-	assert.equal(jobs.queryByText(/someone-elses/), null);
 	await stepJob(job, dropped("accepted"));
 	await waitFor(() => assert.equal(jobs.queryByRole("link", { name: /^Changes on/ }), null));
 });

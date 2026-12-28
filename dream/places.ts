@@ -170,14 +170,22 @@ export async function settingsAt(workspace: WorkspaceId, ctx: Call): Promise<Set
 	return held?.settings.value ?? FIRST_SETTINGS;
 }
 
-/** `session`'s main conversation if it runs on `model`: its worker loads no other models. */
-export async function mainOn(session: SessionId, model: ModelChoice, ctx: Call): Promise<ConversationKey | null> {
+async function agentOf(session: SessionId, ctx: Call) {
 	const { list } = await ctx.get(ThingsList, { workspace: session, kind: AgentKind.name, from: "" });
 	const rows = await list.watch(ctx);
 	const thing = rows.value.rows.map((row) => idOf(AgentKind, row)).find((id) => id !== undefined);
 	await rows.stop();
-	if (thing === undefined) return null;
-	const agent = await ctx.get(AgentKind.contract, { workspace: session, thing });
+	return thing === undefined ? null : ctx.get(AgentKind.contract, { workspace: session, thing });
+}
+
+/** Where `session`'s main conversation works; null: nowhere. */
+export const locationOf = async (session: SessionId, ctx: Call) =>
+	(await agentOf(session, ctx))?.location.value ?? null;
+
+/** `session`'s main conversation if it runs on `model`: its worker loads no other models. */
+export async function mainOn(session: SessionId, model: ModelChoice, ctx: Call): Promise<ConversationKey | null> {
+	const agent = await agentOf(session, ctx);
+	if (agent === null) return null;
 	const own = agent.model.value;
 	return own?.provider === model.provider && own.model === model.model ? agent.main.value : null;
 }
