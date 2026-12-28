@@ -46,7 +46,7 @@ import { botsPlugin } from "../plugin.ts";
 import { standingNow } from "../src/place.ts";
 import { BotsStore } from "../src/store.ts";
 import { stopNow } from "../stopall/store.ts";
-import { BACK_UNSENT, isBackUnsent, JobSession } from "./contract.ts";
+import { BACK_UNSENT, isBackUnsent, JobSession, STOPPED_IN_SESSION } from "./contract.ts";
 import { allOf, type Back, isGoing, type JobRow, JobStore, type ProposalRow, type Step } from "./store.ts";
 import { goalText, newsText, retryText } from "./text.ts";
 
@@ -64,9 +64,6 @@ const DETAIL_MAX = 1_000;
 const GONE_MS = 1_000;
 /** How long after its mark an archiving still counts as this plugin's own. */
 const ARCHIVING_MS = 2_000;
-/** Pi's own Stop reaches the main agent alone. */
-export const STOPPED_IN_SESSION =
-	"Stopped in its session: subagents at work there go on until they are done, or until the job is dropped.";
 
 type Server = Pick<Host<PiRoamPrincipal>, "root">;
 type Ids = Pick<JobRow, "bot" | "coordinator" | "project" | "asker">;
@@ -536,12 +533,13 @@ export const sessionsWith = ({ asker, session, closed }: JobRow): SessionId[] =>
 	...(closed?.by.kind === "agent" ? [closed.by.session] : []),
 ];
 
-/** The sessions whose words a job still keeps. */
+/** The sessions whose words a job or a proposal still keeps, a settled one too. */
 export async function sessionsInJobs(ctx: Call): Promise<SessionId[]> {
-	const { jobs } = await ctx.get(JobStore, {});
+	const { jobs, proposals } = await ctx.get(JobStore, {});
 	const open = await allOf((options) => jobs.open.page({}, PAGE, ctx, options));
 	const closed = await allOf((options) => jobs.closedSince.page({ since: 0 as EpochMs }, PAGE, ctx, options));
-	return [...open, ...closed].flatMap(sessionsWith);
+	const proposed = await allOf((options) => proposals.all.page({}, PAGE, ctx, options));
+	return [...[...open, ...closed].flatMap(sessionsWith), ...proposed.map(({ proposal }) => proposal.session)];
 }
 
 /** Tells the coordinator's session of the job's last change, once: the message has the change's own id. */

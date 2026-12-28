@@ -45,6 +45,7 @@ import { Avatar } from "./avatar.tsx";
 import { BotPage, CoordinatorPage, Taken } from "./bot.tsx";
 import { BOT_READ, COORDINATOR_READ, lookOf, summaryOf, useAllPaused, useStopping } from "./data.ts";
 import { BotForm } from "./editor.tsx";
+import { ListedJobs } from "./listed.ts";
 import { lookFrom, randomLook } from "./look.ts";
 import { messages } from "./messages.ts";
 import { NeedsYou } from "./needs.tsx";
@@ -88,6 +89,7 @@ export function BotsAppView(props: AppProps<BotsRoute>) {
 function Shown({ path, focus, route }: AppProps<BotsRoute>) {
 	const { t } = useMessages(messages);
 	const links = useLinks();
+	const listed = useState<readonly string[]>([]);
 	const scope = path.find((row) => row.present);
 	const home = useWorkspace(scope === undefined ? PI_WORKSPACE : undefined, INFO);
 	const at = scope?.workspace ?? (home.kind === "ready" ? home.held.data.info.workspace : undefined);
@@ -102,37 +104,39 @@ function Shown({ path, focus, route }: AppProps<BotsRoute>) {
 	else if (session !== undefined) shown = <p>{t("noProject")}</p>;
 	if (at === undefined) return <Waiting hold={home as Exclude<typeof home, { kind: "ready" }>} />;
 	return (
-		<div className={styles.app} data-picked={shown === null || route.value === "list" ? undefined : ""}>
-			<nav aria-label={t("bots")} className={styles.side}>
-				<NeedsYou />
-				<Coordinators
-					at={at}
-					current={focus?.kind === "thing" ? focus.thing : undefined}
-					only={scope?.kind === Project.name}
-				/>
-				<h2 className={styles.sideTitle}>{t("projects")}</h2>
-				{scope?.kind === Project.name ? (
-					<ul className={styles.list}>
-						<ProjectRow current project={scope.workspace} projectName={scope.name} />
-					</ul>
-				) : (
-					<Projects at={at} current={project?.workspace} />
-				)}
-			</nav>
-			<main className={styles.main}>
-				{shown === null ? (
-					<p className={styles.quiet}>{t("pick")}</p>
-				) : (
-					<>
-						<a className={styles.back} href={links.href({ kind: "workspace", workspace: at }, TO_LIST)}>
-							<ArrowBackIcon />
-							{t("allBots")}
-						</a>
-						{shown}
-					</>
-				)}
-			</main>
-		</div>
+		<ListedJobs value={listed}>
+			<div className={styles.app} data-picked={shown === null || route.value === "list" ? undefined : ""}>
+				<nav aria-label={t("bots")} className={styles.side}>
+					<NeedsYou />
+					<Coordinators
+						at={at}
+						current={focus?.kind === "thing" ? focus.thing : undefined}
+						only={scope?.kind === Project.name}
+					/>
+					<h2 className={styles.sideTitle}>{t("projects")}</h2>
+					{scope?.kind === Project.name ? (
+						<ul className={styles.list}>
+							<ProjectRow current project={scope.workspace} projectName={scope.name} />
+						</ul>
+					) : (
+						<Projects at={at} current={project?.workspace} />
+					)}
+				</nav>
+				<main className={styles.main}>
+					{shown === null ? (
+						<p className={styles.quiet}>{t("pick")}</p>
+					) : (
+						<>
+							<a className={styles.back} href={links.href({ kind: "workspace", workspace: at }, TO_LIST)}>
+								<ArrowBackIcon />
+								{t("allBots")}
+							</a>
+							{shown}
+						</>
+					)}
+				</main>
+			</div>
+		</ListedJobs>
 	);
 }
 

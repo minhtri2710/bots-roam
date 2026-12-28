@@ -21,6 +21,7 @@ import {
 } from "@earendil-works/pi-roam/v1";
 import { callerOfPrincipal, ServerRuntime, serveSelections } from "@earendil-works/pi-roam/v1/server";
 import { Preferences } from "@earendil-works/pi-roam/v1/server/preferences";
+import { marksOf } from "../calendar/mark.ts";
 import { CoordinatorKind } from "../contract.ts";
 import { attachJobs } from "../jobs/server.ts";
 import { type JobRow, JobStore } from "../jobs/store.ts";
@@ -109,6 +110,7 @@ export function serveDoor(host: FacetHost<PiRoamPrincipal>): void {
 			const runtime = own.registry(ServerRuntime) as unknown as Runtime;
 			const server = () => runtime.value.host;
 			const { jobs } = own.get(JobStore, {});
+			const marks = marksOf(own);
 			const open = own.liveQuery(jobs.open, {}, { first: EVERY });
 			const since = (epochNow() - DAY_MS) as EpochMs;
 			const closed = own.liveQuery(jobs.closedSince, { since }, { first: DONE_SHOWN });
@@ -117,8 +119,8 @@ export function serveDoor(host: FacetHost<PiRoamPrincipal>): void {
 			);
 			const done = own.derive([closed], ([{ rows }]) => rows);
 			return {
-				running: own.follow(attachJobs(server as never, caller, working)),
-				done: own.follow(attachJobs(server as never, caller, done)),
+				running: own.follow(attachJobs(server as never, caller, working, false, marks)),
+				done: own.follow(attachJobs(server as never, caller, done, false, marks)),
 			};
 		},
 		peopleOnly,

@@ -19,7 +19,7 @@ import {
 } from "@earendil-works/pi-roam/v1";
 import { CoordinatorId } from "../contract.ts";
 import { botsPlugin } from "../plugin.ts";
-import { Mark, Status } from "./contract.ts";
+import { Status } from "./contract.ts";
 
 const LINK = { coordinator: CoordinatorId, person: PersonId, token: str() };
 const Links = botsPlugin.table("calendar-links", {
@@ -35,6 +35,7 @@ const Reads = botsPlugin.table("calendar-reads", {
 	columns: { session: SessionId, full: bool(), gone: bool() },
 	key: ["session"],
 });
+const Marked = obj({ session: SessionId, full: bool() });
 
 export const CalendarStore = botsPlugin.local("calendar-store", {
 	version: 1,
@@ -45,13 +46,12 @@ export const CalendarStore = botsPlugin.local("calendar-store", {
 		/** Does nothing once `token` isn't the link's any more. */
 		say: method(obj({ coordinator: CoordinatorId, token: str(), status: Status })),
 		remove: method(obj({ coordinator: CoordinatorId })),
+		/** The marked sessions, `gone`: those that are deleted. Queries, as a transaction whose reader leaves is reported as an error. */
+		marks: queries(Marked, { of: obj({ session: SessionId }), gone: obj({}), all: obj({}) }),
 		/** Never lowers a full mark. */
 		note: method(obj({ session: SessionId, mark: oneOf("full", "light") })),
-		markOf: method(obj({ session: SessionId }), Mark),
 		/** The session is deleted. Safe to repeat. */
 		leave: method(obj({ session: SessionId })),
-		/** The marked sessions that are deleted. */
-		left: method(obj({}), arr(SessionId)),
 		/** Safe to repeat. */
 		forget: method(obj({ sessions: arr(SessionId) })),
 	},
@@ -69,6 +69,15 @@ export function serveCalendarStore(host: FacetHost<PiRoamPrincipal>): void {
 					of: ({ coordinator }: { coordinator: CoordinatorId }) =>
 						query(Links).where((row) => eq(row.coordinator, coordinator)),
 					ofPerson: ({ person }: { person: PersonId }) => query(Links).where((row) => eq(row.person, person)),
+				},
+			),
+			marks: self.queries(
+				reads,
+				{ map: (row) => row, reads: ["session", "full"] },
+				{
+					of: ({ session }: { session: SessionId }) => query(Reads).where((row) => eq(row.session, session)),
+					gone: (_args: Record<never, never>) => query(Reads).where((row) => eq(row.gone, true)),
+					all: (_args: Record<never, never>) => query(Reads),
 				},
 			),
 			connect: (row, ctx) =>
@@ -93,23 +102,11 @@ export function serveCalendarStore(host: FacetHost<PiRoamPrincipal>): void {
 					if (!row?.full) tx.put(reads, { session, full: mark === "full", gone: row?.gone ?? false });
 					return null;
 				}, ctx),
-			markOf: ({ session }, ctx) =>
-				self.tx(async (tx) => {
-					const row = await tx.get(reads, { session });
-					return row === undefined ? null : row.full ? "full" : "light";
-				}, ctx),
 			leave: ({ session }, ctx) =>
 				self.tx(async (tx) => {
 					const row = await tx.get(reads, { session });
 					if (row !== undefined) tx.put(reads, { ...row, gone: true });
 					return null;
-				}, ctx),
-			left: (_args, ctx) =>
-				self.tx(async (tx) => {
-					const sessions: SessionId[] = [];
-					const gone = query(Reads).where((row) => eq(row.gone, true));
-					for await (const { session } of tx.rows(reads, gone)) sessions.push(session);
-					return sessions;
 				}, ctx),
 			forget: ({ sessions }, ctx) =>
 				self.tx(async (tx) => {

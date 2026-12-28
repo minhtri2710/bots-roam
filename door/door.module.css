@@ -157,7 +157,7 @@
 
 	.now,
 	.door:has([data-voice]) .now {
-		flex: 0 0 20rem;
+		flex: 0 0 22rem;
 		max-block-size: none;
 		padding-block-end: 0;
 		padding-inline-end: var(--semantic-dimension-space-padding-medium);

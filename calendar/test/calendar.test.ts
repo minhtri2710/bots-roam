@@ -25,6 +25,7 @@ import {
 	ThingsList,
 	until,
 	uuidv7,
+	type Watchable,
 	Workspace,
 	type WorkspaceId,
 	withCancel,
@@ -62,8 +63,10 @@ import { lineOf } from "../../dream/text.ts";
 import { CallRequest, Gate } from "../../gate/contract.ts";
 import { JobBack, JobChanges } from "../../jobs/contract.ts";
 import { followJob, followProposal, noteWords } from "../../jobs/follow.ts";
+import { attachJobs } from "../../jobs/server.ts";
 import { type JobRow, JobStore } from "../../jobs/store.ts";
 import { WITHHELD, wordsOf } from "../../jobs/words.ts";
+import { asksOf } from "../../src/asks.ts";
 import { CalendarLink, CalendarReader } from "../contract.ts";
 import { SIZE_MAX } from "../fetch.ts";
 import { CalendarFile } from "../ical.ts";
@@ -373,14 +376,7 @@ it("doesn't read in a run with another agent's message", async () => {
 	await connect(one);
 	await hears(one, { kind: "agent", session: other.session, name: "Other" });
 	assert.match(await transcript(one), /Another agent's message is in this run/);
-	assert.equal(
-		await asServer((ctx) =>
-			isPersonal(one.session, ctx).then(async () =>
-				(await ctx.get(CalendarStore, {})).markOf({ session: one.session }, ctx),
-			),
-		),
-		null,
-	);
+	assert.equal(await asServer((ctx) => isPersonal(one.session, ctx).then(() => sessionMark(one.session, ctx))), null);
 });
 
 it("says why Google gave nothing, uses what it had, and says how old that is", async () => {
@@ -615,6 +611,67 @@ it("gives nobody the words of a job that a marked session asked for, until a per
 		assert.equal(await title({ ...row, state, why }), is ? row.title : WITHHELD.title, `${state} ${why}`);
 	assert.equal(await title(shown), shown.title);
 	assert.equal(await title(shown, true), WITHHELD.title, "a mark that can't be read");
+});
+
+it("reports no error when a reader lets go of a list of jobs while a mark is being read", async () => {
+	const project = await projectWhere("ask", ["Over."]);
+	const one = await boss([
+		code(`await ${C}open_job({ project: "${project}", title: "T", goal: "G.", doneWhen: "D." });`),
+	]);
+	await asServer((ctx) => note(one.session, "light", ctx));
+	await go(one);
+	const jobs = () =>
+		asServer(async (ctx) => {
+			const store = await ctx.get(JobStore, {});
+			return (await store.jobs.ofCoordinator.page({ coordinator: one.coordinator, closed: false }, 1, ctx)).items;
+		});
+	await reached(async () => (await jobs()).length > 0, "no job");
+	const rows = await jobs();
+	const stored = { value: rows, watch: async () => ({ start: () => {} }) } as unknown as Watchable<JobRow[]>;
+	const observer = { advance: () => {}, end: () => {} } as never;
+	/** The job's title for a reader who leaves `steps` after a read on the server began, or stays. */
+	const titleFor = async (steps?: number) => {
+		const { context: reader, cancel } = withCancel(context);
+		const host = {
+			hold: t.host.hold.bind(t.host),
+			root: (act: (ctx: Call) => Promise<unknown>, live: typeof context) =>
+				t.host.root(async (ctx) => {
+					const read = act(ctx);
+					read.catch(() => {});
+					if (steps === undefined) return read;
+					for (let i = 0; i < steps; i++) await null;
+					cancel();
+					return read;
+				}, live),
+		} as unknown as typeof t.host;
+		const list = attachJobs(() => host, { kind: "person", person: owner.person }, stored);
+		const made = await list(observer, reader).catch(() => undefined);
+		made?.detach();
+		return made?.value[0]?.title;
+	};
+	assert.equal(await titleFor(), WITHHELD.title, "the list reads the mark");
+	const before = t.errors.length;
+	for (let steps = 0; steps < 200; steps++) await titleFor(steps);
+	await sleep(200);
+	assert.deepEqual(t.errors.slice(before), []);
+});
+
+it("sees a mark as soon as it is written, also with many others being written and read", async () => {
+	await asServer(async (ctx) => {
+		const { note: write } = await ctx.get(CalendarStore, {});
+		const seen = await Promise.all(
+			Array.from({ length: 200 }, async (_, i) => {
+				const session = uuidv7() as SessionId;
+				const seen = [await sessionMark(session, ctx)];
+				for (const mark of ["light", "full", "light"] as const) {
+					await (i % 2 ? note(session, mark, ctx) : write({ session, mark }, ctx));
+					seen.push(await sessionMark(session, ctx));
+				}
+				return seen.join();
+			}),
+		);
+		assert.deepEqual([...new Set(seen)], [",light,full,full"]);
+	});
 });
 
 it("has no branch, link or note for a job that a marked session asked for before a person allows it, and says no word of it", async () => {
@@ -886,6 +943,12 @@ const reached = async (is: () => boolean | Promise<boolean>, why: string) => {
 	}
 };
 
+/** What the calls of the session keep of a change they made to a memory: the chat has a line for each. */
+const linesOf = async (one: Boss) =>
+	[...(await transcript(one)).matchAll(/"subject":(\{[^}]*\})/g)]
+		.map(([, subject]) => JSON.parse(subject!) as Record<string, unknown>)
+		.filter(({ change }) => change !== undefined);
+
 it("asks a person before anything that lasts once the session read the calendar, whatever they wrote since", async () => {
 	const project = await projectWhere("ask");
 	const texts = (entries: readonly { text: string }[]) => entries.map(({ text }) => text);
@@ -910,9 +973,23 @@ it("asks a person before anything that lasts once the session read the calendar,
 			if (call.includes("remember")) assert.match(held!.shown, /Pay the [^a-z]*new[^a-z]* account\./);
 			await sleep(200);
 			assert.deepEqual(await now(one), before, `${held!.tool}: it waits`);
+			assert.deepEqual(await linesOf(one), [], "no line in the chat before a yes");
 			await settle(held!.request, yes);
 			await answered(one, 0, 1);
 			assert.deepEqual(await now(one), yes ? after : before, `${held!.tool}: as the person said`);
+			// The line's call says which change it was, and none of its words: those only the memory gives.
+			const lines = await linesOf(one);
+			assert.equal(
+				lines.length,
+				yes && call.includes("remember") ? 1 : 0,
+				`${held!.tool}: a line after a yes alone`,
+			);
+			for (const line of lines)
+				assert.deepEqual(
+					Object.keys(line).filter((key) => key !== "thing"),
+					["change"],
+					JSON.stringify(line),
+				);
 		}
 });
 
@@ -1137,6 +1214,165 @@ it("marks lightly who gets a message a person read and allowed, and only then", 
 		assert.equal(waits!.tool, "beowulf__bots__bot__remember");
 		await stop(to);
 	}
+});
+
+it("renames nothing without a person's yes once the session read the calendar, by either tool, a subagent's too", async () => {
+	// In no other test here: a request of an unmarked session shows its words.
+	const NEW = "Haircut at ten";
+	const project = await projectWhere("ask");
+	const nameOf = (workspace: WorkspaceId) =>
+		asServer(async (ctx) => (await ctx.get(Workspace, { workspace })).info.value.name);
+	const rename = (args: object) =>
+		`await tools.pi__things__workspace__rename(${JSON.stringify({ name: NEW, ...args })});`;
+	const configure = `await tools.pi__sessions__session__configure({ name: "${NEW}" });`;
+	const spawn = `await tools.pi__subagents__tools__spawn({ name: "helper", task: "Go.", context: "fresh" });`;
+	const cases: [string, string[], (one: Boss) => WorkspaceId, boolean?][] = [
+		["the session", [code(rename({}))], ({ session }) => place(session)],
+		["by configure", [code(configure)], ({ session }) => place(session)],
+		["a place", [code(rename({ workspace: project }))], () => project, false],
+	];
+	// Of a place above it Pi refuses the rename after the yes too: its agents have no role for it there.
+	for (const [what, script, target, mayRename = true] of cases)
+		for (const yes of [false, true]) {
+			const one = await boss(script, {}, project);
+			await connect(one);
+			await read(one);
+			// So the mark alone holds it.
+			await asOwner(async (ctx) => {
+				const held = await ctx.get(CoordinatorKind.contract, { workspace: pi, thing: one.coordinator });
+				await withTicks(held, "edit")!.letGo({ session: one.session }, ctx);
+			});
+			const before = await nameOf(target(one));
+			await say(one);
+			const [held] = await heldCalls(one, 1);
+			assert.match(held!.shown, /Haircut at ten/, `${what}: its own chat shows the name`);
+			const asks = await asServer((ctx) => asksOf(owner.person, t.host, ctx));
+			assert.equal(asks.find(({ request }) => request === held!.request)?.named, false, what);
+			assert.doesNotMatch(JSON.stringify(asks), /Haircut/, `${what}: no other place does`);
+			await sleep(200);
+			assert.equal(await nameOf(target(one)), before, `${what}: it waits`);
+			await settle(held!.request, yes);
+			await answered(one, 0, 1);
+			assert.equal(await nameOf(target(one)), yes && mayRename ? NEW : before, `${what}: as the person said`);
+		}
+	const one = await boss([code(`try { ${rename({})} } finally { ${READ} }`), code(spawn)]);
+	await connect(one);
+	await read(one);
+	const before = await nameOf(place(one.session));
+	await say(one);
+	const [first] = await heldCalls(one, 1);
+	await settle(first!.request, false);
+	let calls = await heldCalls(one, 1);
+	for (let tries = 0; calls[0]!.request === first!.request && tries < 100; tries++) calls = await heldCalls(one, 1);
+	assert.equal(calls[0]!.tool, "pi__subagents__tools__spawn");
+	await settle(calls[0]!.request, true);
+	const [sub] = await heldCalls(one, 1);
+	assert.equal(sub!.tool, "pi__things__workspace__rename", "a subagent's");
+	assert.equal(await nameOf(place(one.session)), before);
+	await asOwner(async (ctx) =>
+		withTicks(await ctx.get(Workspace, { workspace: place(one.session) }), "rename")!.setName({ name: "Mine" }, ctx),
+	);
+	assert.equal(await nameOf(place(one.session)), "Mine", "a person's own is never held");
+	await stop(one);
+});
+
+it("asks before a rename under the light mark too, by either tool, and before nothing else of configure", async () => {
+	const nameOf = (session: SessionId) =>
+		asServer(async (ctx) => (await ctx.get(Workspace, { workspace: place(session) })).info.value.name);
+	const rename = 'await tools.pi__things__workspace__rename({ name: "Dentist" });';
+	const configure = (args: object) => `await tools.pi__sessions__session__configure(${JSON.stringify(args)});`;
+	const spawn = 'await tools.pi__subagents__tools__spawn({ name: "helper", task: "Go.", context: "fresh" });';
+	const lightly = async (script: string[]) => {
+		const one = await plain(script);
+		await asServer((ctx) => note(one.session, "light", ctx));
+		return one;
+	};
+	for (const call of [rename, configure({ name: "Dentist", thinking: "off" })])
+		for (const yes of [false, true]) {
+			const one = await lightly([code(call)]);
+			const before = await nameOf(one.session);
+			await say(one);
+			const [held] = await heldCalls(one, 1);
+			assert.match(held!.shown, /read the calendar, or words of a session that has/, call);
+			assert.equal(await nameOf(one.session), before, "it waits");
+			await settle(held!.request, yes);
+			await answered(one, 0, 1);
+			assert.equal(await nameOf(one.session), yes ? "Dentist" : before, call);
+		}
+	// Fresh, it begins with the script's first answer.
+	const helped = await lightly([
+		code(`if ((await tools.pi__subagents__tools__list({})) !== 0) ${rename}`),
+		code(spawn),
+	]);
+	await say(helped);
+	const [first] = await heldCalls(helped, 1);
+	await settle(first!.request, false);
+	await reached(async () => {
+		const [sub] = await heldCalls(helped, 1).catch(() => []);
+		return sub !== undefined && sub.request !== first!.request && sub.tool === "pi__things__workspace__rename";
+	}, "a subagent's rename doesn't wait");
+	await stop(helped);
+	const other = await lightly([code(configure({ thinking: "off" }))]);
+	await go(other);
+	await heldCalls(other, 0);
+	const free = await plain([code(rename)]);
+	await go(free);
+	await heldCalls(free, 0);
+	assert.equal(await nameOf(free.session), "Dentist", "without a mark");
+});
+
+it("asks under the light mark before a session or a project is made, since each gets a name", async () => {
+	const project = await projectWhere("ask");
+	// A name in no other test here: a request of an unmarked session shows its words.
+	const session = `text("MADE " + JSON.stringify(await tools.pi__sessions__session__make(${JSON.stringify({ workspace: project, name: "Florist" })})));`;
+	const place = `text("MADE " + JSON.stringify(await tools.pi__coding__project__make(${JSON.stringify({ workspace: pi, name: "Florist", folder })})));`;
+	const spawn = 'await tools.pi__subagents__tools__spawn({ name: "helper", task: "Go.", context: "fresh" });';
+	// So that Pi lets its agents make something there.
+	const maker = async (script: string[]) => {
+		const one = await plain(script, project);
+		await asOwner(async (ctx) => {
+			const share = withTicks(await ctx.get(Workspace, { workspace: pi }), "share")!;
+			await share.setRole({ party: { kind: "agent", session: one.session }, role: "editor" }, ctx);
+		});
+		return one;
+	};
+	const isMade = async (one: Boss) => (await transcript(one)).includes("MADE {");
+	for (const [call, tool] of [
+		[session, "pi__sessions__session__make"],
+		[place, "pi__coding__project__make"],
+	] as const) {
+		const free = await maker([code(call)]);
+		await go(free);
+		await heldCalls(free, 0);
+		assert.ok(await isMade(free), `${tool} without a mark`);
+		for (const yes of [false, true]) {
+			const one = await maker([code(call)]);
+			await asServer((ctx) => note(one.session, "light", ctx));
+			await say(one);
+			const [held] = await heldCalls(one, 1);
+			assert.equal(held!.tool, tool);
+			assert.match(held!.shown, /Florist/, "its own chat shows the name");
+			const asks = await asServer((ctx) => asksOf(owner.person, t.host, ctx));
+			assert.equal(asks.find(({ request }) => request === held!.request)?.named, false, tool);
+			assert.doesNotMatch(JSON.stringify(asks), /Florist/, `${tool}: no other place does`);
+			await settle(held!.request, yes);
+			await answered(one, 0, 1);
+			assert.equal(await isMade(one), yes, `${tool}: as the person said`);
+		}
+	}
+	const helped = await plain(
+		[code(`if ((await tools.pi__subagents__tools__list({})) !== 0) { ${session} }`), code(spawn)],
+		project,
+	);
+	await asServer((ctx) => note(helped.session, "light", ctx));
+	await say(helped);
+	const [first] = await heldCalls(helped, 1);
+	await settle(first!.request, false);
+	await reached(async () => {
+		const [sub] = await heldCalls(helped, 1).catch(() => []);
+		return sub !== undefined && sub.request !== first!.request && sub.tool === "pi__sessions__session__make";
+	}, "a subagent's doesn't wait");
+	await stop(helped);
 });
 
 it("lets a session with a light mark write files by itself", async () => {

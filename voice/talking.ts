@@ -30,6 +30,7 @@ export function useTalking({ held, session, onText, onTalking }: TalkingOf) {
 	const recording = useRef<Recording>(undefined);
 	/** The request for the microphone that still counts: a stream that comes for any other is stopped at once. */
 	const request = useRef<symbol>(undefined);
+	/** `at`: when it was pressed, by the browser. A busy page hears of it, and of its end, later. */
 	const press = useRef<{ readonly at: number; readonly began: boolean }>(undefined);
 	const gone = useRef(false);
 	const go = (next: Phase) => {
@@ -143,7 +144,7 @@ export function useTalking({ held, session, onText, onTalking }: TalkingOf) {
 		onPointerDown: (event: PointerEvent<HTMLElement>) => {
 			if (event.button !== 0) return;
 			const began = phase === "idle";
-			press.current = { at: Date.now(), began };
+			press.current = { at: event.nativeEvent.timeStamp, began };
 			if (!began) return;
 			try {
 				event.currentTarget.setPointerCapture(event.pointerId);
@@ -152,10 +153,10 @@ export function useTalking({ held, session, onText, onTalking }: TalkingOf) {
 			}
 			void begin();
 		},
-		onPointerUp: () => {
+		onPointerUp: ({ nativeEvent }: PointerEvent) => {
 			// Let go while the browser still asks for the microphone: it goes on as after a tap.
 			const { at, began } = press.current ?? { at: 0, began: false };
-			if (began && phase === "recording" && Date.now() - at >= HOLD_MS) void end();
+			if (began && phase === "recording" && nativeEvent.timeStamp - at >= HOLD_MS) void end();
 		},
 	};
 	return { phase, seconds, note, hexFailed, error: action.error, button, discard };

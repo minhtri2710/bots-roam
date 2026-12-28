@@ -109,6 +109,34 @@ button.chat[aria-disabled="true"] {
 	font-weight: var(--semantic-font-weight-ui-selected);
 }
 
+.row[data-current]::before {
+	position: absolute;
+	inset-block: 0.375rem;
+	inset-inline-start: 0;
+	inline-size: 0.1875rem;
+	border-radius: 1em;
+	background: var(--semantic-color-background-fill-primary-information);
+	content: "";
+}
+
+/* A long name gives way, so that its project can be read: that is what tells two bots apart. */
+.name {
+	display: flex;
+}
+
+.name > span {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: pre;
+}
+
+.name .project {
+	flex: none;
+	max-inline-size: 60%;
+	color: var(--semantic-color-text-secondary);
+	font-weight: normal;
+}
+
 .chat:focus-visible,
 .headFold:focus-visible {
 	outline: var(--semantic-dimension-border-width-focus-ring) solid var(--semantic-color-focus-ring);
@@ -119,6 +147,17 @@ button.chat[aria-disabled="true"] {
 	display: inline-flex;
 	flex: none;
 	align-items: center;
+}
+
+/* As the rail's own labels, "Pinned" and "Global". */
+.title {
+	display: flex;
+	align-items: center;
+	min-block-size: var(--semantic-dimension-size-medium);
+	margin: 0;
+	padding-inline: var(--rail-row-start, var(--semantic-dimension-space-padding-small));
+	color: var(--semantic-color-text-secondary);
+	font: var(--semantic-typography-ui-label);
 }
 
 /* A group's name, in the column of the rail's own labels. */

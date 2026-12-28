@@ -6,6 +6,7 @@ import { join } from "node:path";
 import {
 	type Ctx,
 	BACKGROUND_CONTEXT as context,
+	type EpochMs,
 	epochNow,
 	type FolderPath,
 	idOf,
@@ -14,6 +15,7 @@ import {
 	Question,
 	type RequestId,
 	type SessionId,
+	SessionRequestWrites,
 	type Static,
 	sessionOf,
 	ThingsList,
@@ -25,7 +27,7 @@ import {
 } from "@earendil-works/pi-roam/v1";
 import { Project } from "@earendil-works/pi-roam/v1/coding";
 import { ThisDevice } from "@earendil-works/pi-roam/v1/environments";
-import { makeThing, makeWorkspace, OneThing, raiseAsServer, Things } from "@earendil-works/pi-roam/v1/server";
+import { makeThing, makeWorkspace, OneThing, Things } from "@earendil-works/pi-roam/v1/server";
 import { AgentKind, SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import { agentAsks, caseServer } from "@earendil-works/pi-roam/v1/testing";
 import {
@@ -34,7 +36,6 @@ import {
 	type CoordinatorId,
 	CoordinatorKind,
 	type DreamRun,
-	JobRequest,
 	type MemoryEdit,
 	type ProfileEdit,
 	type Proposal,
@@ -150,11 +151,23 @@ export async function newJob({ projectName, project, bot, ...of }: JobOf, title:
 	);
 }
 
+/** Looks at the job as Bots' loop does, which nobody wakes for a job stored here. */
+export async function lookAtJob(id: string): Promise<void> {
+	await asServer((ctx) => followJob(id, caseServer().host, ctx));
+}
+
 export async function stepJob(id: string, to: Step): Promise<void> {
 	await asServer(async (ctx) => {
 		const store = await ctx.get(JobStore, {});
 		const [job] = (await store.jobs.one.page({ id }, 1, ctx)).items;
 		await store.step({ id, from: [job!.state], to }, ctx);
+	});
+}
+
+/** Sends the reported job back as `person`. */
+export async function sendBackAs(person: PersonId, id: string, reportedAt: EpochMs, note: string): Promise<void> {
+	await asServer(async (ctx) => {
+		await (await ctx.get(JobStore, {})).sendBack({ id, reportedAt, note, person, name: "Bo", max: 99 }, ctx);
 	});
 }
 
@@ -175,8 +188,16 @@ export async function jobNow(id: string) {
 }
 
 /** A question the session's agent asks. */
-export async function ask(session: SessionId, question: string): Promise<RequestId> {
-	return agentAsks(caseServer().host, session, Question, { input: { question }, why: "It has to know." }, context);
+export async function ask(session: SessionId, question: string, choices?: string[]): Promise<RequestId> {
+	const input = { question, ...(choices && { choices }) };
+	return agentAsks(caseServer().host, session, Question, { input, why: "It has to know." }, context);
+}
+
+/** The session's agent takes its question back. */
+export async function withdraw(session: SessionId, request: RequestId): Promise<void> {
+	const principal = { kind: "worker", session } as const;
+	const act = async (ctx: Call) => (await ctx.get(SessionRequestWrites, { session })).withdraw({ request }, ctx);
+	await caseServer().host.root(act as never, context, { principal } as never);
 }
 
 /** A call the session's agent wants to make. */
@@ -201,21 +222,9 @@ export async function archivePlace(parent: WorkspaceId, workspace: WorkspaceId):
 }
 
 /** A request of the project itself: may this job be opened? */
-export async function askJob({ project, projectName, bot, coordinatorName, asker }: JobOf, title: string) {
-	return asServer(async (ctx) => {
-		const said = { title, goal: "A goal.", doneWhen: "It is met." };
-		const input = {
-			job: title,
-			workspace: project,
-			bot,
-			coordinator: coordinatorName,
-			project: projectName,
-			...said,
-		};
-		const by = { kind: "agent", session: asker } as const;
-		const args = { workspace: project, input, why: "It is needed.", by, key: `${project}:${title}` };
-		return (await raiseAsServer(await ctx.get(Things, {}), JobRequest, args, ctx)).request;
-	});
+export async function askJob(of: JobOf, title: string): Promise<RequestId> {
+	const { request } = await jobNow(await newJob(of, title, { state: "asked" }));
+	return request!;
 }
 
 type Bot = { workspace: WorkspaceId; bot: BotId };

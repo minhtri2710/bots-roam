@@ -32,6 +32,7 @@ import { callerOfPrincipal, ServerRuntime, Things } from "@earendil-works/pi-roa
 import { MachineConnections, type MachineKeep, reachMachine } from "@earendil-works/pi-roam/v1/server/environments";
 import { inFolders, placeReachNow, reachablePath } from "@earendil-works/pi-roam/v1/server/files";
 import { nearestDefaults } from "@earendil-works/pi-roam/v1/server/sessions";
+import { marksOf, mayStandOutside } from "../calendar/mark.ts";
 import {
 	type BotId,
 	COORDINATOR_JOBS_A_DAY,
@@ -54,7 +55,15 @@ import { byShown, UNNAMED } from "../src/stored.ts";
 import { titled } from "../src/words.ts";
 import { stopNow } from "../stopall/store.ts";
 import { readChanges } from "./changes.ts";
-import { BACK_UNSENT, type Changes, isBackUnsent, JobBack, JobChanges, JobRun } from "./contract.ts";
+import {
+	BACK_UNSENT,
+	type Changes,
+	isBackUnsent,
+	JobBack,
+	JobChanges,
+	JobRun,
+	STOPPED_IN_SESSION,
+} from "./contract.ts";
 import {
 	answered,
 	archivedAtOf,
@@ -74,12 +83,11 @@ import {
 	mayEdit,
 	noteWords,
 	openRequest,
-	STOPPED_IN_SESSION,
 	stopStep,
 } from "./follow.ts";
 import { messages } from "./messages.ts";
 import { allOf, type Back, type JobRow, JobStore, serveJobStore } from "./store.ts";
-import { wordsOf } from "./words.ts";
+import { saidOf, wordsOf } from "./words.ts";
 
 type Call = Ctx<PiRoamPrincipal>;
 type Runtime = Watchable<{ readonly host: Pick<Host<PiRoamPrincipal>, "root" | "hold"> }>;
@@ -132,44 +140,56 @@ export const attachJobs = (
 	caller: Caller,
 	stored: Watchable<JobRow[]>,
 	mine = false,
+	marks?: Watchable<unknown>,
 ) =>
-	attachHeld<JobRow[], Job[]>(host, stored, async (rows, held, server, live) => {
-		const seen: Job[] = [];
-		for (const stored of rows) {
-			const at = await givenAt(held, server, stored.project, caller, live);
-			if (at === undefined || !Object.hasOwn(at, stored.project)) continue;
-			const canAct = at[stored.bot]?.ticks.includes("edit") === true;
-			if (mine && !canAct) continue;
-			const row = { ...stored, ...(await host().root((root) => wordsOf(stored, root), live)) };
-			const hidden = await isHidden(row, { host: host(), caller, held, server, live });
-			const isUnsent = hidden && (await host().root((root) => isOwnUnsent(row, caller, root), live));
-			const { asker, session, tries: _t, retries: _e, todo: _d, mark: _m, rev: _r, tell: _n, ...more } = row;
-			const { retrying: _g, stoppedBy: _s, stopAt: _a, left: _l, approvedBy: _p, ...rest } = more;
-			const seesIt = async (place: WorkspaceId) =>
-				Object.hasOwn((await givenAt(held, server, place, caller, live)) ?? {}, place);
-			const home = await held.read(`home:${row.coordinator}`, () => {
-				const ref = server.hold(ThingPlace, { thing: row.coordinator }, live);
-				return { ref, member: () => ref.workspace };
-			});
-			// Pi gives what stands above a project to who is in the project alone; a coordinator's name isn't for them.
-			const seesAsker = await seesIt(asker as unknown as WorkspaceId);
-			const named = (home !== undefined && (await seesIt(home))) || seesAsker;
-			seen.push({
-				...rest,
-				...shownOf(row),
-				...{ asker: seesAsker ? asker : UNNAMED, session: hidden ? UNNAMED : session, canAct, hidden },
-				// The note too: who closed it may have written it from the report.
-				closed: row.closed && {
-					...row.closed,
-					by: byShown(row.closed.by),
-					...(hidden ? { note: "" } : {}),
-				},
-				...(named ? {} : { coordinatorName: "" }),
-				...(hidden ? { report: null, detail: isUnsent ? BACK_UNSENT : "" } : {}),
-			});
-		}
-		return seen;
-	});
+	attachHeld<JobRow[], Job[]>(
+		host,
+		stored,
+		async (rows, held, server, live) => {
+			const seen: Job[] = [];
+			for (const stored of rows) {
+				const at = await givenAt(held, server, stored.project, caller, live);
+				if (at === undefined || !Object.hasOwn(at, stored.project)) continue;
+				const canAct = at[stored.bot]?.ticks.includes("edit") === true;
+				if (mine && !canAct) continue;
+				const words = await host().root((root) => wordsOf(stored, root), live);
+				const row = {
+					...stored,
+					...words,
+					...(await host().root((root) => saidOf({ ...stored, ...words }, root), live)),
+				};
+				const hidden = await isHidden(row, { host: host(), caller, held, server, live });
+				const isUnsent = hidden && (await host().root((root) => isOwnUnsent(row, caller, root), live));
+				const { asker, session, tries: _t, retries: _e, todo: _d, mark: _m, rev: _r, tell: _n, ...more } = row;
+				const { retrying: _g, stoppedBy: _s, stopAt: _a, left: _l, approvedBy: _p, ...rest } = more;
+				const seesIt = async (place: WorkspaceId) =>
+					Object.hasOwn((await givenAt(held, server, place, caller, live)) ?? {}, place);
+				const home = await held.read(`home:${row.coordinator}`, () => {
+					const ref = server.hold(ThingPlace, { thing: row.coordinator }, live);
+					return { ref, member: () => ref.workspace };
+				});
+				// Pi gives what stands above a project to who is in the project alone; a coordinator's name isn't for them.
+				const seesAsker = await seesIt(asker as unknown as WorkspaceId);
+				const named = (home !== undefined && (await seesIt(home))) || seesAsker;
+				seen.push({
+					...rest,
+					...shownOf(row),
+					...{ asker: seesAsker ? asker : UNNAMED, session: hidden ? UNNAMED : session, canAct, hidden },
+					// The note too: who closed it may have written it from the report.
+					closed: row.closed && {
+						...row.closed,
+						by: byShown(row.closed.by),
+						...(hidden ? { note: "" } : {}),
+					},
+					...(named ? {} : { coordinatorName: "" }),
+					...(hidden ? { report: null, detail: isUnsent ? BACK_UNSENT : "" } : {}),
+				});
+			}
+			return seen;
+		},
+		undefined,
+		marks,
+	);
 
 /** The members of both kinds. */
 function followed(
@@ -188,12 +208,14 @@ function followed(
 				...open.rows,
 				...closed.rows,
 			]);
-			return self.follow(attachJobs(() => runtime.value.host, caller, all));
+			return self.follow(attachJobs(() => runtime.value.host, caller, all, false, marksOf(self)));
 		},
 		proposal: () => {
 			const row = self.liveQuery(store.proposals.of, { thing: thing as ThingId }, { first: 1 });
 			const stored = self.derive([row], ([{ rows }]) => rows[0]?.proposal ?? null);
-			return self.follow(attachProposal(() => runtime.value.host, { thing: thing as BotId, caller, stored }));
+			return self.follow(
+				attachProposal(() => runtime.value.host, { thing: thing as BotId, caller, stored, marks: marksOf(self) }),
+			);
 		},
 	};
 }
@@ -528,7 +550,13 @@ export async function takeBack({ id, person, ...said }: Pressed, ctx: Call): Pro
 	// Before the stop is looked at: one that begins after that raises it.
 	const stops = await store.stops({}, ctx);
 	const job = (await store.jobs.one.page({ id }, 1, ctx)).items[0];
-	if (job === undefined || !(await mayWrite(person, job, ctx))) throw notBack("there is no such job here", "backGone");
+	const changed = () => notBack("the job changed since you read it: look again", "backChanged");
+	if (job === undefined || !(await mayWrite(person, job, ctx))) {
+		// Closed, its session may be archived: who is Editor in the project still sees the job.
+		const isChanged = job !== undefined && (job.state !== "reported" || job.changedAt !== said.reportedAt);
+		if (isChanged && (await mayEdit(person, job.bot, job.project, ctx))) throw changed();
+		throw notBack("there is no such job here", "backGone");
+	}
 	const why = await hindrance(job, ctx);
 	if (why !== null) throw notBack(HINDERED[why], NOT_BACK[why]);
 	// Else it would be closed before the note is sent.
@@ -541,7 +569,7 @@ export async function takeBack({ id, person, ...said }: Pressed, ctx: Call): Pro
 	const { max } = (await jobSettingsOf(job.project, job.bot, ctx)).jobSettings.value;
 	const done = await store.sendBack({ id, person, ...said, max, stops }, ctx);
 	if (done === "stopped") throw stopping();
-	if (done === "changed") throw notBack("the job changed since you read it: look again", "backChanged");
+	if (done === "changed") throw changed();
 	if (done === "full") throw notBack("the project has as many open jobs as it may have", "backFull");
 	if (done === "day") throw notBack(`a coordinator may have ${COORDINATOR_JOBS_A_DAY} jobs in 24 hours`, "backDay");
 }
@@ -584,7 +612,7 @@ export function serveJobs(host: FacetHost<PiRoamPrincipal>): void {
 			const runtime = own.registry(ServerRuntime) as unknown as Runtime;
 			const open = own.liveQuery(own.get(JobStore, {}).jobs.open, {}, { first: EVERY });
 			const rows = own.derive([open], ([now]) => now.rows.filter(({ state }) => NEEDS.includes(state)));
-			return { jobs: own.follow(attachJobs(() => runtime.value.host, caller, rows, true)) };
+			return { jobs: own.follow(attachJobs(() => runtime.value.host, caller, rows, true, marksOf(own))) };
 		},
 		peopleOnly,
 	);
@@ -610,14 +638,20 @@ export function serveJobs(host: FacetHost<PiRoamPrincipal>): void {
 							const at = await givenAt(held, server, job.project, caller, live);
 							if (at === undefined || !Object.hasOwn(at, job.project)) return [];
 							const hidden = await isHidden(job, { host: runtime.value.host, caller, held, server, live });
+							const { session } = job;
+							const isOnlyThere =
+								session !== null &&
+								!(await runtime.value.host.root((root) => mayStandOutside(session, root), live));
 							const unsent = unsentOf(job, all);
 							const shown = hidden ? unsent.filter((back) => isBy(back, caller)) : all;
 							return shown.map((back) => {
 								const { report, reportedAt, note, name, at } = back;
 								const isUnsent = unsent.includes(back);
-								return { report: hidden ? null : report, reportedAt, note, name, at, isUnsent };
+								return { report: hidden || isOnlyThere ? null : report, reportedAt, note, name, at, isUnsent };
 							});
 						},
+						undefined,
+						marksOf(own),
 					),
 				),
 				send: async ({ reportedAt, note }, ctx) => {
@@ -654,7 +688,13 @@ export function serveJobs(host: FacetHost<PiRoamPrincipal>): void {
 						).answerOf({ workspace: within, thing: within, callerKey: callerKeyOf(caller) }, ctx)) !== null;
 					if (job === undefined || !isOpen) throw refused("no such job here");
 					try {
-						return await runtime.value.host.root((root) => changesOf(job, caller, keep.value, root), ctx);
+						return await runtime.value.host.root(async (root) => {
+							const changes = await changesOf(job, caller, keep.value, root);
+							// The session named its branch.
+							return changes.kind !== "branch" || (await mayStandOutside(job.session!, root))
+								? changes
+								: { kind: "none" };
+						}, ctx);
 					} catch {
 						// Its words may name a folder of the machine.
 						ctx.abortSignal?.throwIfAborted();

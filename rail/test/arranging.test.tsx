@@ -96,6 +96,23 @@ it("pins a bot above all others and takes it back, and keeps that for its reader
 	await has(FIRST);
 });
 
+it("has one heading Bots above the pinned, the sections and the others, also where all are folded away", async () => {
+	const { at, ann, otto, ada, bob, cid, dot } = await world();
+	const refs = [ada, bob, cid, dot].map(({ bot, project }) => ({ bot, project }));
+	const work = { id: "one", name: "Work", folded: false, bots: refs.slice(1, 2) };
+	await store(at, { pinned: refs.slice(0, 1), sections: [work], rest: [] });
+	draw(at);
+	await has({ Pinned: "Ada", Work: "Bob", [COORDINATORS]: "Ann Otto", [BOTS]: "Cid Dot" });
+	const heading = at.screen.getByRole("heading", { name: "Bots" });
+	for (const group of all("[data-rail-head]"))
+		assert.ok(heading.compareDocumentPosition(group) & Node.DOCUMENT_POSITION_FOLLOWING, group.textContent!);
+	const everyone = [...refs, { coordinator: ann }, { coordinator: otto }];
+	await store(at, { pinned: [], sections: [{ ...work, folded: true, bots: everyone }], rest: [] });
+	await waitFor(() => assert.deepEqual(names(), []));
+	at.screen.getByRole("button", { name: "Work", expanded: false });
+	at.screen.getByRole("heading", { name: "Bots" });
+});
+
 it("makes a section with a bot, moves others there, renames and removes it, and loses no bot", async () => {
 	const { at } = await world();
 	draw(at);

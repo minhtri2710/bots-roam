@@ -37,10 +37,10 @@ export function ReminderNotice() {
 				<Notice.Icon />
 				<Notice.Title>{t("waited", due.length)}</Notice.Title>
 				<Notice.Detail>
-					{due.slice(-FEW).map(({ request, conversation, description, workspace }) => (
+					{due.slice(-FEW).map(({ request, session, named, description, workspace }) => (
 						<div key={request}>
-							<InboxLink place={workspace} request={request} session={conversation?.session}>
-								{held.data.named.includes(request) ? description : t("unnamed")}
+							<InboxLink place={workspace} request={request} session={session ?? undefined}>
+								{named && held.data.named.includes(request) ? description : t("unnamed")}
 							</InboxLink>
 						</div>
 					))}

@@ -46,7 +46,7 @@ export function BriefView({ brief }: { readonly brief: Brief }) {
 			<Lines
 				more={more.needs}
 				rows={needs.map(({ title, project, state, place, session, request }) => {
-					const said = line(title, t.state[state], project);
+					const said = title === "" ? t.unnamed : line(title, t.state[state], project);
 					if (session === null && request === null) return said;
 					return (
 						<InboxLink

@@ -11,8 +11,25 @@
 - No memory takes a private key, an access key, a password, a PIN or one-time code, a card number or a link with a sign-in in it,
   whether an agent, a dream or a person writes it. The refusal says of what kind it is and never repeats it. Dream Mode leaves out
   the same.
+- A failed job says why in its row, and each job how long ago it changed; the full date shows when the pointer rests on it.
+- A question under "Needs you", and one a job waits for, opens over the page, so you answer it without leaving the chat. The
+  session that asks is one link away. After an answer the focus is at the list, not behind the sheet.
+- Without a coordinator the sheet has one button, "Make a coordinator", which makes it and starts its chat, for who may make one
+  in Pi. If its chat can't be started, the next press goes on from there.
+- The settings hide how often to look, how often to dream and how long a session is idle while that part is off. What was set
+  stays.
+- "Stop all work" and how many jobs run stand at the top, beside "Needs you", so a long list doesn't push them down.
+- The rail says a bot's project beside its name where the two differ, also where a long name is cut off, and marks the bot whose
+  chat is open with a bar.
+- In the Bots app a job under "Needs you" is no longer on the bot's page a second time; the page says how many are there.
+- The button that opens a bot beside the chat is gone while that view is in sight.
+- Accept says that it archives the job's session.
+- A job that waits for an answer has "Answer" on its bot's page too.
+- The bots in the coding rail stand under the heading "Bots".
 - When either click of a double click is on a part of Bots, its sheets and menus too, and the two land on different buttons, the
   second one is dropped, so it no longer stops a job or declines a question that came under the pointer.
+- A quick tap on Talk goes on recording also when the page is busy: whether it was a tap or a hold is told by when you pressed
+  and let go, not by when the page came to it.
 - A reported job can be sent back with a note: it goes on in its session, reports anew, and keeps the earlier report under
   Details.
 - A job's row names the branch it works on, with a link to its diff. A job's agent is told to move its session to a worktree of
@@ -33,7 +50,18 @@
   session or its jobs.
 - No list of jobs shows the title, goal or "done when" of a job that such a session asks for until a person allows the job. Then
   everyone who can open the project sees them, and the request says so.
+- What a session that read the calendar asks shows in its own chat alone. "Needs you", the answer sheet, the rail, the door, the
+  view beside the chat and the daily brief say only that something waits, with a link to the session, and answer nothing in place.
+  A job's row shows no last answer, report, error or branch of such a session: in place of the report one sentence leads to the
+  session, to read it there before you accept. Pages that are open follow, and keep an answer you were writing, to copy it.
+- A session that got words of one that read the calendar, in a job, a message or a report you allowed, asks before it renames
+  anything or makes a session or a project, its subagents too: a name shows in every list. A session that read the calendar itself did so already.
 - Deleting a coordinator's session while it is being told of a job no longer holds up all other jobs for a minute.
+- The card of a held call in the chat says what the call does, or shows its start, and says when that is only a part. Where the
+  full view has a warning, about a similar name for one, the card says that there is one. You still allow it only where the
+  whole call is shown. Of a session with the calendar's rule the card shows nothing of the call.
+- Dream Mode looks again right before it asks the model: if a session it read was made Private, moved or archived by then, was told
+  something personal or read a calendar, nothing is sent.
 - The request to open a job and the one to apply a proposed role or character write out hidden characters in their text.
 - Talk live with a coordinator: press the microphone once and speak. Your words appear while you speak, a pause sends them after
   a second to cancel, and the answer is read aloud while it is still being written. Press again to end. Speech stays on the Mac

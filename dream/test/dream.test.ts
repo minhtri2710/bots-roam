@@ -41,6 +41,8 @@ import {
 } from "@earendil-works/pi-roam/v1/testing";
 import type { ConversationView } from "@earendil-works/pi-roam/v1/web";
 import { AboutStore } from "../../about/store.ts";
+import { note } from "../../calendar/mark.ts";
+import { CalendarStore } from "../../calendar/store.ts";
 import {
 	type BotId,
 	BotKind,
@@ -728,6 +730,65 @@ it("drops an answer from a session that was told about a person before the memor
 	assert.match(ended[0]!.error, /personal meanwhile/);
 	assert.deepEqual(entries, []);
 });
+
+for (const [when, meanwhile, asks] of [
+	["got a calendar's mark just before it was read", "marked", 0],
+	["has a mark that can't be read by then", "unreadable", 0],
+	["stayed as it was", "nothing", 1],
+] as const)
+	it(`asks the model ${asks === 0 ? "nothing" : "once"} when a session ${when}`, async () => {
+		const app = await newProject();
+		const session = await newSession(app, "Later");
+		await say(session, "Remember the database.");
+		const prompts: string[] = [];
+		await asServer(async (ctx) => {
+			const { thing } = await botIn(app, ctx);
+			const store = await ctx.get(DreamStore, {});
+			const stored = async () => (await store.rows.of.page({ thing }, 1, ctx)).items[0]!;
+			await store.start({ thing, by: by() }, ctx);
+			let wasRead = false;
+			const between = new Proxy(ctx, {
+				get: (target, name) => {
+					const own = Reflect.get(target, name, target);
+					if (name !== "get") return typeof own === "function" ? own.bind(target) : own;
+					return async (contract: unknown, params: never, ...more: never[]) => {
+						if (contract === DreamWork)
+							return {
+								ask: async ({ prompt }: { prompt: string }) => {
+									prompts.push(prompt);
+									return { text: ANSWER, tokens: 5, error: "" };
+								},
+							};
+						if (contract === CalendarStore && wasRead && meanwhile === "unreadable")
+							throw new Error("the mark can't be read");
+						if (contract === AgentConversation && !wasRead) {
+							wasRead = true;
+							if (meanwhile === "marked") {
+								await note(session, "full", ctx);
+								await say(session, "Dentist at nine.");
+							}
+						}
+						return (target.get as (...args: unknown[]) => unknown).call(target, contract, params, ...more);
+					};
+				},
+			});
+			const bot = { thing, coordinator: false, workspace: app, name: "Bot" };
+			const failed = await dream(bot, (await stored()).open!, [], between).then(() => "", String);
+			assert.equal(prompts.length, asks, prompts.join());
+			if (meanwhile === "unreadable") {
+				assert.match(failed, /the mark can't be read/);
+				assert.notEqual((await stored()).open, null, "it is tried again");
+				return;
+			}
+			assert.equal(failed, "");
+			const [last] = (await stored()).runs;
+			if (meanwhile === "marked") {
+				assert.match(last!.error, /personal meanwhile, so the model was not asked/);
+				assert.equal(last!.tokens, 0);
+				assert.deepEqual((await stored()).read, [], "what the others said is read next time");
+			} else assert.equal(last!.error, "");
+		});
+	});
 
 const runs = (command: string) => {
 	const { stdout } = spawnSync("pgrep", ["-f", command], { encoding: "utf8" });

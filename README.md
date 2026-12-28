@@ -6,17 +6,19 @@ across projects, and a session can have a standing role such as Reviewer that th
 ## Use
 
 **The chat** is where you work with bots: a press on one in the coding rail opens its chat, and what there is to know and change
-about it opens beside that. **The Bots app** has all of them on one page, and is where you make a coordinator. It is in Switch
+about it opens beside that. **The Bots app** has all of them on one page, and is where you make a coordinator; the first one you
+can also make in the Coordinator sheet, with "Make a coordinator", which starts its chat too. The app is in Switch
 app, and opens from "Whole page" in the "..." menu of a bot in the rail, "Bot" in a project's menu and the settings of Bots.
 "Special thread" in a session's menu opens the view beside its chat. In the app, left are the coordinators and the projects with
 their bots, what their sessions do in words, and the sessions; right is the one you picked: who it is, its memory with the
 changes and Undo, its special threads (sessions with a role) and its dreams. Everyone sees what they may see in Pi Roam;
 changing a bot needs Editor.
 
-**Needs you**, on top of the app, lists across projects the open requests you can answer, each a link to where you answer it,
-and the jobs that wait for you: waiting, failed, stopped, or reported and not accepted yet. Accept or drop them there, or open
-their session. A job's report is its agent's word; one whose run ended without a report shows its last answer, marked as without
-evidence. It shows five, the rest with a press. All jobs of a bot or a coordinator are on its page, the closed ones folded.
+**Needs you**, on top of the app, lists across projects the open requests you can answer, each opening over the page you are on,
+with a link to the session that asks (of one that read [a calendar](#google-calendar) only that link), and the jobs that wait for you: waiting, failed, stopped, or reported and not accepted yet.
+Accept or drop them there, or open their session. A job's report is its agent's word; one whose run ended without a report
+shows its last answer, marked as without evidence. It shows five, the rest with a press. All jobs of a bot or a coordinator are
+on its page, the closed ones folded; beside "Needs you" the page only counts those that stand there.
 
 **Jobs** are how a coordinator hands out work. Its agent opens one in a project with a title, a goal and how to tell that it
 is done (`beowulf__bots__coordinator__open_job`). A person with Editor in the project approves it in Pi's Inbox, declines it,
@@ -40,7 +42,7 @@ and how many at once (1 to 3; ask first and 1 at the start), and stop or close a
 Your note is sent there as your own message, and the job reports anew. The agent takes the note as your word: if you ask for a
 push in it, it may push. What it reports before it has read the note doesn't count. The report you sent back stays under Details with your
 note. Only a person who is Editor in the project and may open the session can press it, never an agent. If the job changed since
-you opened the form, nothing is sent and your text stays there. If the coordinator can't see the
+you opened the form, or was closed, nothing is sent, the form says so, and your text stays there until you close it. If the coordinator can't see the
 job's session any more, as when it was made Private, nothing is sent and the form says so; you can write in that session yourself.
 If that happens after the press and before your note is sent, or the session is deleted then, the job is closed, says that the note
 was not sent, and keeps it under Details for who may open the session. If you wrote the note, you are told so and find it there
@@ -90,7 +92,8 @@ from every change kept, with the notes of those changes, and can't be undone. Un
 Where an agent changes a memory in a chat, one line there says what it remembered, changed or forgot; a press on it shows the
 rest and why. Who may edit the memory has Undo beside it. "Changed since" stands there instead once nothing of the change is as
 it was left; an undo leaves alone what changed since. The line reads the memory, so it shows only to people who may read that
-memory, and goes when the change is no longer kept or its text was forgotten for good. A change made before this version has none, and a dream's stay on the bot's
+memory, and goes when the change is no longer kept or its text was forgotten for good. Where [the calendar's rule](#google-calendar)
+asks before a session remembers, the line comes only after the yes. A change made before this version has none, and a dream's stay on the bot's
 page.
 
 **Standing roles**: Reviewer, Lander, Deployer, Design Reviewer, Critic, or your own. A role has an instruction for the
@@ -123,10 +126,10 @@ a job that failed, which is on. Changing them needs Admin. A project may have it
 
 **Dream Mode** reads, at an interval or on "Dream now", what was said in a bot's sessions since the last time, asks a model
 once what is worth keeping, and changes the memory. It has no tools, never changes an entry a person wrote, and never reads
-Private sessions. If a session it read is made Private, moved or archived before the memory changes, the answer is dropped
-and the run says so. It also leaves out every session whose agent was ever told what is known about a person, and every
-session with a coordinator that only one person can open. The same goes for a session that read a calendar, or was given words
-of one that did. Others can read a bot's memory, so nothing personal may get there.
+Private sessions. If a session it read is made Private, moved or archived before the model is asked, it is not asked; before the
+memory changes, the answer is dropped. The run says so. It also leaves out every session whose agent was ever told what is
+known about a person, and every session with a coordinator that only one person can open. The same goes for a session that read
+a calendar, or was given words of one that did. Others can read a bot's memory, so nothing personal may get there.
 This holds for a coordinator's dreams and for a project bot's. So where you are the only person, a coordinator's own dreams
 read nothing of its sessions. If nothing else has news, the run reads nothing, asks no
 model, and the page says why. Each run shows what it read, its tokens and what it changed, and can be undone. When a bot's
@@ -142,8 +145,10 @@ and it has the full idle time again.
 A session that took a coordinator on, its subagents too, does by itself only what reads (files, docs, its earlier messages,
 places and things, what other sessions answered), what its coordinator's own tools do, and asking a person. `edit` and `write`
 are refused. Every other call, `bash`, a message to another session, a new subagent, any tool of another plugin and any that
-a plugin wraps among them, waits: a person sees the tool and everything it is called with, under the call and in the Inbox,
-and allows that one call or declines it. For the calls a coordinator makes most, one sentence above that says in English or
+a plugin wraps among them, waits: a person sees the tool and everything it is called with, in the Inbox and with "Look at it"
+under the call, and allows that one call there or declines it. The card under the call says what it does, or shows the start of
+what it is called with, and says when that is only a part, and that there is a warning where the whole call has one; of a session that has read the calendar, or words of one that has,
+it shows neither. For the calls a coordinator makes most, one sentence above that says in English or
 Vietnamese what the call will do and to what: a message to a session or stopping its work; making a session or a project;
 renaming, moving, archiving, restoring or deleting a place or a thing; a session's settings; taking a project out of Pi;
 turning plugins on or off. Pi looks the names up from the ids as the card is shown, and shows only what that person may see:
@@ -295,7 +300,7 @@ notice stays until you close it or answer. It is silent in the quiet hours of Pi
 many reminders in 24 hours as the wakes a day set there. It calls no model, and a pause doesn't hold it.
 Where [a calendar](#google-calendar) may be behind a request, it says only that something waits, with the link.
 
-**Stop all work**, beside "Running" in that sheet and beside a coordinator's chat, is for the owners of this Pi alone; no agent
+**Stop all work**, at the top beside "Needs you" in that sheet and beside a coordinator's chat, is for the owners of this Pi alone; no agent
 can press or lift it. After one confirmation it pauses every coordinator and bot you may pause and stops every open job you may
 stop, its subagents too. The sheet shows the jobs that still end, and what it leaves alone: jobs it didn't stop, sessions where
 an agent still works, such as a coordinator's own, and sessions with a program in a terminal. **Go on** lifts these pauses and
@@ -306,9 +311,10 @@ the request to open a job and the lines on failed dreams are also in Vietnamese,
 
 ### In the coding rail
 
-Below the pins the rail has the bots: the coordinators with a larger face, then the projects' bots by name, until you arrange
-them. Without a bot nothing is there.
+Below the pins the rail has the bots under the heading "Bots": the coordinators with a larger face, then the projects' bots by
+name, until you arrange them. Without a bot nothing is there, no heading either.
 
+- **The name** of a project's bot has the project beside it where the two differ.
 - **The line** below a name says the first of these that is true: needs you, and for what; what it works on, a job with the
   time since ("Stopping" until a stopped one has ended), or of a coordinator how many of its jobs are at work and how
   many stopping; paused; the last job of the last 24 hours that was accepted; its role. If none is, there is no line.
@@ -317,7 +323,7 @@ them. Without a bot nothing is there.
   beside its last active chat, else beside the coordinator's, which has the job. If one of them waits for your answer, it opens
   where you answer. A coordinator without a session gets one with that press, if you may give it one; a project without one
   opens the project, where you start one.
-- **The name in bold** is the bot whose chat is open. The rail's own row of that session is the one that is filled.
+- **The bar and the bold name** mark the bot whose chat is open. The rail's own row of that session is the one that is filled.
 - **The number** at a coordinator counts what waits for you over all projects. With several it stands at the one the door shows;
   "?" says that not all of it could be read.
 - **Each bot is there once.** The number of jobs in a coordinator's line is of all its jobs at work, also a second one of the same
@@ -347,7 +353,7 @@ shows no bots, as it shows no pins and projects.
 ### Beside the chat
 
 In a session a coordinator took on, and in every session of a project with a bot, a button with its face and name opens it
-beside the chat. On a phone it is a tab of the session.
+beside the chat. On a phone it is a tab of the session. While that view is in sight, the button is gone.
 
 - A coordinator's session shows what needs you, its own jobs at work and those closed in the last 24 hours, its memory, what
   it knows about you, who it is, its other jobs and its looks. In a project, the project's bot is folded below.
@@ -443,14 +449,26 @@ the description only when it asks for it.
   or of another session's agent. With a second owner it is read nowhere, since owners open everything.
 - **Where it goes**: what the coordinator reads goes to its model provider and stays in that conversation, also in the summary
   that a compaction makes of it. Dream Mode leaves the session out. What its agent then writes, a question or a job, can repeat an
-  event. A question stands in your Inbox, and the daily brief may name it, in the session that its owner alone can open. The
-  brief's own entry is read by no agent.
+  event. The brief's own entry is read by no agent.
+- **What it asks shows in its own chat alone**, its subagents' requests too. "Needs you", the sheet that opens over the page, the
+  rail, the door, the view beside the chat and the daily brief say only that something waits for you, with a link to the session;
+  you answer there. The same where Bots can't tell whether it read the calendar. A list or a form that is open when the session
+  comes under this rule loses the words as well. An answer you were writing there stays to be copied until you close the sheet, and
+  can't be sent from it. One that was on its way goes on, and the sheet says that it was sent, or to look in the session before you
+  answer again. The same for a Decline or Dismiss, in words of its own: what you
+  wrote is not sent with it. A choice
+  you had only picked is dropped, and the sheet says so. Only a brief that stands in that session itself names what it asks. Pi's own
+  Inbox is not Bots' and still shows the request whole.
+- **What it says in a job** stays there too: a job's row shows no last answer, report, earlier report, error or branch of a session under
+  this rule or the lighter one below. In place of the report it has one sentence, which leads to the session: read it there before
+  you accept. Accept can still be pressed, as the row can't tell whether you read it. A job that a session which read the calendar
+  asked for is treated this way too: its goal brings the lighter rule along, whether or not you allowed the report. A role or
+  character it proposes stands on the request alone.
 - **A job it asks for** shows its title, goal and "done when" on the request to open it, in the Inbox of those who may answer, and
   in the session's own conversation. Until one of them allows it, every other place says "A job nobody has said yes to": the rail,
   the door, the view beside the chat, the Bots page, the brief, and what other agents read of jobs and waits. That stays so for a
   job that was declined, expired or dropped before a yes, once the session is deleted, and where Bots can't tell whether it read
-  the calendar. Only a list of jobs that was already open when the session came under this rule keeps what the session wrote
-  before, until the job next changes.
+  the calendar. A list that is open when the session comes under this rule follows.
   After a yes everyone who can open the project sees these words in those places, and the job's session is named after the title.
   The request says so. Where jobs are always allowed, such a session's job still waits for a yes; only a job of a session without
   this rule opens, and shows, at once.
@@ -465,26 +483,32 @@ the description only when it asks for it.
   memory or in the one about you, pause or resume a bot, open or close a job, report on one, or propose a role or character. This
   holds also where jobs are on or always allowed, when you asked for it yourself, and whatever you write later. The request says
   that the session read the calendar, and shows the exact text to be remembered or names the job.
+- **Names** show in every list, Pi's own too. So once a session has read the calendar, each rename by its agent or a subagent, of the
+  session, a place or a thing, waits for a yes. The new name shows on that request alone. The lighter rule below holds
+  renames too, and the making of a session or a project: Pi asks for a name each time, so each one waits. Left open: a name from
+  before stays, one you allow shows everywhere, and under the lighter rule an agent still makes other things with a title by
+  itself, such as a document, a board or a widget. Your own renames, and the name Pi makes from your first message, never wait.
 - **For how long**: until the session is deleted, since the events stay in its conversation. Letting the session go, another
   coordinator, Remove, a handoff, a compaction or a restart change nothing about it. A session let go still asks before every call
   listed under Safe, `bash` among them, and before `edit` and `write`. The request says so. For ordinary work start a new
   session.
 - **Deleting a session** ends the rule for its conversation. Whoever is given words it left in a job, as who asked for it, worked
-  on it or closed it, still gets the rule, for as long as the job is kept. So does a session woken by a wait it asked for. Once no
-  job and no wait needs it, Bots forgets that the deleted session had the rule.
+  on it or closed it, still gets the rule, for as long as the job is kept. So does a session woken by a wait it asked for. The words
+  of a role or character it proposed stay withheld too. Once no job, no wait and no proposal needs it, Bots forgets that the
+  deleted session had the rule.
 - **Its words carry the rule on.** A session that reads what such a session answered, by Agent to agent, or a job's last answer in
   place of a report, gets the same rule for good, before it is given the text.
 - **A text you allowed carries a lighter one**: a job's goal, a message to another session, a job's report. The request shows it
   whole, with hidden characters written out, and says that words of other people may be in it. Whoever gets it works on by itself,
-  with `bash`, `edit` and `write`, and reports, but asks before it remembers something, pauses a bot, opens or closes a job or
-  proposes a role or character. Whatever call it has to ask for, the request says that it read the calendar or words of a session
-  that has. What it passes on carries the lighter rule too. A yes to the text allows no push, publish,
+  with `bash`, `edit` and `write`, and reports, but asks before it remembers something, renames anything, makes a session or a
+  project, pauses a bot, opens or closes a job or proposes a role or character. Whatever call it has to ask for, the request says
+  that it read the calendar or words of a session that has. What it passes on carries the lighter rule too. A yes to the text allows no push, publish,
   deploy, merge or delete that the job's goal doesn't name.
 - **A proposed role or character you apply carries no rule on.** So the request to apply it says first that its session read the
   calendar or words of a session that has, or that Bots couldn't read whether it did.
 - **What stays open**: if somebody's event gets into a text and you allow it without noticing, the receiver can act on it with
   `bash`. Your reading is the only lock there. And only words that go through Agent to agent and through jobs carry a rule: what an
-  agent leaves in a file, a commit, a board or a session's name carries none, nor does what you allowed into a memory, a role or
+  agent leaves in a file, a commit, a document, a board, a widget or a session's name carries none, nor does what you allowed into a memory, a role or
   a character.
 - `ask_person` stays free: it only puts a question into your Inbox, and that question may repeat what an event says.
 - **When something is missing** the page and the coordinator are told: that Google can't be reached or refused the link, how old
@@ -665,6 +689,7 @@ Only a session's main agent can send. The receiver may answer each message once;
 - The coding rail's rows of sessions show no role and no bot's face: the public API lets a plugin add no mark to a row there.
   The bots have rows of their own above them.
 - A guest of one project sees that project only.
+- If another request arrives while you press a button on a question or a held call, the press may not count: press again.
 - Arranging bots on two devices in the same moment keeps the later change alone.
 - After a return to Bots 0.6.0 the star, flower, heart and leaf shapes show as the round one there, and the rail is in its old
   order, as that version knows neither. Both are kept and are back with the newer Bots, except the shape of a bot whose look was
