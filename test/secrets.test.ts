@@ -144,6 +144,14 @@ const BESIDE: Record<string, readonly string[]> = {
 };
 
 const ORDINARY = [
+	"120 tests pass 200000 rows",
+	"All checks pass 128000 tokens to the model",
+	"We pass 100000 records at once",
+	"First pass 200000 rows, second pass the rest",
+	"The tests pass 2026-12-28",
+	"Pass 5432 as the port",
+	"The pass is 1200 m high",
+	"The second pass is v2_draft",
 	"Mã nhà cung cấp: 20391",
 	"Mã nhà thầu là 4821",
 	"Mã số nhà: 1234",
@@ -297,6 +305,24 @@ for (const [kind, all] of Object.entries(SECRETS))
 
 /** Kinds from daily work: the secret, and how people write it. */
 const DAILY: Record<string, readonly string[]> = {
+	"88889999": [
+		"pass W",
+		"wifi pass W",
+		"the wifi pass is W",
+		"mk W",
+		"mk wifi W",
+		"pw W",
+		"admin pass W",
+		"The pass is W.",
+		"Pass (guest) W",
+		"mk là W",
+		"router pw W",
+		"Lan: mk W nhé",
+		"pass W for the guests",
+		"last pass W",
+	],
+	"4821": ["mk wifi W", "the wifi pass is W", "pw W"],
+	hunter22: ["wifi pass W", "the pass is W", "mk W", "mk wifi W"],
 	[word]: [
 		...[
 			"Staging login: ann@acme.com / W",
@@ -599,6 +625,15 @@ const OPENINGS = [
 	],
 	...["https://", "https://a:", "https://a/?token=", "?key="],
 ];
+OPENINGS.push(
+	"wifi pass",
+	"the pass is",
+	"mk wifi",
+	"pass (a) wifi is",
+	"login for a:",
+	"login for a: b /",
+	"login a.a",
+);
 const FILLS = [
 	" ",
 	"\t",

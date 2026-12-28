@@ -61,6 +61,16 @@ const PASS = new RegExp(
 /** "pass hunter2" is mostly the verb: only a value of capitals, small letters and digits counts. */
 const PASS_NEXT = /(?<![\p{L}\d])(?:pass|mk|pw)\s+(\S{8,200})(?!\s+(?:to|into|as|through|along|in|on)(?!\p{L}))/giu;
 
+/** "wifi pass 88889999", "mk hunter22", "the pass is hunter22": no colon. */
+const SHORT = new RegExp(
+	String.raw`(?<![\p{L}\d.])(?:(wi-?fi|admin|root|router|guest)\s+)?(pass|mk|pw)(${PLACE}(?:\s+(?:is|was|là))?)\s+["'\x60“]?(\S{4,200})`,
+	"giu",
+);
+/** "120 tests pass 200000 rows". */
+const COUNTED =
+	/^\s(?:rows?|lines?|records?|items?|files?|tokens?|bytes|characters|requests?|users?|times|ms|m|km|cases|tests)(?!\p{L})/iu;
+const DATE = /^20\d\d-\d\d-\d\d$/;
+
 const MANAGER = /\b(?:1password|bitwarden|vaultwarden|keepass\w*|lastpass|dashlane|keychain|nordpass|vault)\b/i;
 /** Said of a password or a code, these name something about it, not the value. */
 const ABOUT =
@@ -287,6 +297,15 @@ function* passwords(text: string): Generator<Found> {
 	for (const { 0: all, 1: said, index } of text.matchAll(PASS_NEXT))
 		if (!isPlain(trimmed(said!)) && isMixed(trimmed(said!)) && !isRound(index))
 			yield { kind: "password", from: index + all.length - said!.length, to: index + all.length };
+	for (const { 0: all, 1: place, 2: word, 3: joint, 4: said, index } of text.matchAll(SHORT)) {
+		const value = trimmed(said!);
+		if (isPlain(value) || !isOdd(value) || DATE.test(value)) continue;
+		const isPlaced = place !== undefined || joint !== "" || !/^pass$/i.test(word!);
+		const digits = /^\d(?:-?\d)*$/.test(value) ? value.replaceAll("-", "").length : 0;
+		if (digits > 0 ? digits < (isPlaced ? 4 : 6) : !isPlaced || value.length < 6 || isRound(index)) continue;
+		if (digits > 0 && COUNTED.test(text.slice(index + all.length, index + all.length + 12))) continue;
+		yield { kind: "password", from: index + all.length - said!.length, to: index + all.length };
+	}
 	const phrase = /\b(?:seed|recovery) phrase\s*(?:is|:|=)?\s*((?:[a-z]{3,8}[\s,]+){11,23}[a-z]{3,8})\b/gi;
 	for (const { 0: all, 1: said, index } of text.matchAll(phrase))
 		yield { kind: "password", from: index + all.length - said!.length, to: index + all.length };
