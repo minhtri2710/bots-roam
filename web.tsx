@@ -12,6 +12,7 @@ import { CodingRailActions, CodingRailSections } from "@earendil-works/pi-roam/v
 import { composerPart, entryRenderer, SessionParts, sidePart } from "@earendil-works/pi-roam/v1/web/transcript";
 import { BriefEntry } from "./brief/contract.ts";
 import { BriefEntryView } from "./brief/view.tsx";
+import { messages as calendarMessages } from "./calendar/messages.ts";
 import { GreetingEntry } from "./chat/contract.ts";
 import { GreetingView } from "./chat/greeting.tsx";
 import { messages as chatMessages } from "./chat/messages.ts";
@@ -20,6 +21,7 @@ import { Door, OpenDoor } from "./door/door.tsx";
 import { messages as doorMessages, vietnamese as doorVietnamese } from "./door/messages.ts";
 import { CallRequest } from "./gate/contract.ts";
 import { messages as gateMessages } from "./gate/messages.ts";
+import { messages as jobsMessages } from "./jobs/messages.ts";
 import { AskDescription, AskForm } from "./looks/ask.tsx";
 import { PersonRequest } from "./looks/contract.ts";
 import { messages as looksMessages } from "./looks/messages.ts";
@@ -55,7 +57,8 @@ export default defineFacet((_host, self) => {
 	// A plugin adds its translations in one call.
 	const parts = [
 		...[messages, viewMessages, doorMessages, looksMessages, voiceMessages, sideMessages, railMessages],
-		...[noticesMessages, stopMessages, gateMessages, waitsMessages, remindMessages, chatMessages],
+		...[calendarMessages, noticesMessages, stopMessages, gateMessages, waitsMessages, remindMessages, chatMessages],
+		jobsMessages,
 	];
 	self.contribute(Translations, [...parts.flatMap(({ translations }) => translations), vietnamese, doorVietnamese]);
 	appView(self, {

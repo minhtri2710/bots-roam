@@ -4,5 +4,5 @@ import { callerOfPrincipal } from "@earendil-works/pi-roam/v1/server";
 
 export const peopleOnly = {
 	admit: (_params: unknown, principal: PiRoamPrincipal) =>
-		constant(callerOfPrincipal(principal).kind === "person" ? allow({}) : deny("bots: people only")),
+		constant(callerOfPrincipal(principal)?.kind === "person" ? allow({}) : deny("bots: people only")),
 };

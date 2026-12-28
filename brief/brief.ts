@@ -16,12 +16,14 @@ import {
 	withAbortSignal,
 } from "@earendil-works/pi-roam/v1";
 import { personsIn } from "../about/server.ts";
-import { type CoordinatorId, ProfileRequest } from "../contract.ts";
+import { type CoordinatorId, JobRequest, ProfileRequest } from "../contract.ts";
 import { type Bot, type Call, rowNow, sessionsOf, settingsAt } from "../dream/places.ts";
 import { holds, homeOf, isSeen } from "../jobs/follow.ts";
 import { allOf, type JobRow, JobStore } from "../jobs/store.ts";
+import { WITHHELD, wordsOf } from "../jobs/words.ts";
 import { isOn } from "../looks/look.ts";
 import { LookStore } from "../looks/store.ts";
+import { mayName } from "../notices/matters.ts";
 import { OwnPause } from "../src/pause.ts";
 import { standingNow } from "../src/place.ts";
 import { isOf, stopNow } from "../stopall/store.ts";
@@ -90,6 +92,8 @@ type About = Pick<Stored, "person" | "zone" | "language"> & {
 	since: number;
 	until: number;
 	session: SessionId | null;
+	/** The session whose chat it is written into; without one it is shown on a page. */
+	inside?: SessionId | null;
 	/** When the last one was given. */
 	last?: number | null;
 };
@@ -127,7 +131,17 @@ export async function briefOf(bot: Bot, about: About, host: Server, ctx: Call) {
 	const cut: JobRow[] = [];
 	for (const job of all) if (await isShown(job.project)) (isHeldBack(job) ? cut : open).push(job);
 	const done: Brief["done"] = [];
-	const named = ({ title, projectName }: JobRow) => ({ title: shown(title), project: shown(projectName) });
+	const named = async (job: JobRow) => ({
+		title: shown((await wordsOf(job, ctx)).title),
+		project: shown(job.projectName),
+	});
+	/** What a request asks; one to open a job says no more of it than any list of jobs. */
+	const askedIn = async ({ type, input, description }: RequestView) => {
+		if (type !== JobRequest.name) return description;
+		const { job: id, coordinator: name, project } = input as Static<typeof JobRequest.input>;
+		const job = (await jobs.one.page({ id }, 1, ctx)).items[0];
+		return `${name} wants to open a job in ${project}: ${job === undefined ? WITHHELD.title : (await wordsOf(job, ctx)).title}`;
+	};
 	closed: for (let after: string | undefined; ; ) {
 		const options = after === undefined ? {} : { after };
 		const page = await jobs.ofCoordinator.page({ coordinator, closed: true }, PAGE, ctx, options);
@@ -135,7 +149,7 @@ export async function briefOf(bot: Bot, about: About, host: Server, ctx: Call) {
 			// The last changed come first.
 			if (job.changedAt <= since) break closed;
 			if (job.changedAt > until || job.closed?.outcome !== "accepted") continue;
-			if (await isShown(job.project)) done.push(named(job));
+			if (await isShown(job.project)) done.push(await named(job));
 		}
 		if (page.next === undefined) break;
 		after = page.next;
@@ -150,16 +164,30 @@ export async function briefOf(bot: Bot, about: About, host: Server, ctx: Call) {
 		);
 	const needs: Brief["needs"] = [];
 	for (const one of inbox) {
-		const { request, workspace, description, place, conversation } = one;
+		const { request, workspace, place, conversation } = one;
 		if (asked.includes(one)) continue;
 		const isOwn = (workspace as string) === own;
 		if (!isOwn && !(await standingNow(bot.workspace, workspace, ctx)).open) continue;
 		const at = { place: workspace, session: conversation?.session ?? null, request };
-		needs.push({ state: "request", title: shown(description), project: shown(place.replace(/^Root › /, "")), ...at });
+		// What it asks was read above, the marks after it. An empty title says that something waits.
+		const asks = await askedIn(one);
+		const isNamed = await mayName(one, host, ctx, about.inside);
+		needs.push({
+			state: "request",
+			title: isNamed ? shown(asks) : "",
+			project: isNamed ? shown(place.replace(/^Root › /, "")) : "",
+			...at,
+		});
 	}
 	for (const job of open)
 		if (isNeed(job.state))
-			needs.push({ ...named(job), state: job.state, place: job.project, session: job.session, request: null });
+			needs.push({
+				...(await named(job)),
+				state: job.state,
+				place: job.project,
+				session: job.session,
+				request: null,
+			});
 
 	const news: Parameters<typeof heldLines>[0][number][] = [];
 	const told: Static<typeof Told> = [];
@@ -173,9 +201,10 @@ export async function briefOf(bot: Bot, about: About, host: Server, ctx: Call) {
 			for (const { item, text, worth } of held) if (!worth) told.push({ project, item, text });
 		}
 	}
-	const working = open
-		.filter(({ state }) => state === "opening" || state === "running" || state === "stopping")
-		.map((job) => ({ ...named(job), ...(job.state === "stopping" && { stopping: true }) }));
+	const working: Brief["working"] = [];
+	for (const job of open)
+		if (job.state === "opening" || job.state === "running" || job.state === "stopping")
+			working.push({ ...(await named(job)), ...(job.state === "stopping" && { stopping: true }) });
 	const lists = listed({ needs, done, working, held: heldLines(news) });
 	const at = { at: until as EpochMs, zone, language };
 	if (hold === undefined) return { brief: lists && ({ ...at, ...lists } satisfies Brief), told };
@@ -183,10 +212,12 @@ export async function briefOf(bot: Bot, about: About, host: Server, ctx: Call) {
 	if (lists === null && (last ?? 0) >= hold.at) return { brief: null, told };
 	const stopped = {
 		at: hold.at,
-		jobs: cut.slice(0, LISTED).map((job) => ({
-			...{ ...named(job), place: job.project, session: job.session },
-			...(job.state === "stopping" && { stopping: true }),
-		})),
+		jobs: await Promise.all(
+			cut.slice(0, LISTED).map(async (job) => ({
+				...{ ...(await named(job)), place: job.project, session: job.session },
+				...(job.state === "stopping" && { stopping: true }),
+			})),
+		),
 		more: Math.max(0, cut.length - LISTED),
 	};
 	const none = { needs: [], done: [], working: [], held: [], more: { needs: 0, done: 0, working: 0, held: 0 } };
@@ -252,7 +283,7 @@ async function giveOne(row: Stored, now: EpochMs, host: Server, ctx: Call): Prom
 	if (bot === undefined) return;
 	const { session } = await targetOf(bot, person, ctx);
 	if (session === null) return;
-	const about = { person, zone, language, since, until: now, session, last: row.last };
+	const about = { person, zone, language, since, until: now, session, inside: session, last: row.last };
 	const { brief, told } = await briefOf(bot, about, host, ctx);
 	if (brief === null) return void (await store.step({ coordinator, to: { day, since: now } }, ctx));
 	const pending = { day, until: now, session, told };

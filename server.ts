@@ -34,6 +34,10 @@ import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import { aboutMembers, serveAbout } from "./about/server.ts";
 import { AboutStore } from "./about/store.ts";
 import { briefGone, serveBriefs } from "./brief/server.ts";
+import { clearLeft } from "./calendar/left.ts";
+import { markOf } from "./calendar/mark.ts";
+import { calendarGone, serveCalendar } from "./calendar/server.ts";
+import { CalendarStore } from "./calendar/store.ts";
 import { serveGreeter } from "./chat/server.ts";
 import {
 	type BotId,
@@ -74,6 +78,7 @@ import { serveNotices } from "./notices/server.ts";
 import { botsPlugin } from "./plugin.ts";
 import { isPreset } from "./presets.ts";
 import { serveRemind } from "./remind/server.ts";
+import { serveAsks } from "./src/asks.ts";
 import { changeMemory, type Kept, NO_MEMORY, undoMemory } from "./src/memory.ts";
 import { inspect, overview } from "./src/overview.ts";
 import { OwnPause } from "./src/pause.ts";
@@ -273,7 +278,9 @@ export default defineFacet((host, self) => {
 	serveLooks(host);
 	serveWaits(host);
 	serveRemind(host);
+	serveAsks(host);
 	serveAbout(host);
+	serveCalendar(host);
 	serveBriefs(host);
 	serveGreeter(host);
 	serveDoor(host);
@@ -339,8 +346,11 @@ export default defineFacet((host, self) => {
 		},
 		workspaceGone: async (workspace, ctx) => {
 			await (await ctx.get(BotsStore, {})).gone({ what: { workspace } }, ctx);
-			await (await ctx.get(AboutStore, {})).forget({ session: workspace as unknown as SessionId }, ctx);
+			const session = workspace as unknown as SessionId;
+			await (await ctx.get(AboutStore, {})).forget({ session }, ctx);
 			await jobsGone({ workspace }, ctx);
+			await (await ctx.get(CalendarStore, {})).leave({ session }, ctx);
+			await clearLeft(ctx);
 		},
 	});
 	thingServer(host, CoordinatorKind, {
@@ -361,9 +371,15 @@ export default defineFacet((host, self) => {
 				return caller.session;
 			};
 			const taken = self.liveQuery(store.sessions.ofCoordinator, { coordinator: thing }, { first: EVERY });
+			const jobs = coordinatorMembers(self, { thing, caller, reader: () => reader() });
 			return {
 				...members,
-				...coordinatorMembers(self, { thing, caller, reader: () => reader() }),
+				...jobs,
+				openJob: async ({ byPerson = false, ...job }, ctx) => {
+					// Text that anyone may have put into the calendar can have led to it: a person answers first, whatever the mode.
+					const mark = await runtime.value.host.root((root) => markOf(reader(), root), ctx);
+					return jobs.openJob({ ...job, byPerson: byPerson && mark === null }, ctx);
+				},
 				...gateMembers(self, { thing, reader: () => reader() }),
 				...removeMembers(self, { thing, reader: () => reader() }),
 				...looksMembers(self, { thing, caller, reader: () => reader() }),
@@ -402,6 +418,7 @@ export default defineFacet((host, self) => {
 			await dreamGone(coordinator, ctx);
 			await jobsGone({ coordinator }, ctx);
 			await looksGone(coordinator, ctx);
+			await calendarGone(coordinator, ctx);
 			await briefGone(coordinator, ctx);
 		},
 	});

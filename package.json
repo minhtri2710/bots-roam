@@ -1,6 +1,10 @@
 {
 	"name": "bots-roam",
 	"version": "0.9.0",
+	"description": "A bot per project with a name, a role and a memory its sessions share, coordinators across projects, and sessions with a standing role such as Reviewer.",
+	"keywords": [
+		"pi-roam-plugin"
+	],
 	"private": true,
 	"type": "module",
 	"license": "MIT",
@@ -25,7 +29,7 @@
 		"link": "node link.mjs",
 		"format": "biome check --write .",
 		"check": "tsc -p . && biome check --error-on-warnings . && pi-roam plugin check .",
-		"test": "node --disable-warning=ExperimentalWarning --test --test-timeout=120000 \"{.,about,brief,chat,door,dream,gate,jobs,looks,notices,rail,remind,side,stopall,view,voice,waits}/test/*.test.ts\" && node --disable-warning=ExperimentalWarning --import ./test/register.mjs --test --test-timeout=120000 \"{.,about,brief,door,dream,looks,rail,remind,side,stopall,view,voice,waits}/test/*.test.tsx\""
+		"test": "node --disable-warning=ExperimentalWarning --test --test-timeout=120000 \"{.,about,brief,calendar,chat,door,dream,gate,jobs,looks,notices,rail,remind,side,stopall,view,voice,waits}/test/*.test.ts\" && node --disable-warning=ExperimentalWarning --import ./test/register.mjs --test --test-timeout=120000 \"{.,about,brief,calendar,door,dream,looks,rail,remind,side,stopall,view,voice,waits}/test/*.test.tsx\""
 	},
 	"exports": {
 		"./contract.ts": "./contract.ts"

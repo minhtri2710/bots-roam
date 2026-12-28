@@ -4,7 +4,7 @@ import { CodingApp } from "@earendil-works/pi-roam/v1/coding";
 import { ErrorLine, NotAvailable, useLinks, useMessages } from "@earendil-works/pi-roam/v1/web";
 import { markOf, type RowStatus, reasonOf, SessionMark } from "@earendil-works/pi-roam/v1/web/sessions";
 import { type ReactNode, useContext } from "react";
-import type { SpecialRole } from "../contract.ts";
+import type { Ask, SpecialRole } from "../contract.ts";
 import { Beside, Fold } from "../door/fold.tsx";
 import { stateOf, useStopping } from "./data.ts";
 import { messages } from "./messages.ts";
@@ -122,6 +122,16 @@ export function InboxLink({
 		<a className={styles.link} href={href}>
 			{children}
 		</a>
+	);
+}
+
+/** All that is said of a request that shows in its own chat alone, with the way there. */
+export function UnnamedLink({ ask }: { readonly ask: Ask }) {
+	const { t } = useMessages(messages);
+	return (
+		<InboxLink place={ask.workspace} request={ask.request} session={ask.session ?? undefined}>
+			{t("unnamed")}
+		</InboxLink>
 	);
 }
 

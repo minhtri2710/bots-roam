@@ -48,6 +48,7 @@ import {
 	RequestIdSchema,
 } from "../contract.ts";
 import { botsPlugin } from "../plugin.ts";
+import { BACK_UNSENT, isBackUnsent } from "./contract.ts";
 
 const DAY_MS = 24 * 3_600_000;
 const NO_SESSION = "" as SessionId;
@@ -149,10 +150,23 @@ const Proposed = {
 export const ProposalRow = obj({ ...Proposed, times: arr(EpochMs) });
 export type ProposalRow = Static<typeof ProposalRow>;
 
+/** A report a person sent back. `sent`: their note has reached the session. */
+const Back = obj({
+	id: JobId,
+	reportedAt: EpochMs,
+	report: JobReport,
+	note: str(),
+	person: PersonId,
+	name: str(),
+	at: EpochMs,
+	sent: bool(),
+});
+export type Back = Static<typeof Back>;
+
 const Gone = union([obj({ workspace: WorkspaceId }), obj({ bot: BotId }), obj({ coordinator: CoordinatorId })]);
 
 export const JobStore = botsPlugin.local("job-store", {
-	version: 5,
+	version: 6,
 	params: {},
 	members: {
 		jobs: queries(JobRow, {
@@ -168,13 +182,40 @@ export const JobStore = botsPlugin.local("job-store", {
 			/** Those with something left to do. */
 			active: obj({}),
 		}),
-		proposals: queries(ProposalRow, { of: obj({ thing: ThingId }), open: obj({}) }),
+		proposals: queries(ProposalRow, { of: obj({ thing: ThingId }), open: obj({}), all: obj({}) }),
+		/** The last one first. */
+		backs: queries(Back, { of: obj({ id: JobId }) }),
+		/**
+		 * From `reported`, as it was at `reportedAt`, to `running`; `sent` too when the same was sent before. `changed`: it is no
+		 * longer that report. `stopped`: all work was stopped since `stops` was read. `full`: the project has `max` others open. `day`: the coordinator has had its jobs of the day.
+		 */
+		sendBack: method(
+			obj({
+				...{ id: JobId, reportedAt: EpochMs, note: str(), person: PersonId, name: str(), max: int() },
+				stops: opt(int()),
+			}),
+			oneOf("sent", "changed", "stopped", "full", "day"),
+		),
+		/** How often all work was stopped. */
+		stops: method(obj({}), int()),
+		/** All work is being stopped: said before its jobs are looked up. */
+		stopped: method(obj({})),
+		/** The note of the one of `reportedAt` is sent. */
+		backSent: method(obj({ id: JobId, reportedAt: EpochMs })),
+		/** That note never reached the session, and won't: the job ended first. Its row says so from now on. */
+		backUnsent: method(obj({ id: JobId, reportedAt: EpochMs })),
 		/** Refused beyond the caps, and for a session that works on a job itself. `max`: the project's. */
 		ask: method(obj({ job: obj(ASKED), state: oneOf("asked", "opening"), max: int() }), JobRow),
 		/** From `asked` to `opening`: null when it isn't asked any more, `full` when the project has `max` opened ones. */
 		begin: method(obj({ id: JobId, max: int(), approvedBy: opt(PersonId) }), union([JobRow, nul(), oneOf("full")])),
-		/** Changes a job in one of the states `from`; null when it is in none of them. `tell`: the coordinator is told. */
-		step: method(obj({ id: JobId, from: arr(State), to: Step, tell: opt(bool()) }), union([JobRow, nul()])),
+		/**
+		 * Changes a job in one of the states `from`; null when it is in none of them. `tell`: the coordinator is told. `back`:
+		 * the `reportedAt` of the last report sent back that the caller knew of (null: none); null too when there is another.
+		 */
+		step: method(
+			obj({ id: JobId, from: arr(State), to: Step, tell: opt(bool()), back: opt(TimeOrNull) }),
+			union([JobRow, nul()]),
+		),
 		/** From `stopping` to stopped, or closed when it was dropped; null where it was stopped anew since `at`. */
 		rested: method(obj({ id: JobId, at: TimeOrNull }), union([JobRow, nul()])),
 		told: method(obj({ id: JobId, tell: int() })),
@@ -256,6 +297,22 @@ const Archived = botsPlugin.table("jobs-archived", {
 	columns: { id: str(), archivedAt: EpochMs },
 	key: ["id"],
 });
+/** Apart from the row too: the older versions keep it unread. */
+const Backs = botsPlugin.table("jobs-back", {
+	version: 1,
+	columns: {
+		id: str(),
+		reportedAt: EpochMs,
+		coordinator: CoordinatorId,
+		at: EpochMs,
+		row: json(Back, { version: 1 }),
+	},
+	key: ["id", "reportedAt"],
+	indexes: { coordinator: ["coordinator", "at"] },
+});
+/** How often all work was stopped: a table of the stop's own store can't be read where a note is stored. */
+const Stops = botsPlugin.table("jobs-stops", { version: 1, columns: { id: str(), times: int() }, key: ["id"] });
+const ALL = { id: "all" } as const;
 const Proposals = botsPlugin.table("proposals", {
 	version: 1,
 	columns: { thing: ThingId, open: bool(), row: json(ProposalRow, { version: 1 }) },
@@ -271,7 +328,14 @@ const ofCoordinator = ({ coordinator, closed }: { coordinator: CoordinatorId; cl
 	query(Jobs)
 		.where((row) => and(eq(row.coordinator, coordinator), eq(row.closed, closed)))
 		.orderBy((row) => row.changedAt, "desc");
+const backsOf = ({ id }: { id: string }) =>
+	query(Backs)
+		.where((row) => eq(row.id, id))
+		.orderBy((row) => row.reportedAt, "desc");
 const ofSession = ({ session }: { session: SessionId }) => query(Jobs).where((row) => eq(row.session, session));
+
+/** Whether a note it was sent back with is still sent. */
+export const isGoing = ({ state }: Pick<JobRow, "state">): boolean => state === "running" || state === "waiting";
 
 /** One that failed before it was opened takes no place: only a person or its coordinator still has to see it. */
 const takesPlace = ({ state, session, closed }: JobRow) =>
@@ -282,6 +346,8 @@ export function serveJobStore(host: FacetHost<PiRoamPrincipal>): void {
 		const jobs = self.table(Jobs);
 		const proposals = self.table(Proposals);
 		const archived = self.table(Archived);
+		const backs = self.table(Backs);
+		const stops = self.table(Stops);
 		const put = (tx: Tx, row: JobRow) => {
 			const { id, bot, coordinator, project, askedAt, changedAt } = row;
 			tx.put(jobs, {
@@ -298,7 +364,10 @@ export function serveJobStore(host: FacetHost<PiRoamPrincipal>): void {
 			const rev = now.rev + 1;
 			// A step nobody is told of leaves nothing to tell of the state before it.
 			const news = tell ? rev : to.state === undefined ? now.tell : 0;
-			return put(tx, { ...now, ...to, rev, tell: news, changedAt: epochNow() });
+			// A report sent back is known by its time: the next one's is later, also within a millisecond or on a clock set back.
+			const last = (to.state ?? now.state) === "reported" ? await lastOf(tx, id) : null;
+			const changedAt = Math.max(epochNow(), (last ?? 0) + 1) as EpochMs;
+			return put(tx, { ...now, ...to, rev, tell: news, changedAt });
 		};
 		const patch = async (tx: Tx, id: string, act: (row: JobRow) => JobRow) => {
 			const now = (await tx.get(jobs, { id }))?.row;
@@ -307,6 +376,24 @@ export function serveJobStore(host: FacetHost<PiRoamPrincipal>): void {
 		};
 		const keep = (tx: Tx, id: string, archivedAt: EpochMs | null) =>
 			archivedAt === null ? tx.delete(archived, { id }) : tx.put(archived, { id, archivedAt });
+		const lastOf = async (tx: Tx, id: string): Promise<EpochMs | null> => {
+			for await (const { reportedAt } of tx.rows(backs, backsOf({ id }))) return reportedAt;
+			return null;
+		};
+		/** How many jobs the coordinator had in the last 24 hours, one sent back counted anew. */
+		const ofDay = async (tx: Tx, coordinator: CoordinatorId) => {
+			const since = (epochNow() - DAY_MS) as EpochMs;
+			let today = 0;
+			const asked = query(Jobs)
+				.where((row) => and(eq(row.coordinator, coordinator), gt(row.askedAt, since)))
+				.orderBy((row) => row.askedAt, "desc");
+			for await (const _one of tx.rows(jobs, asked)) today++;
+			const again = query(Backs)
+				.where((row) => and(eq(row.coordinator, coordinator), gt(row.at, since)))
+				.orderBy((row) => row.at, "desc");
+			for await (const _one of tx.rows(backs, again)) today++;
+			return today;
+		};
 		const putProposal = (tx: Tx, row: ProposalRow) =>
 			tx.put(proposals, { thing: row.thing, open: row.proposal.state === "open", row });
 		return {
@@ -332,6 +419,7 @@ export function serveJobStore(host: FacetHost<PiRoamPrincipal>): void {
 				{
 					of: ({ thing }: { thing: ThingId }) => query(Proposals).where((row) => eq(row.thing, thing)),
 					open: (_args: Record<never, never>) => query(Proposals).where((row) => eq(row.open, true)),
+					all: (_args: Record<never, never>) => query(Proposals),
 				},
 			),
 			ask: ({ job, state, max }, ctx) =>
@@ -356,12 +444,7 @@ export function serveJobStore(host: FacetHost<PiRoamPrincipal>): void {
 							`bots: a coordinator may have ${COORDINATOR_JOBS} open at a time: close one first`,
 						);
 					const at = epochNow();
-					let today = 0;
-					const last = query(Jobs)
-						.where((row) => and(eq(row.coordinator, coordinator), gt(row.askedAt, (at - DAY_MS) as EpochMs)))
-						.orderBy((row) => row.askedAt, "desc");
-					for await (const _one of tx.rows(jobs, last)) today++;
-					if (today >= COORDINATOR_JOBS_A_DAY)
+					if ((await ofDay(tx, coordinator)) >= COORDINATOR_JOBS_A_DAY)
 						throw invalid("args", `bots: a coordinator may open ${COORDINATOR_JOBS_A_DAY} jobs in 24 hours`);
 					return put(tx, {
 						...job,
@@ -382,7 +465,57 @@ export function serveJobStore(host: FacetHost<PiRoamPrincipal>): void {
 					const row = await change(tx, id, ["asked"], { state: "opening" });
 					return row && put(tx, { ...row, approvedBy });
 				}, ctx),
-			step: ({ id, from, to, tell }, ctx) => self.tx((tx) => change(tx, id, from, to, tell), ctx),
+			backs: self.queries(backs, { map: ({ row }) => row, reads: ["row"] }, { of: backsOf }),
+			stops: (_args, ctx) => self.tx(async (tx) => (await tx.get(stops, ALL))?.times ?? 0, ctx),
+			stopped: (_args, ctx) =>
+				self.tx(async (tx) => {
+					tx.put(stops, { ...ALL, times: ((await tx.get(stops, ALL))?.times ?? 0) + 1 });
+					return null;
+				}, ctx),
+			sendBack: ({ max, stops: known, ...back }, ctx) =>
+				self.tx(async (tx) => {
+					const { id, reportedAt, note, person } = back;
+					const before = (await tx.get(backs, { id, reportedAt }))?.row;
+					if (before !== undefined) return before.note === note && before.person === person ? "sent" : "changed";
+					const now = (await tx.get(jobs, { id }))?.row;
+					if (now?.state !== "reported" || now.changedAt !== reportedAt || now.report === null) return "changed";
+					if (known !== undefined && known !== ((await tx.get(stops, ALL))?.times ?? 0)) return "stopped";
+					const { bot, coordinator, report } = now;
+					let others = 0;
+					for await (const { row } of tx.rows(jobs, ofBot({ bot, closed: false })))
+						if (row.id !== id && row.state !== "asked" && takesPlace(row)) others++;
+					if (others >= max) return "full";
+					if ((await ofDay(tx, coordinator)) >= COORDINATOR_JOBS_A_DAY) return "day";
+					const at = epochNow();
+					tx.put(backs, { id, reportedAt, coordinator, at, row: { ...back, report, at, sent: false } });
+					await change(tx, id, ["reported"], {
+						...{ state: "running", report: null, why: "none", detail: "", retries: 0, retrying: false },
+						...{ stoppedBy: null, stopAt: null, left: "" },
+					});
+					return "sent";
+				}, ctx),
+			backSent: ({ id, reportedAt }, ctx) =>
+				self.tx(async (tx) => {
+					const now = await tx.get(backs, { id, reportedAt });
+					if (now !== undefined) tx.put(backs, { ...now, row: { ...now.row, sent: true } });
+					return null;
+				}, ctx),
+			backUnsent: ({ id, reportedAt }, ctx) =>
+				self.tx(async (tx) => {
+					// Sent back anew, it is about that note.
+					if ((await lastOf(tx, id)) !== reportedAt || (await tx.get(backs, { id, reportedAt }))?.row.sent)
+						return null;
+					return patch(tx, id, (row) =>
+						isGoing(row) || isBackUnsent(row)
+							? row
+							: { ...row, detail: [row.detail, BACK_UNSENT].filter(Boolean).join("\n") },
+					);
+				}, ctx),
+			step: ({ id, from, to, tell, back }, ctx) =>
+				self.tx(async (tx) => {
+					if (back !== undefined && (await lastOf(tx, id)) !== back) return null;
+					return change(tx, id, from, to, tell);
+				}, ctx),
 			rested: ({ id, at }, ctx) =>
 				self.tx(async (tx) => {
 					const now = (await tx.get(jobs, { id }))?.row;
@@ -439,6 +572,8 @@ export function serveJobStore(host: FacetHost<PiRoamPrincipal>): void {
 					for (const id of ids) {
 						tx.delete(jobs, { id });
 						tx.delete(archived, { id });
+						for await (const { reportedAt } of tx.rows(backs, backsOf({ id })))
+							tx.delete(backs, { id, reportedAt });
 					}
 					if ("workspace" in what) return null;
 					const thing = ("bot" in what ? what.bot : what.coordinator) as unknown as ThingId;

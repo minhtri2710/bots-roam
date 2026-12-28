@@ -23,7 +23,7 @@ import { NUMBER } from "../gate/look.ts";
 import { holds, homeOf, isSeen } from "../jobs/follow.ts";
 import { attachHeld, givenAt } from "../src/roles.ts";
 import type { WAIT_FOR, Wait, WaitAnswer } from "./contract.ts";
-import { EVERY_MS, findNow, isHeldAt } from "./follow.ts";
+import { EVERY_MS, findNow, isHeldAt, mayShow, noteTitle } from "./follow.ts";
 import { serveWaitStore, type WaitRow, WaitStore } from "./store.ts";
 import { endText } from "./text.ts";
 import { serveWaitWork } from "./work.ts";
@@ -34,6 +34,8 @@ type Ask = { project: WorkspaceId; what: (typeof WAIT_FOR)[number]; ref: string;
 
 /** More than one coordinator makes in two days. */
 const SHOWN = 100;
+/** How soon an open page leaves out the title of what a session with a calendar's mark waits for. */
+const PAGE_MS = 5_000;
 const refused = (text: string) => invalid("args", `bots: ${text}`);
 
 export function serveWaits(host: FacetHost<PiRoamPrincipal>): void {
@@ -56,14 +58,18 @@ export function waitsMembers(
 					self.liveQuery(store.waits.of, { coordinator: thing }, { first: SHOWN }),
 					async ({ rows }, held, server, live) => {
 						const seen: Wait[] = [];
-						for (const { id, project, projectName, what, ref, title, state, until, broken, told } of rows) {
-							if (told || state === "cancelled") continue;
+						for (const row of rows) {
+							const { id, project, projectName, what, ref, state, until, broken } = row;
+							if (row.told || state === "cancelled") continue;
 							const at = await givenAt(held, server, project, caller, live);
-							if (at !== undefined && Object.hasOwn(at, project))
-								seen.push({ id, project, projectName, what, ref, title, state, until, broken });
+							if (at === undefined || !Object.hasOwn(at, project)) continue;
+							const isNamed = await runtime.value.host.root((root) => mayShow(row, root), live);
+							const title = isNamed ? row.title : "";
+							seen.push({ id, project, projectName, what, ref, title, state, until, broken });
 						}
 						return seen;
 					},
+					PAGE_MS,
 				),
 			),
 		cancelWait: async ({ wait }: { wait: string }, ctx: Call) => {
@@ -89,6 +95,7 @@ export function waitsMembers(
 				if (found === null) throw refused("there is no such job in this project: take one from jobs");
 				const { how, broken, ...named } = found;
 				if (broken !== "") return { state: "no", text: broken };
+				if (how !== "" && what === "job") await noteTitle(asker, ref, root);
 				if (how !== "")
 					return { state: "already", text: endText({ ...ask, ...named, how, state: "met", broken: "" }) };
 				const projectName = (await root.get(Workspace, { workspace: project })).info.value.name;

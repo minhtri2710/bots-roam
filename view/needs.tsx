@@ -3,7 +3,7 @@ import { Button } from "@earendil-works/elanor-react";
 import type { RequestId } from "@earendil-works/pi-roam/v1";
 import { ErrorLine, useHeld, useMessages } from "@earendil-works/pi-roam/v1/web";
 import { useContext, useEffect, useState } from "react";
-import { JobsForMe } from "../contract.ts";
+import { type Job, JobsForMe } from "../contract.ts";
 import { messages as doorMessages } from "../door/messages.ts";
 import { jobKey, requestKey } from "../notices/contract.ts";
 import { useSaw } from "../notices/hold.tsx";
@@ -11,6 +11,7 @@ import { JobRow } from "./jobs.tsx";
 import { ListedJobs } from "./listed.ts";
 import { messages } from "./messages.ts";
 import { useOver } from "./over.tsx";
+import { UnnamedLink } from "./parts.tsx";
 import styles from "./view.module.css";
 import { questionOf, useInboxUnread, useRequests } from "./waiting.tsx";
 
@@ -40,14 +41,14 @@ export function useNeeds() {
 export function NeedsYou() {
 	const { t } = useMessages(messages);
 	const needs = useNeeds();
-	const over = useOver();
+	const over = useOver(needs.jobs);
 	const isEmpty = needs.error === undefined && needs.jobs.length === 0 && needs.requests.length === 0;
 	return (
 		<div ref={over.at} tabIndex={-1}>
 			{isEmpty ? null : (
 				<section aria-label={t("needsYou")} className={styles.needs}>
 					<h2 className={styles.sideTitle}>{t("needsYou")}</h2>
-					<NeedsList {...needs} onAnswer={over.open} />
+					<NeedsList {...needs} onAnswer={over.open} onBack={over.back} />
 				</section>
 			)}
 			{over.sheet}
@@ -55,15 +56,20 @@ export function NeedsYou() {
 	);
 }
 
-/** Its first rows, the rest with a press. `onAnswer`: opens a request. `none`: what it says when nothing waits. */
+/** Its first rows, the rest with a press. `onAnswer`: opens a request. `onBack`: the form that sends a job back. `none`: what it says when nothing waits. */
 export function NeedsList({
 	error,
 	jobs,
 	requests,
 	questions,
 	onAnswer,
+	onBack,
 	none,
-}: ReturnType<typeof useNeeds> & { readonly onAnswer: (request: RequestId) => void; readonly none?: string }) {
+}: ReturnType<typeof useNeeds> & {
+	readonly onAnswer: (request: RequestId) => void;
+	readonly onBack: (job: Job) => void;
+	readonly none?: string;
+}) {
 	const { t } = useMessages(messages);
 	const { t: d } = useMessages(doorMessages);
 	const [all, setAll] = useState(false);
@@ -88,12 +94,23 @@ export function NeedsList({
 		<>
 			{error === undefined ? null : <ErrorLine text={error} />}
 			<ul className={styles.list}>
-				{shown.map(({ request, description, place }) => (
-					<li className={styles.job} key={request}>
-						<button className={styles.ask} data-ask={request} onClick={() => onAnswer(request)} type="button">
-							{description}
-						</button>
-						<p className={styles.quiet}>{t("requestIn", place.replace(/^Root › /, ""))}</p>
+				{shown.map((one) => (
+					<li className={styles.job} key={one.request}>
+						{one.named ? (
+							<>
+								<button
+									className={styles.ask}
+									data-ask={one.request}
+									onClick={() => onAnswer(one.request)}
+									type="button"
+								>
+									{one.description}
+								</button>
+								<p className={styles.quiet}>{t("requestIn", one.place.replace(/^Root › /, ""))}</p>
+							</>
+						) : (
+							<UnnamedLink ask={one} />
+						)}
 					</li>
 				))}
 				{shownJobs.map((job) => (
@@ -103,7 +120,8 @@ export function NeedsList({
 						linked
 						name={job.projectName}
 						onAnswer={onAnswer}
-						question={questions.get(job.id)?.request}
+						onBack={onBack}
+						question={questions.get(job.id)}
 					/>
 				))}
 			</ul>

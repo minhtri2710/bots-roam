@@ -21,6 +21,8 @@ import { botsPlugin } from "../plugin.ts";
 
 /** The longest arguments a person is asked about: longer ones can't be shown whole, so such a call is refused. */
 export const CALL_MAX = 20_000;
+/** The reason of a call held only because a coordinator's session makes it. Under any other the card in the chat tells nothing. */
+export const WHY_HELD = "A coordinator's session acts outside its own tools only with a person's yes to each call.";
 /**
  * In place of the extension in `from`: a subagent calls Pi's `configure`, which then changes that subagent alone. No
  * extension's name, so an older Bots says nothing of such a call.
@@ -51,7 +53,11 @@ export const Gate = botsPlugin.remote("gate", {
 	params: {},
 	hostAddress: () => Server(),
 	admission: obj({}),
-	methods: { holds: method(obj({}), bool()) },
+	methods: {
+		holds: method(obj({}), bool()),
+		/** The title of a job of the session's coordinator, for the person who is asked about it; null: it has no such job. */
+		jobTitle: method(obj({ job: str({ max: 200 }) }), union([str(), nul()])),
+	},
 });
 
 /** For a session's worker alone: who allowed a call that its session asked about; null while nobody did. */

@@ -31,6 +31,44 @@
 - The bots in the coding rail stand under the heading "Bots".
 - When either click of a double click is on a part of Bots, its sheets and menus too, and the two land on different buttons, the
   second one is dropped, so it no longer stops a job or declines a question that came under the pointer.
+- A quick tap on Talk goes on recording also when the page is busy: whether it was a tap or a hold is told by when you pressed
+  and let go, not by when the page came to it.
+- A reported job can be sent back with a note: it goes on in its session, reports anew, and keeps the earlier report under
+  Details.
+- A job's row names the branch it works on, with a link to its diff. A job's agent is told to move its session to a worktree of
+  its own.
+- A coordinator can read your Google Calendar, once an owner pasted the calendar's secret iCal address on its page. It is off until
+  then, reads only, and only in a session nobody else can open.
+- A session that read the calendar asks a person before anything that lasts, until the session is deleted: before it remembers
+  something, pauses a bot, opens a job, also where jobs open by themselves, closes one, reports on one or proposes a role or
+  character. This stays when the session is let go; the request then says that a new session is the way out.
+- A session that reads what such a session answered asks in the same way. One that gets a text of it that a person allowed, a job's
+  goal or a message, works on by itself but asks before what lasts. The request for such a text says that words of other people may
+  be in it.
+- Every call such a session has to ask for says so in the request, `bash` too. Where Bots can't tell, the call is refused.
+- The request to apply a role or character that such a session proposed says so too, or that Bots couldn't tell.
+- A notice about such a session, or about a job it asked for, worked on or closed, says only that something waits, also with "Show
+  details" on.
+- A wake after a wait carries the same rule on to the session it wakes. The reminder and the list of waits name nothing of such a
+  session or its jobs.
+- No list of jobs shows the title, goal or "done when" of a job that such a session asks for until a person allows the job. Then
+  everyone who can open the project sees them, and the request says so.
+- What a session that read the calendar asks shows in its own chat alone. "Needs you", the answer sheet, the rail, the door, the
+  view beside the chat and the daily brief say only that something waits, with a link to the session, and answer nothing in place.
+  A job's row shows no last answer, report, error or branch of such a session: in place of the report one sentence leads to the
+  session, to read it there before you accept. Pages that are open follow, and keep an answer you were writing, to copy it.
+- A session that got words of one that read the calendar, in a job, a message or a report you allowed, asks before it renames
+  anything or makes a session or a project, its subagents too: a name shows in every list. A session that read the calendar itself did so already.
+- Deleting a coordinator's session while it is being told of a job no longer holds up all other jobs for a minute.
+- The card of a held call in the chat says what the call does, or shows its start, and says when that is only a part. Where the
+  full view has a warning, about a similar name for one, the card says that there is one. You still allow it only where the
+  whole call is shown. Of a session with the calendar's rule the card shows nothing of the call.
+- Dream Mode looks again right before it asks the model: if a session it read was made Private, moved or archived by then, was told
+  something personal or read a calendar, nothing is sent.
+- The request to open a job and the one to apply a proposed role or character write out hidden characters in their text.
+- Talk live with a coordinator: press the microphone once and speak. Your words appear while you speak, a pause sends them after
+  a second to cancel, and the answer is read aloud while it is still being written. Press again to end. Speech stays on the Mac
+  Pi runs on. A real room, Safari and an iPhone are untested.
 
 ## [0.9.0]
 

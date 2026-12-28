@@ -2,7 +2,14 @@
 // make. What agents and other people did is written on the server (./world.node.ts); no session here has run.
 import assert from "node:assert/strict";
 import { it } from "node:test";
-import { type EpochMs, invalid, type SessionId, Workspace, type WorkspaceId } from "@earendil-works/pi-roam/v1";
+import {
+	type EpochMs,
+	invalid,
+	type PersonId,
+	type SessionId,
+	Workspace,
+	type WorkspaceId,
+} from "@earendil-works/pi-roam/v1";
 import { Project } from "@earendil-works/pi-roam/v1/coding";
 import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import {
@@ -24,6 +31,7 @@ import {
 	PERSONAL,
 	type SpecialRole,
 } from "../contract.ts";
+import { BACK_UNSENT } from "../jobs/contract.ts";
 import type { Step } from "../jobs/store.ts";
 import { BotsAppView, type BotsRoute, botsRoute } from "../view/app.tsx";
 import { dreamsIdle, lookOf } from "../view/data.ts";
@@ -34,6 +42,7 @@ import { JobForm, ProfileForm } from "../view/requests.tsx";
 import { Settings } from "../view/settings.tsx";
 import { unfollowed } from "./unfollowed.ts";
 import {
+	archivePlace,
 	ask,
 	askCall,
 	askJob,
@@ -44,14 +53,18 @@ import {
 	jobNow,
 	lookAtJob,
 	memoryOf,
+	moveSession,
 	newCoordinator,
 	newJob,
 	newProject,
 	newSession,
+	newWorktree,
 	pauseCoordinator,
 	propose,
 	remember,
 	type Shop,
+	sendBackAs,
+	sendBackToNobody,
 	setRole,
 	setSettings,
 	settle,
@@ -784,6 +797,195 @@ it("puts what needs the reader on top: requests with their place, and jobs to ac
 	]);
 });
 
+it("sends a reported job back with a note, and shows the earlier report under Details", async () => {
+	const at = await world();
+	const otto = await at.otto();
+	const done = await newJob(otto, "Job done", { ...REPORTED, session: await at.session("Done") });
+	const { changedAt } = await jobNow(done);
+	await opened(at, at.inShop);
+	const needs = await region(at, "Needs you");
+	await at.user.click(await needs.findByRole("button", { name: "Send back" }));
+	const sheet = within(await at.screen.findByRole("dialog"));
+	const send = sheet.getByRole<HTMLButtonElement>("button", { name: "Send back" });
+	assert.ok(send.disabled || send.getAttribute("aria-disabled") === "true", "without a note nothing is sent");
+	await at.user.type(sheet.getByLabelText("What is still missing?"), "It is still slow.");
+	await at.user.click(send);
+	await closedSheet(at);
+	assert.deepEqual(calls(at, "send"), [{ reportedAt: changedAt, note: "It is still slow." }]);
+	const jobs = await region(at, "Jobs");
+	const details = await jobs.findByRole("button", { name: "Details" });
+	await waitFor(() => assert.ok(at.screen.queryByRole("button", { name: "Send back" }) === null));
+	await at.user.click(details);
+	await jobs.findByText(/^Earlier report, sent back by/);
+	jobs.getByText("The cart is fast.");
+	jobs.getByText("It is still slow.");
+});
+
+it("names the branch of a job's own worktree, with a link to the diff", async () => {
+	const at = await world();
+	const session = await at.session("Done");
+	const job = await newJob(await at.otto(), "Job done", { ...REPORTED, session });
+	const own = await newWorktree(at.team, "Shop");
+	await opened(at, at.inShop);
+	const jobs = await region(at, "Needs you");
+	await jobs.findByText(/^What it changed can't be told apart/);
+	assert.equal(jobs.queryByRole("link", { name: /^Changes/ }), null);
+	await moveSession(session, own);
+	const link = await jobs.findByRole("link", { name: "Changes on job-fix" });
+	assert.match(hrefOf(link), /~side\/pi\.vcs\.changes/);
+	await stepJob(job, dropped("accepted"));
+	await waitFor(() => assert.ok(at.screen.queryByRole("link", { name: /^Changes on/ }) === null));
+});
+
+it("says of a job closed before its note could be sent that the note was not sent", async () => {
+	const at = await world();
+	const gone: Step = { ...dropped("dropped"), why: "gone", detail: BACK_UNSENT };
+	await newJob(await at.otto(), "Job gone", { ...gone, session: await at.session("Gone") });
+	await opened(at, at.inShop);
+	const jobs = await region(at, "Jobs");
+	await at.user.click(await jobs.findByRole("button", { name: /closed/i }));
+	await jobs.findByText(/^The note this job was sent back with was not sent/);
+});
+
+it("shows a note that was not sent to its writer alone once the session is deleted", async () => {
+	const at = await world();
+	const otto = await at.otto();
+	for (const [title, writer, note] of [
+		["Job mine", at.person, "My own words."],
+		["Job theirs", "someone" as PersonId, "Their words."],
+	] as const)
+		await sendBackToNobody(
+			await newJob(otto, title, { ...REPORTED, session: await at.session(title) }),
+			writer,
+			note,
+		);
+	await opened(at, at.inShop);
+	const jobs = await region(at, "Jobs");
+	await at.user.click(await jobs.findByRole("button", { name: /closed/i }));
+	const said = async (title: string) => {
+		const li = (await jobs.findByText(title)).closest("li")!;
+		await at.user.click(within(li).getByRole("button", { name: "Details" }));
+		await at.loaded();
+		return li.textContent!;
+	};
+	const mine = await said("Job mine");
+	assert.match(mine, /was not sent\. It is under Details.*Note, not sentMy own words\./);
+	const theirs = await said("Job theirs");
+	assert.doesNotMatch(theirs, /not sent|Their words|sent back/);
+	for (const text of [mine, theirs]) {
+		assert.match(text, /You can't open its session/);
+		assert.doesNotMatch(text, /The cart is fast|12 passed/);
+	}
+});
+
+it("keeps the note when the job changed while it was written, and says so", async () => {
+	const at = await world();
+	const done = await newJob(await at.otto(), "Job done", { ...REPORTED, session: await at.session("Done") });
+	await opened(at, at.inShop);
+	const jobs = await region(at, "Needs you");
+	await at.user.click(await jobs.findByRole("button", { name: "Send back" }));
+	const sheet = within(await at.screen.findByRole("dialog"));
+	const note = sheet.getByLabelText<HTMLTextAreaElement>("What is still missing?");
+	await at.user.type(note, "Too slow.");
+	await stepJob(done, { state: "reported", report: { outcome: "done", summary: "Newer.", evidence: "x" } });
+	await jobs.findByText("Newer.");
+	await at.user.click(sheet.getByRole("button", { name: "Send back" }));
+	await sheet.findByText(/The job changed since you opened this/);
+	assert.equal(note.value, "Too slow.");
+	assert.equal((await jobNow(done)).report!.summary, "Newer.");
+});
+
+for (const width of [1280, 380])
+	for (const [what, happens, refused] of [
+		[
+			"when another person sent the job back first",
+			async (_at: At, job: string) => {
+				const { changedAt: reportedAt } = await jobNow(job);
+				await sendBackAs("someone" as PersonId, job, reportedAt, "Theirs.");
+			},
+			/The job changed since you opened this, so nothing was sent/,
+		],
+		[
+			"when the job was closed and its session archived",
+			async (at: At, job: string, session: SessionId) => {
+				await stepJob(job, dropped("accepted"));
+				await archivePlace(at.shop.project, asPlace(session));
+			},
+			/The job changed since you opened this, so nothing was sent/,
+		],
+		[
+			"when six questions fold its row away, and sends it then",
+			async (at: At) => {
+				for (const name of ["A", "B", "C", "D", "E", "F"]) await ask(await at.session(name), `Which ${name}?`);
+			},
+			undefined,
+		],
+	] as const)
+		it(`keeps a note that is being written ${what}, at ${width}`, async () => {
+			const at = await world({ viewport: { width, height: 844, phone: width === 380 } });
+			const session = await at.session("Done");
+			const job = await newJob(await at.otto(), "Job done", { ...REPORTED, session });
+			await opened(at, at.inShop);
+			const rows = await region(at, width === 380 ? "Jobs" : "Needs you");
+			await at.user.click(await rows.findByRole("button", { name: "Send back" }));
+			const sheet = within(await at.screen.findByRole("dialog"));
+			await at.user.type(sheet.getByLabelText("What is still missing?"), "Too slow.");
+			const row = rows.getByText("Job done").closest("li")!;
+			await happens(at, job, session);
+			if (width === 1280) await waitFor(() => assert.ok(!row.isConnected, "its row is gone"));
+			await at.loaded();
+			assert.equal(at.screen.getAllByRole("dialog").length, 1);
+			const note = sheet.getByLabelText<HTMLTextAreaElement>("What is still missing?");
+			assert.ok(note.isConnected);
+			assert.equal(note.value, "Too slow.");
+			await at.user.click(sheet.getByRole("button", { name: "Send back" }));
+			if (refused === undefined) {
+				await closedSheet(at);
+				assert.equal((await jobNow(job)).state, "running");
+				await waitFor(() => assert.ok(document.activeElement !== document.body, "the focus is at the list"));
+				return;
+			}
+			await sheet.findByText(refused);
+			assert.equal(note.value, "Too slow.");
+			assert.ok(!note.disabled && !note.readOnly, "it can be copied");
+			await at.user.click(sheet.getByRole("button", { name: "Cancel" }));
+			await closedSheet(at);
+		});
+
+it("keeps the note but names the job no longer once its reader can't see it any more", async () => {
+	const at = await world();
+	await newJob(await at.otto(), "Job done", { ...REPORTED, session: await at.session("Done") });
+	await opened(at, at.inShop);
+	const needs = await region(at, "Needs you");
+	await at.user.click(await needs.findByRole("button", { name: "Send back" }));
+	const sheet = within(await at.screen.findByRole("dialog", { name: 'Send "Job done" back?' }));
+	const note = sheet.getByLabelText<HTMLTextAreaElement>("What is still missing?");
+	await at.user.type(note, "Too slow.");
+	await archivePlace(at.team, at.shop.project);
+	const now = await at.screen.findByRole("dialog", { name: "Send this job back?" });
+	assert.doesNotMatch(now.textContent!, /Job done|The cart is fast/);
+	await at.user.click(sheet.getByRole("button", { name: "Send back" }));
+	await sheet.findByText(/This job isn't there for you any more/);
+	assert.equal(note.value, "Too slow.");
+});
+
+it("drops the note when its writer closes the form", async () => {
+	const at = await world();
+	await newJob(await at.otto(), "Job done", { ...REPORTED, session: await at.session("Done") });
+	await opened(at, at.inShop);
+	const needs = await region(at, "Needs you");
+	const press = async () => {
+		await at.user.click(await needs.findByRole("button", { name: "Send back" }));
+		return within(await at.screen.findByRole("dialog"));
+	};
+	const sheet = await press();
+	await at.user.type(sheet.getByLabelText("What is still missing?"), "Too slow.");
+	await at.user.click(sheet.getByRole("button", { name: "Cancel" }));
+	await closedSheet(at);
+	assert.ok(document.activeElement?.textContent === "Send back", "the focus is at the button");
+	assert.equal((await press()).getByLabelText<HTMLTextAreaElement>("What is still missing?").value, "");
+});
+
 it("lists a bot's jobs with what can be done, the closed ones folded, and the project's rule", async () => {
 	const at = await world();
 	const otto = await at.otto();
@@ -857,6 +1059,53 @@ it("shows a job that was stopped or dropped as stopping, with the agents still a
 		at.screen.getAllByRole("button").map((one: HTMLElement) => one.textContent),
 		["Drop", "Details", "Details"],
 	);
+});
+
+it("says once why a job failed and once that its note was not sent", async () => {
+	const at = await world();
+	const row = await jobNow(await newJob(await at.otto(), "Job failed", { state: "running" }));
+	const failed = { state: "failed", why: "run-failed", canAct: true, hidden: false } as const;
+	const jobs = [{ ...row, ...failed, detail: `No credit left.\n${BACK_UNSENT}` }];
+	at.render(<JobsPart hold={{ kind: "ready", held: { data: { jobs } } }} names="coordinator" />);
+	await at.loaded();
+	const text = at.screen.getByText("Job failed").closest("li")!.textContent!;
+	assert.equal(text.split("No credit left.").length, 2);
+	assert.equal(text.split("not sent").length, 2);
+});
+
+it("says of a job still stopping that its note was not sent apart from what still works", async () => {
+	const at = await world();
+	const otto = await at.otto();
+	const still = { state: "running", why: "run-stopped", canAct: true } as const;
+	const jobs = [
+		{
+			...(await jobNow(await newJob(otto, "Job hidden", { state: "running" }))),
+			...still,
+			detail: BACK_UNSENT,
+			hidden: true,
+		},
+		{
+			...(await jobNow(await newJob(otto, "Job open", { state: "running" }))),
+			...{ ...still, detail: `helper\n${BACK_UNSENT}`, hidden: false },
+		},
+	];
+	at.render(<JobsPart hold={{ kind: "ready", held: { data: { jobs } } }} names="coordinator" />);
+	await at.loaded();
+	const said = (title: string) =>
+		[...at.screen.getByText(title).closest("li")!.querySelectorAll("p")].map((one: HTMLElement) => one.textContent!);
+	const UNSENT = "The note this job was sent back with was not sent. It is under Details.";
+	const STILL = "Not ended yet: helper. It is tried again until it ends.";
+	for (const [title, more] of [
+		["Job hidden", []],
+		["Job open", [STILL]],
+	] as const) {
+		const lines = said(title);
+		assert.match(lines[1]!, /^Stopping/);
+		assert.deepEqual(
+			lines.filter((line) => /Not ended yet|not sent/.test(line)),
+			[...more, UNSENT],
+		);
+	}
 });
 
 it("keeps the requests in sight when the jobs can't be read, and says so", async () => {
@@ -936,9 +1185,11 @@ it("shows five of all that needs the reader, and the rest with a press", async (
 	const at = await world();
 	const otto = await at.otto();
 	for (const title of ["7", "6", "5", "4", "3", "2"]) await askJob(otto, title);
-	await askJob({ ...otto, ...(await newProject(at.team, "Docs")) }, "1");
+	// One coordinator has no more than six open.
+	const ann = { coordinator: await newCoordinator(at.team, "Ann", [otto.asker]), coordinatorName: "Otto" };
+	await askJob({ ...otto, ...ann, ...(await newProject(at.team, "Docs")) }, "1");
 	await opened(at);
-	await newJob(otto, "Failed", { state: "failed", why: "run-failed" });
+	await newJob({ ...otto, ...ann }, "Failed", { state: "failed", why: "run-failed" });
 	const rows = async () => (await region(at, "Needs you")).getAllByRole("listitem").length;
 	const more = await at.screen.findByRole("button", { name: "3 more" });
 	assert.equal(await rows(), 5);
@@ -984,6 +1235,23 @@ const formProps = <P,>(input: unknown, sent: unknown[]) =>
 		answer: async (value: unknown) => void sent.push(value),
 		decline: async () => void sent.push("declined"),
 	}) as P;
+
+it("writes out on a job's request what would hide in its goal or turn it round", async () => {
+	const at = await world();
+	const text = { title: "T", goal: "One\u202e two\u{e0101}\rthree\nfour é", doneWhen: "Seen\u2066." };
+	const input = {
+		job: "x",
+		workspace: at.shop.project,
+		bot: at.shop.bot,
+		coordinator: "Otto",
+		project: "Shop",
+		...text,
+	};
+	at.render(<JobForm {...formProps<Parameters<typeof JobForm>[0]>(input, [])} />);
+	await at.loaded();
+	const shown = [...document.querySelectorAll("dd")].map(({ textContent }) => textContent);
+	assert.deepEqual(shown, ["One\\u{202e} two\\u{e0101}\\u{d}three\nfour é", "Seen\\u{2066}."]);
+});
 
 const drawJob = async (at: At, job: string, sent: unknown[]) => {
 	const { project: workspace, projectName: project, bot, coordinatorName: coordinator, ...rest } = await jobNow(job);
@@ -1147,8 +1415,8 @@ it("asks whether a coordinator may open a job, with its goal and when it is done
 });
 
 /** The form of a proposed text for Mara, as her session's agent asks. */
-const drawProposal = async (at: At, sent: unknown[]) => {
-	const { id: proposal, now, next } = await propose(bot(at.shop), await at.session("Fix the cart"), "Kind.");
+const drawProposal = async (at: At, sent: unknown[], text = "Kind.") => {
+	const { id: proposal, now, next } = await propose(bot(at.shop), await at.session("Fix the cart"), text);
 	const thing = { kind: "bot", id: at.shop.bot };
 	const input = { proposal, workspace: at.shop.project, thing, name: "Mara", now, next };
 	at.render(<ProfileForm {...formProps<Parameters<typeof ProfileForm>[0]>(input, sent)} />);
@@ -1168,6 +1436,16 @@ it("compares a proposed text with the one now, and offers no Apply once the bot 
 	await editBot(bot(at.shop), { rev: 1, soul: "Theirs." });
 	await at.screen.findByText(/can't be applied any more/);
 	assert.equal(((await button(at, "Apply")) as HTMLButtonElement).disabled, true);
+});
+
+it("writes out what would hide in a proposed text or in the one now, or turn it round", async () => {
+	const at = await world();
+	await editBot(bot(at.shop), { rev: 1, soul: "Ter\u200bse." });
+	await drawProposal(at, [], "Kind.\u202e Never\nask.\u{e0041}");
+	const soul = await region(at, "Soul");
+	soul.getByText("Ter\\u{200b}se.");
+	const next = soul.getByText(/^Kind\./);
+	assert.equal(next.textContent, "Kind.\\u{202e} Never\nask.\\u{e0041}", "its lines stay");
 });
 
 it("offers no Apply once the bot changed, also to a person who may not follow its proposals", async () => {

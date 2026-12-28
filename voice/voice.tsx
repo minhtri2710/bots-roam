@@ -22,6 +22,9 @@ import { useAnswers } from "./answers.ts";
 import type { VoiceState } from "./contract.ts";
 import { useVoice, type VoiceHeld } from "./held.ts";
 import { SpokenLanguage } from "./language.tsx";
+import { type Live, type LiveEnd, useLive, useNames } from "./live.ts";
+import { liveMessages } from "./live-messages.ts";
+import { LivePanel } from "./live-panel.tsx";
 import { messages } from "./messages.ts";
 import { hasMicrophone } from "./record.ts";
 import { useTalking } from "./talking.ts";
@@ -44,7 +47,11 @@ export function VoicePart(props: VoiceProps) {
 function SessionVoice({ session, onText }: VoiceProps) {
 	const held = useVoice();
 	const { overlap } = useAction(held);
+	const { t } = useMessages(messages);
+	const { t: l } = useMessages(liveMessages);
 	const [state, setState] = useState<VoiceState>();
+	/** Why talking live ended: told also once voice is off altogether. */
+	const [ended, setEnded] = useState<LiveEnd>();
 	const looks = useRef(0);
 	const look = useCallback(async () => {
 		const mine = ++looks.current;
@@ -63,26 +70,57 @@ function SessionVoice({ session, onText }: VoiceProps) {
 		const timer = setTimeout(() => void look(), AGAIN_MS);
 		return () => clearTimeout(timer);
 	}, [state, look]);
-	if (held === undefined || state === undefined || (state.listen === "off" && state.speak === "off")) return null;
-	return <Shown held={held} onChange={look} onText={onText} session={session} state={state} />;
+	if (held === undefined || state === undefined) return null;
+	if (state.listen === "off" && state.speak === "off")
+		return ended === undefined ? null : (
+			<section aria-label={t("voice")} className={styles.voice} data-voice="off">
+				<output className={styles.quiet}>{l(ended)}</output>
+			</section>
+		);
+	return (
+		<Shown
+			ended={ended}
+			held={held}
+			onChange={look}
+			onEnded={setEnded}
+			onText={onText}
+			session={session}
+			state={state}
+		/>
+	);
 }
 
 type ShownProps = VoiceProps & {
 	readonly held: VoiceHeld;
 	readonly state: VoiceState;
 	readonly onChange: () => Promise<void>;
+	readonly ended: LiveEnd | undefined;
+	readonly onEnded: (why: LiveEnd | undefined) => void;
 };
 
 /** One line high in the message box: what happens now in a few words, and the button. The rest is in its details. */
-function Shown({ held, state, session, onText, onChange }: ShownProps) {
+function Shown({ held, state, session, ended, onEnded, onText, onChange }: ShownProps) {
 	const { t } = useMessages(messages);
+	const { t: l } = useMessages(liveMessages);
 	const { t: c } = useMessages(chatMessages);
 	const [talking, setTalking] = useState(false);
-	const { listen, speak, hex } = state;
+	const { listen, speak, hex, language } = state;
+	const canTalk = listen === "ready" && hasMicrophone();
+	const speaks = speak === "ready";
+	const live = useLive({ session, language, speaks, hex, canTalk, ended, onEnded, onText, onLive: setTalking });
+	const { forget } = live;
+	const onTalking = useCallback(
+		(on: boolean) => {
+			setTalking(on);
+			if (on) forget();
+		},
+		[forget],
+	);
 	const popup = usePopup();
 	const row = useRef<HTMLElement>(null);
 	const open = () => popup.onOpenChange(true);
 	const line = (text: string) => <Line onOpen={open}>{text}</Line>;
+	const over = ended === undefined ? null : line(l(ended));
 	const noVoice = (
 		<>
 			{speak === "ready" || speak === "off" || speak === listen ? null : <p className={styles.quiet}>{t(speak)}</p>}
@@ -92,17 +130,22 @@ function Shown({ held, state, session, onText, onChange }: ShownProps) {
 	return (
 		<section aria-label={t("voice")} className={styles.voice} data-voice={listen} ref={row}>
 			{speak === "ready" ? (
-				<Answers held={held} line={line} quiet={talking} session={session} />
+				<Answers held={held} line={line} quiet={talking || live.talking} session={session} />
 			) : listen === "off" ? (
 				line(c("notSpoken"))
 			) : null}
-			{listen === "ready" && hasMicrophone() ? (
+			{canTalk && live.isAvailable === undefined ? (
+				over
+			) : canTalk && live.isAvailable ? (
+				<TalkLive hex={hex} line={line} live={live} noVoice={noVoice} popup={popup} row={row} speaks={speaks} />
+			) : canTalk ? (
 				<Talk
 					held={held}
 					hex={hex}
 					line={line}
 					noVoice={noVoice}
-					onTalking={setTalking}
+					live={live}
+					onTalking={onTalking}
 					onText={onText}
 					popup={popup}
 					row={row}
@@ -110,6 +153,7 @@ function Shown({ held, state, session, onText, onChange }: ShownProps) {
 				/>
 			) : (
 				<>
+					{over}
 					{listen === "off" ? null : (
 						<IconButton
 							aria-haspopup="dialog"
@@ -194,15 +238,20 @@ function NoMicrophone({ held, session, state, onChange }: Part & { state: VoiceS
 type TalkProps = Part &
 	Drawn &
 	Place & {
+		readonly live: Live;
 		readonly hex: boolean;
 		readonly noVoice: ReactNode;
 		readonly onText: VoiceProps["onText"];
 		readonly onTalking: (talking: boolean) => void;
 	};
 
-function Talk({ held, session, onText, onTalking, hex, line, noVoice, popup, row }: TalkProps) {
+type TalkLiveProps = Drawn &
+	Place & { readonly live: Live; readonly hex: boolean; readonly speaks: boolean; readonly noVoice: ReactNode };
+
+function Talk({ held, live, session, onText, onTalking, hex, line, noVoice, popup, row }: TalkProps) {
 	const { t } = useMessages(messages);
 	const { t: c } = useMessages(chatMessages);
+	const { t: l } = useMessages(liveMessages);
 	const { phase, seconds, note, hexFailed, error, button, discard } = useTalking({ held, session, onText, onTalking });
 	const [told, setTold] = usePageSlot(Told);
 	const hears = hex ? "hex" : "macos";
@@ -210,12 +259,13 @@ function Talk({ held, session, onText, onTalking, hex, line, noVoice, popup, row
 	 * Nothing is recorded before the reader was told where it goes, and again when another program hears them; a recording
 	 * that runs keeps its button.
 	 */
-	const isFirst = told !== hears && phase === "idle";
+	const isFirst = told !== hears && told !== `live-${hears}` && phase === "idle";
 	const name = t(phase === "recording" ? "stopTalking" : "talk");
 	const openDetails = () => popup.onOpenChange(true);
 	const said = () => {
 		if (phase === "starting" || phase === "writing") return t(phase);
 		if (error !== undefined) return c("failed");
+		if (note === undefined && live.ended !== undefined) return l(live.ended);
 		return note === undefined ? undefined : c(hexFailed ? "hexFailed" : note);
 	};
 	const words = said();
@@ -283,6 +333,91 @@ function Talk({ held, session, onText, onTalking, hex, line, noVoice, popup, row
 						{hexFailed && note !== undefined ? <p>{t("hexFailed")}</p> : null}
 						<p>{t("talkHint")}</p>
 						<p className={styles.quiet}>{t(hex ? "privacyHex" : "privacy")}</p>
+					</>
+				)}
+				{noVoice}
+			</Details>
+		</>
+	);
+}
+
+/** One press talks freely until the next: what was said is sent after a pause, and the answer is read as it comes. */
+function TalkLive({ live, hex, speaks, line, noVoice, popup, row }: TalkLiveProps) {
+	const { t } = useMessages(liveMessages);
+	const { t: c } = useMessages(chatMessages);
+	const [told, setTold] = usePageSlot(Told);
+	const names = useNames();
+	const hears = hex ? "live-hex" : "live-macos";
+	const isOn = live.shown !== undefined;
+	const isFirst = told !== hears && !isOn;
+	/** Hex hears only a talk that began with it. */
+	const began = useRef(hex);
+	if (!isOn) began.current = hex;
+	const privacy = t(hex && began.current ? "privacyHex" : "privacy");
+	const name = t(isOn ? "end" : "talk");
+	const openDetails = () => popup.onOpenChange(true);
+	return (
+		<>
+			{live.shown === undefined ? (
+				live.ended === undefined ? null : (
+					line(t(live.ended))
+				)
+			) : (
+				<LivePanel
+					onCancel={live.cancelSend}
+					onEnd={live.end}
+					onInterrupt={live.interrupt}
+					onUnseen={live.unseen}
+					row={row}
+					shown={live.shown}
+					speaks={speaks}
+				/>
+			)}
+			<IconButton
+				aria-haspopup="dialog"
+				aria-label={c("details")}
+				data-voice-about=""
+				hierarchy="tertiary"
+				onClick={openDetails}
+				title={c("details")}
+			>
+				<InfoIcon />
+			</IconButton>
+			<IconButton
+				aria-label={name}
+				aria-pressed={isOn}
+				className={styles.talk}
+				data-talk={isOn ? "live" : "idle"}
+				hierarchy={isOn ? "primary" : "tertiary"}
+				onClick={isOn ? live.end : isFirst ? openDetails : () => void live.start(names)}
+				onContextMenu={(event) => {
+					event.preventDefault();
+					if (!isOn) openDetails();
+				}}
+				title={name}
+			>
+				{isOn ? <StopCircleIcon /> : <MicrophoneIcon />}
+			</IconButton>
+			<Details popup={popup} row={row}>
+				{isFirst ? (
+					<>
+						<p>{t("first")}</p>
+						<p className={styles.quiet}>{privacy}</p>
+						<Button
+							onClick={() => {
+								setTold(hears);
+								popup.onOpenChange(false);
+								void live.start(names);
+							}}
+						>
+							{c("start")}
+						</Button>
+					</>
+				) : (
+					<>
+						{live.ended === undefined ? null : <p>{t(live.ended)}</p>}
+						<p>{t("hint")}</p>
+						<p className={styles.quiet}>{privacy}</p>
 					</>
 				)}
 				{noVoice}

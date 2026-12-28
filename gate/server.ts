@@ -21,6 +21,8 @@ import { MachineConnections, reachMachine } from "@earendil-works/pi-roam/v1/ser
 import { nearestDefaults } from "@earendil-works/pi-roam/v1/server/sessions";
 import type { CoordinatorId } from "../contract.ts";
 import { holds, isSeen } from "../jobs/follow.ts";
+import { JobStore } from "../jobs/store.ts";
+import { wordsOf } from "../jobs/words.ts";
 import { gh, git, githubRepo, whole } from "../looks/run.ts";
 import { BotsStore } from "../src/store.ts";
 import { Approver, Gate, type LOOK_AT, LOOKED_MAX, type LookedAt } from "./contract.ts";
@@ -34,11 +36,22 @@ export function serveGate(host: FacetHost<PiRoamPrincipal>): void {
 		Gate,
 		(_params, principal, _admitted, self) => {
 			const store = self.get(BotsStore, {});
+			const runtime = self.registry(ServerRuntime);
 			return {
 				holds: async (_args, ctx) => {
 					if (principal.kind !== "worker") throw forbidden("bots: a session's worker asks this");
 					const { items } = await store.sessions.of.page({ session: principal.session }, 1, ctx);
 					return items.length > 0;
+				},
+				jobTitle: async ({ job }, ctx) => {
+					if (principal.kind !== "worker") throw forbidden("bots: a session's worker asks this");
+					const { session } = principal;
+					return runtime.value.host.root(async (root) => {
+						const mine = (await store.sessions.of.page({ session }, 1, root)).items[0];
+						const row = (await (await root.get(JobStore, {})).jobs.one.page({ id: job }, 1, root)).items[0];
+						if (mine === undefined || row?.coordinator !== mine.coordinator) return null;
+						return (await wordsOf(row, root, session)).title;
+					}, ctx);
 				},
 			};
 		},

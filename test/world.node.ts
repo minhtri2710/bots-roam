@@ -1,13 +1,16 @@
 // What the page tests need on their case's server, written there as server code: projects with their bots, sessions,
 // coordinators, jobs and requests, through the plugin's own stores. The loops leave these alone: no session here ran.
-import { mkdir } from "node:fs/promises";
+import { execFileSync } from "node:child_process";
+import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import {
 	type Ctx,
 	BACKGROUND_CONTEXT as context,
+	type EpochMs,
 	epochNow,
 	type FolderPath,
 	idOf,
+	type PersonId,
 	type PiRoamPrincipal,
 	Question,
 	type RequestId,
@@ -24,8 +27,8 @@ import {
 } from "@earendil-works/pi-roam/v1";
 import { Project } from "@earendil-works/pi-roam/v1/coding";
 import { ThisDevice } from "@earendil-works/pi-roam/v1/environments";
-import { makeThing, makeWorkspace, OneThing, raiseAsServer, Things } from "@earendil-works/pi-roam/v1/server";
-import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
+import { makeThing, makeWorkspace, OneThing, Things } from "@earendil-works/pi-roam/v1/server";
+import { AgentKind, SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import { agentAsks, caseServer } from "@earendil-works/pi-roam/v1/testing";
 import {
 	type BotId,
@@ -33,7 +36,6 @@ import {
 	type CoordinatorId,
 	CoordinatorKind,
 	type DreamRun,
-	JobRequest,
 	type MemoryEdit,
 	type ProfileEdit,
 	type Proposal,
@@ -78,6 +80,39 @@ export async function newProject(workspace: WorkspaceId, name: string): Promise<
 		const own = ({ from }: { from: unknown }) => from === null;
 		const { rows } = await until(bots.list, (now) => now.rows.some(own), ctx);
 		return { project: made.workspace, projectName: name, bot: idOf(BotKind, rows.find(own)!)! };
+	});
+}
+
+/** Makes the folder of `newProject(workspace, name)` a git repository with somebody else's file in it, and a worktree with two changed files. */
+export async function newWorktree(workspace: WorkspaceId, name: string): Promise<FolderPath> {
+	const folder = join(caseServer().home, `${name}-${workspace}`);
+	const git = (cwd: string, ...args: string[]) =>
+		execFileSync("git", ["-c", "user.name=T", "-c", "user.email=t@example.invalid", ...args], {
+			cwd,
+			encoding: "utf8",
+		});
+	git(folder, "init", "-q", "-b", "main");
+	git(folder, "commit", "-q", "--allow-empty", "-m", "First");
+	await writeFile(join(folder, "someone-elses.txt"), "not the job's\n");
+	const own = `${folder}-own`;
+	git(folder, "worktree", "add", "-q", "-b", "job-fix", own);
+	await writeFile(join(own, "cart.txt"), "a\nb\n");
+	git(own, "add", ".");
+	git(own, "commit", "-qm", "Fix it");
+	await writeFile(join(own, "price.txt"), "c\n");
+	return own as FolderPath;
+}
+
+/** Moves the session to `folder` on its machine, as its agent does. */
+export async function moveSession(session: SessionId, folder: FolderPath): Promise<void> {
+	await asServer(async (ctx) => {
+		const workspace = session as unknown as WorkspaceId;
+		const { list } = await ctx.get(ThingsList, { workspace, kind: AgentKind.name, from: "" });
+		const own = ({ from }: { from: unknown }) => from === null;
+		const { rows } = await until(list, (now) => now.rows.some(own), ctx);
+		const agent = await ctx.get(AgentKind.contract, { workspace, thing: idOf(AgentKind, rows.find(own)!)! });
+		const { machine } = (await until(agent.location, (at) => at !== null, ctx))!;
+		await withTicks(agent, "configure")!.moveLocation({ location: { machine, folder } }, ctx);
 	});
 }
 
@@ -129,6 +164,25 @@ export async function stepJob(id: string, to: Step): Promise<void> {
 	});
 }
 
+/** Sends the reported job back as `person`. */
+export async function sendBackAs(person: PersonId, id: string, reportedAt: EpochMs, note: string): Promise<void> {
+	await asServer(async (ctx) => {
+		await (await ctx.get(JobStore, {})).sendBack({ id, reportedAt, note, person, name: "Bo", max: 99 }, ctx);
+	});
+}
+
+/** Sends the reported job back with a note of `person`'s that never went out, as its session was deleted first. */
+export async function sendBackToNobody(id: string, person: PersonId, note: string): Promise<void> {
+	await asServer(async (ctx) => {
+		const store = await ctx.get(JobStore, {});
+		const { changedAt: reportedAt, project, session } = (await store.jobs.one.page({ id }, 1, ctx)).items[0]!;
+		await store.sendBack({ id, reportedAt, note, person, name: "Ann", max: 99 }, ctx);
+		const at = withTicks(await ctx.get(Workspace, { workspace: project }), "move")!;
+		await at.removeWorkspace({ workspace: session as unknown as WorkspaceId }, ctx);
+		await followJob(id, caseServer().host, ctx);
+	});
+}
+
 export async function jobNow(id: string) {
 	return asServer(async (ctx) => (await (await ctx.get(JobStore, {})).jobs.one.page({ id }, 1, ctx)).items[0]!);
 }
@@ -168,21 +222,9 @@ export async function archivePlace(parent: WorkspaceId, workspace: WorkspaceId):
 }
 
 /** A request of the project itself: may this job be opened? */
-export async function askJob({ project, projectName, bot, coordinatorName, asker }: JobOf, title: string) {
-	return asServer(async (ctx) => {
-		const said = { title, goal: "A goal.", doneWhen: "It is met." };
-		const input = {
-			job: title,
-			workspace: project,
-			bot,
-			coordinator: coordinatorName,
-			project: projectName,
-			...said,
-		};
-		const by = { kind: "agent", session: asker } as const;
-		const args = { workspace: project, input, why: "It is needed.", by, key: `${project}:${title}` };
-		return (await raiseAsServer(await ctx.get(Things, {}), JobRequest, args, ctx)).request;
-	});
+export async function askJob(of: JobOf, title: string): Promise<RequestId> {
+	const { request } = await jobNow(await newJob(of, title, { state: "asked" }));
+	return request!;
 }
 
 type Bot = { workspace: WorkspaceId; bot: BotId };

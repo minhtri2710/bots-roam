@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { it } from "node:test";
 import {
 	BACKGROUND_CONTEXT as context,
+	type PersonId,
 	RequestInbox,
 	type SessionId,
 	Workspace,
@@ -23,7 +24,7 @@ import { waitFor, within } from "@testing-library/dom";
 import type { ReactNode } from "react";
 import { BriefSettings } from "../../brief/settings.tsx";
 import { wordsIn } from "../../brief/text.ts";
-import { type CoordinatorId, CoordinatorKind, FIRST_SETTINGS, JobsForMe } from "../../contract.ts";
+import { AsksForMe, type CoordinatorId, CoordinatorKind, FIRST_SETTINGS, JobsForMe } from "../../contract.ts";
 import type { Step } from "../../jobs/store.ts";
 import { BotsRail } from "../../rail/rail.tsx";
 import { StopAll } from "../../stopall/contract.ts";
@@ -32,10 +33,12 @@ import { unfollowed } from "../../test/unfollowed.ts";
 import {
 	ask,
 	askCall,
+	jobNow,
 	newCoordinator,
 	newJob,
 	newProject,
 	newSession,
+	sendBackAs,
 	stepJob,
 	withdraw,
 } from "../../test/world.node.ts";
@@ -234,11 +237,21 @@ for (const viewport of [
 		await at.user.click(row);
 		const sheet = await over(at);
 		await at.user.type(await sheet.findByRole("textbox"), "The shop's");
-		await at.user.dblClick(sheet.getByRole("button", { name: "Submit" }));
+		// The sheet may be closed before the second press, which then lands on what is behind it.
+		let isBehind = false;
+		await at.user.dblClick(sheet.getByRole("button", { name: "Submit" })).catch((error: Error) => {
+			if (!/^the (press|release) meant for .* landed on /s.test(error.message)) throw error;
+			isBehind = true;
+		});
 		await overGone(at);
 		await waitFor(() => assert.ok(at.screen.queryByRole("button", { name: "Which cart?" }) === null));
 		await at.loaded();
-		assert.equal(document.activeElement?.getAttribute("aria-label"), "Needs you", "not behind the sheet");
+		const focused = document.activeElement!;
+		// A press on what does nothing takes the focus to the door itself or to nothing: no key presses anything there.
+		if (isBehind)
+			assert.ok(!focused.matches("a, button, input, textarea, [role=button]"), focused.outerHTML.slice(0, 200));
+		else assert.equal(focused.getAttribute("aria-label"), "Needs you", "not behind the sheet");
+		assert.ok(at.screen.queryByRole("dialog", { name: "Coordinator" }) !== null, "the door stays open");
 		assert.deepEqual(answers(at), [{ text: "The shop's" }]);
 		await at.screen.findByRole("region", { name: "Conversation with Otto" });
 		assert.equal(location.href, href);
@@ -260,6 +273,28 @@ it("answers over the chat what a job waits for, by its choices", async () => {
 	await at.user.click(sheet.getByRole("button", { name: "Submit" }));
 	await overGone(at);
 	assert.deepEqual(answers(at), [{ text: "The new one" }]);
+});
+
+it("keeps a note that is being written for a job another person sends back first", async () => {
+	const at = await doorPage();
+	const asker = await newSession(at.team, "Otto's");
+	const shop = await newProject(at.team, "Shop");
+	const by = { ...shop, asker, coordinatorName: "Otto", coordinator: await newCoordinator(at.team, "Otto", [asker]) };
+	const report = { outcome: "done", summary: "Fast.", evidence: "12 passed" } as const;
+	const session = await newSession(shop.project, "Done");
+	const job = await newJob(by, "Job done", { state: "reported", report, session });
+	await opened(at, "Coordinator: 1 waiting for you");
+	const needs = await part(at, "Needs you");
+	await at.user.click(await needs.findByRole("button", { name: "Send back" }));
+	const sheet = within(await at.screen.findByRole("dialog", { name: 'Send "Job done" back?' }));
+	const note = sheet.getByLabelText<HTMLTextAreaElement>("What is still missing?");
+	await at.user.type(note, "Too slow.");
+	const row = needs.getByText("Job done").closest("li")!;
+	await sendBackAs("someone" as PersonId, job, (await jobNow(job)).changedAt, "Theirs.");
+	await waitFor(() => assert.ok(!row.isConnected, "its row is gone"));
+	await at.user.click(sheet.getByRole("button", { name: "Send back" }));
+	await sheet.findByText(/The job changed since you opened this, so nothing was sent/);
+	assert.ok(note.isConnected && note.value === "Too slow.");
 });
 
 /** Whatever the reader decides or stops. */
@@ -347,7 +382,6 @@ for (const viewport of [
 		);
 		// The door's sheet hides it from who reads by role.
 		const pis = await at.screen.findByRole("region", { name: "Pi's", hidden: true });
-		const behind = await within(pis).findByRole("button", { name: "Decline", hidden: true });
 		const accept = needs.getByRole("button", { name: /^Accept/ });
 		const stop = needs.getByRole("button", { name: "Stop all work" });
 		const expected: string[] = [];
@@ -358,12 +392,17 @@ for (const viewport of [
 		] as const) {
 			await at.user.click(row);
 			const sheet = await over(at);
-			const button = await sheet.findByRole("button", { name });
-			const choice = sheet.queryByRole("radio", { name: "The new one" });
-			if (choice !== null) await at.user.click(choice);
+			await sheet.findByRole("button", { name });
+			if (name === "Submit") clickAt(await sheet.findByRole("radio", { name: "The new one" }), 1);
 			await apart();
-			clickAt(button, 1);
-			for (const second of [accept, stop, behind]) clickAt(second, 2);
+			// Pi takes a form off the page while its request is read again, and puts a new one there.
+			const [button, behind] = await waitFor(() => [
+				sheet.getByRole("button", { name }),
+				within(pis).getByRole("button", { name: "Decline", hidden: true }),
+			]);
+			assert.ok(button!.isConnected && behind!.isConnected);
+			clickAt(button!, 1);
+			for (const second of [accept, stop, behind!]) clickAt(second, 2);
 			expected.push(does);
 			await overGone(at);
 			await at.loaded();
@@ -840,7 +879,7 @@ it("keeps the rest for a person who may not follow the coordinator, and when the
 
 it("says that the Inbox couldn't be read, never that nothing waits, until it is read again", async () => {
 	const at = await doorPage();
-	at.calls.refuse(RequestInbox, "actionablePage", new Error("no Inbox"));
+	at.calls.refuse(AsksForMe, "open", new Error("no Inbox"));
 	const shop = await newProject(at.team, "Shop");
 	await opened(at, "Coordinator: what waits for you couldn't be read");
 	const needs = await part(at, "Needs you");
@@ -867,7 +906,7 @@ for (const viewport of [
 
 it("says on the button that the Inbox couldn't be read, also while a job waits, and stays as wide at 390", async () => {
 	const at = await doorPage({ viewport: { width: 390, height: 844, phone: true } });
-	at.calls.refuse(RequestInbox, "actionablePage", new Error("no Inbox"));
+	at.calls.refuse(AsksForMe, "open", new Error("no Inbox"));
 	const asker = await newSession(at.team, "Otto's");
 	const coordinator = await newCoordinator(at.team, "Otto");
 	const shop = await newProject(at.team, "Shop");

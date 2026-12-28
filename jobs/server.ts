@@ -4,6 +4,7 @@ import {
 	type Caller,
 	type Context,
 	type Ctx,
+	callerKeyOf,
 	constant,
 	contribute,
 	deny,
@@ -27,9 +28,14 @@ import {
 	type WorkspaceId,
 	withCancel,
 } from "@earendil-works/pi-roam/v1";
-import { callerOfPrincipal, ServerRuntime } from "@earendil-works/pi-roam/v1/server";
+import { callerOfPrincipal, ServerRuntime, Things } from "@earendil-works/pi-roam/v1/server";
+import { MachineConnections, type MachineKeep, reachMachine } from "@earendil-works/pi-roam/v1/server/environments";
+import { inFolders, placeReachNow, reachablePath } from "@earendil-works/pi-roam/v1/server/files";
+import { nearestDefaults } from "@earendil-works/pi-roam/v1/server/sessions";
+import { marksOf, mayStandOutside } from "../calendar/mark.ts";
 import {
 	type BotId,
+	COORDINATOR_JOBS_A_DAY,
 	type CoordinatorId,
 	type Job,
 	type JobClose,
@@ -39,15 +45,25 @@ import {
 	type Proposal,
 	REPORT_MAX,
 } from "../contract.ts";
-import { heldBot, rowNow, settingsAt } from "../dream/places.ts";
+import { heldBot, locationOf, rowNow, settingsAt } from "../dream/places.ts";
 import { botsPlugin } from "../plugin.ts";
 import { peopleOnly } from "../src/people.ts";
 import { standingNow } from "../src/place.ts";
-import { attachHeld, attachProposal, givenAt, opensArchived } from "../src/roles.ts";
+import { attachHeld, attachProposal, givenAt, type Holds, opensArchived, type Server } from "../src/roles.ts";
 import { EVERY } from "../src/store.ts";
 import { byShown, UNNAMED } from "../src/stored.ts";
 import { titled } from "../src/words.ts";
-import { JobRun } from "./contract.ts";
+import { stopNow } from "../stopall/store.ts";
+import { readChanges } from "./changes.ts";
+import {
+	BACK_UNSENT,
+	type Changes,
+	isBackUnsent,
+	JobBack,
+	JobChanges,
+	JobRun,
+	STOPPED_IN_SESSION,
+} from "./contract.ts";
 import {
 	answered,
 	archivedAtOf,
@@ -58,16 +74,20 @@ import {
 	hindrance,
 	holds,
 	homeOf,
+	isNoteUnread,
 	isSeen,
 	isUnanswered,
 	jobSettingsOf,
 	lastAnswer,
+	lastBack,
 	mayEdit,
+	noteWords,
 	openRequest,
-	STOPPED_IN_SESSION,
 	stopStep,
 } from "./follow.ts";
-import { allOf, type JobRow, JobStore, serveJobStore } from "./store.ts";
+import { messages } from "./messages.ts";
+import { allOf, type Back, type JobRow, JobStore, serveJobStore } from "./store.ts";
+import { saidOf, wordsOf } from "./words.ts";
 
 type Call = Ctx<PiRoamPrincipal>;
 type Runtime = Watchable<{ readonly host: Pick<Host<PiRoamPrincipal>, "root" | "hold"> }>;
@@ -90,52 +110,86 @@ const refused = (text: string) => invalid("args", `bots: ${text}`);
 const shownOf = ({ state, why, detail, left }: JobRow) =>
 	state === "stopping" ? ({ state: "running", why: "run-stopped", detail: left } as const) : { state, why, detail };
 
-/** `rows` as `caller` may see them: none of a project they don't see, nothing said in a session they can't open. */
+type Seeing = { host: Runtime["value"]["host"]; caller: Caller; held: Holds; server: Server; live: Context };
+/** Whether the caller can't open the job's session. */
+async function isHidden({ session, state }: JobRow, { host, caller, held, server, live }: Seeing): Promise<boolean> {
+	if (session === null) return false;
+	const within = session as unknown as WorkspaceId;
+	if (Object.hasOwn((await givenAt(held, server, within, caller, live)) ?? {}, within)) return false;
+	return !(state === "closed" && (await opensArchived(host, within, caller, live)));
+}
+
+/** Of the notes the job was sent back with, the last one first, those that never reached its session and won't any more. */
+const unsentOf = (job: JobRow, backs: readonly Back[]): Back[] =>
+	backs.filter(({ sent }, i) => !sent && (i > 0 || job.state === "closed" || isBackUnsent(job)));
+const isBy = ({ person }: Back, caller: Caller) => caller.kind === "person" && caller.person === person;
+
+/** Whether a note of the caller's own is one of those. */
+async function isOwnUnsent(job: JobRow, caller: Caller, ctx: Call): Promise<boolean> {
+	const { backs } = await ctx.get(JobStore, {});
+	const all = await allOf((options) => backs.of.page({ id: job.id }, PAGE, ctx, options));
+	return unsentOf(job, all).some((back) => isBy(back, caller));
+}
+
+/**
+ * `rows` as `caller` may see them: none of a project they don't see, nothing said in a session they can't open, but that their
+ * own note never got there.
+ */
 export const attachJobs = (
 	host: () => Runtime["value"]["host"],
 	caller: Caller,
 	stored: Watchable<JobRow[]>,
 	mine = false,
+	marks?: Watchable<unknown>,
 ) =>
-	attachHeld<JobRow[], Job[]>(host, stored, async (rows, held, server, live) => {
-		const seen: Job[] = [];
-		for (const row of rows) {
-			const at = await givenAt(held, server, row.project, caller, live);
-			if (at === undefined || !Object.hasOwn(at, row.project)) continue;
-			const canAct = at[row.bot]?.ticks.includes("edit") === true;
-			if (mine && !canAct) continue;
-			const within = row.session === null ? undefined : (row.session as unknown as WorkspaceId);
-			const hidden =
-				within !== undefined &&
-				!Object.hasOwn((await givenAt(held, server, within, caller, live)) ?? {}, within) &&
-				!(row.state === "closed" && (await opensArchived(host(), within, caller, live)));
-			const { asker, session, tries: _t, retries: _e, todo: _d, mark: _m, rev: _r, tell: _n, ...more } = row;
-			const { retrying: _g, stoppedBy: _s, stopAt: _a, left: _l, approvedBy: _p, ...rest } = more;
-			const seesIt = async (place: WorkspaceId) =>
-				Object.hasOwn((await givenAt(held, server, place, caller, live)) ?? {}, place);
-			const home = await held.read(`home:${row.coordinator}`, () => {
-				const ref = server.hold(ThingPlace, { thing: row.coordinator }, live);
-				return { ref, member: () => ref.workspace };
-			});
-			// Pi gives what stands above a project to who is in the project alone; a coordinator's name isn't for them.
-			const seesAsker = await seesIt(asker as unknown as WorkspaceId);
-			const named = (home !== undefined && (await seesIt(home))) || seesAsker;
-			seen.push({
-				...rest,
-				...shownOf(row),
-				...{ asker: seesAsker ? asker : UNNAMED, session: hidden ? UNNAMED : session, canAct, hidden },
-				// The note too: who closed it may have written it from the report.
-				closed: row.closed && {
-					...row.closed,
-					by: byShown(row.closed.by),
-					...(hidden ? { note: "" } : {}),
-				},
-				...(named ? {} : { coordinatorName: "" }),
-				...(hidden ? { report: null, detail: "" } : {}),
-			});
-		}
-		return seen;
-	});
+	attachHeld<JobRow[], Job[]>(
+		host,
+		stored,
+		async (rows, held, server, live) => {
+			const seen: Job[] = [];
+			for (const stored of rows) {
+				const at = await givenAt(held, server, stored.project, caller, live);
+				if (at === undefined || !Object.hasOwn(at, stored.project)) continue;
+				const canAct = at[stored.bot]?.ticks.includes("edit") === true;
+				if (mine && !canAct) continue;
+				const words = await host().root((root) => wordsOf(stored, root), live);
+				const row = {
+					...stored,
+					...words,
+					...(await host().root((root) => saidOf({ ...stored, ...words }, root), live)),
+				};
+				const hidden = await isHidden(row, { host: host(), caller, held, server, live });
+				const isUnsent = hidden && (await host().root((root) => isOwnUnsent(row, caller, root), live));
+				const { asker, session, tries: _t, retries: _e, todo: _d, mark: _m, rev: _r, tell: _n, ...more } = row;
+				const { retrying: _g, stoppedBy: _s, stopAt: _a, left: _l, approvedBy: _p, ...rest } = more;
+				const seesIt = async (place: WorkspaceId) =>
+					Object.hasOwn((await givenAt(held, server, place, caller, live)) ?? {}, place);
+				const home = await held.read(`home:${row.coordinator}`, () => {
+					const ref = server.hold(ThingPlace, { thing: row.coordinator }, live);
+					return { ref, member: () => ref.workspace };
+				});
+				// Pi gives what stands above a project to who is in the project alone; a coordinator's name isn't for them.
+				const seesAsker = await seesIt(asker as unknown as WorkspaceId);
+				const named = (home !== undefined && (await seesIt(home))) || seesAsker;
+				seen.push({
+					...rest,
+					...shownOf(row),
+					...{ asker: seesAsker ? asker : UNNAMED, session: hidden ? UNNAMED : session, canAct, hidden },
+					// The note too: who closed it may have written it from the report.
+					closed: row.closed && {
+						...row.closed,
+						by: byShown(row.closed.by),
+						...(hidden ? { note: "" } : {}),
+					},
+					...(named ? {} : { coordinatorName: "" }),
+					...(hidden ? { report: null, detail: isUnsent ? BACK_UNSENT : "" } : {}),
+				});
+			}
+			return seen;
+		},
+		undefined,
+		marks,
+	);
 
 /** The members of both kinds. */
 function followed(
@@ -154,12 +208,14 @@ function followed(
 				...open.rows,
 				...closed.rows,
 			]);
-			return self.follow(attachJobs(() => runtime.value.host, caller, all));
+			return self.follow(attachJobs(() => runtime.value.host, caller, all, false, marksOf(self)));
 		},
 		proposal: () => {
 			const row = self.liveQuery(store.proposals.of, { thing: thing as ThingId }, { first: 1 });
 			const stored = self.derive([row], ([{ rows }]) => rows[0]?.proposal ?? null);
-			return self.follow(attachProposal(() => runtime.value.host, { thing: thing as BotId, caller, stored }));
+			return self.follow(
+				attachProposal(() => runtime.value.host, { thing: thing as BotId, caller, stored, marks: marksOf(self) }),
+			);
 		},
 	};
 }
@@ -273,17 +329,8 @@ export function botMembers(
 			{ outcome, summary, evidence }: { outcome: "done" | "blocked"; summary: string; evidence: string },
 			ctx: Call,
 		) => {
-			const job = own === "" ? undefined : (await store.jobs.ofSession.page({ session: own }, 1, ctx)).items[0];
-			if (job === undefined) throw refused("only the session of a job reports on it");
-			if (outcome === "done" && evidence.trim() === "")
-				throw refused("done needs evidence: what you ran and what came out");
-			const from: JobRow["state"][] = ["running", "waiting", "failed", "stopped"];
-			// Blocked may become done once somebody helped; the same said twice wakes nobody.
-			if (job.report?.outcome === "blocked" && outcome === "done") from.push("reported");
-			const report = { outcome, summary: summary.slice(0, REPORT_MAX), evidence: evidence.slice(0, REPORT_MAX) };
-			const to = { state: "reported", why: "none", detail: "", report } as const;
-			if ((await store.step({ id: job.id, from, to, tell: true }, ctx)) === null)
-				throw refused("the job was reported or closed already");
+			if (own === "") throw refused("only the session of a job reports on it");
+			await runtime.value.host.root((root) => takeReport(own, { outcome, summary, evidence }, root), ctx);
 			ring();
 			return null;
 		},
@@ -354,7 +401,7 @@ export function coordinatorMembers(
 			}, ctx),
 		seeJobs: async ({ project }: { project?: WorkspaceId }, ctx: Call): Promise<JobSeen[]> =>
 			asServer(async (root) => {
-				await holding(root);
+				const reader = await holding(root);
 				const open = await allOf((options) =>
 					store.jobs.ofCoordinator.page({ coordinator: thing, closed: false }, PAGE, root, options),
 				);
@@ -364,8 +411,10 @@ export function coordinatorMembers(
 				for (const row of rows) {
 					if (project !== undefined && row.project !== project) continue;
 					const gone = row.why === "gone" || !(await isOpenTo(row, runtime.value.host, root));
-					const { id: job, title, closed, changedAt } = row;
-					const { state, why, detail } = shownOf(row);
+					await noteWords(reader, gone ? { ...row, report: null, detail: "", left: "" } : row, root);
+					const { title, detail: said, closed } = await wordsOf(row, root, reader);
+					const { id: job, changedAt } = row;
+					const { state, why, detail } = shownOf({ ...row, detail: said });
 					const base = { job, project: row.project, title, gone, changedAt };
 					jobs.push(
 						gone
@@ -454,6 +503,103 @@ const isAtRest = ({ state, retrying, tell, todo, changedAt }: JobRow): boolean =
 	state !== "running" &&
 	((tell === 0 && todo === "none") || Date.now() - changedAt > LOOK_MS);
 
+/** Whether the person is Editor in the job's project and in its session, which may be Private. */
+async function mayWrite(person: PersonId, { bot, project, session }: JobRow, root: Call): Promise<boolean> {
+	if (session === null || !(await mayEdit(person, bot, project, root))) return false;
+	const callerKey = callerKeyOf({ kind: "person", person });
+	const workspace = session as unknown as WorkspaceId;
+	const answer = await (await root.get(Things, {})).answerOf({ workspace, thing: session, callerKey }, root);
+	return answer?.ticks.includes("rename") === true;
+}
+
+type Report = { outcome: "done" | "blocked"; summary: string; evidence: string };
+type Pressed = Pick<Back, "id" | "reportedAt" | "note" | "person" | "name">;
+const READ_FIRST = "a person has just sent the job back: read their message first, it is on its way";
+
+const NOT_BACK = { "let-go": "backLetGo", gone: "backGone", paused: "backPaused", off: "backOff" } as const;
+const notBack = (text: string, key: Parameters<typeof messages.message>[0]) =>
+	invalid("args", `bots: ${text}`, { message: messages.message(key) });
+
+/** Stores what the agent of the job's session reports. */
+export async function takeReport(session: SessionId, said: Report, ctx: Call): Promise<void> {
+	const { outcome, summary, evidence } = said;
+	const store = await storeOf(ctx);
+	const job = (await store.jobs.ofSession.page({ session }, 1, ctx)).items[0];
+	if (job === undefined) throw refused("only the session of a job reports on it");
+	if (outcome === "done" && evidence.trim() === "")
+		throw refused("done needs evidence: what you ran and what came out");
+	const last = await lastBack(job.id, ctx);
+	if (await isNoteUnread(job, last, ctx)) throw refused(READ_FIRST);
+	const from: JobRow["state"][] = ["running", "waiting", "failed", "stopped"];
+	// Blocked may become done once somebody helped; the same said twice wakes nobody.
+	if (job.report?.outcome === "blocked" && outcome === "done") from.push("reported");
+	const report = { outcome, summary: summary.slice(0, REPORT_MAX), evidence: evidence.slice(0, REPORT_MAX) };
+	const to = { state: "reported", why: "none", detail: "", report } as const;
+	const back = last?.reportedAt ?? null;
+	if ((await store.step({ id: job.id, from, to, tell: true, back }, ctx)) === null)
+		throw refused(
+			(await lastBack(job.id, ctx))?.reportedAt === last?.reportedAt
+				? "the job was reported or closed already"
+				: READ_FIRST,
+		);
+}
+
+/** Stores the note a person sends a reported job back with; refused with why it can't go on. */
+export async function takeBack({ id, person, ...said }: Pressed, ctx: Call): Promise<void> {
+	const store = await storeOf(ctx);
+	// Before the stop is looked at: one that begins after that raises it.
+	const stops = await store.stops({}, ctx);
+	const job = (await store.jobs.one.page({ id }, 1, ctx)).items[0];
+	const changed = () => notBack("the job changed since you read it: look again", "backChanged");
+	if (job === undefined || !(await mayWrite(person, job, ctx))) {
+		// Closed, its session may be archived: who is Editor in the project still sees the job.
+		const isChanged = job !== undefined && (job.state !== "reported" || job.changedAt !== said.reportedAt);
+		if (isChanged && (await mayEdit(person, job.bot, job.project, ctx))) throw changed();
+		throw notBack("there is no such job here", "backGone");
+	}
+	const why = await hindrance(job, ctx);
+	if (why !== null) throw notBack(HINDERED[why], NOT_BACK[why]);
+	// Else it would be closed before the note is sent.
+	if (!(await isSeen(job, ctx)))
+		throw notBack("the coordinator can't see its session any more: write in that session yourself", "backHidden");
+	// Else the stop would end what the note starts.
+	const stop = await stopNow(ctx);
+	const stopping = () => notBack("its work is still being stopped: look again in a moment", "backStopping");
+	if (stop !== undefined && (stop.jobs === null || stop.jobs.includes(id))) throw stopping();
+	const { max } = (await jobSettingsOf(job.project, job.bot, ctx)).jobSettings.value;
+	const done = await store.sendBack({ id, person, ...said, max, stops }, ctx);
+	if (done === "stopped") throw stopping();
+	if (done === "changed") throw changed();
+	if (done === "full") throw notBack("the project has as many open jobs as it may have", "backFull");
+	if (done === "day") throw notBack(`a coordinator may have ${COORDINATOR_JOBS_A_DAY} jobs in 24 hours`, "backDay");
+}
+
+/** The job's branch, for a caller who may open its session: by the rules of Pi's own review, which the row links to. */
+async function changesOf(job: JobRow, caller: Caller, keep: MachineKeep, root: Call): Promise<Changes> {
+	const workspace = job.session as unknown as WorkspaceId;
+	const at = await locationOf(job.session!, root);
+	if (at === null) return { kind: "none" };
+	const things = await root.get(Things, {});
+	const reach = await placeReachNow(things, { workspace, machine: at.machine }, caller, root);
+	const on = reach.kind === "none" ? undefined : await reachMachine(things, keep, workspace, at.machine, root);
+	if (reach.kind === "none" || on === undefined) return { kind: "unread" };
+	const start = await nearestDefaults(job.project, root).catch(() => {
+		root.abortSignal?.throwIfAborted();
+		return undefined;
+	});
+	const location = start?.location?.kind === "folder" ? start.location.location : undefined;
+	return readChanges(
+		on.env,
+		{
+			folder: await reachablePath(on, reach, workspace, at.folder, root),
+			project: location?.machine === at.machine ? location.folder : null,
+			since: job.askedAt,
+			mayRead: (repository) => reach.kind === "use" || inFolders(reach.folders, repository),
+		},
+		root,
+	);
+}
+
 const NEEDS: readonly JobRow["state"][] = ["waiting", "failed", "stopped", "reported"];
 
 export function serveJobs(host: FacetHost<PiRoamPrincipal>): void {
@@ -466,7 +612,96 @@ export function serveJobs(host: FacetHost<PiRoamPrincipal>): void {
 			const runtime = own.registry(ServerRuntime) as unknown as Runtime;
 			const open = own.liveQuery(own.get(JobStore, {}).jobs.open, {}, { first: EVERY });
 			const rows = own.derive([open], ([now]) => now.rows.filter(({ state }) => NEEDS.includes(state)));
-			return { jobs: own.follow(attachJobs(() => runtime.value.host, caller, rows, true)) };
+			return { jobs: own.follow(attachJobs(() => runtime.value.host, caller, rows, true, marksOf(own))) };
+		},
+		peopleOnly,
+	);
+	host.serve(
+		JobBack,
+		({ job: id }, principal, _admitted, own) => {
+			const caller = callerOfPrincipal(principal);
+			const store = own.get(JobStore, {});
+			const runtime = own.registry(ServerRuntime) as unknown as Runtime;
+			const one = own.liveQuery(store.jobs.one, { id }, { first: 1 });
+			const backs = own.liveQuery(store.backs.of, { id }, { first: EVERY });
+			const stored = own.derive([one, backs], ([job, all]): [JobRow | null, Back[]] => [
+				job.rows[0] ?? null,
+				[...all.rows],
+			]);
+			return {
+				earlier: own.follow(
+					attachHeld(
+						() => runtime.value.host,
+						stored,
+						async ([job, all], held, server, live) => {
+							if (job === null) return [];
+							const at = await givenAt(held, server, job.project, caller, live);
+							if (at === undefined || !Object.hasOwn(at, job.project)) return [];
+							const hidden = await isHidden(job, { host: runtime.value.host, caller, held, server, live });
+							const { session } = job;
+							const isOnlyThere =
+								session !== null &&
+								!(await runtime.value.host.root((root) => mayStandOutside(session, root), live));
+							const unsent = unsentOf(job, all);
+							const shown = hidden ? unsent.filter((back) => isBy(back, caller)) : all;
+							return shown.map((back) => {
+								const { report, reportedAt, note, name, at } = back;
+								const isUnsent = unsent.includes(back);
+								return { report: hidden || isOnlyThere ? null : report, reportedAt, note, name, at, isUnsent };
+							});
+						},
+						undefined,
+						marksOf(own),
+					),
+				),
+				send: async ({ reportedAt, note }, ctx) => {
+					// `peopleOnly` lets persons in alone.
+					const { person, name } = principal as Extract<PiRoamPrincipal, { kind: "person" }>;
+					const text = note.trim();
+					if (text === "") throw notBack("write what is still missing", "backEmpty");
+					await runtime.value.host.root(
+						(root) => takeBack({ id, reportedAt, note: text, person, name }, root),
+						ctx,
+					);
+					ring();
+					return null;
+				},
+			};
+		},
+		peopleOnly,
+	);
+	host.serve(
+		JobChanges,
+		({ job: id }, principal, _admitted, own) => {
+			const caller = callerOfPrincipal(principal);
+			const store = own.get(JobStore, {});
+			const runtime = own.registry(ServerRuntime);
+			const keep = own.registry(MachineConnections);
+			return {
+				read: async (_args, ctx) => {
+					const job = (await store.jobs.one.page({ id }, 1, ctx)).items[0];
+					const within = job?.session as unknown as WorkspaceId | null | undefined;
+					const isOpen =
+						within != null &&
+						(await (
+							await ctx.get(Things, {})
+						).answerOf({ workspace: within, thing: within, callerKey: callerKeyOf(caller) }, ctx)) !== null;
+					if (job === undefined || !isOpen) throw refused("no such job here");
+					try {
+						return await runtime.value.host.root(async (root) => {
+							const changes = await changesOf(job, caller, keep.value, root);
+							// The session named its branch.
+							return changes.kind !== "branch" || (await mayStandOutside(job.session!, root))
+								? changes
+								: { kind: "none" };
+						}, ctx);
+					} catch {
+						// Its words may name a folder of the machine.
+						ctx.abortSignal?.throwIfAborted();
+						return { kind: "unread" };
+					}
+				},
+			};
 		},
 		peopleOnly,
 	);

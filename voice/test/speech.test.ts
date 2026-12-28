@@ -501,6 +501,19 @@ it("tries again when say never ends, each time with more time for one that is on
 	assert.equal(new TextDecoder().decode(await mac.say("en", "Hello.")), "sound", "and speaks the next answer");
 });
 
+it("doesn't answer with what a say that never ended had written", async () => {
+	const limits: number[] = [];
+	const mac = speech({
+		run: async (_file, args, options) => {
+			limits.push(options.timeoutMs);
+			await writeFile(args[args.indexOf("-o") + 1]!, "sou");
+			throw Object.assign(new Error("Command failed"), { killed: true, signal: "SIGKILL", code: null });
+		},
+	});
+	assert.equal(await key(mac.say("en", "Hello.")), "notSpoken");
+	assert.deepEqual(limits, [10_000, 20_000, 30_000]);
+});
+
 it("doesn't try say again after a failure, nor for a reader who left", async () => {
 	let tries = 0;
 	const failing = speech({

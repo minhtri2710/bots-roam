@@ -42,6 +42,7 @@ import { rowNow } from "../../dream/places.ts";
 import { allOf, JobStore, type Step } from "../../jobs/store.ts";
 import { look } from "../../looks/look.ts";
 import { firstTalk } from "../../test/talk.ts";
+import { recordingPlugin } from "../../voice/test/recording.ts";
 
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
 const SHOTS = process.env.PI_ROAM_SHOTS ?? "/tmp/pi-roam-shots/";
@@ -58,8 +59,8 @@ const VIEWPORTS = [
 ] as const;
 
 /** A page with a coordinator, its session on a model that answers `script` in turn, and a job of each state. */
-async function world(script: string[]) {
-	const p = await openPage({ plugins: [ROOT, TEST_MODEL_PROVIDER], as: owner, viewport: VIEWPORTS[0][1] }, context);
+async function world(script: string[], plugin = ROOT) {
+	const p = await openPage({ plugins: [plugin, TEST_MODEL_PROVIDER], as: owner, viewport: VIEWPORTS[0][1] }, context);
 	const asServer = <A>(act: (ctx: Ctx<PiRoamPrincipal>) => Promise<A>) => p.server.host.root(act, context);
 	try {
 		const by = { kind: "person", person: p.as.person } as const;
@@ -298,7 +299,12 @@ it(
 		timeout: 110_000,
 	},
 	async () => {
-		const { p, b, asServer, pi, shown, closed, shot, sent, fits } = await world(VIEWPORTS.map(() => ANSWER));
+		const plugin = join(folder!, "bots");
+		await recordingPlugin(plugin);
+		const { p, b, asServer, pi, shown, closed, shot, sent, fits } = await world(
+			VIEWPORTS.map(() => ANSWER),
+			plugin,
+		);
 		try {
 			const thing = await asServer(async (ctx) =>
 				until((await ctx.get(OneThing, { kind: SettingsKind.name })).thing, (id) => id !== "", ctx),

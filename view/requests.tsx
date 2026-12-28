@@ -5,8 +5,10 @@ import type { Static } from "@earendil-works/pi-roam/v1";
 import { ErrorLine, type RequestFormProps, useMessages, useThing } from "@earendil-works/pi-roam/v1/web";
 import type { ReactNode } from "react";
 import { BotKind, CoordinatorKind, type JobRequest, type ProfileRequest } from "../contract.ts";
-import type { CallRequest } from "../gate/contract.ts";
+import { type CallRequest, WHY_HELD } from "../gate/contract.ts";
 import { messages as gateMessages } from "../gate/messages.ts";
+import { startOf } from "../gate/shown.ts";
+import { written } from "../src/words.ts";
 import { Fact } from "./jobs.tsx";
 import { messages } from "./messages.ts";
 import { useSays } from "./says.tsx";
@@ -18,7 +20,7 @@ type ProfileProps = RequestFormProps<Static<typeof ProfileRequest.input>, Static
 
 export function JobDescription({ input }: Pick<JobProps, "input">) {
 	const { t } = useMessages(messages);
-	return t("jobRequest", input.coordinator, input.project, input.title);
+	return t("jobRequest", input.coordinator, input.project, written(input.title));
 }
 
 export function ProfileDescription({ input }: Pick<ProfileProps, "input">) {
@@ -31,10 +33,23 @@ export function CallDescription({ input }: Pick<CallProps, "input">) {
 	return t("callRequest", input.tool);
 }
 
+/** What a held call does, else the start of what it is called with: the yes is in the full view, beside the whole call. */
+function CallStart({ input, session }: Pick<CallProps, "input" | "session">) {
+	const { t } = useMessages(gateMessages);
+	const { says } = useSays(input, session, true);
+	const start = startOf(input.arguments);
+	return (
+		<div data-call-start="">
+			{says ?? <p className={styles.text}>{start.text}</p>}
+			{says !== null || start.isCut ? <p className={styles.quiet}>{t("onlyPart")}</p> : null}
+		</div>
+	);
+}
+
 /** The call whole, what it does in words where that is known, and a yes to it alone. */
 export function CallForm(form: CallProps) {
 	const { t } = useMessages(gateMessages);
-	const { input, pending, answer, compact, session } = form;
+	const { input, pending, answer, canAnswer, compact, session, why } = form;
 	const { waits, says } = useSays(compact ? undefined : input, session);
 	return (
 		<Form
@@ -43,6 +58,7 @@ export function CallForm(form: CallProps) {
 					{t("allowOnce")}
 				</Button>
 			}
+			brief={canAnswer && compact && why === WHY_HELD ? <CallStart input={input} session={session} /> : null}
 			declines={t("decline")}
 			form={form}
 		>
@@ -84,8 +100,8 @@ export function JobForm(form: JobProps) {
 			form={form}
 		>
 			<dl className={styles.facts}>
-				<Fact name={t("goal")} text={input.goal} />
-				<Fact name={t("doneWhen")} text={input.doneWhen} />
+				<Fact name={t("goal")} text={written(input.goal)} />
+				<Fact name={t("doneWhen")} text={written(input.doneWhen)} />
 			</dl>
 			{stale ? (
 				<ErrorLine text={t("jobStale")} />
@@ -135,8 +151,8 @@ export function ProfileForm(form: ProfileProps) {
 			{(["role", "soul"] as const).map((field) =>
 				now[field] === next[field] ? null : (
 					<section aria-label={t(field)} className={styles.compare} key={field}>
-						<Fact name={t("fieldNow", t(field))} text={now[field] || t("empty")} />
-						<Fact name={t("fieldNext", t(field))} text={next[field] || t("empty")} />
+						<Fact name={t("fieldNow", t(field))} text={written(now[field]) || t("empty")} />
+						<Fact name={t("fieldNext", t(field))} text={written(next[field]) || t("empty")} />
 					</section>
 				),
 			)}
@@ -149,11 +165,14 @@ export function ProfileForm(form: ProfileProps) {
 export function Form({
 	form,
 	acts,
+	brief,
 	declines,
 	children,
 }: {
 	form: Pick<JobProps, "compact" | "pending" | "refreshing" | "failed" | "canAnswer" | "decline" | "openSheet">;
 	acts: ReactNode;
+	/** What the card in the chat shows, where the full view has `children`. */
+	brief?: ReactNode;
 	/** What declining is called, where it isn't Decline. */
 	declines?: string;
 	children: ReactNode;
@@ -162,7 +181,7 @@ export function Form({
 	const { compact, pending, refreshing, failed, canAnswer, decline, openSheet } = form;
 	return (
 		<div className={styles.request} hidden={refreshing} inert={refreshing || pending}>
-			{compact ? null : children}
+			{compact ? brief : children}
 			{failed ? <ErrorLine text={t("answerFailed")} /> : null}
 			{canAnswer ? (
 				<div className={styles.ends}>

@@ -16,7 +16,7 @@ import { RemindMe } from "./contract.ts";
 import { messages } from "./messages.ts";
 import styles from "./remind.module.css";
 
-const DUE_READ = ["requests"] as const;
+const DUE_READ = ["requests", "named"] as const;
 const HOURS_READ = ["hours"] as const;
 const HOURS = [1, 2, 4, 8, 24, 72];
 const FEW = 3;
@@ -37,10 +37,10 @@ export function ReminderNotice() {
 				<Notice.Icon />
 				<Notice.Title>{t("waited", due.length)}</Notice.Title>
 				<Notice.Detail>
-					{due.slice(-FEW).map(({ request, conversation, description, workspace }) => (
+					{due.slice(-FEW).map(({ request, session, named, description, workspace }) => (
 						<div key={request}>
-							<InboxLink place={workspace} request={request} session={conversation?.session}>
-								{description}
+							<InboxLink place={workspace} request={request} session={session ?? undefined}>
+								{named && held.data.named.includes(request) ? description : t("unnamed")}
 							</InboxLink>
 						</div>
 					))}

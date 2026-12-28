@@ -8,7 +8,7 @@ import { waitFor, within } from "@testing-library/dom";
 import type { ReactNode } from "react";
 import { ask, newProject, newSession, setSettings } from "../../test/world.node.ts";
 import { RemindMe } from "../contract.ts";
-import { check } from "./page.node.ts";
+import { check, mark, pick } from "./page.node.ts";
 
 const HOUR = 3_600_000;
 
@@ -45,4 +45,22 @@ it("is picked in the door, shows on the page and is gone for good once it is clo
 	assert.equal(at.screen.queryByText("A request has waited for you"), null);
 	const called = at.calls.log.filter(({ contract }) => contract === RemindMe.name).map(({ method }) => method);
 	assert.deepEqual(called, ["set", "close"]);
+});
+
+it("links to what a session with a calendar's mark asks without a word of it", async () => {
+	const at = await componentPage({
+		as: "owner",
+		builtIns: ["things", "transcript", "mentions", "preferences", "sessions", "providers", "coding"],
+		components: [componentOf(TitleBarItem, ({ children }: { children: ReactNode }) => children)],
+	});
+	await setSettings({ looks: { quietFrom: 0, quietTo: 0 } });
+	const session = await newSession((await newProject(at.team, "Shop")).project, "Dentist at nine");
+	await mark(session);
+	await ask(session, "Dentist at nine?");
+	await pick(at.person, 1);
+	at.render(null);
+	await check(2 * HOUR);
+	const link = await at.screen.findByRole("link", { name: "Something waits for you" });
+	assert.ok(link.getAttribute("href")!.includes(session));
+	assert.doesNotMatch(link.closest("[data-bot-reminder]")!.textContent!, /Dentist/);
 });

@@ -32,6 +32,7 @@ import { newCoordinator, newSession, setHex, setSettings } from "../../test/worl
 import { ofBots } from "../../view/stray.tsx";
 import { Voice, type VoiceState } from "../contract.ts";
 import { HearingRow } from "../hearing.tsx";
+import { LiveVoice } from "../live-contract.ts";
 import { messages } from "../messages.ts";
 import { Told, VoicePart, type VoiceProps } from "../voice.tsx";
 import { isWav, RATE, RECORDING_SECONDS, wavOf } from "../wav.ts";
@@ -145,9 +146,14 @@ function answered({ host }: ComponentPage) {
 	Object.assign(host, {
 		hold: (Type: { name: string }, ...more: unknown[]) => {
 			const reference = hold(Type, ...more);
-			return Type.name !== Voice.name
+			// This Mac can't talk live here: the button records (./live.test.tsx has the other).
+			const own =
+				Type.name === Voice.name ? methods : Type.name === LiveVoice.name ? { can: async () => false } : undefined;
+			return own === undefined
 				? reference
-				: new Proxy(reference, { get: (target, name) => methods[name] ?? Reflect.get(target, name, target) });
+				: new Proxy(reference, {
+						get: (target, name) => (own as typeof methods)[name] ?? Reflect.get(target, name, target),
+					});
 		},
 	});
 }
@@ -215,15 +221,9 @@ const recorded = async (on: ComponentPage) => {
 };
 /** A short press, however slow this machine is: a long one is a hold. */
 const tap = async (on: ComponentPage) => {
-	const button = await talk(on);
-	const { now } = Date;
-	const at = now();
-	Date.now = () => at;
-	try {
-		await on.user.click(button);
-	} finally {
-		Date.now = now;
-	}
+	await on.user.mouse.move(await talk(on));
+	// Together: a click waits for the page between the two.
+	await Promise.all([on.user.mouse.down(), on.user.mouse.up()]);
 };
 const details = () => document.querySelector("[data-voice-details]");
 const closeDetails = async (on: ComponentPage) => {
@@ -289,10 +289,8 @@ it("neither records nor ends a recording by the second click of a double click o
 	on.render(<Voices onText={(text) => texts.push(text)} session={on.session} />);
 	await talk(on);
 	await on.loaded();
-	const press = async () => {
-		await on.user.mouse.down();
-		await on.user.mouse.up();
-	};
+	// Together: apart, a busy page kept the button down for over 400 ms, which is a hold.
+	const press = () => Promise.all([on.user.mouse.down(), on.user.mouse.up()]);
 	const twice = async () => {
 		document.body.append(over);
 		await on.user.mouse.move(over);
@@ -573,6 +571,34 @@ it("ends a recording by its button also when Hex is turned on meanwhile", async 
 	assert.equal(details(), null);
 	assert.deepEqual(tracks, { opened: 2, stopped: 2 });
 });
+
+for (const pointerType of ["mouse", "touch"])
+	it(`tells a tap from a hold by when they were pressed and let go, not by when the page came to it: ${pointerType}`, async () => {
+		const on = await opened({});
+		Element.prototype.setPointerCapture = () => {};
+		// The tone sounds only on a page somebody pressed something on.
+		await on.user.click(document.body);
+		const button = await talk(on);
+		/** Its time is when it was made, however late the page hears of it. */
+		const made = (type: string) =>
+			new PointerEvent(type, { bubbles: true, button: 0, isPrimary: true, pointerId: 7, pointerType });
+		const [down, up] = [made("pointerdown"), made("pointerup")];
+		button.dispatchEvent(down);
+		await recorded(on);
+		button.dispatchEvent(up);
+		await on.loaded();
+		assert.deepEqual([phase(), texts], ["recording", []], "a tap, let go at once and heard late");
+		await on.user.click(await stop(on));
+		await waitFor(() => assert.equal(texts.length, 1));
+		await inPhase("idle");
+		const held = made("pointerdown");
+		await sleep(600);
+		button.dispatchEvent(held);
+		await recorded(on);
+		button.dispatchEvent(made("pointerup"));
+		await waitFor(() => assert.equal(texts.length, 2, "a hold, whose press was heard late"));
+		assert.deepEqual(tracks, { opened: 2, stopped: 2 });
+	});
 
 it("records while it is held also when the browser won't capture the pointer", async () => {
 	const on = await opened({});
@@ -984,7 +1010,7 @@ it("turns off a microphone that is allowed after another session or the door's s
 	await waitFor(() => assert.ok(sheet.querySelector("[data-voice]") !== null));
 	asks[1]!.allow();
 	await allOff(2);
-	assert.equal(phase(), "idle");
+	await inPhase("idle");
 	assert.deepEqual(made("transcribe"), []);
 });
 

@@ -11,6 +11,7 @@ import {
 	type Ctx,
 	BACKGROUND_CONTEXT as context,
 	type EpochMs,
+	epochNow,
 	type FolderPath,
 	idOf,
 	MyMarks,
@@ -23,6 +24,7 @@ import {
 	sessionOf,
 	ThingsList,
 	until,
+	uuidv7,
 	Workspace,
 	type WorkspaceId,
 	withTicks,
@@ -48,6 +50,8 @@ import {
 import { giveBriefs } from "../../brief/brief.ts";
 import { BriefStore, storedOf } from "../../brief/store.ts";
 import { dayAt } from "../../brief/time.ts";
+import { note } from "../../calendar/mark.ts";
+import { CalendarStore } from "../../calendar/store.ts";
 import {
 	type BotId,
 	BotKind,
@@ -58,8 +62,9 @@ import {
 	SettingsKind,
 } from "../../contract.ts";
 import { rowNow } from "../../dream/places.ts";
-import { followJob } from "../../jobs/follow.ts";
+import { followJob, followProposal } from "../../jobs/follow.ts";
 import { JobStore, type Step } from "../../jobs/store.ts";
+import { inboxOf } from "../../remind/remind.ts";
 import { StopAll } from "../../stopall/contract.ts";
 import { hasEnded, StopStore, stopNow } from "../../stopall/store.ts";
 import { answerKey, jobKey, MyNotices, OnScreen, requestKey } from "../contract.ts";
@@ -68,6 +73,8 @@ import {
 	coordinatorSessions,
 	eachApart,
 	isReadByAny,
+	mayName,
+	mayTell,
 	readUpTo,
 	type Server,
 	waitingFor,
@@ -625,6 +632,199 @@ it("still owes that device what the quiet hours of one place held back when it t
 	});
 });
 
+it("says nothing of what a session with a calendar's mark wrote or is called, also where details are on", async () => {
+	const phone = await device(owner);
+	await mine(owner, (held, ctx) => held.showDetails({ details: true }, ctx));
+	const marks = (session: SessionId, mark: "full" | "light") => asServer((ctx) => note(session, mark, ctx));
+	const failed = { state: "failed", why: "run-failed" } as const;
+	const removed = (session: SessionId) =>
+		asServer(async (ctx) => {
+			const above = withTicks(await ctx.get(Workspace, { workspace: pi }), "move")!;
+			await above.removeWorkspace({ workspace: session as unknown as WorkspaceId }, ctx);
+		});
+	const asks = async (session: SessionId, coordinator: CoordinatorId, matter: string) => {
+		const at = { workspace: session as unknown as WorkspaceId, thing: coordinator };
+		await as({ kind: "worker", session }, async (ctx) => {
+			const work = withTicks(await ctx.get(CoordinatorKind.contract, at), "work")!;
+			await work.askPerson({ matter, what: "Dentist at nine?", why: "W." }, ctx);
+		});
+	};
+	const cases: [string, (mark: "full" | "light" | null) => Promise<unknown>, RegExp][] = [
+		[
+			"a question",
+			async (mark) => {
+				const { session } = await newTalk();
+				if (mark) await marks(session, mark);
+				await ask(session, "Dentist at nine?");
+			},
+			/Dentist/,
+		],
+		[
+			"what the coordinator asks its person",
+			async (mark) => {
+				const { session, coordinator } = await newTalk();
+				if (mark) await marks(session, mark);
+				await asks(session, coordinator, "x");
+			},
+			/Dentist/,
+		],
+		[
+			"an answer, by the session's name",
+			async (mark) => {
+				const { session } = await newTeller(["Done."]);
+				await asServer(async (ctx) => {
+					const place = await ctx.get(Workspace, { workspace: session as unknown as WorkspaceId });
+					await withTicks(place, "rename")!.setName({ name: "Dentist at nine" }, ctx);
+				});
+				if (mark) await marks(session, mark);
+				await run(session);
+			},
+			/Dentist/,
+		],
+		[
+			"a job to approve",
+			async (mark) => {
+				const talk = await newTalk();
+				if (mark) await marks(talk.session, mark);
+				await newJob(talk, "Dentist at nine");
+			},
+			/Dentist/,
+		],
+		[
+			"a job that failed, by who asked",
+			async (mark) => {
+				const talk = await newTalk();
+				if (mark) await marks(talk.session, mark);
+				await newJob(talk, "Dentist at nine", failed);
+			},
+			/Dentist/,
+		],
+		[
+			"a job that failed, by who worked on it and was deleted",
+			async (mark) => {
+				const session = await newSession();
+				if (mark) await marks(session, mark);
+				await newJob(await newTalk(), "Dentist at nine", { ...failed, session });
+				await removed(session);
+				await new Promise((resolve) => setTimeout(resolve, 500));
+			},
+			/Dentist/,
+		],
+		[
+			"a question about a job, by who closed it",
+			async (mark) => {
+				const [talk, closer] = [await newTalk(), await newSession()];
+				if (mark) await marks(closer, mark);
+				const closed = { outcome: "dropped", by: { kind: "agent", session: closer }, note: "" } as const;
+				const job = await newJob(talk, "T", { state: "closed", closed }, true);
+				await asks(talk.session, talk.coordinator, job!);
+			},
+			/Dentist/,
+		],
+	];
+	for (const [what, happens, words] of cases)
+		for (const mark of [null, "light", "full"] as const) {
+			const before = phone.notices().length;
+			await happens(mark);
+			// Past what a job's end is held back, and before the next case.
+			await step(Date.now() + 11 * MINUTE);
+			const [notice, ...more] = phone.notices().slice(before);
+			assert.deepEqual(more, [], what);
+			const said = JSON.stringify(notice);
+			if (mark === null) assert.match(said, words, what);
+			else {
+				assert.deepEqual([notice!.title, notice!.body], ["Bots", "Something waits for you."], `${what}: ${mark}`);
+				assert.doesNotMatch(said, words, what);
+			}
+			assert.match(notice!.path!, /^\/at\/w\//, what);
+		}
+});
+
+it("says how many things wait where details are on, a marked session's among them", async () => {
+	const phone = await device(owner);
+	await mine(owner, (held, ctx) => held.showDetails({ details: true }, ctx));
+	const [one, two] = [await newTalk(), await newTalk()];
+	await asServer((ctx) => note(one.session, "full", ctx));
+	for (const { session } of [one, two]) await ask(session, "Dentist at nine?");
+	await step(Date.now() + MINUTE);
+	assert.deepEqual(
+		phone.notices().map(({ title, body }) => [title, body]),
+		[["Bots", "2 things wait for you."]],
+	);
+});
+
+it("leaves the details out when it can't be read whether there is a mark", async () => {
+	const { session } = await newTalk();
+	await ask(session, "Dentist at nine?");
+	await asServer(async (ctx) => {
+		const talks = (await coordinatorSessions(t.host, ctx)).filter((one) => one.session === session);
+		const [matter] = (await waitingFor(owner.person, talks, t.host, ctx)).filter(({ shownAt }) =>
+			shownAt.includes(session),
+		);
+		assert.equal(await mayTell(matter!, t.host, ctx), true);
+		const broken: Server = {
+			root: ((act: (own: Call) => Promise<unknown>, at: Call) =>
+				t.host.root((own: Call) => {
+					const get = own.get.bind(own) as (contract: { name: string }, params: object) => unknown;
+					const value = (contract: { name: string }, params: object) => {
+						if (contract.name === CalendarStore.name) throw new Error("broken");
+						return get(contract, params);
+					};
+					return act(Object.defineProperty(own, "get", { value }));
+				}, at)) as Server["root"],
+		};
+		assert.equal(await mayTell(matter!, broken, ctx), false);
+	});
+});
+
+it("names no request to apply a text that was replaced since, whoever proposed the one in its place", async () => {
+	const { coordinator } = await newTalk();
+	const [marked, clean] = [await newSession(), await newSession()];
+	await asServer((ctx) => note(marked, "full", ctx));
+	/** Has `session` propose, and gives the request a person gets. */
+	const propose = (session: SessionId) =>
+		asServer(async (ctx) => {
+			const proposal = {
+				...{
+					id: uuidv7(),
+					session,
+					at: epochNow(),
+					why: "W.",
+					request: null,
+					state: "open" as const,
+					by: null,
+					note: "",
+				},
+				...{ now: { role: "", soul: "" }, next: { role: "", soul: "Dentist at nine." } },
+			} as const;
+			const store = await ctx.get(JobStore, {});
+			await store.propose({ thing: coordinator, coordinator: true, name: "Goat", rev: 0, proposal }, ctx);
+			const now = async () => (await store.proposals.of.page({ thing: coordinator }, 1, ctx)).items[0]!;
+			await followProposal(await now(), ctx);
+			return (await now()).proposal.request!;
+		});
+	const named = (request: RequestId) =>
+		asServer(async (ctx) => {
+			const view = (await inboxOf(owner.person, t.host, ctx)).find((one) => one.request === request);
+			assert.ok(view, "it is still open");
+			return mayName(view, t.host, ctx);
+		});
+	const first = await propose(marked);
+	assert.equal(await named(first), false, "a marked session's");
+	const second = await propose(clean);
+	assert.deepEqual(
+		[await named(first), await named(second)],
+		[false, true],
+		"replaced by one of a session without a mark",
+	);
+	const third = await propose(marked);
+	assert.deepEqual(
+		[await named(second), await named(third)],
+		[false, false],
+		"whose a replaced one was can't be told",
+	);
+});
+
 it("cuts a long question between whole characters", async () => {
 	const phone = await device(owner);
 	await mine(owner, (held, ctx) => held.showDetails({ details: true }, ctx));
@@ -647,14 +847,20 @@ it("lets a notice wait at its service until the quiet hours only", async () => {
 it("makes one notice of an answer and the question that came with it", async () => {
 	const phone = await device(owner);
 	const { session } = await newTeller(["I have a question."]);
-	await run(session);
+	const answeredAt = await run(session);
 	const request = await ask(session);
 	await step(Date.now() + MINUTE);
 	assert.deepEqual(
 		phone.notices().map(({ path }) => path),
 		[`/at/w/${session}?app=${CodingApp}`],
 	);
-	await answer(owner, request);
+	// By what is stored: a reply has the session answer anew, and that answer may get a notice of its own.
+	const told = await storeOf(
+		async (store, ctx) => (await store.told.of.page({ person: owner.person }, 100, ctx)).items,
+	);
+	const sentOf = (key: string) => told.find((one) => one.key === key)?.sent;
+	assert.equal(sentOf(requestKey(request)), true, "the notice is the question's");
+	assert.equal(sentOf(answerKey(session, answeredAt)), false, "the answer is told with it");
 	await step(Date.now() + HOUR);
 	assert.equal(phone.notices().length, 1);
 });

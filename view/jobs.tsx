@@ -16,13 +16,16 @@ import {
 } from "@earendil-works/pi-roam/v1/web";
 import { TimeAgo } from "@earendil-works/pi-roam/v1/web/sessions";
 import { useContext, useState } from "react";
-import { BotKind, BotsApp, JOB_MODES, JOBS_MAX, type Job } from "../contract.ts";
+import { type Ask, BotKind, BotsApp, JOB_MODES, JOBS_MAX, type Job } from "../contract.ts";
 import { Few } from "../door/fold.tsx";
+import { BACK_UNSENT, isBackUnsent, ONLY_THERE } from "../jobs/contract.ts";
+import { Changed } from "./changed.tsx";
 import { type BotHeld, isStopping } from "./data.ts";
 import { ListedJobs } from "./listed.ts";
 import { messages, type Words } from "./messages.ts";
 import { useOver } from "./over.tsx";
-import { Part, type Unready, Waiting } from "./parts.tsx";
+import { InboxLink, Part, type Unready, Waiting } from "./parts.tsx";
+import { BackUnsent, EarlierReports, SendBack } from "./sendback.tsx";
 import styles from "./view.module.css";
 import { questionOf, useRequests } from "./waiting.tsx";
 
@@ -71,9 +74,9 @@ export function JobsPart({
 }) {
 	const { t } = useMessages(messages);
 	const [showsClosed, setShowsClosed] = useState(false);
-	const over = useOver();
 	const requests = useRequests();
 	const jobs = hold.kind === "ready" ? hold.held.data.jobs : [];
+	const over = useOver(jobs);
 	const [listed] = useContext(ListedJobs);
 	// A phone shows the page without that list.
 	const narrow = useNarrowViewport();
@@ -89,7 +92,8 @@ export function JobsPart({
 					key={job.id}
 					name={names === "project" ? job.projectName : job.coordinatorName || t("aCoordinator")}
 					onAnswer={over.open}
-					question={questionOf(job, requests)?.request}
+					onBack={over.back}
+					question={questionOf(job, requests)}
 				/>
 			))}
 		</Few>
@@ -159,7 +163,7 @@ const DONE = ["reported", "failed", "stopped"];
 
 /**
  * `linked`: its title leads to its session, without one to its project's bot. `question`: what its session waits for,
- * answered with `onAnswer`.
+ * answered with `onAnswer`. `onBack`: opens the form that sends it back.
  */
 export function JobRow({
 	job,
@@ -167,12 +171,14 @@ export function JobRow({
 	linked = false,
 	question,
 	onAnswer,
+	onBack,
 }: {
 	job: Job;
 	name: string;
 	linked?: boolean;
-	question?: RequestId | undefined;
+	question?: Ask | undefined;
 	onAnswer: (request: RequestId) => void;
+	onBack: (job: Job) => void;
 }) {
 	const { t } = useMessages(messages);
 	const links = useLinks();
@@ -185,16 +191,19 @@ export function JobRow({
 	const action = useAction(held);
 	const edit = held?.can.edit;
 	const stopping = isStopping(job);
+	// The row says that one by itself.
+	const detail = job.detail.replace(BACK_UNSENT, "").replace(ONLY_THERE, t("onlyThere")).trim();
 	const why = stopping
-		? job.detail === ""
+		? detail === ""
 			? undefined
-			: t("whyStillWorks", job.detail)
+			: t("whyStillWorks", detail)
 		: job.why === "none"
 			? undefined
 			: t(WHY[job.why]);
-	const asks = state === "asked" ? job.request : state === "waiting" ? question : undefined;
+	const requests = useRequests();
+	const asks = state === "asked" ? requests.find(({ request }) => request === job.request) : question;
 	const unproven = state === "failed" || state === "stopped";
-	const reason = state === "failed" && !stopping ? job.detail : "";
+	const reason = state === "failed" && !stopping ? detail : "";
 	const changed = t("when", job.changedAt);
 	const toSession =
 		session === null || job.hidden
@@ -223,18 +232,26 @@ export function JobRow({
 				</p>
 			)}
 			{job.hidden ? <p className={styles.quiet}>{t("jobHidden")}</p> : null}
+			<Changed job={job} />
+			<BackUnsent job={job} />
 			{report === null ? null : (
 				<div className={styles.said}>
 					<p className={styles.label}>{t(report.outcome === "none" ? "lastAnswer" : "agentReport")}</p>
-					<p className={open ? styles.text : styles.clamped}>{report.summary}</p>
+					<p className={open ? styles.text : styles.clamped}>
+						{report.summary === ONLY_THERE ? (
+							<a className={styles.link} href={toSession}>
+								{t(live && DONE.includes(state) ? "readThere" : "onlyThere")}
+							</a>
+						) : (
+							report.summary
+						)}
+					</p>
 				</div>
 			)}
 			{open ? (
 				<dl className={styles.facts}>
 					{report === null || report.evidence === "" ? null : <Fact name={t("evidence")} text={report.evidence} />}
-					{job.detail === "" || reason !== "" || stopping ? null : (
-						<Fact name={t("jobDetail")} text={job.detail} />
-					)}
+					{detail === "" || reason !== "" || stopping ? null : <Fact name={t("jobDetail")} text={detail} />}
 					<Fact name={t("goal")} text={job.goal} />
 					<Fact name={t("doneWhen")} text={job.doneWhen} />
 					{job.closed === null || job.closed.note === "" ? null : (
@@ -242,11 +259,17 @@ export function JobRow({
 					)}
 				</dl>
 			) : null}
+			{open && (!job.hidden || isBackUnsent(job)) ? <EarlierReports job={job.id} /> : null}
 			<div className={styles.jobActs}>
-				{live && asks ? (
-					<Button data-ask={asks} hierarchy="tertiary" onClick={() => onAnswer(asks)}>
+				{live && asks?.named ? (
+					<Button data-ask={asks.request} hierarchy="tertiary" onClick={() => onAnswer(asks.request)}>
 						{t("answerRequest")}
 					</Button>
+				) : null}
+				{live && state === "asked" && job.request !== null && !asks?.named ? (
+					<InboxLink place={job.project} request={job.request}>
+						{t("openRequest")}
+					</InboxLink>
 				) : null}
 				{unproven ? openSession : null}
 				{edit !== undefined && DONE.includes(state) ? (
@@ -258,6 +281,7 @@ export function JobRow({
 						{t(session === null ? "accept" : "acceptArchive")}
 					</Button>
 				) : null}
+				<SendBack job={job} onBack={onBack} />
 				{edit !== undefined && !stopping && (state === "running" || state === "waiting") ? (
 					<Button
 						disabled={action.pending}

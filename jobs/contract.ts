@@ -1,5 +1,76 @@
-import { arr, int, method, obj, Server, Session, SessionId, str } from "@earendil-works/pi-roam/v1";
+import {
+	arr,
+	bool,
+	EpochMs,
+	int,
+	lit,
+	method,
+	nul,
+	obj,
+	PersonId,
+	Server,
+	Session,
+	SessionId,
+	type Static,
+	str,
+	union,
+} from "@earendil-works/pi-roam/v1";
+import { JobId, JobReport } from "../contract.ts";
 import { botsPlugin } from "../plugin.ts";
+
+export const BACK_NOTE_MAX = 4_000;
+/** Ends the detail of a job that ended before the note it was sent back with was sent. */
+export const BACK_UNSENT = "The note it was sent back with was not sent.";
+/** Pi's own Stop reaches the main agent alone. */
+export const STOPPED_IN_SESSION =
+	"Stopped in its session: subagents at work there go on until they are done, or until the job is dropped.";
+/** In place of a report or last answer that only the job's own chat shows. */
+export const ONLY_THERE = "Shown only in the job's session.";
+export const isBackUnsent = ({ detail }: { readonly detail: string }): boolean => detail.endsWith(BACK_UNSENT);
+/** A report a person sent back: what they wrote, their name then, and when. No report for who can't open the job's session. */
+export const EarlierReport = obj({
+	...{ report: union([JobReport, nul()]), reportedAt: EpochMs, note: str(), name: str(), at: EpochMs },
+	/** The note never reached the session, and won't any more. */
+	isUnsent: bool(),
+});
+export type EarlierReport = Static<typeof EarlierReport>;
+
+/** For people alone: no agent holds it. */
+export const JobBack = botsPlugin.remote("job-back", {
+	version: 1,
+	params: { job: JobId },
+	hostAddress: () => Server(),
+	admission: obj({}),
+	/** The last one first; for who can't open the job's session only their own notes that were not sent. */
+	state: { earlier: arr(EarlierReport) },
+	methods: {
+		/**
+		 * The job goes on in its session with `note`. `reportedAt`: the `changedAt` of the reported job the person saw; refused
+		 * when it changed since. The same said twice counts once.
+		 */
+		send: method(obj({ reportedAt: EpochMs, note: str({ min: 1, max: BACK_NOTE_MAX }) })),
+	},
+});
+
+export const Changes = union([
+	/** Its session works in no folder, or in one of no repository. */
+	obj({ kind: lit("none") }),
+	/** Its session stands where other people's work may be too. */
+	obj({ kind: lit("apart") }),
+	obj({ kind: lit("unread") }),
+	/** In a worktree of its own; no branch: "". */
+	obj({ kind: lit("branch"), branch: str() }),
+]);
+export type Changes = Static<typeof Changes>;
+
+/** For people who can open the job's session. */
+export const JobChanges = botsPlugin.remote("job-changes", {
+	version: 1,
+	params: { job: JobId },
+	hostAddress: () => Server(),
+	admission: obj({}),
+	methods: { read: method(obj({}), Changes) },
+});
 
 /** For a session's worker alone: a run of its main conversation was stopped, so its job, if it has one, is stopped too. */
 export const JobRun = botsPlugin.remote("job-run", {
@@ -12,7 +83,7 @@ export const JobRun = botsPlugin.remote("job-run", {
 
 /** For the server alone, on the worker of a job's session. */
 export const JobSession = botsPlugin.remote("job-session", {
-	version: 1,
+	version: 2,
 	params: { session: SessionId },
 	hostAddress: ({ session }) => Session({ session }),
 	admission: obj({}),
@@ -22,5 +93,9 @@ export const JobSession = botsPlugin.remote("job-session", {
 		 * `left`: the agents that still work after some seconds; none: the session is at rest, but for what others started.
 		 */
 		stop: method(obj({ at: int({ min: 1 }) }), obj({ left: arr(str()) })),
+		/** Whether the message sent with `requestId` still waits for the main agent to read it. */
+		isQueued: method(obj({ requestId: str({ min: 1 }) }), bool()),
+		/** Whether the message that `person` sent with `requestId` ever reached the session. */
+		hasGot: method(obj({ person: PersonId, requestId: str({ min: 1 }) }), bool()),
 	},
 });
