@@ -58,6 +58,7 @@ import { AboutMe } from "../../about/contract.ts";
 import { isPersonal } from "../../about/server.ts";
 import { briefOf, coordinatorAt } from "../../brief/brief.ts";
 import { BriefWork } from "../../brief/contract.ts";
+import { Greeter, GreetingEntry } from "../../chat/contract.ts";
 import { BotKind, type CoordinatorId, CoordinatorKind, type Job, ProfileRequest } from "../../contract.ts";
 import { lineOf } from "../../dream/text.ts";
 import { CallRequest, Gate } from "../../gate/contract.ts";
@@ -1092,6 +1093,33 @@ it("keeps asking for as long as the session is there, whoever holds it", { timeo
 	await waits("after a restart");
 	await asOwner(async (ctx) => (await moving(project, ctx)).removeWorkspace({ workspace: place(one.session) }, ctx));
 	await reached(async () => !(await marked(one)), "the mark of a deleted session is still there");
+});
+
+it("greets nobody in a chat that read the calendar and keeps asking there, once a new coordinator has it", async () => {
+	const one = await boss([code(READ), "That was today.", code(REMEMBER)]);
+	await connect(one);
+	await say(one);
+	await reached(async () => (await transcript(one)).includes("That was today."), "no answer");
+	assert.equal(await markOf(one), "full");
+	const next = await asOwner(async (ctx) => {
+		const home = await ctx.get(Workspace, { workspace: pi });
+		await withTicks(home, "move")!.removeThing({ thing: one.coordinator }, ctx);
+		const args = { kind: CoordinatorKind.name, name: "Anna", input: {} };
+		const coordinator = (await withTicks(home, "make")!.makeThing(args, ctx)).thing as CoordinatorId;
+		const held = await ctx.get(CoordinatorKind.contract, { workspace: pi, thing: coordinator });
+		await withTicks(held, "edit")!.takeOn({ session: one.session }, ctx);
+		await (await ctx.get(Greeter, {})).greet({ coordinator, session: one.session }, ctx);
+		return { ...one, coordinator };
+	});
+	assert.equal((await transcript(next)).includes(GreetingEntry.kind), false, "a line in a chat that has begun");
+	assert.equal(await markOf(next), "full", "the mark went with the coordinator");
+	await say(next);
+	const [held] = await heldCalls(next, 1);
+	assert.equal(held!.tool, "beowulf__bots__coordinator__remember");
+	assert.deepEqual(await memory(next), []);
+	await settle(held!.request, false);
+	await answered(next, 0, 1);
+	assert.deepEqual(await memory(next), []);
 });
 
 it("keeps asking after a handoff", async () => {
