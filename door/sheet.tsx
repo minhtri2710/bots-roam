@@ -184,7 +184,6 @@ export function Now({ coordinator }: { readonly coordinator?: CoordinatorId }) {
 	const { t: v } = useMessages(viewMessages);
 	const today = useHeld(Today, {}, TODAY);
 	const needs = useNeeds();
-	const over = useOver<HTMLElement>();
 	const runs = useRef<HTMLElement>(null);
 	// A job that waits for the reader is under Needs you.
 	const own = new Set(needs.jobs.map(({ id }) => id));
@@ -193,6 +192,7 @@ export function Now({ coordinator }: { readonly coordinator?: CoordinatorId }) {
 	const its = (job: Job) => coordinator === undefined || job.coordinator === coordinator;
 	const running = lists?.running.filter((job) => its(job) && !own.has(job.id));
 	const done = lists && doneToday.filter(its);
+	const over = useOver<HTMLElement>([...needs.jobs, ...(running ?? []), ...(done ?? [])]);
 	const hasNeeds = needs.error !== undefined || needs.jobs.length + needs.requests.length > 0;
 	return (
 		<>
@@ -219,7 +219,7 @@ export function Now({ coordinator }: { readonly coordinator?: CoordinatorId }) {
 				inline={!hasNeeds}
 				title={v("needsYou")}
 			>
-				<NeedsList {...needs} none={t("nothingNeeds")} onAnswer={over.open} />
+				<NeedsList {...needs} none={t("nothingNeeds")} onAnswer={over.open} onBack={over.back} />
 			</Block>
 			<Block at={runs} inline={running?.length === 0} title={t("running")}>
 				{today.kind === "loading" ? (
@@ -227,14 +227,14 @@ export function Now({ coordinator }: { readonly coordinator?: CoordinatorId }) {
 				) : running === undefined ? (
 					<Waiting hold={today as Unready} />
 				) : (
-					<Jobs jobs={running} none={t("nothingRuns")} onAnswer={over.open} />
+					<Jobs jobs={running} none={t("nothingRuns")} onAnswer={over.open} onBack={over.back} />
 				)}
 			</Block>
 			<Fold count={done?.length} title={t("done")}>
 				{done === undefined ? (
 					<Waiting hold={today as Unready} />
 				) : (
-					<Jobs jobs={done} none={t("nothingDone")} onAnswer={over.open} />
+					<Jobs jobs={done} none={t("nothingDone")} onAnswer={over.open} onBack={over.back} />
 				)}
 			</Fold>
 			{over.sheet}
@@ -284,16 +284,18 @@ function Jobs({
 	jobs,
 	none,
 	onAnswer,
+	onBack,
 }: {
 	readonly jobs: readonly Job[];
 	readonly none: string;
 	readonly onAnswer: (request: RequestId) => void;
+	readonly onBack: (job: Job) => void;
 }) {
 	if (jobs.length === 0) return <p className={view.quiet}>{none}</p>;
 	return (
 		<Few always>
 			{jobs.map((job) => (
-				<JobRow job={job} key={job.id} linked name={job.projectName} onAnswer={onAnswer} />
+				<JobRow job={job} key={job.id} linked name={job.projectName} onAnswer={onAnswer} onBack={onBack} />
 			))}
 		</Few>
 	);

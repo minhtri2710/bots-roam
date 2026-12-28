@@ -6,6 +6,7 @@ import { join } from "node:path";
 import {
 	type Ctx,
 	BACKGROUND_CONTEXT as context,
+	type EpochMs,
 	epochNow,
 	type FolderPath,
 	idOf,
@@ -161,6 +162,13 @@ export async function stepJob(id: string, to: Step): Promise<void> {
 		const store = await ctx.get(JobStore, {});
 		const [job] = (await store.jobs.one.page({ id }, 1, ctx)).items;
 		await store.step({ id, from: [job!.state], to }, ctx);
+	});
+}
+
+/** Sends the reported job back as `person`. */
+export async function sendBackAs(person: PersonId, id: string, reportedAt: EpochMs, note: string): Promise<void> {
+	await asServer(async (ctx) => {
+		await (await ctx.get(JobStore, {})).sendBack({ id, reportedAt, note, person, name: "Bo", max: 99 }, ctx);
 	});
 }
 

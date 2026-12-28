@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { it } from "node:test";
 import {
 	BACKGROUND_CONTEXT as context,
+	type PersonId,
 	RequestInbox,
 	type SessionId,
 	Workspace,
@@ -32,10 +33,12 @@ import { unfollowed } from "../../test/unfollowed.ts";
 import {
 	ask,
 	askCall,
+	jobNow,
 	newCoordinator,
 	newJob,
 	newProject,
 	newSession,
+	sendBackAs,
 	stepJob,
 	withdraw,
 } from "../../test/world.node.ts";
@@ -260,6 +263,28 @@ it("answers over the chat what a job waits for, by its choices", async () => {
 	await at.user.click(sheet.getByRole("button", { name: "Submit" }));
 	await overGone(at);
 	assert.deepEqual(answers(at), [{ text: "The new one" }]);
+});
+
+it("keeps a note that is being written for a job another person sends back first", async () => {
+	const at = await doorPage();
+	const asker = await newSession(at.team, "Otto's");
+	const shop = await newProject(at.team, "Shop");
+	const by = { ...shop, asker, coordinatorName: "Otto", coordinator: await newCoordinator(at.team, "Otto", [asker]) };
+	const report = { outcome: "done", summary: "Fast.", evidence: "12 passed" } as const;
+	const session = await newSession(shop.project, "Done");
+	const job = await newJob(by, "Job done", { state: "reported", report, session });
+	await opened(at, "Coordinator: 1 waiting for you");
+	const needs = await part(at, "Needs you");
+	await at.user.click(await needs.findByRole("button", { name: "Send back" }));
+	const sheet = within(await at.screen.findByRole("dialog", { name: 'Send "Job done" back?' }));
+	const note = sheet.getByLabelText<HTMLTextAreaElement>("What is still missing?");
+	await at.user.type(note, "Too slow.");
+	const row = needs.getByText("Job done").closest("li")!;
+	await sendBackAs("someone" as PersonId, job, (await jobNow(job)).changedAt, "Theirs.");
+	await waitFor(() => assert.ok(!row.isConnected, "its row is gone"));
+	await at.user.click(sheet.getByRole("button", { name: "Send back" }));
+	await sheet.findByText(/The job changed since you opened this, so nothing was sent/);
+	assert.ok(note.isConnected && note.value === "Too slow.");
 });
 
 /** Whatever the reader decides or stops. */

@@ -74,9 +74,9 @@ export function JobsPart({
 }) {
 	const { t } = useMessages(messages);
 	const [showsClosed, setShowsClosed] = useState(false);
-	const over = useOver();
 	const requests = useRequests();
 	const jobs = hold.kind === "ready" ? hold.held.data.jobs : [];
+	const over = useOver(jobs);
 	const [listed] = useContext(ListedJobs);
 	// A phone shows the page without that list.
 	const narrow = useNarrowViewport();
@@ -92,6 +92,7 @@ export function JobsPart({
 					key={job.id}
 					name={names === "project" ? job.projectName : job.coordinatorName || t("aCoordinator")}
 					onAnswer={over.open}
+					onBack={over.back}
 					question={questionOf(job, requests)?.request}
 				/>
 			))}
@@ -162,7 +163,7 @@ const DONE = ["reported", "failed", "stopped"];
 
 /**
  * `linked`: its title leads to its session, without one to its project's bot. `question`: what its session waits for,
- * answered with `onAnswer`.
+ * answered with `onAnswer`. `onBack`: opens the form that sends it back.
  */
 export function JobRow({
 	job,
@@ -170,12 +171,14 @@ export function JobRow({
 	linked = false,
 	question,
 	onAnswer,
+	onBack,
 }: {
 	job: Job;
 	name: string;
 	linked?: boolean;
 	question?: RequestId | undefined;
 	onAnswer: (request: RequestId) => void;
+	onBack: (job: Job) => void;
 }) {
 	const { t } = useMessages(messages);
 	const links = useLinks();
@@ -264,7 +267,7 @@ export function JobRow({
 						{t(session === null ? "accept" : "acceptArchive")}
 					</Button>
 				) : null}
-				<SendBack job={job} />
+				<SendBack job={job} onBack={onBack} />
 				{edit !== undefined && !stopping && (state === "running" || state === "waiting") ? (
 					<Button
 						disabled={action.pending}

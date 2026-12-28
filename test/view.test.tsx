@@ -41,6 +41,7 @@ import { JobForm, ProfileForm } from "../view/requests.tsx";
 import { Settings } from "../view/settings.tsx";
 import { unfollowed } from "./unfollowed.ts";
 import {
+	archivePlace,
 	ask,
 	askCall,
 	askJob,
@@ -61,6 +62,7 @@ import {
 	propose,
 	remember,
 	type Shop,
+	sendBackAs,
 	sendBackToNobody,
 	setRole,
 	setSettings,
@@ -532,6 +534,97 @@ it("keeps the note when the job changed while it was written, and says so", asyn
 	await sheet.findByText(/The job changed since you opened this/);
 	assert.equal(note.value, "Too slow.");
 	assert.equal((await jobNow(done)).report!.summary, "Newer.");
+});
+
+for (const width of [1280, 380])
+	for (const [what, happens, refused] of [
+		[
+			"when another person sent the job back first",
+			async (_at: At, job: string) => {
+				const { changedAt: reportedAt } = await jobNow(job);
+				await sendBackAs("someone" as PersonId, job, reportedAt, "Theirs.");
+			},
+			/The job changed since you opened this, so nothing was sent/,
+		],
+		[
+			"when the job was closed and its session archived",
+			async (at: At, job: string, session: SessionId) => {
+				await stepJob(job, dropped("accepted"));
+				await archivePlace(at.shop.project, asPlace(session));
+			},
+			/The job changed since you opened this, so nothing was sent/,
+		],
+		[
+			"when six questions fold its row away, and sends it then",
+			async (at: At) => {
+				for (const name of ["A", "B", "C", "D", "E", "F"]) await ask(await at.session(name), `Which ${name}?`);
+			},
+			undefined,
+		],
+	] as const)
+		it(`keeps a note that is being written ${what}, at ${width}`, async () => {
+			const at = await world({ viewport: { width, height: 844, phone: width === 380 } });
+			const session = await at.session("Done");
+			const job = await newJob(await at.otto(), "Job done", { ...REPORTED, session });
+			await opened(at, at.inShop);
+			const rows = await region(at, width === 380 ? "Jobs" : "Needs you");
+			await at.user.click(await rows.findByRole("button", { name: "Send back" }));
+			const sheet = within(await at.screen.findByRole("dialog"));
+			await at.user.type(sheet.getByLabelText("What is still missing?"), "Too slow.");
+			const row = rows.getByText("Job done").closest("li")!;
+			await happens(at, job, session);
+			if (width === 1280) await waitFor(() => assert.ok(!row.isConnected, "its row is gone"));
+			await at.loaded();
+			assert.equal(at.screen.getAllByRole("dialog").length, 1);
+			const note = sheet.getByLabelText<HTMLTextAreaElement>("What is still missing?");
+			assert.ok(note.isConnected);
+			assert.equal(note.value, "Too slow.");
+			await at.user.click(sheet.getByRole("button", { name: "Send back" }));
+			if (refused === undefined) {
+				await closedSheet(at);
+				assert.equal((await jobNow(job)).state, "running");
+				await waitFor(() => assert.ok(document.activeElement !== document.body, "the focus is at the list"));
+				return;
+			}
+			await sheet.findByText(refused);
+			assert.equal(note.value, "Too slow.");
+			assert.ok(!note.disabled && !note.readOnly, "it can be copied");
+			await at.user.click(sheet.getByRole("button", { name: "Cancel" }));
+			await closedSheet(at);
+		});
+
+it("keeps the note but names the job no longer once its reader can't see it any more", async () => {
+	const at = await world();
+	await newJob(await at.otto(), "Job done", { ...REPORTED, session: await at.session("Done") });
+	await opened(at, at.inShop);
+	const needs = await region(at, "Needs you");
+	await at.user.click(await needs.findByRole("button", { name: "Send back" }));
+	const sheet = within(await at.screen.findByRole("dialog", { name: 'Send "Job done" back?' }));
+	const note = sheet.getByLabelText<HTMLTextAreaElement>("What is still missing?");
+	await at.user.type(note, "Too slow.");
+	await archivePlace(at.team, at.shop.project);
+	const now = await at.screen.findByRole("dialog", { name: "Send this job back?" });
+	assert.doesNotMatch(now.textContent!, /Job done|The cart is fast/);
+	await at.user.click(sheet.getByRole("button", { name: "Send back" }));
+	await sheet.findByText(/This job isn't there for you any more/);
+	assert.equal(note.value, "Too slow.");
+});
+
+it("drops the note when its writer closes the form", async () => {
+	const at = await world();
+	await newJob(await at.otto(), "Job done", { ...REPORTED, session: await at.session("Done") });
+	await opened(at, at.inShop);
+	const needs = await region(at, "Needs you");
+	const press = async () => {
+		await at.user.click(await needs.findByRole("button", { name: "Send back" }));
+		return within(await at.screen.findByRole("dialog"));
+	};
+	const sheet = await press();
+	await at.user.type(sheet.getByLabelText("What is still missing?"), "Too slow.");
+	await at.user.click(sheet.getByRole("button", { name: "Cancel" }));
+	await closedSheet(at);
+	assert.ok(document.activeElement?.textContent === "Send back", "the focus is at the button");
+	assert.equal((await press()).getByLabelText<HTMLTextAreaElement>("What is still missing?").value, "");
 });
 
 it("lists a bot's jobs with what can be done, the closed ones folded, and the project's rule", async () => {

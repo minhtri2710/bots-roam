@@ -4,6 +4,7 @@ import { botsPlugin } from "../plugin.ts";
 const en = {
 	sendBack: "Send back",
 	backTitle: (title: string) => `Send "${title}" back?`,
+	backTitleGone: "Send this job back?",
 	backText:
 		"The job goes on in the same session. Your note is sent there as your message, and the report stays under Details.",
 	backNote: "What is still missing?",
@@ -32,6 +33,7 @@ const en = {
 const vi: typeof en = {
 	sendBack: "Trả lại",
 	backTitle: (title) => `Trả lại "${title}"?`,
+	backTitleGone: "Trả lại việc này?",
 	backText:
 		"Việc được làm tiếp trong cùng phiên. Ghi chú của bạn được gửi vào đó như tin nhắn của bạn, còn báo cáo vẫn xem được trong Chi tiết.",
 	backNote: "Còn thiếu gì?",
