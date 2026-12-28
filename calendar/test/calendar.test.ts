@@ -25,6 +25,7 @@ import {
 	ThingsList,
 	until,
 	uuidv7,
+	type Watchable,
 	Workspace,
 	type WorkspaceId,
 	withCancel,
@@ -62,6 +63,7 @@ import { lineOf } from "../../dream/text.ts";
 import { CallRequest, Gate } from "../../gate/contract.ts";
 import { JobBack, JobChanges } from "../../jobs/contract.ts";
 import { followJob, followProposal, noteWords } from "../../jobs/follow.ts";
+import { attachJobs } from "../../jobs/server.ts";
 import { type JobRow, JobStore } from "../../jobs/store.ts";
 import { WITHHELD, wordsOf } from "../../jobs/words.ts";
 import { CalendarLink, CalendarReader } from "../contract.ts";
@@ -373,14 +375,7 @@ it("doesn't read in a run with another agent's message", async () => {
 	await connect(one);
 	await hears(one, { kind: "agent", session: other.session, name: "Other" });
 	assert.match(await transcript(one), /Another agent's message is in this run/);
-	assert.equal(
-		await asServer((ctx) =>
-			isPersonal(one.session, ctx).then(async () =>
-				(await ctx.get(CalendarStore, {})).markOf({ session: one.session }, ctx),
-			),
-		),
-		null,
-	);
+	assert.equal(await asServer((ctx) => isPersonal(one.session, ctx).then(() => sessionMark(one.session, ctx))), null);
 });
 
 it("says why Google gave nothing, uses what it had, and says how old that is", async () => {
@@ -615,6 +610,67 @@ it("gives nobody the words of a job that a marked session asked for, until a per
 		assert.equal(await title({ ...row, state, why }), is ? row.title : WITHHELD.title, `${state} ${why}`);
 	assert.equal(await title(shown), shown.title);
 	assert.equal(await title(shown, true), WITHHELD.title, "a mark that can't be read");
+});
+
+it("reports no error when a reader lets go of a list of jobs while a mark is being read", async () => {
+	const project = await projectWhere("ask", ["Over."]);
+	const one = await boss([
+		code(`await ${C}open_job({ project: "${project}", title: "T", goal: "G.", doneWhen: "D." });`),
+	]);
+	await asServer((ctx) => note(one.session, "light", ctx));
+	await go(one);
+	const jobs = () =>
+		asServer(async (ctx) => {
+			const store = await ctx.get(JobStore, {});
+			return (await store.jobs.ofCoordinator.page({ coordinator: one.coordinator, closed: false }, 1, ctx)).items;
+		});
+	await reached(async () => (await jobs()).length > 0, "no job");
+	const rows = await jobs();
+	const stored = { value: rows, watch: async () => ({ start: () => {} }) } as unknown as Watchable<JobRow[]>;
+	const observer = { advance: () => {}, end: () => {} } as never;
+	/** The job's title for a reader who leaves `steps` after a read on the server began, or stays. */
+	const titleFor = async (steps?: number) => {
+		const { context: reader, cancel } = withCancel(context);
+		const host = {
+			hold: t.host.hold.bind(t.host),
+			root: (act: (ctx: Call) => Promise<unknown>, live: typeof context) =>
+				t.host.root(async (ctx) => {
+					const read = act(ctx);
+					read.catch(() => {});
+					if (steps === undefined) return read;
+					for (let i = 0; i < steps; i++) await null;
+					cancel();
+					return read;
+				}, live),
+		} as unknown as typeof t.host;
+		const list = attachJobs(() => host, { kind: "person", person: owner.person }, stored);
+		const made = await list(observer, reader).catch(() => undefined);
+		made?.detach();
+		return made?.value[0]?.title;
+	};
+	assert.equal(await titleFor(), WITHHELD.title, "the list reads the mark");
+	const before = t.errors.length;
+	for (let steps = 0; steps < 200; steps++) await titleFor(steps);
+	await sleep(200);
+	assert.deepEqual(t.errors.slice(before), []);
+});
+
+it("sees a mark as soon as it is written, also with many others being written and read", async () => {
+	await asServer(async (ctx) => {
+		const { note: write } = await ctx.get(CalendarStore, {});
+		const seen = await Promise.all(
+			Array.from({ length: 200 }, async (_, i) => {
+				const session = uuidv7() as SessionId;
+				const seen = [await sessionMark(session, ctx)];
+				for (const mark of ["light", "full", "light"] as const) {
+					await (i % 2 ? note(session, mark, ctx) : write({ session, mark }, ctx));
+					seen.push(await sessionMark(session, ctx));
+				}
+				return seen.join();
+			}),
+		);
+		assert.deepEqual([...new Set(seen)], [",light,full,full"]);
+	});
 });
 
 it("has no branch, link or note for a job that a marked session asked for before a person allows it, and says no word of it", async () => {
