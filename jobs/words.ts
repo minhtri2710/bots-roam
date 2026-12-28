@@ -47,6 +47,9 @@ export async function wordsOf(job: JobRow, ctx: Call, reader?: SessionId) {
  */
 export async function saidOf({ session, report, detail, left }: JobRow, ctx: Call) {
 	if (session === null || (await mayStandOutside(session, ctx))) return { report, detail, left };
-	const own = [STOPPED_IN_SESSION, BACK_UNSENT].filter((one) => detail.includes(one)).join("\n");
+	const said = detail.replace(STOPPED_IN_SESSION, "").replace(BACK_UNSENT, "").trim();
+	const own = [STOPPED_IN_SESSION, ONLY_THERE, BACK_UNSENT]
+		.filter((one) => (one === ONLY_THERE ? said !== "" : detail.includes(one)))
+		.join("\n");
 	return { report: report && { ...report, summary: ONLY_THERE, evidence: "" }, detail: own, left: "" };
 }

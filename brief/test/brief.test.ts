@@ -41,6 +41,7 @@ import {
 	testServer,
 	within,
 } from "@earendil-works/pi-roam/v1/testing";
+import { note } from "../../calendar/mark.ts";
 import { BotKind, type CoordinatorId, CoordinatorKind, FIRST_SETTINGS, SettingsKind } from "../../contract.ts";
 import { rowNow } from "../../dream/places.ts";
 import { followJob } from "../../jobs/follow.ts";
@@ -247,6 +248,27 @@ it("says in one message what needs its owner, what finished, what is at work and
 	assert.ok(!row!.summary?.answeredAt, String(row!.summary?.answeredAt));
 	// What it told of the looks isn't held for later any more.
 	assert.deepEqual(await heldNow(boss), []);
+});
+
+it("names what a session with a calendar's mark asks only in the brief written into that session, not on the settings page", async () => {
+	const boss = await newBoss();
+	const question = { input: { question: "Dentist at nine?" }, why: "It has to know." };
+	await agentAsks(t.host, boss.session, Question, question, context);
+	await asServer((ctx) => note(boss.session, "full", ctx));
+	await turnOn(boss);
+	await give(FIRST);
+	const [given] = await briefs(boss.session);
+	assert.match(given!.needs[0]!.title, /Dentist at nine/);
+	const shown = await asOwner(async (ctx) =>
+		(await ctx.get(Briefs, { workspace: boss.place })).show(
+			{ coordinator: boss.coordinator, zone: ZONE, language: "en" },
+			ctx,
+		),
+	);
+	assert.deepEqual(
+		shown!.needs.map(({ state, title }) => [state, title]),
+		[["request", ""]],
+	);
 });
 
 it("comes once a day, late after a sleep, and once after days of it", async () => {

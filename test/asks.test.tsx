@@ -183,8 +183,10 @@ it("answers no question of a marked session from a job's row, nor shows there wh
 	await waitFor(() => tellsNothing());
 	const open = row("Pay").getByRole("link", { name: "Open session" });
 	assert.ok(open.getAttribute("href")!.includes(marked));
-	row("Call").getByText("Shown only in the job's session.");
+	const there = row("Call").getByRole("link", { name: /shown only in its session: read it there before you accept/ });
+	assert.ok(there.getAttribute("href")!.includes(over));
 	row("Call").getByRole("link", { name: "Open session" });
+	row("Ring").getByText("Shown only in the job's session.");
 	row("Ship").getByRole("button", { name: "Answer" });
 });
 

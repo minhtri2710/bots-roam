@@ -441,8 +441,10 @@ the description only when it asks for it.
   comes under this rule loses the words as well. Only a brief that stands in that session itself names what it asks. Pi's own
   Inbox is not Bots' and still shows the request whole.
 - **What it says in a job** stays there too: a job's row shows no last answer, report, earlier report, error or branch of a session under
-  this rule or the lighter one below, but "Shown only in the job's session", with the link. A role or character it proposes stands
-  on the request alone.
+  this rule or the lighter one below. In place of the report it has one sentence, which leads to the session: read it there before
+  you accept. Accept can still be pressed, as the row can't tell whether you read it. A job that a session which read the calendar
+  asked for is treated this way too: its goal brings the lighter rule along, whether or not you allowed the report. A role or
+  character it proposes stands on the request alone.
 - **A job it asks for** shows its title, goal and "done when" on the request to open it, in the Inbox of those who may answer, and
   in the session's own conversation. Until one of them allows it, every other place says "A job nobody has said yes to": the rail,
   the door, the view beside the chat, the Bots page, the brief, and what other agents read of jobs and waits. That stays so for a

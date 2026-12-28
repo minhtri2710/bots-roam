@@ -192,7 +192,7 @@ export function JobRow({
 	const edit = held?.can.edit;
 	const stopping = isStopping(job);
 	// The row says that one by itself.
-	const detail = job.detail.replace(BACK_UNSENT, "").trim();
+	const detail = job.detail.replace(BACK_UNSENT, "").replace(ONLY_THERE, t("onlyThere")).trim();
 	const why = stopping
 		? detail === ""
 			? undefined
@@ -238,7 +238,13 @@ export function JobRow({
 				<div className={styles.said}>
 					<p className={styles.label}>{t(report.outcome === "none" ? "lastAnswer" : "agentReport")}</p>
 					<p className={open ? styles.text : styles.clamped}>
-						{report.summary === ONLY_THERE ? t("onlyThere") : report.summary}
+						{report.summary === ONLY_THERE ? (
+							<a className={styles.link} href={toSession}>
+								{t(live && DONE.includes(state) ? "readThere" : "onlyThere")}
+							</a>
+						) : (
+							report.summary
+						)}
 					</p>
 				</div>
 			)}
