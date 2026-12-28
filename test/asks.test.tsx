@@ -18,7 +18,16 @@ import { NeedsYou } from "../view/needs.tsx";
 import { ofBots } from "../view/stray.tsx";
 import { WaitingSessions } from "../view/waiting.tsx";
 import { subagentAsks } from "./asks.node.ts";
-import { ask, askCall, newCoordinator, newJob, newProject, newSession } from "./world.node.ts";
+import {
+	ask,
+	askCall,
+	moveSession,
+	newCoordinator,
+	newJob,
+	newProject,
+	newSession,
+	newWorktree,
+} from "./world.node.ts";
 
 const WIDE = { width: 1280, height: 900, phone: false };
 const NARROW = { width: 390, height: 844, phone: true };
@@ -177,6 +186,18 @@ it("answers no question of a marked session from a job's row, nor shows there wh
 	row("Call").getByText("Shown only in the job's session.");
 	row("Call").getByRole("link", { name: "Open session" });
 	row("Ship").getByRole("button", { name: "Answer" });
+});
+
+it("takes the branch of a job off an open page once its session is marked", async () => {
+	const { at, shop, by } = await world();
+	const session = await newSession(shop.project, "Work");
+	await newJob(by, "Pay", { state: "reported", session, report: { ...LAST, outcome: "done" } });
+	await moveSession(session, await newWorktree(at.team, "Shop"));
+	at.render(<Needs />);
+	await at.screen.findByText("Changes on job-fix");
+	await mark(session);
+	await waitFor(() => assert.equal(at.screen.queryByText("Changes on job-fix"), null));
+	at.screen.getByText("Pay");
 });
 
 it("approves no job that a marked session asks for from its bot's page", async () => {
