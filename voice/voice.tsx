@@ -340,8 +340,10 @@ function TalkLive({ live, hex, speaks, line, noVoice, popup, row }: TalkLiveProp
 			) : (
 				<LivePanel
 					onCancel={live.cancelSend}
+					onEnd={live.end}
 					onInterrupt={live.interrupt}
 					onUnseen={live.unseen}
+					row={row}
 					shown={live.shown}
 					speaks={speaks}
 				/>

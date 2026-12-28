@@ -251,8 +251,8 @@ export function useLive(of: LiveOf) {
 	}, [isUnseen, end]);
 	return {
 		isAvailable,
-		/** On any page of the reader's. */
-		talking: held?.data.talking === true,
+		/** On any page of the reader's; without a connection this one can't know. */
+		talking: held?.data.talking === true || connection !== "connected",
 		shown,
 		ended,
 		start,

@@ -450,6 +450,48 @@ it("reads nothing aloud while the reader talks live on another page, and stops w
 	await waitFor(() => assert.equal(made("speak").length, 2));
 });
 
+const bar = () => document.querySelector<HTMLElement>("[data-live-bar]");
+const OUT_OF_VIEW: Readonly<Record<string, () => () => void>> = {
+	"the page is scrolled": () => {
+		document.body.style.paddingBottom = "3000px";
+		window.scrollTo(0, 2_000);
+		return () => window.scrollTo(0, 0);
+	},
+	"a small window leaves no room for it": () => {
+		const { style } = document.querySelector<HTMLElement>("[data-voice]")!.parentElement!;
+		Object.assign(style, { height: "0", overflow: "hidden" });
+		return () => Object.assign(style, { height: "", overflow: "" });
+	},
+};
+for (const [why, happens] of Object.entries(OUT_OF_VIEW))
+	it(`goes on when ${why}, with a bar that shows the microphone and ends it`, async () => {
+		const on = await opened();
+		await start(on);
+		assert.equal(bar(), null);
+		const back = happens();
+		await waitFor(() => assert.match(bar()?.textContent ?? "", /Microphone on/));
+		const { top, bottom } = bar()!.getBoundingClientRect();
+		assert.ok(top >= 0 && bottom <= innerHeight, "in the window");
+		await sleep(800);
+		assert.deepEqual([open(), state()], [1, "listening"]);
+		back();
+		await waitFor(() => assert.equal(bar(), null));
+		assert.equal(open(), 1);
+		happens();
+		await waitFor(() => assert.notEqual(bar(), null));
+		await on.user.click(bar()!.querySelector("button")!);
+		await waitFor(() => assert.deepEqual([open(), state()], [0, undefined]));
+	});
+
+it("ends when a dialog covers the page, so that nothing there could end it", async () => {
+	const on = await opened();
+	await start(on);
+	const dialog = document.body.appendChild(document.createElement("dialog"));
+	dialog.showModal();
+	await waitFor(() => assert.deepEqual([open(), state()], [0, undefined]), { timeout: 2_000 });
+	dialog.remove();
+});
+
 it("ends at once, unsent, when the session is left", async () => {
 	const on = await opened();
 	await start(on);

@@ -328,8 +328,9 @@ sentence while it is still being written. Press the button again to end.
   doesn't hear you and says so.
 - The microphone is on only while the page says "Microphone on". It also ends when the page is hidden, the session changes, the
   connection is lost, after two minutes of silence, or when you start it on another page: one at a time for each person. It ends
-  too when listening is turned off, the language or speaking is changed, you may no longer send there, or its state above the
-  message box can't be seen. What wasn't sent goes into the message box.
+  too when listening is turned off, the language or speaking is changed, you may no longer send there, or nothing on the
+  page can show and end it, as in a hidden tab or behind a dialog. Where the message box is only scrolled away or cut off, a bar
+  at the top says "Microphone on" and has "End talking". What wasn't sent goes into the message box.
 - With Hex chosen, macOS writes the words while you speak, and Hex's text is sent if it comes within that second.
 - The sound goes from the page to the Mac Pi runs on. Bots keeps no sound of it, except for Hex: Hex reads each turn from a
   file that is then deleted.
