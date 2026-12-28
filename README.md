@@ -15,7 +15,7 @@ changes and Undo, its special threads (sessions with a role) and its dreams. Eve
 changing a bot needs Editor.
 
 **Needs you**, on top of the app, lists across projects the open requests you can answer, each opening over the page you are on,
-with a link to the session that asks, and the jobs that wait for you: waiting, failed, stopped, or reported and not accepted yet.
+with a link to the session that asks (of one that read [a calendar](#google-calendar) only that link), and the jobs that wait for you: waiting, failed, stopped, or reported and not accepted yet.
 Accept or drop them there, or open their session. A job's report is its agent's word; one whose run ended without a report
 shows its last answer, marked as without evidence. It shows five, the rest with a press. All jobs of a bot or a coordinator are
 on its page, the closed ones folded; beside "Needs you" the page only counts those that stand there.
@@ -434,14 +434,20 @@ the description only when it asks for it.
   or of another session's agent. With a second owner it is read nowhere, since owners open everything.
 - **Where it goes**: what the coordinator reads goes to its model provider and stays in that conversation, also in the summary
   that a compaction makes of it. Dream Mode leaves the session out. What its agent then writes, a question or a job, can repeat an
-  event. A question stands in your Inbox, and the daily brief may name it, in the session that its owner alone can open. The
-  brief's own entry is read by no agent.
+  event. The brief's own entry is read by no agent.
+- **What it asks shows in its own chat alone**, its subagents' requests too. "Needs you", the sheet that opens over the page, the
+  rail, the door, the view beside the chat and the daily brief say only that something waits for you, with a link to the session;
+  you answer there. The same where Bots can't tell whether it read the calendar. A list or a form that is open when the session
+  comes under this rule loses the words as well. Only a brief that stands in that session itself names what it asks. Pi's own
+  Inbox is not Bots' and still shows the request whole.
+- **What it says in a job** stays there too: a job's row shows no last answer, report, earlier report, error or branch of a session under
+  this rule or the lighter one below, but "Shown only in the job's session", with the link. A role or character it proposes stands
+  on the request alone.
 - **A job it asks for** shows its title, goal and "done when" on the request to open it, in the Inbox of those who may answer, and
   in the session's own conversation. Until one of them allows it, every other place says "A job nobody has said yes to": the rail,
   the door, the view beside the chat, the Bots page, the brief, and what other agents read of jobs and waits. That stays so for a
   job that was declined, expired or dropped before a yes, once the session is deleted, and where Bots can't tell whether it read
-  the calendar. Only a list of jobs that was already open when the session came under this rule keeps what the session wrote
-  before, until the job next changes.
+  the calendar. A list that is open when the session comes under this rule follows.
   After a yes everyone who can open the project sees these words in those places, and the job's session is named after the title.
   The request says so. Where jobs are always allowed, such a session's job still waits for a yes; only a job of a session without
   this rule opens, and shows, at once.

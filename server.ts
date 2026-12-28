@@ -77,6 +77,7 @@ import { serveNotices } from "./notices/server.ts";
 import { botsPlugin } from "./plugin.ts";
 import { isPreset } from "./presets.ts";
 import { serveRemind } from "./remind/server.ts";
+import { serveAsks } from "./src/asks.ts";
 import { changeMemory, type Kept, NO_MEMORY, undoMemory } from "./src/memory.ts";
 import { inspect, overview } from "./src/overview.ts";
 import { OwnPause } from "./src/pause.ts";
@@ -276,6 +277,7 @@ export default defineFacet((host, self) => {
 	serveLooks(host);
 	serveWaits(host);
 	serveRemind(host);
+	serveAsks(host);
 	serveAbout(host);
 	serveCalendar(host);
 	serveBriefs(host);

@@ -41,6 +41,9 @@
   session or its jobs.
 - No list of jobs shows the title, goal or "done when" of a job that such a session asks for until a person allows the job. Then
   everyone who can open the project sees them, and the request says so.
+- What a session that read the calendar asks shows in its own chat alone. "Needs you", the answer sheet, the rail, the door, the
+  view beside the chat and the daily brief say only that something waits, with a link to the session, and answer nothing in place.
+  A job's row shows no last answer, report or error of such a session. Pages that are open follow.
 - Deleting a coordinator's session while it is being told of a job no longer holds up all other jobs for a minute.
 - The card of a held call in the chat says what the call does, or shows its start, and says when that is only a part. Where the
   full view has a warning, about a similar name for one, the card says that there is one. You still allow it only where the

@@ -47,7 +47,7 @@ export const CalendarStore = botsPlugin.local("calendar-store", {
 		say: method(obj({ coordinator: CoordinatorId, token: str(), status: Status })),
 		remove: method(obj({ coordinator: CoordinatorId })),
 		/** The marked sessions, `gone`: those that are deleted. Queries, as a transaction whose reader leaves is reported as an error. */
-		marks: queries(Marked, { of: obj({ session: SessionId }), gone: obj({}) }),
+		marks: queries(Marked, { of: obj({ session: SessionId }), gone: obj({}), all: obj({}) }),
 		/** Never lowers a full mark. */
 		note: method(obj({ session: SessionId, mark: oneOf("full", "light") })),
 		/** The session is deleted. Safe to repeat. */
@@ -77,6 +77,7 @@ export function serveCalendarStore(host: FacetHost<PiRoamPrincipal>): void {
 				{
 					of: ({ session }: { session: SessionId }) => query(Reads).where((row) => eq(row.session, session)),
 					gone: (_args: Record<never, never>) => query(Reads).where((row) => eq(row.gone, true)),
+					all: (_args: Record<never, never>) => query(Reads),
 				},
 			),
 			connect: (row, ctx) =>

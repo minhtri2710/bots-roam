@@ -27,7 +27,7 @@ import {
 } from "@earendil-works/pi-roam/v1";
 import { Project } from "@earendil-works/pi-roam/v1/coding";
 import { ThisDevice } from "@earendil-works/pi-roam/v1/environments";
-import { makeThing, makeWorkspace, OneThing, raiseAsServer, Things } from "@earendil-works/pi-roam/v1/server";
+import { makeThing, makeWorkspace, OneThing, Things } from "@earendil-works/pi-roam/v1/server";
 import { AgentKind, SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import { agentAsks, caseServer } from "@earendil-works/pi-roam/v1/testing";
 import {
@@ -36,7 +36,6 @@ import {
 	type CoordinatorId,
 	CoordinatorKind,
 	type DreamRun,
-	JobRequest,
 	type MemoryEdit,
 	type ProfileEdit,
 	type Proposal,
@@ -223,21 +222,9 @@ export async function archivePlace(parent: WorkspaceId, workspace: WorkspaceId):
 }
 
 /** A request of the project itself: may this job be opened? */
-export async function askJob({ project, projectName, bot, coordinatorName, asker }: JobOf, title: string) {
-	return asServer(async (ctx) => {
-		const said = { title, goal: "A goal.", doneWhen: "It is met." };
-		const input = {
-			job: title,
-			workspace: project,
-			bot,
-			coordinator: coordinatorName,
-			project: projectName,
-			...said,
-		};
-		const by = { kind: "agent", session: asker } as const;
-		const args = { workspace: project, input, why: "It is needed.", by, key: `${project}:${title}` };
-		return (await raiseAsServer(await ctx.get(Things, {}), JobRequest, args, ctx)).request;
-	});
+export async function askJob(of: JobOf, title: string): Promise<RequestId> {
+	const { request } = await jobNow(await newJob(of, title, { state: "asked" }));
+	return request!;
 }
 
 type Bot = { workspace: WorkspaceId; bot: BotId };

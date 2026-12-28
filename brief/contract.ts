@@ -47,6 +47,7 @@ export const Brief = obj({
 	language: Language,
 	needs: arr(
 		obj({
+			/** Empty title and project: a session with a calendar's mark asks, so it says only that something waits. */
 			...Job,
 			state: oneOf("request", "waiting", "failed", "stopped", "reported"),
 			place: WorkspaceId,

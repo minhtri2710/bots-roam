@@ -21,6 +21,11 @@ import { botsPlugin } from "../plugin.ts";
 export const BACK_NOTE_MAX = 4_000;
 /** Ends the detail of a job that ended before the note it was sent back with was sent. */
 export const BACK_UNSENT = "The note it was sent back with was not sent.";
+/** Pi's own Stop reaches the main agent alone. */
+export const STOPPED_IN_SESSION =
+	"Stopped in its session: subagents at work there go on until they are done, or until the job is dropped.";
+/** In place of a report or last answer that only the job's own chat shows. */
+export const ONLY_THERE = "Shown only in the job's session.";
 export const isBackUnsent = ({ detail }: { readonly detail: string }): boolean => detail.endsWith(BACK_UNSENT);
 /** A report a person sent back: what they wrote, their name then, and when. No report for who can't open the job's session. */
 export const EarlierReport = obj({

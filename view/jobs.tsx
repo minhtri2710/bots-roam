@@ -16,15 +16,15 @@ import {
 } from "@earendil-works/pi-roam/v1/web";
 import { TimeAgo } from "@earendil-works/pi-roam/v1/web/sessions";
 import { useContext, useState } from "react";
-import { BotKind, BotsApp, JOB_MODES, JOBS_MAX, type Job } from "../contract.ts";
+import { type Ask, BotKind, BotsApp, JOB_MODES, JOBS_MAX, type Job } from "../contract.ts";
 import { Few } from "../door/fold.tsx";
-import { BACK_UNSENT, isBackUnsent } from "../jobs/contract.ts";
+import { BACK_UNSENT, isBackUnsent, ONLY_THERE } from "../jobs/contract.ts";
 import { Changed } from "./changed.tsx";
 import { type BotHeld, isStopping } from "./data.ts";
 import { ListedJobs } from "./listed.ts";
 import { messages, type Words } from "./messages.ts";
 import { useOver } from "./over.tsx";
-import { Part, type Unready, Waiting } from "./parts.tsx";
+import { InboxLink, Part, type Unready, Waiting } from "./parts.tsx";
 import { BackUnsent, EarlierReports, SendBack } from "./sendback.tsx";
 import styles from "./view.module.css";
 import { questionOf, useRequests } from "./waiting.tsx";
@@ -93,7 +93,7 @@ export function JobsPart({
 					name={names === "project" ? job.projectName : job.coordinatorName || t("aCoordinator")}
 					onAnswer={over.open}
 					onBack={over.back}
-					question={questionOf(job, requests)?.request}
+					question={questionOf(job, requests)}
 				/>
 			))}
 		</Few>
@@ -176,7 +176,7 @@ export function JobRow({
 	job: Job;
 	name: string;
 	linked?: boolean;
-	question?: RequestId | undefined;
+	question?: Ask | undefined;
 	onAnswer: (request: RequestId) => void;
 	onBack: (job: Job) => void;
 }) {
@@ -200,7 +200,8 @@ export function JobRow({
 		: job.why === "none"
 			? undefined
 			: t(WHY[job.why]);
-	const asks = state === "asked" ? job.request : state === "waiting" ? question : undefined;
+	const requests = useRequests();
+	const asks = state === "asked" ? requests.find(({ request }) => request === job.request) : question;
 	const unproven = state === "failed" || state === "stopped";
 	const reason = state === "failed" && !stopping ? detail : "";
 	const changed = t("when", job.changedAt);
@@ -236,7 +237,9 @@ export function JobRow({
 			{report === null ? null : (
 				<div className={styles.said}>
 					<p className={styles.label}>{t(report.outcome === "none" ? "lastAnswer" : "agentReport")}</p>
-					<p className={open ? styles.text : styles.clamped}>{report.summary}</p>
+					<p className={open ? styles.text : styles.clamped}>
+						{report.summary === ONLY_THERE ? t("onlyThere") : report.summary}
+					</p>
 				</div>
 			)}
 			{open ? (
@@ -252,10 +255,15 @@ export function JobRow({
 			) : null}
 			{open && (!job.hidden || isBackUnsent(job)) ? <EarlierReports job={job.id} /> : null}
 			<div className={styles.jobActs}>
-				{live && asks ? (
-					<Button data-ask={asks} hierarchy="tertiary" onClick={() => onAnswer(asks)}>
+				{live && asks?.named ? (
+					<Button data-ask={asks.request} hierarchy="tertiary" onClick={() => onAnswer(asks.request)}>
 						{t("answerRequest")}
 					</Button>
+				) : null}
+				{live && state === "asked" && job.request !== null && !asks?.named ? (
+					<InboxLink place={job.project} request={job.request}>
+						{t("openRequest")}
+					</InboxLink>
 				) : null}
 				{unproven ? openSession : null}
 				{edit !== undefined && DONE.includes(state) ? (
