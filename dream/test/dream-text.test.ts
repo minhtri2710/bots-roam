@@ -124,6 +124,17 @@ it("passes on no password either, and takes none from an answer an older version
 	assert.deepEqual([fits.add, fits.update, fits.note], [[add[1]], [update[1]], ""]);
 });
 
+it("shows the model no secret of an old entry or in a name, and leaves such an entry as it is", () => {
+	const word = ["Tr0ub", "4dor"].join("");
+	const old = entry("a", { text: `The password\nis ${word}` });
+	const prompt = promptOf(`Ada, password: ${word}`, [old], [{ name: `password: ${word}`, lines: [], cut: false }], at);
+	assert.ok(!prompt.includes(word), prompt);
+	assert.equal(prompt.split("[password left out]").length, 4);
+	const shown = /1\. \[[^\]]*\] (.*)/.exec(prompt)![1]!;
+	const { update } = editOf(JSON.stringify({ update: [{ n: 1, text: shown, confidence: "high" }] }), [old]);
+	assert.deepEqual([update![0]!.text, update![0]!.confidence], [old.text, "high"], "sent back as it was shown");
+});
+
 it("knows whose programs run, and when it can't know", () => {
 	const kept = (session: unknown, exitCode: number | null) => ({
 		tag: { owner: { kind: "session", session } },

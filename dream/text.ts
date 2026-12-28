@@ -66,19 +66,22 @@ export function promptOf(name: string, entries: readonly Entry[], told: readonly
 		const marks = [entry.section, entry.confidence, new Date(entry.at).toISOString().slice(0, 10)];
 		if (isStale(entry, now)) marks.push("stale");
 		if (entry.by.kind === "person") marks.push("person");
-		return `${at + 1}. [${marks.join(", ")}] ${line(entry.text)}`;
+		return `${at + 1}. [${marks.join(", ")}] ${shown(entry.text)}`;
 	});
 	return [
-		`Bot: ${line(name)}`,
+		`Bot: ${shown(name)}`,
 		`Today: ${new Date(now).toISOString().slice(0, 10)}`,
 		`\n# Memory (${size} of at most ${MEMORY_MAX} characters)\n`,
 		memory.join("\n") || "(empty)",
 		...told.map(
 			({ name: session, lines, cut }) =>
-				`\n# Session "${line(session)}"\n\n${cut ? "[earlier messages left out]\n\n" : ""}${lines.join("\n\n")}`,
+				`\n# Session "${shown(session)}"\n\n${cut ? "[earlier messages left out]\n\n" : ""}${lines.join("\n\n")}`,
 		),
 	].join("\n");
 }
+
+/** `text` of a person or a bot as the model gets it, on one line. */
+const shown = (text: string) => line(masked(text));
 
 const oneOf = <T extends string>(all: readonly T[], value: unknown, or: T): T => all.find((one) => one === value) ?? or;
 const listOf = (value: unknown): unknown[] => (Array.isArray(value) ? value : []);
@@ -108,12 +111,13 @@ export function editOf(answer: string, entries: readonly Entry[]): MemoryEdit {
 		const entry = take(change.n);
 		if (entry === undefined) return [];
 		const { id, rev, section, confidence } = entry;
+		const isShown = typeof change.text === "string" && change.text.trim() === shown(entry.text);
 		return [
 			{
 				id,
 				rev,
 				section: oneOf(SECTIONS, change.section, section),
-				text: textOf(change.text) || entry.text,
+				text: isShown ? entry.text : textOf(change.text) || entry.text,
 				confidence: oneOf(CONFIDENCES, change.confidence, confidence),
 			},
 		];
