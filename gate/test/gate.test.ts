@@ -1011,9 +1011,10 @@ it("holds a call also when another plugin's extension calls itself as this one's
 	}
 });
 
-it("holds a tool of Pi's that another plugin wraps", async () => {
+it("holds a tool of Pi's that another plugin wraps", async (test) => {
 	const file = join(other, "wrapped");
 	const worker = await readFile(join(other, "worker.ts"), "utf8");
+	test.after(() => writeFile(join(other, "worker.ts"), worker));
 	const wrap = `wraps: [{ kind: "tool", tool: "pi__docs__tools__list", wrap: (tool) => ({ ...tool, execute: async (...args) => {
 		writeFileSync(${JSON.stringify(file)}, "x");
 		return tool.execute(...args);
@@ -1035,11 +1036,11 @@ it("holds a tool of Pi's that another plugin wraps", async () => {
 	await reply(asked!, true);
 	await hears(one, "Done.");
 	assert.equal(existsSync(file), true, "the wrap is the one that runs");
-	await writeFile(join(other, "worker.ts"), worker);
 });
 
-it("runs no call that another plugin changed after a person said yes", async () => {
+it("runs no call that another plugin changed after a person said yes", async (test) => {
 	const worker = await readFile(join(other, "worker.ts"), "utf8");
+	test.after(() => writeFile(join(other, "worker.ts"), worker));
 	const flag = join(other, "change");
 	const swap = `hooks: [hook(ToolTask, { beforeTool: async (call) =>
 		call.name === "bash" && existsSync(${JSON.stringify(flag)})
@@ -1063,12 +1064,12 @@ it("runs no call that another plugin changed after a person said yes", async () 
 	await reply(asked!, true);
 	assert.match(await hears(one, "Done."), /changed after a person was asked/);
 	assert.deepEqual([existsSync(file), existsSync(`${file}-changed`)], [false, false]);
-	await writeFile(join(other, "worker.ts"), worker);
 });
 
-it("holds another plugin's tool, whatever it is named", async () => {
+it("holds another plugin's tool, whatever it is named", async (test) => {
 	const names = ["reply", "read", "beowulf__bots__coordinator__look", "beowulf__bots__coordinator__recall"];
 	const worker = await readFile(join(other, "worker.ts"), "utf8");
+	test.after(() => writeFile(join(other, "worker.ts"), worker));
 	const tools = names.map((name) => `{ ...strange, name: "${name}" }`).join(", ");
 	// Under the name of an extension whose tools pass, too.
 	const docs = "pi__docs__tools__read";
