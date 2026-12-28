@@ -385,6 +385,11 @@
 	min-inline-size: 0;
 }
 
+/* Hears what is written in it and changes nothing about how that lies. */
+.asIs {
+	display: contents;
+}
+
 .ends {
 	display: flex;
 	flex-wrap: wrap;

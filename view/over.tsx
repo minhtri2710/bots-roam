@@ -1,5 +1,7 @@
 // A request answered in a sheet over what the reader is at, with Pi's own form: they don't leave the chat for it. And the
 // form that sends a job back.
+
+import { ControlAndLabel, TextArea } from "@earendil-works/elanor-react";
 import type { EpochMs, RequestId } from "@earendil-works/pi-roam/v1";
 import { RequestSheet, SheetFrame, useMessages, useRequest, useSheet } from "@earendil-works/pi-roam/v1/web";
 import { type ReactNode, type RefObject, useEffect, useRef, useState } from "react";
@@ -7,6 +9,7 @@ import type { Ask, Job } from "../contract.ts";
 import { messages } from "./messages.ts";
 import { InboxLink, UnnamedLink } from "./parts.tsx";
 import { BackForm } from "./sendback.tsx";
+import styles from "./view.module.css";
 import { useRequests } from "./waiting.tsx";
 
 /**
@@ -68,21 +71,31 @@ type OverProps = {
 	readonly onClose: () => void;
 };
 
-/** Once its session got a calendar's mark it stays without its words, also when it leaves the list. */
+/** Once its session got a calendar's mark it stays without its words, also when it leaves the list; the reader's own stay. */
 function Over(props: OverProps) {
 	const { t } = useMessages(messages);
 	const now = useRequests().find(({ request }) => request === props.request);
 	const [unnamed, setUnnamed] = useState<Ask>();
+	const [typed, setTyped] = useState("");
 	if (now?.named === false && unnamed === undefined) setUnnamed(now);
-	if (unnamed === undefined) return <Named {...props} />;
+	if (unnamed === undefined) return <Named {...props} onTyped={setTyped} />;
 	return (
 		<SheetFrame onClose={props.onClose} title={t("needsYou")}>
+			{typed.trim() === "" ? null : (
+				<>
+					<p className={styles.text}>{t("typedStays")}</p>
+					<ControlAndLabel label={t("typed")}>
+						<TextArea readOnly rows={4} value={typed} />
+					</ControlAndLabel>
+				</>
+			)}
 			<UnnamedLink ask={unnamed} />
 		</SheetFrame>
 	);
 }
 
-function Named({ request, hasAnswered, onClose }: OverProps) {
+/** `onTyped`: Pi's form and those of plugins keep what is being written to themselves. */
+function Named({ request, hasAnswered, onClose, onTyped }: OverProps & { readonly onTyped: (text: string) => void }) {
 	const { t } = useMessages(messages);
 	const state = useRequest(request);
 	const { view, shown } = state;
@@ -98,7 +111,14 @@ function Named({ request, hasAnswered, onClose }: OverProps) {
 	const session = shown?.available ? shown.conversation?.session : undefined;
 	return (
 		<SheetFrame onClose={onClose} title={t("needsYou")}>
-			<RequestSheet state={state} />
+			<div
+				className={styles.asIs}
+				onInput={({ target }) => {
+					if (target instanceof HTMLTextAreaElement) onTyped(target.value);
+				}}
+			>
+				<RequestSheet state={state} />
+			</div>
 			{shown === undefined || session === undefined ? null : (
 				<InboxLink place={shown.workspace} session={session}>
 					{t("openAsking")}

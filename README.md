@@ -438,7 +438,8 @@ the description only when it asks for it.
 - **What it asks shows in its own chat alone**, its subagents' requests too. "Needs you", the sheet that opens over the page, the
   rail, the door, the view beside the chat and the daily brief say only that something waits for you, with a link to the session;
   you answer there. The same where Bots can't tell whether it read the calendar. A list or a form that is open when the session
-  comes under this rule loses the words as well. Only a brief that stands in that session itself names what it asks. Pi's own
+  comes under this rule loses the words as well. An answer you were writing there stays to be copied until you close the sheet, and
+  can't be sent from it. Only a brief that stands in that session itself names what it asks. Pi's own
   Inbox is not Bots' and still shows the request whole.
 - **What it says in a job** stays there too: a job's row shows no last answer, report, earlier report, error or branch of a session under
   this rule or the lighter one below. In place of the report it has one sentence, which leads to the session: read it there before
