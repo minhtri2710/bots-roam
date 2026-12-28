@@ -16,7 +16,7 @@ const EARLIER = ["earlier"] as const;
 export function SendBack({ job }: { readonly job: Job }) {
 	const { t } = useMessages(messages);
 	const sheet = useSheet();
-	const offered = job.state === "reported" && job.canAct;
+	const offered = job.state === "reported" && job.canAct && !job.hidden;
 	// Open, it stays with what is typed in it, also when the job changes.
 	if (!offered && !sheet.isOpen("back")) return null;
 	return (

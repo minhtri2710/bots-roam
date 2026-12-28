@@ -2534,6 +2534,17 @@ it("sends no job back while its bot is paused, jobs are off or the project is fu
 	for (const id of [other.id, job]) await closeOwn(boss, id, "dropped");
 });
 
+it("takes no note for a session its writer can't open", async () => {
+	const boss = await newCoordinator();
+	const project = await newProject(reporting("First."), ON);
+	const { job } = await openJob(boss, project);
+	const { changedAt, session } = await becomes(job, "reported");
+	const editor = await person(t, { name: "Ed", in: [project.app], role: "editor" }, context);
+	await setPrivate(place(session!), true);
+	await assert.rejects(sendBack(job, changedAt, "Let me in.", editor), /no such job here/);
+	assert.equal(count(await transcript(session!), "Let me in."), 0);
+});
+
 it("counts a job sent back among the coordinator's jobs of the day", async () => {
 	const boss = await newCoordinator();
 	const project = await newProject([...reporting("First."), ...reporting("Second.")], ON);

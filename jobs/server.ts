@@ -4,6 +4,7 @@ import {
 	type Caller,
 	type Context,
 	type Ctx,
+	callerKeyOf,
 	constant,
 	contribute,
 	deny,
@@ -27,7 +28,7 @@ import {
 	type WorkspaceId,
 	withCancel,
 } from "@earendil-works/pi-roam/v1";
-import { callerOfPrincipal, ServerRuntime } from "@earendil-works/pi-roam/v1/server";
+import { callerOfPrincipal, ServerRuntime, Things } from "@earendil-works/pi-roam/v1/server";
 import {
 	type BotId,
 	COORDINATOR_JOBS_A_DAY,
@@ -465,6 +466,15 @@ const isAtRest = ({ state, retrying, tell, todo, changedAt }: JobRow): boolean =
 	state !== "running" &&
 	((tell === 0 && todo === "none") || Date.now() - changedAt > LOOK_MS);
 
+/** Whether the person is Editor in the job's project and in its session, which may be Private. */
+async function mayWrite(person: PersonId, { bot, project, session }: JobRow, root: Call): Promise<boolean> {
+	if (session === null || !(await mayEdit(person, bot, project, root))) return false;
+	const callerKey = callerKeyOf({ kind: "person", person });
+	const workspace = session as unknown as WorkspaceId;
+	const answer = await (await root.get(Things, {})).answerOf({ workspace, thing: session, callerKey }, root);
+	return answer?.ticks.includes("rename") === true;
+}
+
 const NOT_BACK = { "let-go": "backLetGo", gone: "backGone", paused: "backPaused", off: "backOff" } as const;
 const notBack = (text: string, key: Parameters<typeof messages.message>[0]) =>
 	invalid("args", `bots: ${text}`, { message: messages.message(key) });
@@ -524,7 +534,7 @@ export function serveJobs(host: FacetHost<PiRoamPrincipal>): void {
 					if (text === "") throw notBack("write what is still missing", "backEmpty");
 					await runtime.value.host.root(async (root) => {
 						const job = (await store.jobs.one.page({ id }, 1, root)).items[0];
-						if (job === undefined || !(await mayEdit(person, job.bot, job.project, root)))
+						if (job === undefined || !(await mayWrite(person, job, root)))
 							throw notBack("there is no such job here", "backGone");
 						const why = await hindrance(job, root);
 						if (why !== null) throw notBack(HINDERED[why], NOT_BACK[why]);

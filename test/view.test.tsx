@@ -426,6 +426,45 @@ it("puts what needs the reader on top: requests with their place, and jobs to ac
 	]);
 });
 
+it("sends a reported job back with a note, and shows the earlier report under Details", async () => {
+	const at = await world();
+	const otto = await at.otto();
+	const done = await newJob(otto, "Job done", { ...REPORTED, session: await at.session("Done") });
+	const { changedAt } = await jobNow(done);
+	await opened(at, at.inShop);
+	const jobs = await region(at, "Jobs");
+	await at.user.click(await jobs.findByRole("button", { name: "Send back" }));
+	const sheet = within(await at.screen.findByRole("dialog"));
+	const send = sheet.getByRole<HTMLButtonElement>("button", { name: "Send back" });
+	assert.ok(send.disabled || send.getAttribute("aria-disabled") === "true", "without a note nothing is sent");
+	await at.user.type(sheet.getByLabelText("What is still missing?"), "It is still slow.");
+	await at.user.dblClick(send);
+	await closedSheet(at);
+	assert.deepEqual(calls(at, "send"), [{ reportedAt: changedAt, note: "It is still slow." }]);
+	await waitFor(() => assert.ok(jobs.queryByRole("button", { name: "Send back" }) === null));
+	await at.user.click(jobs.getByRole("button", { name: "Details" }));
+	await jobs.findByText(/^Earlier report, sent back by/);
+	jobs.getByText("The cart is fast.");
+	jobs.getByText("It is still slow.");
+});
+
+it("keeps the note when the job changed while it was written, and says so", async () => {
+	const at = await world();
+	const done = await newJob(await at.otto(), "Job done", { ...REPORTED, session: await at.session("Done") });
+	await opened(at, at.inShop);
+	const jobs = await region(at, "Jobs");
+	await at.user.click(await jobs.findByRole("button", { name: "Send back" }));
+	const sheet = within(await at.screen.findByRole("dialog"));
+	const note = sheet.getByLabelText<HTMLTextAreaElement>("What is still missing?");
+	await at.user.type(note, "Too slow.");
+	await stepJob(done, { state: "reported", report: { outcome: "done", summary: "Newer.", evidence: "x" } });
+	await jobs.findByText("Newer.");
+	await at.user.click(sheet.getByRole("button", { name: "Send back" }));
+	await sheet.findByText(/The job changed since you opened this/);
+	assert.equal(note.value, "Too slow.");
+	assert.equal((await jobNow(done)).report!.summary, "Newer.");
+});
+
 it("lists a bot's jobs with what can be done, the closed ones folded, and the project's rule", async () => {
 	const at = await world();
 	const otto = await at.otto();

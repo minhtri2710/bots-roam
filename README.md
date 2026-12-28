@@ -36,6 +36,12 @@ too; the coordinator is told so, and again once they have ended. It is tried aga
 Stop goes on. On a project's bot page people with Editor say whether coordinators may open jobs (ask first, on, off)
 and how many at once (1 to 3; ask first and 1 at the start), and stop or close a job.
 
+**Send back** on a reported job is for when it isn't right yet: write what is missing, and the job goes on in the same session.
+Your note is sent there as your own message, and the job reports anew. The report you sent back stays under Details with your
+note. Only a person who is Editor in the project and may open the session can press it, never an agent. If the job changed since
+you opened the form, nothing is sent and your text stays there. It counts like a new job: not while the bot or the coordinator
+is paused, jobs are off or the project is full, and it is one of the coordinator's 20 jobs of the day.
+
 **A job that fails, or ends without a report**, is tried once more by itself, in the same session and with a message that
 says so. Only if it ends that way again is its coordinator told, once, and asks you one question. One that somebody stopped,
 on the Bots page or in its session, is never tried again, nor one that was dropped or declined. "Try a failed job once more"

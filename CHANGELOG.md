@@ -1,5 +1,10 @@
 # Changelog
 
+## [Unreleased]
+
+- A reported job can be sent back with a note: it goes on in its session, reports anew, and keeps the earlier report under
+  Details.
+
 ## [0.9.0]
 
 - The chat is the one place for bots: a press on one in the coding rail opens its chat, and starts one for a coordinator that has
