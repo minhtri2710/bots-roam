@@ -514,6 +514,8 @@ Only a session's main agent can send. The receiver may answer each message once;
 - The coding rail's rows of sessions show no role and no bot's face: the public API lets a plugin add no mark to a row there.
   The bots have rows of their own above them.
 - A guest of one project sees that project only.
+- If the connection breaks after Pi made a new coordinator or its session and before the page heard of it, the next press makes
+  a second one: Pi lets a page give no key that tells the two presses are one. Delete the one you don't want.
 - Arranging bots on two devices in the same moment keeps the later change alone.
 - After a return to Bots 0.6.0 the star, flower, heart and leaf shapes show as the round one there, and the rail is in its old
   order, as that version knows neither. Both are kept and are back with the newer Bots, except the shape of a bot whose look was
