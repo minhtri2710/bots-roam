@@ -346,15 +346,39 @@ You see and change there what you may on the Bots pages, no more. Making or list
 Off until an Admin turns it on in the settings, listening and speaking each by itself, in Vietnamese or English.
 
 **Talk** to a coordinator: hold the microphone while you speak, or tap it to start and tap again to stop. What you said is
-written into the message box, for you to correct and send. Voice never sends a message and never approves or answers a request.
+written into the message box, for you to correct and send. Voice never approves or answers a request; that takes its buttons.
+
+**Talk live**, where the Mac can do it: press the microphone once and speak freely. Your words appear while you speak. After a
+pause of 0.7 seconds "Sending" shows for a second: Cancel puts the text into the message box, and if you go on speaking,
+nothing is sent and your words join the same turn. Otherwise it is sent like typed text. The answer is read aloud sentence by
+sentence while it is still being written. Press the button again to end.
+
+- At first it doesn't listen while it reads, and "Stop reading" lets you speak. It listens while it reads once it has read aloud
+  for about two seconds in one go in a quiet room and the microphone heard next to nothing of it. That can be after the first
+  sentences of an answer that is still being written. Where it hears itself, it stops listening while it reads until you end
+  the mode. The page says which of the two holds.
+- Words that may be its own voice are never sent. What is in doubt goes into the message box. While you talk live, your other
+  pages of this Pi read nothing aloud. It doesn't know what another person's page, or another program, plays in the room.
+- The first start takes some seconds longer, as a small program is compiled then. Until the page says "Microphone on", it
+  doesn't hear you and says so.
+- The microphone is on only while the page says "Microphone on". It also ends when the page is hidden, the session changes, the
+  connection is lost, after two minutes of silence, or when you start it on another page: one at a time for each person. It ends
+  too when listening is turned off, the language or speaking is changed, you may no longer send there, or nothing on the
+  page can show and end it, as in a hidden tab or behind a dialog. Where the message box is only scrolled away, cut off or
+  covered by the details, a bar at the top says "Microphone on" and has "End talking". What wasn't sent goes into the message box.
+- With Hex chosen, macOS writes the words while you speak, and Hex's text is sent if it comes within that second.
+- The sound goes from the page to the Mac Pi runs on. Bots keeps no sound of it, except for Hex: Hex reads each turn from a
+  file that is then deleted.
+- Where it isn't possible, or once it failed, the button records as described above.
 
 The microphone is a button in the message box, beside Send: in the door's sheet and in a session a coordinator took on. Before
 the first recording on a device, and again when Hex is turned on or off, it says where the recording goes and records only after
-"Start talking". The "i" beside it shows that at any time, and what went wrong. While the
-sheet is open, only the sheet has it.
+"Start talking". The "i" beside it shows that at any time, also while you talk live, and what went wrong. While the sheet is
+open, only the sheet has it.
 
 **Answers** that finish while the coordinator is open are read aloud, their first sentences only and without code. Stop
-ends it. A browser that doesn't play sound by itself shows "Play the answer" instead.
+ends it. A browser that doesn't play sound by itself shows "Play the answer" instead. Safari and an iPhone may do so when the
+sound comes some seconds late; that is untested.
 
 **Hex**, if you use that dictation program on the Mac Pi runs on, can turn the speech into text instead: in the settings,
 "Speech to text by". It is one choice for the whole Pi, macOS at first, and only an Admin of this Pi changes it. Bots runs
@@ -566,6 +590,9 @@ Only a session's main agent can send. The receiver may answer each message once;
   for the language, the page offers its Download only while Hex isn't chosen, isn't there or doesn't start.
 - An answer that finishes while you record isn't read aloud.
 - Anyone who can read the session can hear its answers and use the microphone there.
+- Talk live is tested with generated speech in Chromium only. A real room with loudspeakers, Safari and an iPhone, also with its
+  keyboard open, are untested.
+- Talk live understands the one language of the settings. macOS often mishears names, above all in Vietnamese.
 
 **Google Calendar**
 
@@ -674,5 +701,5 @@ Only a session's main agent can send. The receiver may answer each message once;
 `npm ci`, `npm run link`, then `npm run check` and `npm test`. The page tests need a Chromium (`CHROMIUM_BIN`, an installed
 Chrome or Chromium, or Playwright's) and fail without one. The tests of the whole app in a browser are run by themselves; the
 heads of `brief/test/browser.test.ts`, `door/test/browser.test.ts`, `notices/test/browser.test.ts`,
-`side/test/browser.test.ts`, `stopall/test/browser.test.ts`, `voice/test/browser.test.ts` and
-`waits/test/browser.test.ts` say how.
+`side/test/browser.test.ts`, `stopall/test/browser.test.ts`, `voice/test/browser.test.ts`,
+`voice/test/live-browser.test.ts` and `waits/test/browser.test.ts` say how.

@@ -9,6 +9,7 @@ import type { MessageData } from "@earendil-works/pi-roam/v1";
 import type { HEX_HERE, VoiceState } from "./contract.ts";
 import { HEX, HEX_MS, heardIn } from "./hex.ts";
 import { LISTEN_SWIFT } from "./listen.ts";
+import { LIVE_SWIFT } from "./live-listen.ts";
 import { messages } from "./messages.ts";
 import type { Language } from "./text.ts";
 import { isWav, plainWav } from "./wav.ts";
@@ -37,9 +38,10 @@ const SAY_MS = [10_000, 20_000, 30_000];
 const TRANSCRIPT_MAX = 20_000;
 /** macOS 26. */
 const DARWIN_MIN = 25;
-const LOCALES = { vi: "vi-VN", en: "en-US" } as const;
-const VOICES = { vi: ["Linh", "vi_VN"], en: ["Samantha", "en_US"] } as const;
+export const LOCALES = { vi: "vi-VN", en: "en-US" } as const;
+export const VOICES = { vi: ["Linh", "vi_VN"], en: ["Samantha", "en_US"] } as const;
 const TEMPORARY = "tmp-";
+const SOURCES = { listen: LISTEN_SWIFT, live: LIVE_SWIFT } as const;
 const LISTEN_STATES: Readonly<Record<string, State>> = {
 	installed: "ready",
 	downloading: "downloading",
@@ -106,7 +108,7 @@ export class Speech {
 	readonly #folder: string;
 	readonly #downloads = new Map<Language, "under-way" | { readonly failed: string }>();
 	readonly #found = new Map<string, { readonly answer: Promise<unknown>; until: number }>();
-	#helper: Promise<string> | undefined;
+	readonly #helpers = new Map<keyof typeof SOURCES, Promise<string>>();
 	#transcribing = 0;
 	#speaking = 0;
 	#live: AbortSignal | undefined;
@@ -281,32 +283,45 @@ export class Speech {
 	}
 
 	async #listen(args: readonly string[], options: RunOptions): Promise<string> {
-		this.#helper ??= this.#compiled();
-		const had = this.#helper;
-		let helper: string;
+		return this.#machine.run(await this.#helper("listen"), args, options);
+	}
+
+	/** The program of the live mode, once macOS can hear the language. */
+	async liveHelper(language: Language): Promise<string> {
+		const { state } = await this.canListen(language);
+		if (state !== "ready") throw new VoiceError(`can't listen: ${state}`, messages.message(state as "failed"), state);
+		return this.#helper("live").catch((error) => {
+			throw new VoiceError(`no live helper: ${whyOf(error)}`, messages.message("failed"), "failed");
+		});
+	}
+
+	async #helper(name: keyof typeof SOURCES): Promise<string> {
+		const made = () => {
+			const now = this.#helpers.get(name) ?? this.#compiled(name);
+			this.#helpers.set(name, now);
+			return now;
+		};
+		const had = made();
 		try {
-			helper = await had;
+			const helper = await had;
 			// A program that cleans up may empty the cache folder while the server runs.
-			if (!existsSync(helper)) {
-				if (this.#helper === had) this.#helper = undefined;
-				this.#helper ??= this.#compiled();
-				helper = await this.#helper;
-			}
+			if (existsSync(helper)) return helper;
+			if (this.#helpers.get(name) === had) this.#helpers.delete(name);
+			return await made();
 		} catch (error) {
-			this.#helper = undefined;
+			this.#helpers.delete(name);
 			throw error;
 		}
-		return this.#machine.run(helper, args, options);
 	}
 
 	/** The helper's path, compiled once for each text of it. */
-	async #compiled(): Promise<string> {
-		const digest = createHash("sha256").update(LISTEN_SWIFT).digest("hex").slice(0, 16);
-		const helper = join(this.#folder, `listen-${digest}`);
+	async #compiled(name: keyof typeof SOURCES): Promise<string> {
+		const digest = createHash("sha256").update(SOURCES[name]).digest("hex").slice(0, 16);
+		const helper = join(this.#folder, `${name}-${digest}`);
 		if (existsSync(helper)) return helper;
 		return this.#temporary(async (folder) => {
 			const [source, made] = [join(folder, "listen.swift"), join(folder, "listen")];
-			await writeFile(source, LISTEN_SWIFT);
+			await writeFile(source, SOURCES[name]);
 			const target = [`${process.arch === "arm64" ? "arm64" : "x86_64"}-apple-macos26.0`];
 			const args = ["-O", "-swift-version", "5", "-target", ...target, "-module-cache-path", join(folder, "cache")];
 			await this.#machine.run("/usr/bin/xcrun", ["swiftc", ...args, "-o", made, source], {

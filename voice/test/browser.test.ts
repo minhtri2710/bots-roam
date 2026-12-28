@@ -3,11 +3,10 @@
 // PI_ROAM_BROWSER_TESTS=1 CHROMIUM=<chromium> CHROMIUM_BIN=voice/test/chromium.sh node --test voice/test/browser.test.ts
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { cp, mkdir, mkdtemp, realpath, rm, symlink, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { basename, dirname, join, relative } from "node:path";
+import { dirname, join } from "node:path";
 import { after, before, it } from "node:test";
-import { fileURLToPath } from "node:url";
 import {
 	type Ctx,
 	BACKGROUND_CONTEXT as context,
@@ -34,8 +33,8 @@ import {
 } from "@earendil-works/pi-roam/v1/testing";
 import { SettingsKind } from "../../contract.ts";
 import { firstTalk } from "../../test/talk.ts";
+import { recordingPlugin } from "./recording.ts";
 
-const ROOT = fileURLToPath(new URL("../../", import.meta.url));
 const FAKE = process.env.CHROMIUM_BIN?.endsWith("voice/test/chromium.sh") && process.env.CHROMIUM !== undefined;
 const SKIP =
 	BROWSER_SKIP ||
@@ -69,11 +68,7 @@ before(async () => {
 	if (SKIP) return;
 	folder = await realpath(await mkdtemp(join(tmpdir(), "bots-voice-page-")));
 	const plugin = join(folder, "bots");
-	await cp(ROOT, plugin, {
-		recursive: true,
-		filter: (path) => !/^(node_modules|\.git|test)$/.test(basename(path)) && !relative(ROOT, path).startsWith(".pi"),
-	});
-	await symlink(join(ROOT, "node_modules"), join(plugin, "node_modules"));
+	await recordingPlugin(plugin);
 	await writeFile(join(plugin, "door", "door.tsx"), STAGE);
 	const said = join(folder, "said.wav");
 	const args = [

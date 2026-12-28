@@ -33,6 +33,7 @@ import {
 } from "@earendil-works/pi-roam/v1/testing";
 import { type Settings, SettingsKind } from "../../contract.ts";
 import { Voice } from "../contract.ts";
+import { LiveVoice } from "../live-contract.ts";
 import { RATE, RECORDING_SECONDS, wavOf } from "../wav.ts";
 
 type Call = Ctx<PiRoamPrincipal>;
@@ -59,7 +60,7 @@ before(async () => {
 	const pi = await t.host.root(async (ctx) => (await ctx.get(Things, {})).pi({}, ctx), context);
 	const provider = await testModelProvider(
 		t,
-		{ workspace: pi, by: owner, script: ["The build is **green**.", "```\nonly code\n```"] },
+		{ workspace: pi, by: owner, script: ["The build is **green**.", "```\nonly code\n```", "Two jobs are at work."] },
 		context,
 	);
 	session = await t.host.root(async (ctx) => {
@@ -155,7 +156,7 @@ it("says what this machine can do, by its own helper", async () => {
 });
 
 it("speaks the newest finished answer once, and nothing where it is only code", MAC, async () => {
-	await set({ language: "en" });
+	await set({ speak: true, language: "en" });
 	const first = await answer("How is the build?");
 	await voice(async (one, ctx) => {
 		const sound = await one.speak({ session, after: (first - 1) as EpochMs }, ctx);
@@ -167,6 +168,28 @@ it("speaks the newest finished answer once, and nothing where it is only code", 
 	});
 	assert.deepEqual(await leftBehind(), []);
 });
+
+it(
+	"gives a person's other pages nothing to read while they talk live, also what was being made then",
+	MAC,
+	async () => {
+		await set({ listen: true, speak: true, language: "en" });
+		const at = await answer("What runs?");
+		const other = await person(t, { name: "Uma", in: [session as never], role: "viewer" }, context);
+		const after = (at - 1) as EpochMs;
+		await voice(async (one, ctx) => {
+			const live = await ctx.get(LiveVoice, { session, tab: "live" });
+			assert.notEqual(await one.speak({ session, after }, ctx), null);
+			const [late] = await Promise.all([one.speak({ session, after }, ctx), live.begin({ names: [] }, ctx)]);
+			assert.equal(late, null, "it was being made when the microphone opened");
+			assert.equal(await one.speak({ session, after }, ctx), null);
+			assert.notEqual(await voice((hers, ctx) => hers.speak({ session, after }, ctx), other), null, "hers is read");
+			await live.end(ctx);
+			assert.notEqual(await one.speak({ session, after }, ctx), null, "read again afterwards");
+		});
+		assert.deepEqual(await leftBehind(), []);
+	},
+);
 
 it("writes down English speech where macOS has the model", MAC, async (test) => {
 	await set({ language: "en" });

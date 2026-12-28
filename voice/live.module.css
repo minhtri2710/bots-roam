@@ -1,0 +1,84 @@
+/* Above the whole message box and the line Pi has over it (Share, the subagents), so that both stay to be seen. */
+.panel {
+	position: absolute;
+	z-index: 4;
+	inset-inline: 0;
+	inset-block-end: calc(100% + var(--transcript-dock-overlap, var(--semantic-dimension-space-gap-small)));
+	display: grid;
+	gap: var(--semantic-dimension-space-gap-x-small);
+	box-sizing: border-box;
+	padding: var(--semantic-dimension-space-padding-medium);
+	border: 1px solid var(--semantic-color-border-secondary);
+	background: var(--semantic-color-background-surface);
+	color: var(--semantic-color-text-primary);
+	font: var(--semantic-typography-ui-primary);
+}
+
+.panel p {
+	margin: 0;
+}
+
+.head {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: var(--semantic-dimension-space-gap-small);
+	min-block-size: 2rem;
+}
+
+/* At the top of the window while the panel or its button is out of reach. */
+.bar {
+	position: fixed;
+	inset: calc(env(safe-area-inset-top) + var(--semantic-dimension-space-gap-small)) auto auto 50%;
+	translate: -50% 0;
+	margin: 0;
+	padding: var(--semantic-dimension-space-padding-small);
+	border: 1px solid var(--semantic-color-border-secondary);
+	background: var(--semantic-color-background-surface);
+	color: var(--semantic-color-text-primary);
+	white-space: nowrap;
+}
+
+.bar:popover-open {
+	display: flex;
+	align-items: center;
+	gap: var(--semantic-dimension-space-gap-small);
+}
+
+/* On a phone it may stand in a line of its own. */
+.head button {
+	margin-inline-start: auto;
+}
+
+.on {
+	display: inline-flex;
+	flex: none;
+	align-items: center;
+	gap: var(--semantic-dimension-space-gap-x-small);
+}
+
+.dot {
+	inline-size: 0.6rem;
+	block-size: 0.6rem;
+	border-radius: 50%;
+	background: var(--semantic-color-background-fill-primary-negative);
+}
+
+.state {
+	flex: 1 0 auto;
+	color: var(--semantic-color-text-secondary);
+}
+
+/* The newest words stay to be seen. */
+.words {
+	display: flex;
+	flex-direction: column-reverse;
+	max-block-size: 8lh;
+	overflow-y: auto;
+	overflow-wrap: anywhere;
+}
+
+.quiet {
+	color: var(--semantic-color-text-secondary);
+	font: var(--semantic-typography-ui-secondary);
+}

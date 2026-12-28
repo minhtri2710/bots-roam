@@ -26,6 +26,9 @@
   everyone who can open the project sees them, and the request says so.
 - Deleting a coordinator's session while it is being told of a job no longer holds up all other jobs for a minute.
 - The request to open a job and the one to apply a proposed role or character write out hidden characters in their text.
+- Talk live with a coordinator: press the microphone once and speak. Your words appear while you speak, a pause sends them after
+  a second to cancel, and the answer is read aloud while it is still being written. Press again to end. Speech stays on the Mac
+  Pi runs on. A real room, Safari and an iPhone are untested.
 
 ## [0.9.0]
 

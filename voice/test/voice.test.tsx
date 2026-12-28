@@ -31,6 +31,7 @@ import { newCoordinator, newSession, setHex, setSettings } from "../../test/worl
 import { ofBots } from "../../view/stray.tsx";
 import { Voice, type VoiceState } from "../contract.ts";
 import { HearingRow } from "../hearing.tsx";
+import { LiveVoice } from "../live-contract.ts";
 import { messages } from "../messages.ts";
 import { Told, VoicePart, type VoiceProps } from "../voice.tsx";
 import { isWav, RATE, RECORDING_SECONDS, wavOf } from "../wav.ts";
@@ -144,9 +145,14 @@ function answered({ host }: ComponentPage) {
 	Object.assign(host, {
 		hold: (Type: { name: string }, ...more: unknown[]) => {
 			const reference = hold(Type, ...more);
-			return Type.name !== Voice.name
+			// This Mac can't talk live here: the button records (./live.test.tsx has the other).
+			const own =
+				Type.name === Voice.name ? methods : Type.name === LiveVoice.name ? { can: async () => false } : undefined;
+			return own === undefined
 				? reference
-				: new Proxy(reference, { get: (target, name) => methods[name] ?? Reflect.get(target, name, target) });
+				: new Proxy(reference, {
+						get: (target, name) => (own as typeof methods)[name] ?? Reflect.get(target, name, target),
+					});
 		},
 	});
 }
@@ -934,7 +940,7 @@ it("turns off a microphone that is allowed after another session or the door's s
 	await waitFor(() => assert.ok(sheet.querySelector("[data-voice]") !== null));
 	asks[1]!.allow();
 	await allOff(2);
-	assert.equal(phase(), "idle");
+	await inPhase("idle");
 	assert.deepEqual(made("transcribe"), []);
 });
 
