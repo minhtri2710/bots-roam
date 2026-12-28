@@ -700,6 +700,10 @@ Only a session's main agent can send. The receiver may answer each message once;
   missed: a password with no such word before it ("admin/...", "ann / ... is the login", `ann:...@h.com`), or in the next sentence;
   one that is itself a word such sentences often have there ("the password is temporary", "the password is default"); after "pass"
   alone, four or five digits or a word with digits ("pass 4821", "pass hunter22"), and digits before a word like "users" or "rows";
+  what a password is for and then the password without a colon, after "pass" ("pass for the tablet 24681012") and, for one of small
+  letters and digits, after "mk" or "mật khẩu" too ("mk két hunter22"); digits, or small letters and digits, after "pass", what it
+  is for and "=" ("pass laptop=24681012"); a plain word where the text says what it is for ("mk email: sunflower") or who has it
+  ("Password: sunflower has it"), and a password on the line after that ("Password: Lan has it", then the password);
   a sign-in pair whose password is a plain word ("Login for staging: ann / sunshine") or stands after a dash or only a space;
   one that looks like a path or a variable (`MY_PASS_2024`), stands in brackets with "my" or "your", has a bracket right behind it
   ("password: ...("), or is said to be for a password manager; the word itself misspelt, spaced out, in tags or in another language
@@ -708,7 +712,8 @@ Only a session's main agent can send. The receiver may answer each message once;
   ("Cookie secret: ..."); a card number with letters
   right before it, or one whose check digit is wrong; an IBAN; a PuTTY key file; and a secret in the path of a link.
 - In doubt it refuses, since a refused text can be written again without the value. In our tests it also refused these harmless ones:
-  "Pin: 2600", "PIN 5432 is used", "The confirmation code for booking is ..." with a number, "Pass: node26", "Pass 200000 as the limit", "MK: Mekong2",
+  "Pin: 2600", "PIN 5432 is used", "The confirmation code for booking is ..." with a number, "Pass: node26", "Pass 200000 as the limit", "Pass this to the runner: node26",
+  "Pass threshold for e2e: 1200", "Wifi in the office: WPA2 / WPA3", "MK: Mekong2",
   "Mã cổng 8080 là của web", "Kubernetes secret: shop-prod-tls-2026", "The password is Ann's job" and other sentences that go on
   after "password is" with a word it doesn't know, "Sign in with GitHub and Google2FA", order and tracking numbers that are also valid
   card numbers, links with `key=`, `auth=` or `token=` and a value, and "Bearer" or "key" before a long word with digits.

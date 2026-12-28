@@ -144,6 +144,38 @@ const BESIDE: Record<string, readonly string[]> = {
 };
 
 const ORDINARY = [
+	"Pass timeout=5000 to the call",
+	"Pass size = 1200 for the chart",
+	"pass limit=200000 to the query",
+	"pass seed=12345678 for a fixed run",
+	"pass --port=5432 to the server",
+	"Pass the flag mode=node26 on CI",
+	"We pass retries=1200 there",
+	"mk facebook hết 5000000",
+	"mk đợt này tăng 150000 lượt",
+	"mk cho sản phẩm iphone17",
+	"mk chiến dịch Tet2026",
+	"Mật khẩu lưu trong server2",
+	"Mật khẩu dùng thuật toán sha256",
+	"Pass this build to staging v2beta1",
+	"Pass the parcel to Ann by 20261228",
+	"Please pass the id to order 24681012",
+	"Tests pass on CI: node26",
+	"All checks pass on the new runner: node26",
+	"Checks pass in e2e: 120",
+	"They pass on every machine: macos15",
+	"Pass rate of the suite: 99.95%",
+	"Pass count in e2e: 1200",
+	"Boarding pass for Hue: A1234",
+	"mk 2026: tăng 10%",
+	"mk facebook: tăng 10% so với 2025",
+	"mk quý 3: 50000000 đồng",
+	"Chi phí mk 2026 tăng",
+	"Ngân sách mk 50000000 đồng",
+	"Kế hoạch mk cho năm 2026",
+	"We pass 1000000 events a day",
+	"Mật khẩu của máy in ở trong 1Password",
+	"Mật khẩu wifi đổi ngày 2026-12-28",
 	"Login for staging: see https://acme.com/login2",
 	"Login for staging: use SSO / Google",
 	"User for the demo: Ann / Bob",
@@ -424,6 +456,81 @@ it("finds each kind of secret from daily work, and leaves it out", () => {
 	assert.deepEqual(missed, []);
 });
 
+/** What a password is for, in no list of the check: it must not hang on one. */
+const FOR = [
+	...[
+		"email",
+		"facebook",
+		"zalo",
+		"của Lan",
+		"của shop",
+		"két",
+		"máy tính",
+		"máy chủ",
+		"tủ đồ tầng 2",
+		"camera sân sau",
+		"app ngân hàng của mẹ",
+	],
+	...[
+		"laptop",
+		"máy in",
+		"for the tablet",
+		"of the router",
+		"for the greenhouse sensor",
+		"of Ann's old scooter",
+		"for shop.acme.com",
+	],
+];
+
+it("finds a password after a short word for one and what it is for", () => {
+	const missed: string[] = [];
+	const tryAll = (forms: readonly string[], secrets: readonly string[]) => {
+		for (const what of FOR)
+			for (const form of forms)
+				for (const secret of secrets) {
+					const text = `${form.replace("FOR", () => what)}${secret}`;
+					const left = masked(text);
+					if (secretIn(text) === undefined || left.includes(secret) || secretIn(left) !== undefined)
+						missed.push(text);
+				}
+	};
+	tryAll(
+		["mk FOR: ", "pass FOR: ", "pw FOR : ", "Lan's pass FOR: ", "Nhớ mk FOR:\n"],
+		["24681012", "4821", word, "hunter22", "ann@77"],
+	);
+	for (const text of [`All tests pass on CI: ${word}`, "The guests pass for the tablet: 24681012"])
+		if (secretIn(text) === undefined) missed.push(text);
+	// With or without a space, with "=", and inside a sentence, a list or a table.
+	const around = [
+		"mk FOR:",
+		"mk FOR=",
+		"mk FOR =",
+		"pass FOR:",
+		"pw FOR=",
+		"password FOR:",
+		"mật khẩu FOR:",
+		"mật khẩu FOR=",
+	];
+	tryAll(around, ["24681012", "4821", word, "hunter22"]);
+	tryAll(
+		around.flatMap((form) => [
+			`Lan nhắn là ${form}`,
+			`- zalo: ok, ${form}`,
+			`1. ${form}`,
+			`(${form}`,
+			`Nhớ nhé; ${form} `,
+		]),
+		["24681012", word],
+	);
+	tryAll(["**mk** FOR: ", "**mk FOR:** ", "mk FOR: **", "mk FOR/web: "], ["24681012", word]);
+	// After "pass", mostly the verb, "=" is mostly an option's: only a mixed value counts.
+	tryAll(["pass FOR=", "Pass FOR = ", "I noted that pass FOR="], [word]);
+	const two = `mk zalo:24681012, mk email=${word}`;
+	if (/24681012|Tr0ub/.test(masked(two))) missed.push(two);
+	tryAll(["mk FOR ", "mật khẩu FOR ", "Mật khẩu FOR "], ["24681012", word]);
+	assert.deepEqual(missed, []);
+});
+
 it("finds a secret with the word right beside it, and leaves it out", () => {
 	const missed: string[] = [];
 	for (const [secret, all] of Object.entries(BESIDE))
@@ -644,6 +751,9 @@ const OPENINGS = [
 	],
 	...["https://", "https://a:", "https://a/?token=", "?key="],
 ];
+OPENINGS.push(
+	...["mk a", "mk a:", "pass for a", "tests pass on a:", "mật khẩu a", "mk a b c d", "mk a.a", "mk a: mk a:"],
+);
 OPENINGS.push(
 	"wifi pass",
 	"the pass is",

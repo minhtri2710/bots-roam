@@ -68,7 +68,27 @@ const SHORT = new RegExp(
 );
 /** "120 tests pass 200000 rows". */
 const COUNTED =
-	/^\s(?:rows?|lines?|records?|items?|files?|tokens?|bytes|characters|requests?|users?|times|ms|m|km|cases|tests)(?!\p{L})/iu;
+	/^\s(?:rows?|lines?|records?|items?|files?|tokens?|bytes|characters|requests?|users?|times|ms|m|km|cases|tests|events|đồng|vnd|triệu|usd|k|tr)(?!\p{L})/iu;
+/** "mk 2026": of marketing, a year. */
+const YEAR_OF = /^20[23]\d$/;
+const FOR_WORDS = String.raw`(?:[*_]{0,2} (?:[^\s:=.;!?]|\.(?=[^\s.])){1,40})`;
+/** "mk email: hunter22", "pass for the tablet: 24681012". Looked at ahead, so that a word in it can begin the next. */
+const SHORT_FOR = new RegExp(
+	String.raw`(?<![\p{L}\d.])(pass|mk|pw|password|passcode|passphrase|m[aậ]t ?kh[aẩ]u)(?=(${FOR_WORDS}{1,8}?)( ?[:=])[\s*_]{0,4}["'\x60“]?(\S{4,200}))`,
+	"giu",
+);
+/** "mk két 24681012", "mật khẩu két 24681012": after "pass", mostly the verb, it isn't looked for. */
+const NEXT_FOR = new RegExp(
+	String.raw`(?<![\p{L}\d.])(mk|pw|m[aậ]t ?kh[aẩ]u)(?=(${FOR_WORDS}{1,5}?) ["'\x60“]?((?=\S{0,200}\d)\S{6,200}))`,
+	"giu",
+);
+/** Between "mật khẩu" and digits without a colon, these begin another thought. */
+const THEN =
+	/(?<!\p{L})(?:and|or|but|when|if|because|và|hoặc|nhưng|khi|nếu|vì|từ|ngày|lúc|năm|hết|tăng|giảm|chi|còn|đạt)(?!\p{L})/iu;
+/** Who passes something, or what does: "tests pass on CI". */
+const PASSES =
+	/(?:(?<![\p{L}'’])(?!windows |previous )[\p{L}\d]{2,30}(?<!s)s|(?<!\p{L})(?:all|we|they|you|I|to|must|should|will|can|may|not|and|or|now|only|still|also)|n['’]t) $/iu;
+const RATE = /^ (?:rate|count|number|score|mark)(?!p{L})/i;
 const DATE = /^20\d\d-\d\d-\d\d$/;
 
 const MANAGER = /\b(?:1password|bitwarden|vaultwarden|keepass\w*|lastpass|dashlane|keychain|nordpass|vault)\b/i;
@@ -308,9 +328,46 @@ function* passwords(text: string): Generator<Found> {
 		if (isPlain(value) || !isOdd(value) || DATE.test(value)) continue;
 		const isPlaced = place !== undefined || joint !== "" || !/^pass$/i.test(word!);
 		const digits = /^\d(?:-?\d)*$/.test(value) ? value.replaceAll("-", "").length : 0;
+		if (/^mk$/i.test(word!) && joint === "" && YEAR_OF.test(value)) continue;
 		if (digits > 0 ? digits < (isPlaced ? 4 : 6) : !isPlaced || value.length < 6 || isRound(index)) continue;
 		if (digits > 0 && COUNTED.test(text.slice(index + all.length, index + all.length + 12))) continue;
 		yield { kind: "password", from: index + all.length - said!.length, to: index + all.length };
+	}
+	const end = ({ 0: word, 2: between, index }: RegExpExecArray, said: string) =>
+		text.indexOf(said, index + word.length + between!.length + 1) + said.length;
+	for (const one of text.matchAll(SHORT_FOR)) {
+		const { 1: word, 2: between, 3: joint, 4: said, index } = one;
+		const value = trimmed(said!);
+		const to = end(one, said!);
+		if (isPlain(value) || !isOdd(value) || DATE.test(value) || /^[\d.,]+%$/.test(value)) continue;
+		if (/^\d+$/.test(value) && COUNTED.test(text.slice(to, to + 12))) continue;
+		if (isRound(index) && !isMixed(value)) continue;
+		// `named` reads these, but not over a dot: "password for shop.acme.com: ...".
+		if (word!.length > 4 && (!between!.includes(".") || ABOUT.test(between!) || MANAGER.test(between!))) continue;
+		// "Pass timeout=5000 to the call".
+		if (/^pass$/i.test(word!) && joint!.endsWith("=") && !isMixed(value)) continue;
+		const isClear = isMixed(value) || /^\d{6,}$/.test(value);
+		if (
+			!isClear &&
+			/^pass$/i.test(word!) &&
+			(RATE.test(between!) || PASSES.test(text.slice(Math.max(0, index - 34), index)))
+		)
+			continue;
+		yield { kind: "password", from: to - said!.length, to };
+	}
+	for (const one of text.matchAll(NEXT_FOR)) {
+		const { 2: between, 3: said } = one;
+		const value = trimmed(said!);
+		const to = end(one, said!);
+		if (isPlain(value) || !(/^\d(?:-?\d){5,}$/.test(value) || isMixed(value)) || DATE.test(value)) continue;
+		if (
+			ABOUT.test(between!) ||
+			THEN.test(between!) ||
+			MANAGER.test(between!) ||
+			COUNTED.test(text.slice(to, to + 12))
+		)
+			continue;
+		yield { kind: "password", from: to - said!.length, to };
 	}
 	const phrase = /\b(?:seed|recovery) phrase\s*(?:is|:|=)?\s*((?:[a-z]{3,8}[\s,]+){11,23}[a-z]{3,8})\b/gi;
 	for (const { 0: all, 1: said, index } of text.matchAll(phrase))
