@@ -15,9 +15,12 @@ import {
 import { useState } from "react";
 import { BotKind, BotsApp, JOB_MODES, JOBS_MAX, type Job } from "../contract.ts";
 import { Few } from "../door/fold.tsx";
+import { BACK_UNSENT } from "../jobs/contract.ts";
+import { Changed } from "./changed.tsx";
 import { type BotHeld, isStopping } from "./data.ts";
 import { messages, type Words } from "./messages.ts";
 import { InboxLink, Part, type Unready, Waiting } from "./parts.tsx";
+import { BackUnsent, EarlierReports, SendBack } from "./sendback.tsx";
 import styles from "./view.module.css";
 
 const MODE = { ask: "jobsAsk", on: "jobsOn", off: "jobsOff" } as const;
@@ -152,6 +155,8 @@ export function JobRow({ job, name, linked = false }: { job: Job; name: string; 
 		: job.why === "none"
 			? undefined
 			: t(WHY[job.why]);
+	// The row says that one by itself.
+	const detail = job.detail.replace(BACK_UNSENT, "").trim();
 	const unproven = state === "failed" || state === "stopped";
 	const toSession =
 		session === null || job.hidden
@@ -169,6 +174,8 @@ export function JobRow({ job, name, linked = false }: { job: Job; name: string; 
 			<p className={styles.quiet}>{[stateOfJob(job, t), name, t("when", job.changedAt)].join(" · ")}</p>
 			{why === undefined ? null : <p className={styles.quiet}>{why}</p>}
 			{job.hidden ? <p className={styles.quiet}>{t("jobHidden")}</p> : null}
+			<Changed job={job} />
+			<BackUnsent job={job} />
 			{report === null ? null : (
 				<div className={styles.said}>
 					<p className={styles.label}>{t(report.outcome === "none" ? "lastAnswer" : "agentReport")}</p>
@@ -178,7 +185,7 @@ export function JobRow({ job, name, linked = false }: { job: Job; name: string; 
 			{open ? (
 				<dl className={styles.facts}>
 					{report === null || report.evidence === "" ? null : <Fact name={t("evidence")} text={report.evidence} />}
-					{job.detail === "" || stopping ? null : <Fact name={t("jobDetail")} text={job.detail} />}
+					{detail === "" || stopping ? null : <Fact name={t("jobDetail")} text={detail} />}
 					<Fact name={t("goal")} text={job.goal} />
 					<Fact name={t("doneWhen")} text={job.doneWhen} />
 					{job.closed === null || job.closed.note === "" ? null : (
@@ -186,6 +193,7 @@ export function JobRow({ job, name, linked = false }: { job: Job; name: string; 
 					)}
 				</dl>
 			) : null}
+			{open && !job.hidden ? <EarlierReports job={job.id} /> : null}
 			<div className={styles.jobActs}>
 				{live && state === "asked" && job.request !== null ? (
 					<InboxLink place={job.project} request={job.request}>
@@ -202,6 +210,7 @@ export function JobRow({ job, name, linked = false }: { job: Job; name: string; 
 						{t("accept")}
 					</Button>
 				) : null}
+				<SendBack job={job} />
 				{edit !== undefined && !stopping && (state === "running" || state === "waiting") ? (
 					<Button
 						disabled={action.pending}

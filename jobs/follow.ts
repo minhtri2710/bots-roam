@@ -42,8 +42,8 @@ import { botsPlugin } from "../plugin.ts";
 import { standingNow } from "../src/place.ts";
 import { BotsStore } from "../src/store.ts";
 import { stopNow } from "../stopall/store.ts";
-import { JobSession } from "./contract.ts";
-import { allOf, type JobRow, JobStore, type ProposalRow, type Step } from "./store.ts";
+import { BACK_UNSENT, isBackUnsent, JobSession } from "./contract.ts";
+import { allOf, type Back, isGoing, type JobRow, JobStore, type ProposalRow, type Step } from "./store.ts";
 import { goalText, newsText, retryText } from "./text.ts";
 
 const PLUGIN = { kind: "plugin", plugin: botsPlugin.name } as const;
@@ -167,13 +167,26 @@ export async function followJob(id: string, host: Server, ctx: Call, since = epo
 	// Also where its session can't be seen any more: what was stopped has to end.
 	if (job.state === "stopping") await endStopped(job, ctx);
 	else if (job.state !== "closed" && !(await isSeen(job, ctx))) {
-		await store.step({ id, from: [job.state], to: dropped("gone", { report: null, detail: "" }) }, ctx);
+		const detail = (await lastBack(id, ctx))?.sent === false ? BACK_UNSENT : "";
+		await store.step({ id, from: [job.state], to: dropped("gone", { report: null, detail }) }, ctx);
 		return;
 	}
 	if (job.state === "asked") await followRequest(job, ctx);
 	job = await now();
 	if (job?.state === "opening") await open(job, ctx);
-	if (job?.state === "running" || job?.state === "waiting") await followRun(job, host, ctx);
+	const unsent = job && (await lastBack(id, ctx));
+	if (unsent?.sent === false) {
+		// As it is since the press, which may have come after it was read.
+		job = await now();
+		if (job !== undefined) await goOnWith(unsent, job, ctx);
+		job = await now();
+	}
+	if (job?.state === "running" || job?.state === "waiting") {
+		const back = await lastBack(id, ctx);
+		// Sent back just now: the next look sends the note.
+		if (back?.sent === false) return;
+		await followRun(job, host, ctx, back);
+	}
 	job = await now();
 	if (job?.retrying) await retry(job, ctx);
 	job = await now();
@@ -378,21 +391,73 @@ async function retry(job: JobRow, ctx: Call): Promise<void> {
 	const { id, state, session, retries, changedAt } = job;
 	const sent = { retrying: false, why: "none", detail: "" } as const;
 	if (state === "running") {
-		await send(session!, retryText(job), `${id}:retry:${retries}`, ctx);
+		// Sent back, it may be tried once more, which is another message.
+		const back = await lastBack(id, ctx);
+		const since = back === undefined ? "" : `:${back.reportedAt}`;
+		await send(session!, retryText(job), `${id}:retry:${retries}${since}`, ctx);
 		if ((await store.step({ id, from: ["running"], to: sent }, ctx)) !== null) return;
 	}
 	const now = (await store.jobs.one.page({ id }, 1, ctx)).items[0];
 	if ((await endWork(session!, now?.stopAt ?? now?.changedAt ?? changedAt, ctx)) === "") await store.sent({ id }, ctx);
 }
 
-async function followRun(job: JobRow, host: Server, ctx: Call): Promise<void> {
+/** The last report of the job that a person sent back. */
+export const lastBack = async (id: string, ctx: Call): Promise<Back | undefined> =>
+	(await (await ctx.get(JobStore, {})).backs.of.page({ id }, 1, ctx)).items[0];
+
+const backId = ({ id, reportedAt }: Pick<Back, "id" | "reportedAt">) => `${id}:back:${reportedAt}`;
+
+/** Whether the job was sent back with a note its agent hasn't read yet: what it reports now is no answer to that. */
+export async function isNoteUnread({ session, state }: JobRow, back: Back | undefined, ctx: Call): Promise<boolean> {
+	if (back === undefined || session === null) return false;
+	return (
+		(!back.sent && isGoing({ state })) ||
+		(await ctx.get(JobSession, { session })).isQueued({ requestId: backId(back) }, ctx)
+	);
+}
+
+/** Sends the note a job was sent back with, once and as its person's own message; as in `retry`, not after a Stop. */
+export async function goOnWith({ id, reportedAt, note, person, name }: Back, job: JobRow, ctx: Call): Promise<void> {
+	const store = await ctx.get(JobStore, {});
+	const session = job.session!;
+	if (!isGoing(job)) {
+		if (isBackUnsent(job)) return;
+		try {
+			// It may have gone out just before the server stopped.
+			const asked = { person, requestId: backId({ id, reportedAt }) };
+			const hasGot =
+				(await rowNow(session, ctx)) !== undefined &&
+				(await (await ctx.get(JobSession, { session })).hasGot(asked, ctx));
+			await (hasGot ? store.backSent({ id, reportedAt }, ctx) : store.backUnsent({ id, reportedAt }, ctx));
+		} catch (error) {
+			ctx.abortSignal?.throwIfAborted();
+			reportError("bots: asking for a note", error, ctx);
+		}
+		return;
+	}
+	const author = { kind: "person", person, name } as const;
+	const message = { text: note, author, requestId: backId({ id, reportedAt }), whenBusy: "steer" } as const;
+	await (await ctx.get(SessionControl, { session })).send(message, ctx);
+	// What counts from now on is the run it starts. Stopped meanwhile, that ends too: up to now, for the note is a person's.
+	const isOn = (await store.step({ id, from: ["running", "waiting"], to: {} }, ctx)) !== null;
+	if (!isOn && (await endWork(session, epochNow(), ctx)) !== "") return;
+	await store.backSent({ id, reportedAt }, ctx);
+}
+
+/** `isBack`: a person sent it back at some time. */
+async function followRun(job: JobRow, host: Server, ctx: Call, last?: Back): Promise<void> {
 	const { id, state, session } = job;
+	const isBack = last !== undefined;
+	const back = last?.reportedAt ?? null;
 	if (job.retrying) return;
 	const row = await rowNow(session!, ctx);
 	if (!row?.summary) return;
 	const store = await ctx.get(JobStore, {});
-	const step = (to: Step, tell = false) => store.step({ id, from: ["running", "waiting"], to, tell }, ctx);
+	const step = (to: Step, tell = false) => store.step({ id, from: ["running", "waiting"], to, tell, back }, ctx);
 	const { run, busy, answeredAt, reason } = row.summary;
+	const isFresh = (job.retries > 0 || isBack) && Date.now() - job.changedAt < RETRY_MS;
+	// The run before it was sent back may have been stopped; a Stop since then is told by `JobRun`.
+	if (run === "stopped" && isBack && isFresh) return;
 	// What a person's Stop leaves, and nothing tells it from another's: never tried again, whatever still works there.
 	if (run === "stopped") {
 		const report = await lastAnswer(session!, ctx);
@@ -401,7 +466,7 @@ async function followRun(job: JobRow, host: Server, ctx: Call): Promise<void> {
 		return;
 	}
 	const asked = await askedBy(session!, answeredAt, host, ctx);
-	const isBefore = job.retries > 0 && answeredAt <= job.changedAt && Date.now() - job.changedAt < RETRY_MS;
+	const isBefore = isFresh && answeredAt <= job.changedAt;
 	if (asked === "open") {
 		if (state !== "waiting") await step({ state: "waiting" });
 	} else if (
@@ -429,7 +494,7 @@ async function tell(job: JobRow, ctx: Call): Promise<void> {
 	if (await pausedAt(coordinator, true, ctx)) return;
 	const store = await ctx.get(JobStore, {});
 	const hears = (await holds(job, ctx)) && (await isSeen(job, ctx));
-	if (hears) await send(asker, newsText(job), `${id}:${news}`, ctx);
+	if (hears) await send(asker, newsText(job, (await lastBack(id, ctx))?.sent === true), `${id}:${news}`, ctx);
 	await store.told({ id, tell: news }, ctx);
 }
 

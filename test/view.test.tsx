@@ -23,6 +23,7 @@ import {
 	PERSONAL,
 	type SpecialRole,
 } from "../contract.ts";
+import { BACK_UNSENT } from "../jobs/contract.ts";
 import type { Step } from "../jobs/store.ts";
 import { BotsAppView, type BotsRoute, botsRoute } from "../view/app.tsx";
 import { dreamsIdle, lookOf } from "../view/data.ts";
@@ -42,10 +43,12 @@ import {
 	type JobOf,
 	jobNow,
 	memoryOf,
+	moveSession,
 	newCoordinator,
 	newJob,
 	newProject,
 	newSession,
+	newWorktree,
 	pauseCoordinator,
 	propose,
 	remember,
@@ -424,6 +427,71 @@ it("puts what needs the reader on top: requests with their place, and jobs to ac
 		{ job: done, outcome: "accepted" },
 		{ job: cut, outcome: "dropped" },
 	]);
+});
+
+it("sends a reported job back with a note, and shows the earlier report under Details", async () => {
+	const at = await world();
+	const otto = await at.otto();
+	const done = await newJob(otto, "Job done", { ...REPORTED, session: await at.session("Done") });
+	const { changedAt } = await jobNow(done);
+	await opened(at, at.inShop);
+	const jobs = await region(at, "Jobs");
+	await at.user.click(await jobs.findByRole("button", { name: "Send back" }));
+	const sheet = within(await at.screen.findByRole("dialog"));
+	const send = sheet.getByRole<HTMLButtonElement>("button", { name: "Send back" });
+	assert.ok(send.disabled || send.getAttribute("aria-disabled") === "true", "without a note nothing is sent");
+	await at.user.type(sheet.getByLabelText("What is still missing?"), "It is still slow.");
+	await at.user.click(send);
+	await closedSheet(at);
+	assert.deepEqual(calls(at, "send"), [{ reportedAt: changedAt, note: "It is still slow." }]);
+	await waitFor(() => assert.ok(jobs.queryByRole("button", { name: "Send back" }) === null));
+	await at.user.click(jobs.getByRole("button", { name: "Details" }));
+	await jobs.findByText(/^Earlier report, sent back by/);
+	jobs.getByText("The cart is fast.");
+	jobs.getByText("It is still slow.");
+});
+
+it("names the branch of a job's own worktree, with a link to the diff", async () => {
+	const at = await world();
+	const session = await at.session("Done");
+	const job = await newJob(await at.otto(), "Job done", { ...REPORTED, session });
+	const own = await newWorktree(at.team, "Shop");
+	await opened(at, at.inShop);
+	const jobs = await region(at, "Jobs");
+	await jobs.findByText(/^What it changed can't be told apart/);
+	assert.equal(jobs.queryByRole("link", { name: /^Changes/ }), null);
+	await moveSession(session, own);
+	const link = await jobs.findByRole("link", { name: "Changes on job-fix" });
+	assert.match(hrefOf(link), /~side\/pi\.vcs\.changes/);
+	await stepJob(job, dropped("accepted"));
+	await waitFor(() => assert.equal(jobs.queryByRole("link", { name: /^Changes on/ }), null));
+});
+
+it("says of a job closed before its note could be sent that the note was not sent", async () => {
+	const at = await world();
+	const gone: Step = { ...dropped("dropped"), why: "gone", detail: BACK_UNSENT };
+	await newJob(await at.otto(), "Job gone", { ...gone, session: await at.session("Gone") });
+	await opened(at, at.inShop);
+	const jobs = await region(at, "Jobs");
+	await at.user.click(await jobs.findByRole("button", { name: /closed/i }));
+	await jobs.findByText(/^The note this job was sent back with was not sent/);
+});
+
+it("keeps the note when the job changed while it was written, and says so", async () => {
+	const at = await world();
+	const done = await newJob(await at.otto(), "Job done", { ...REPORTED, session: await at.session("Done") });
+	await opened(at, at.inShop);
+	const jobs = await region(at, "Jobs");
+	await at.user.click(await jobs.findByRole("button", { name: "Send back" }));
+	const sheet = within(await at.screen.findByRole("dialog"));
+	const note = sheet.getByLabelText<HTMLTextAreaElement>("What is still missing?");
+	await at.user.type(note, "Too slow.");
+	await stepJob(done, { state: "reported", report: { outcome: "done", summary: "Newer.", evidence: "x" } });
+	await jobs.findByText("Newer.");
+	await at.user.click(sheet.getByRole("button", { name: "Send back" }));
+	await sheet.findByText(/The job changed since you opened this/);
+	assert.equal(note.value, "Too slow.");
+	assert.equal((await jobNow(done)).report!.summary, "Newer.");
 });
 
 it("lists a bot's jobs with what can be done, the closed ones folded, and the project's rule", async () => {

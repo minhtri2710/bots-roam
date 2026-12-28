@@ -36,6 +36,31 @@ too; the coordinator is told so, and again once they have ended. It is tried aga
 Stop goes on. On a project's bot page people with Editor say whether coordinators may open jobs (ask first, on, off)
 and how many at once (1 to 3; ask first and 1 at the start), and stop or close a job.
 
+**Send back** on a reported job is for when it isn't right yet: write what is missing, and the job goes on in the same session.
+Your note is sent there as your own message, and the job reports anew. The agent takes the note as your word: if you ask for a
+push in it, it may push. What it reports before it has read the note doesn't count. The report you sent back stays under Details with your
+note. Only a person who is Editor in the project and may open the session can press it, never an agent. If the job changed since
+you opened the form, nothing is sent and your text stays there. If the coordinator can't see the
+job's session any more, as when it was made Private, nothing is sent and the form says so; you can write in that session yourself.
+If that happens after the press and before your note is sent, the job is closed, says that the note was not sent, and keeps it
+under Details for who may open the session. It counts like a new job: not while the bot or the coordinator
+is paused, jobs are off or the project is full, and it is one of the coordinator's 20 jobs of the day. If the job is stopped before
+your note is sent, or an older version of this plugin ends it without the note, the row says that the note was not sent, and keeps
+it under Details.
+
+**What a job changed**: until it is closed, a job's row names the branch it works on, with a link to the diff in Pi's Changes
+pane. The diff is Pi's and shows the whole branch since it left the main one, so work of others that was merged into it, or that
+it began on, can be in it; the row counts nothing. Only who may open the job's session sees the branch. A job's agent is told to
+make a git worktree of its own and to move its session there. While the session stands in the project's own folder, in another
+ordinary checkout, or in a worktree older than the job, the row says that its changes can't be told apart, and links to none.
+It says so too, without a link, for a job that rightly works in another repository than the project's folder is in, and for
+every job of a project whose folder is in no repository, is on another machine than the session, was switched to another
+repository since, or can't be read. A viewer who can't read the folder the session stands in is told only that it can't be read
+now. The link shows where the session stands; it is no proof of who made the changes. If the session stands in a worktree of the
+project's repository that somebody else made after the job was asked for, or in an older one that was moved or repaired since,
+the row links to that.
+Pull requests and checks aren't shown.
+
 **A job that fails, or ends without a report**, is tried once more by itself, in the same session and with a message that
 says so. Only if it ends that way again is its coordinator told, once, and asks you one question. One that somebody stopped,
 on the Bots page or in its session, is never tried again, nor one that was dropped or declined. "Try a failed job once more"

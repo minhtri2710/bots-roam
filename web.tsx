@@ -18,6 +18,7 @@ import { Door, OpenDoor } from "./door/door.tsx";
 import { messages as doorMessages, vietnamese as doorVietnamese } from "./door/messages.ts";
 import { CallRequest } from "./gate/contract.ts";
 import { messages as gateMessages } from "./gate/messages.ts";
+import { messages as jobsMessages } from "./jobs/messages.ts";
 import { AskDescription, AskForm } from "./looks/ask.tsx";
 import { PersonRequest } from "./looks/contract.ts";
 import { messages as looksMessages } from "./looks/messages.ts";
@@ -54,6 +55,7 @@ export default defineFacet((_host, self) => {
 	const parts = [
 		...[messages, viewMessages, doorMessages, looksMessages, voiceMessages, sideMessages, railMessages],
 		...[noticesMessages, stopMessages, gateMessages, waitsMessages, remindMessages, chatMessages],
+		jobsMessages,
 	];
 	self.contribute(Translations, [...parts.flatMap(({ translations }) => translations), vietnamese, doorVietnamese]);
 	appView(self, {
