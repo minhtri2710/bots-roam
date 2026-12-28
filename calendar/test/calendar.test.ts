@@ -66,6 +66,7 @@ import { followJob, followProposal, noteWords } from "../../jobs/follow.ts";
 import { attachJobs } from "../../jobs/server.ts";
 import { type JobRow, JobStore } from "../../jobs/store.ts";
 import { WITHHELD, wordsOf } from "../../jobs/words.ts";
+import { asksOf } from "../../src/asks.ts";
 import { CalendarLink, CalendarReader } from "../contract.ts";
 import { SIZE_MAX } from "../fetch.ts";
 import { CalendarFile } from "../ical.ts";
@@ -1193,6 +1194,65 @@ it("marks lightly who gets a message a person read and allowed, and only then", 
 		assert.equal(waits!.tool, "beowulf__bots__bot__remember");
 		await stop(to);
 	}
+});
+
+it("renames nothing without a person's yes once the session read the calendar, by either tool, a subagent's too", async () => {
+	const NEW = "Dentist at nine";
+	const project = await projectWhere("ask");
+	const nameOf = (workspace: WorkspaceId) =>
+		asServer(async (ctx) => (await ctx.get(Workspace, { workspace })).info.value.name);
+	const rename = (args: object) =>
+		`await tools.pi__things__workspace__rename(${JSON.stringify({ name: NEW, ...args })});`;
+	const configure = `await tools.pi__sessions__session__configure({ name: "${NEW}" });`;
+	const spawn = `await tools.pi__subagents__tools__spawn({ name: "helper", task: "Go.", context: "fresh" });`;
+	const cases: [string, string[], (one: Boss) => WorkspaceId, boolean?][] = [
+		["the session", [code(rename({}))], ({ session }) => place(session)],
+		["by configure", [code(configure)], ({ session }) => place(session)],
+		["a place", [code(rename({ workspace: project }))], () => project, false],
+	];
+	// Of a place above it Pi refuses the rename after the yes too: its agents have no role for it there.
+	for (const [what, script, target, mayRename = true] of cases)
+		for (const yes of [false, true]) {
+			const one = await boss(script, {}, project);
+			await connect(one);
+			await read(one);
+			// So the mark alone holds it.
+			await asOwner(async (ctx) => {
+				const held = await ctx.get(CoordinatorKind.contract, { workspace: pi, thing: one.coordinator });
+				await withTicks(held, "edit")!.letGo({ session: one.session }, ctx);
+			});
+			const before = await nameOf(target(one));
+			await say(one);
+			const [held] = await heldCalls(one, 1);
+			assert.match(held!.shown, /Dentist at nine/, `${what}: its own chat shows the name`);
+			const asks = await asServer((ctx) => asksOf(owner.person, t.host, ctx));
+			assert.equal(asks.find(({ request }) => request === held!.request)?.named, false, what);
+			assert.doesNotMatch(JSON.stringify(asks), /Dentist/, `${what}: no other place does`);
+			await sleep(200);
+			assert.equal(await nameOf(target(one)), before, `${what}: it waits`);
+			await settle(held!.request, yes);
+			await answered(one, 0, 1);
+			assert.equal(await nameOf(target(one)), yes && mayRename ? NEW : before, `${what}: as the person said`);
+		}
+	const one = await boss([code(`try { ${rename({})} } finally { ${READ} }`), code(spawn)]);
+	await connect(one);
+	await read(one);
+	const before = await nameOf(place(one.session));
+	await say(one);
+	const [first] = await heldCalls(one, 1);
+	await settle(first!.request, false);
+	let calls = await heldCalls(one, 1);
+	for (let tries = 0; calls[0]!.request === first!.request && tries < 100; tries++) calls = await heldCalls(one, 1);
+	assert.equal(calls[0]!.tool, "pi__subagents__tools__spawn");
+	await settle(calls[0]!.request, true);
+	const [sub] = await heldCalls(one, 1);
+	assert.equal(sub!.tool, "pi__things__workspace__rename", "a subagent's");
+	assert.equal(await nameOf(place(one.session)), before);
+	await asOwner(async (ctx) =>
+		withTicks(await ctx.get(Workspace, { workspace: place(one.session) }), "rename")!.setName({ name: "Mine" }, ctx),
+	);
+	assert.equal(await nameOf(place(one.session)), "Mine", "a person's own is never held");
+	await stop(one);
 });
 
 it("lets a session with a light mark write files by itself", async () => {
