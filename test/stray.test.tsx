@@ -1,0 +1,275 @@
+// The one guard for double clicks, on a page of a real browser with a real server: what it drops, and what it leaves alone.
+import assert from "node:assert/strict";
+import { it } from "node:test";
+import type { RequestId } from "@earendil-works/pi-roam/v1";
+import { type ComponentPage, componentPage } from "@earendil-works/pi-roam/v1/testing/component";
+import { type AppProps, RequestSheet, useRequest } from "@earendil-works/pi-roam/v1/web";
+import { waitFor, within } from "@testing-library/dom";
+import type { ReactNode } from "react";
+import { StopButton } from "../stopall/stop.tsx";
+import { BotsAppView } from "../view/app.tsx";
+import { ofBots } from "../view/stray.tsx";
+import { ask, newCoordinator, newJob, newProject, newSession } from "./world.node.ts";
+
+const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
+/** Longer than any double click. */
+const APART = 700;
+const HERE = { position: "fixed", insetBlockStart: 200, insetInlineStart: 200 } as const;
+const App = ofBots(BotsAppView);
+const Stop = ofBots(StopButton);
+const Part = ofBots(({ children }: { readonly children: ReactNode }) => children);
+
+type How = { detail?: number; pointerType?: string; x?: number };
+/** A press as the page hears it, wherever `on` is: what moved under the pointer. */
+const press = (on: Element, { detail = 1, pointerType = "mouse", x = 200 }: How = {}) => {
+	const at = { bubbles: true, cancelable: true, button: 0, clientX: x, clientY: 200, pointerType };
+	on.dispatchEvent(new PointerEvent("pointerdown", { ...at, isPrimary: true }));
+	on.dispatchEvent(new PointerEvent("click", { ...at, detail }));
+};
+const called = (at: ComponentPage, ...names: string[]) =>
+	at.calls.log.filter(({ method }) => names.includes(method)).map(({ method }) => method);
+async function realPress(at: ComponentPage) {
+	await at.user.mouse.down();
+	await at.user.mouse.up();
+}
+
+it("drops the second click only where a part of Bots is in it, and only within 0.6 s", async () => {
+	const at = await componentPage();
+	at.render(
+		<>
+			<div data-of="Pi" style={HERE} />
+			<Part>
+				<div data-of="Bots" style={HERE} />
+			</Part>
+		</>,
+	);
+	await at.loaded();
+	const pressed: string[] = [];
+	const put = (name: string, then?: string) => {
+		const [of, tag] = name.split(" ");
+		const one = document.createElement(tag!);
+		one.style.cssText = "display: block; inline-size: 100px; block-size: 40px";
+		if (tag === "a") one.setAttribute("href", "/");
+		one.addEventListener("click", (event) => {
+			event.preventDefault();
+			pressed.push(name);
+			if (then !== undefined) put(then);
+		});
+		for (const place of document.querySelectorAll<HTMLElement>("[data-of]"))
+			place.replaceChildren(...(place.dataset.of === of ? [one] : []));
+		return one;
+	};
+	for (const [first, second, between, isDropped] of [
+		["Pi a", "Pi button", 0, false],
+		["Pi button", "Pi a", 200, false],
+		["Pi a", "Bots button", 0, true],
+		["Bots a", "Pi button", 0, true],
+		["Bots button", "Bots a", 0, true],
+		["Bots button", "Bots a", 450, true],
+		["Bots button", "Bots a", APART, false],
+		["Bots a", "Pi button", APART, false],
+	] as const) {
+		pressed.length = 0;
+		await at.user.mouse.move(put(first, second));
+		await realPress(at);
+		await wait(between);
+		await realPress(at);
+		assert.deepEqual(pressed, isDropped ? [first] : [first, second], `${first}, ${second} after ${between} ms`);
+		await wait(APART);
+	}
+	pressed.length = 0;
+	await at.user.dblClick(put("Bots button"));
+	assert.equal(pressed.length, 2, "twice on one button");
+	// The two side by side: what lies under the pointer is said by the press.
+	const [one, other] = [put("Bots button"), put("Bots a")];
+	other.parentElement!.append(one);
+	const both = async (says: string, expected: number, ...presses: [Element, number, How?][]) => {
+		await wait(APART);
+		pressed.length = 0;
+		for (const [on, before, how] of presses) {
+			await wait(before);
+			press(on, how);
+		}
+		assert.equal(pressed.length, expected, says);
+	};
+	await both("0.7 s later, though the system counts it", 2, [one, 0], [other, APART, { detail: 2 }]);
+	await both("0.7 s after the first, a dropped one between", 2, [one, 0], [other, 400], [other, 300]);
+	const finger = { pointerType: "touch" };
+	await both("a finger 20 px off", 1, [one, 0, finger], [other, 0, { ...finger, x: 220 }]);
+	await both("a finger elsewhere", 2, [one, 0, finger], [other, 0, { ...finger, x: 260 }]);
+	await both("a mouse elsewhere", 2, [one, 0], [other, 0, { x: 220 }]);
+	await both("a press", 1, [one, 0]);
+	const down = { bubbles: true, button: 0, clientX: 200, clientY: 200, isPrimary: true, pointerType: "mouse" };
+	one.dispatchEvent(new PointerEvent("pointerdown", down));
+	other.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, clientX: 200, clientY: 200 }));
+	assert.equal(pressed.length, 2, "then a key, at once");
+});
+
+it("leaves a word picked by a double click, and what a label passes on, alone", async () => {
+	const at = await componentPage();
+	at.render(
+		<div style={HERE}>
+			<p data-word="Pi">wonderful</p>
+			<Part>
+				<p data-word="Bots">marvellous</p>
+				<label>
+					<input type="checkbox" /> Tick
+				</label>
+			</Part>
+		</div>,
+	);
+	await at.loaded();
+	for (const of of ["Pi", "Bots"]) {
+		const text = document.querySelector<HTMLElement>(`[data-word=${of}]`)!;
+		text.style.cssText = "inline-size: fit-content; user-select: text";
+		getSelection()!.removeAllRanges();
+		await at.user.dblClick(text);
+		assert.equal(String(getSelection()).trim(), text.textContent, of);
+	}
+	await wait(APART);
+	await at.user.click(at.screen.getByText("Tick"));
+	assert.equal(at.screen.getByRole<HTMLInputElement>("checkbox").checked, true);
+});
+
+it("counts a confirmation that Bots opens as Bots, in both directions", async () => {
+	const at = await componentPage({ as: "owner" });
+	let ofPi = 0;
+	at.render(
+		<>
+			<button onClick={() => ofPi++} type="button">
+				Of Pi
+			</button>
+			<Stop />
+		</>,
+	);
+	await at.loaded();
+	const pis = at.screen.getByRole("button", { name: "Of Pi" });
+	const confirm = async () => {
+		await wait(APART);
+		await at.user.click(await at.screen.findByRole("button", { name: "Stop all work" }));
+		const sheet = within(await at.screen.findByRole("dialog", { name: "Stop all work?" }));
+		await wait(APART);
+		return sheet;
+	};
+	const first = await confirm();
+	press(first.getByRole("button", { name: "Cancel" }));
+	press(pis, { detail: 2 });
+	assert.equal(ofPi, 0, "Cancel, then Pi's");
+	await waitFor(() => assert.ok(at.screen.queryByRole("dialog") === null));
+	const second = await confirm();
+	const stop = second.getByRole("button", { name: "Stop all work" });
+	press(pis);
+	press(stop, { detail: 2 });
+	await at.loaded();
+	assert.deepEqual([ofPi, called(at, "stop")], [1, []], "Pi's, then Stop all work");
+	await wait(APART);
+	press(stop);
+	await waitFor(() => assert.deepEqual(called(at, "stop"), ["stop"], "by itself"));
+});
+
+it("presses no button of Pi's behind a sheet that the first click closed", async () => {
+	const at = await componentPage({ as: "owner" });
+	let behind = 0;
+	const whole = { position: "fixed", inset: 0, inlineSize: "100%", blockSize: "100%" } as const;
+	at.render(
+		<>
+			<button onClick={() => behind++} style={whole} type="button">
+				Decline of Pi
+			</button>
+			<div style={{ position: "fixed", insetBlockStart: 0, insetInlineStart: 0 }}>
+				<Stop />
+			</div>
+		</>,
+	);
+	await at.loaded();
+	for (const between of [100, 250, 450]) {
+		await at.user.click(await at.screen.findByRole("button", { name: "Stop all work" }));
+		const sheet = within(await at.screen.findByRole("dialog", { name: "Stop all work?" }));
+		await wait(APART);
+		await at.user.hover(sheet.getByRole("button", { name: "Cancel" }));
+		await realPress(at);
+		await wait(between);
+		assert.ok(at.screen.queryByRole("dialog") === null, "closed by the first");
+		await realPress(at);
+		assert.equal(behind, 0, `${between} ms`);
+		await wait(APART);
+		await realPress(at);
+		assert.equal(behind, 1, "a click of its own");
+		behind = 0;
+		await wait(APART);
+	}
+	assert.deepEqual(called(at, "stop"), []);
+});
+
+/** Pi's own form of a question, as it stands in the session that asks. */
+const PiForm = ({ request }: { readonly request: RequestId }) => <RequestSheet state={useRequest(request)} />;
+
+for (const width of [1280, 390])
+	it(`lets no job's button or link press another, Pause or Pi's Decline, at ${width}`, async () => {
+		const at = await componentPage({ viewport: { width, height: 844, phone: width === 390 } });
+		const shop = await newProject(at.team, "Shop");
+		const asker = await newSession(at.team, "Otto's");
+		const coordinator = await newCoordinator(at.team, "Otto", [asker]);
+		const by = { ...shop, asker, coordinatorName: "Otto", coordinator };
+		const report = { outcome: "done", summary: "Fast.", evidence: "12 passed" } as const;
+		for (const title of ["Done A", "Done B"]) await newJob(by, title, { state: "reported", report });
+		const session = await newSession(shop.project, "Run");
+		for (const title of ["Run A", "Run B"]) await newJob(by, title, { state: "running", session });
+		const request = await ask(session, "Which cart?");
+		const row = { workspace: shop.project, kind: "pi.coding.project", name: "Shop", present: true, opensWith: null };
+		const path = [row] as unknown as AppProps["path"];
+		const nav = { value: "bot", inner: [], go: () => {}, replace: () => {} } as never;
+		at.render(
+			<>
+				<App focus={{ kind: "workspace", workspace: shop.project }} path={path} root={null} route={nav} />
+				<section aria-label="Pi's">
+					<PiForm request={request} />
+				</section>
+			</>,
+		);
+		await at.loaded();
+		// On a phone the list lies hidden behind the bot's page, with the same jobs.
+		const rowOf = (title: string) =>
+			within(
+				at.screen
+					.getAllByText(title)
+					.find((one: HTMLElement) => one.checkVisibility() && one.closest("[data-bot-page]") !== null)!
+					.closest("li")!,
+			);
+		const of = (title: string, name: string) => rowOf(title).getByRole("button", { name });
+		const did = () => called(at, "closeJob", "stopJob", "pause", "decline");
+		const pause = () => at.screen.getByRole("button", { name: "Pause" });
+		await waitFor(() => of("Done A", "Accept"));
+		const decline = await within(at.screen.getByRole("region", { name: "Pi's" })).findByRole("button", {
+			name: "Decline",
+		});
+		const open = rowOf("Run A").getByRole("link", { name: "Open session" });
+		open.addEventListener("click", (event: Event) => event.preventDefault());
+		for (const second of [decline, pause()]) {
+			press(open);
+			await wait(450);
+			press(second, { detail: 2 });
+			await at.loaded();
+			assert.deepEqual(did(), [], `Open session, then ${second.textContent}`);
+			await wait(APART);
+		}
+		const other = of("Done B", "Accept");
+		const stop = of("Run B", "Stop");
+		press(of("Done A", "Accept"));
+		press(other, { detail: 2 });
+		await at.loaded();
+		assert.deepEqual(did(), ["closeJob"], "Accept, then another's");
+		await wait(APART);
+		press(of("Run A", "Stop"));
+		press(pause(), { detail: 2 });
+		await at.loaded();
+		assert.deepEqual(did(), ["closeJob", "stopJob"], "Stop, then Pause");
+		await wait(APART);
+		press(pause());
+		press(stop, { detail: 2 });
+		await at.loaded();
+		assert.deepEqual(did(), ["closeJob", "stopJob", "pause"], "Pause, then Stop");
+		await wait(APART);
+		press(decline);
+		await waitFor(() => assert.equal(did().at(-1), "decline", "by itself"));
+	});

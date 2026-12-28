@@ -1,0 +1,9 @@
+/* No box of its own: only where a press is told to be on a part of Bots. */
+.part {
+	display: contents;
+}
+
+/* The coding rail hides a section that draws nothing. */
+section:has(> .part:empty:only-child) {
+	display: none;
+}

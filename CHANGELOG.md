@@ -1,5 +1,10 @@
 # Changelog
 
+## [Unreleased]
+
+- When either click of a double click is on a part of Bots, its sheets and menus too, and the two land on different buttons, the
+  second one is dropped, so it no longer stops a job or declines a question that came under the pointer.
+
 ## [0.9.0]
 
 - The chat is the one place for bots: a press on one in the coding rail opens its chat, and starts one for a coordinator that has

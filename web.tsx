@@ -45,6 +45,7 @@ import {
 	ProfileForm,
 } from "./view/requests.tsx";
 import { MakeSettings, SETTINGS_READ, Settings } from "./view/settings.tsx";
+import { ofBots, StrayClicks } from "./view/stray.tsx";
 import { messages as voiceMessages } from "./voice/messages.ts";
 import { messages as waitsMessages } from "./waits/messages.ts";
 
@@ -59,59 +60,60 @@ export default defineFacet((_host, self) => {
 		id: BotsApp,
 		title: viewMessages.message("bots"),
 		icon: SmartToyIcon,
-		component: BotsAppView,
+		component: ofBots(BotsAppView),
 		route: botsRoute,
 	});
 	self.contribute(CodingRailSections, [
 		// Below the pins, above the places.
-		{ slot: "body", part: botsPlugin.id("rail"), order: 20, component: BotsRail },
+		{ slot: "body", part: botsPlugin.id("rail"), order: 20, component: ofBots(BotsRail) },
 	]);
 	self.contribute(CodingRailActions, RAIL_ACTIONS);
 	// A row listens for them itself: they mean the bot that has the focus.
 	command(self, MoveUp);
 	command(self, MoveDown);
-	requestForm(self, JobRequest, JobForm, { icon: SmartToyIcon, description: JobDescription });
-	requestForm(self, ProfileRequest, ProfileForm, { icon: SmartToyIcon, description: ProfileDescription });
-	requestForm(self, PersonRequest, AskForm, { icon: SmartToyIcon, description: AskDescription });
-	requestForm(self, CallRequest, CallForm, { icon: SmartToyIcon, description: CallDescription });
-	entryRenderer(self, BriefEntry, BriefEntryView);
-	pageHold(self, Door);
-	pageHold(self, NoticesHold);
+	requestForm(self, JobRequest, ofBots(JobForm), { icon: SmartToyIcon, description: JobDescription });
+	requestForm(self, ProfileRequest, ofBots(ProfileForm), { icon: SmartToyIcon, description: ProfileDescription });
+	requestForm(self, PersonRequest, ofBots(AskForm), { icon: SmartToyIcon, description: AskDescription });
+	requestForm(self, CallRequest, ofBots(CallForm), { icon: SmartToyIcon, description: CallDescription });
+	entryRenderer(self, BriefEntry, ofBots(BriefEntryView));
+	pageHold(self, ofBots(Door));
+	pageHold(self, ofBots(NoticesHold));
+	pageHold(self, StrayClicks);
 	command(self, OpenDoor);
 	self.contribute(SessionParts, [
-		{ slot: "header", part: botsPlugin.id("open-side"), component: HeaderButton },
+		{ slot: "header", part: botsPlugin.id("open-side"), component: ofBots(HeaderButton) },
 		sidePart({
 			token: BotSide,
 			title: sideMessages.message("title"),
 			icon: SmartToyIcon,
-			component: BotSideView,
+			component: ofBots(BotSideView),
 			route: sideRoute,
 			// The "+" menu would offer it in every session, also where no bot belongs to it.
 			opens: "open",
 			tabName: SideName,
-			commands: TitleButton,
+			commands: ofBots(TitleButton),
 		}),
 	]);
-	composerPart(self, { slot: "controls", part: botsPlugin.id("voice"), component: ComposerVoice });
+	composerPart(self, { slot: "controls", part: botsPlugin.id("voice"), component: ofBots(ComposerVoice) });
 	// Without a view of its own a thing isn't in the rail's own list, where it would stand twice; its link opens its settings.
 	thingPage(self, BotKind, {
 		title: messages.message("bot"),
 		icon: SmartToyIcon,
 		views: [],
-		settings: { component: BotSettings, read: BOT_READ },
+		settings: { component: ofBots(BotSettings), read: BOT_READ },
 	});
 	thingPage(self, CoordinatorKind, {
 		title: messages.message("coordinator"),
 		icon: GroupIcon,
 		views: [],
-		settings: { component: CoordinatorSettings, read: COORDINATOR_READ },
+		settings: { component: ofBots(CoordinatorSettings), read: COORDINATOR_READ },
 	});
 	thingPage(self, SettingsKind, {
 		title: messages.message("settings"),
 		icon: SmartToyIcon,
 		views: [],
 		configuration: true,
-		make: { component: MakeSettings },
-		settings: { component: Settings, read: SETTINGS_READ },
+		make: { component: ofBots(MakeSettings) },
+		settings: { component: ofBots(Settings), read: SETTINGS_READ },
 	});
 });
