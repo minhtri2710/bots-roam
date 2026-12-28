@@ -1,5 +1,5 @@
-// Back to the released 0.8.0 and here again, on one server's data, with a calendar connected, sessions that carry its mark, a
-// wait and a reminder. So nothing stored that 0.8.0 has may get a higher version: what is new is stored apart. Needs git and
+// Back to the released 0.8.1 and here again, on one server's data, with a calendar connected, sessions that carry its mark, a
+// wait and a reminder. So nothing stored that 0.8.1 has may get a higher version: what is new is stored apart. Needs git and
 // the whole history. The calendar is a stand-in's.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
@@ -49,13 +49,13 @@ import * as nowWaits from "../waits/store.ts";
 type Call = Ctx<PiRoamPrincipal>;
 type Code = { contract: typeof now; jobs: typeof nowJobs; remind: typeof nowRemind; waits: typeof nowWaits };
 const HERE: Code = { contract: now, jobs: nowJobs, remind: nowRemind, waits: nowWaits };
-const RELEASED = "b6976e7";
+const RELEASED = "dcb82d3";
 const ROOT = fileURLToPath(new URL("../", import.meta.url));
 const HOUR = 3_600_000;
 const plain = <T>(value: T): T => JSON.parse(JSON.stringify(value));
 
 it(
-	"lets 0.8.0 open the data again, and keeps the calendar and every mark for the way back",
+	"lets 0.8.1 open the data again, and keeps the calendar and every mark for the way back",
 	{ timeout: 120_000 },
 	async (test) => {
 		const folder = await mkdtemp(join(tmpdir(), "bots-return-"));

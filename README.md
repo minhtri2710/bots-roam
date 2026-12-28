@@ -477,9 +477,9 @@ Only a session's main agent can send. The receiver may answer each message once;
   nobody is asked, and one that waited can be neither allowed nor declined there. It still waits when you return.
 - Back under 0.7.0 on the same data, waits and the reminder rest: nothing is checked, told or reminded there. Back in this version
   they count again, and a wait whose deadline passed meanwhile is told then.
-- Back under 0.8.0 on the same data, the calendar rests, and **its rule doesn't hold there**: a session that read it remembers and
-  pauses without asking, what it passes on there carries no rule, also not later, and notices and reminders may name it. Back in
-  this version the link and the rule of each session that had it are there again.
+- Back under 0.8.1 or 0.8.0 on the same data, the calendar rests, and **its rule doesn't hold there**: a session that read it
+  remembers and pauses without asking, what it passes on there carries no rule, also not later, and notices and reminders may name
+  it. Back in this version the link and the rule of each session that had it are there again.
 - When a job may no longer be opened just after its session was made (say, the bot was paused at that moment, or the project
   went back to asking first and a person declined), the empty session stays.
 - An opening that was interrupted three times, for example by restarts, ends as failed.
