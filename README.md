@@ -265,8 +265,7 @@ the request to open a job and the lines on failed dreams are also in Vietnamese,
 Below the pins the rail has the bots under the heading "Bots": the coordinators with a larger face, then the projects' bots by
 name, until you arrange them. Without a bot nothing is there, no heading either.
 
-- **The name** of a project's bot has the project beside it where the two differ. The bot whose chat is open has a bar at its
-  start and a bold name.
+- **The name** of a project's bot has the project beside it where the two differ.
 - **The line** below a name says the first of these that is true: needs you, and for what; what it works on, a job with the
   time since ("Stopping" until a stopped one has ended), or of a coordinator how many of its jobs are at work and how
   many stopping; paused; the last job of the last 24 hours that was accepted; its role. If none is, there is no line.
@@ -275,7 +274,7 @@ name, until you arrange them. Without a bot nothing is there, no heading either.
   beside its last active chat, else beside the coordinator's, which has the job. If one of them waits for your answer, it opens
   where you answer. A coordinator without a session gets one with that press, if you may give it one; a project without one
   opens the project, where you start one.
-- **The name in bold** is the bot whose chat is open. The rail's own row of that session is the one that is filled.
+- **The bar and the bold name** mark the bot whose chat is open. The rail's own row of that session is the one that is filled.
 - **The number** at a coordinator counts what waits for you over all projects. With several it stands at the one the door shows;
   "?" says that not all of it could be read.
 - **Each bot is there once.** The number of jobs in a coordinator's line is of all its jobs at work, also a second one of the same
