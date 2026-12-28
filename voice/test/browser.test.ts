@@ -80,7 +80,14 @@ before(async () => {
 		"--",
 		"Please check the build of the shop.",
 	];
-	execFileSync("/usr/bin/say", args);
+	// macOS's `say` now and then never ends; here it only makes the recording.
+	for (let tries = 1; ; tries++)
+		try {
+			execFileSync("/usr/bin/say", args, { timeout: 10_000, killSignal: "SIGKILL" });
+			break;
+		} catch (error) {
+			if ((error as { code?: string }).code !== "ETIMEDOUT" || tries === 5) throw error;
+		}
 	process.env.SAID = said;
 	p = await openPage({ plugins: [plugin, TEST_MODEL_PROVIDER], as: owner, viewport: DESKTOP }, context);
 	const by = { kind: "person", person: p.as.person } as const;

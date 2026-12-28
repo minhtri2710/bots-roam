@@ -83,7 +83,9 @@ export function removeMembers(
 					}),
 				);
 				if (may.length === 0 || may.includes(false))
-					throw refused("only a person who may archive the project has it taken away, in a run they started");
+					throw refused(
+						"only a person who may archive the project has it taken away: who started the run, and who allowed the call",
+					);
 				if (!isSame(said.name, now.name)) throw refused(`the project is called ${now.name}: check it again`);
 				if (said.inside.length !== now.inside.length || !now.inside.every((one, i) => isSame(said.inside[i]!, one)))
 					throw refused("the projects in it aren't as the person was told: check it again");

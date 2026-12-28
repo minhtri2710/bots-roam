@@ -33,6 +33,8 @@ export type Machine = {
 export const AT_ONCE = 2;
 /** How long what was found here is told again without looking. */
 export const FOUND_KEEP_MS = 5_000;
+/** macOS's `say` now and then never ends; else it takes 2 s. Each try has longer, for a Mac so busy that it is only slow. */
+const SAY_MS = [10_000, 20_000, 30_000];
 const TRANSCRIPT_MAX = 20_000;
 /** macOS 26. */
 const DARWIN_MIN = 25;
@@ -237,7 +239,15 @@ export class Speech {
 				const words = join(folder, "answer.txt");
 				await writeFile(words, text, { mode: 0o600 });
 				const args = ["-v", VOICES[language][0], "-o", file, "--data-format=aac", "-f", words];
-				await this.#machine.run("/usr/bin/say", args, { timeoutMs: 60_000, signal });
+				for (const timeoutMs of SAY_MS)
+					try {
+						await this.#machine.run("/usr/bin/say", args, { timeoutMs, signal });
+						break;
+					} catch (error) {
+						// Ended by its limit, and gone by now.
+						const ranOut = (error as { killed?: boolean }).killed === true;
+						if (!ranOut || signal?.aborted || timeoutMs === SAY_MS.at(-1)) throw error;
+					}
 				return new Uint8Array(await readFile(file));
 			});
 		} catch (error) {

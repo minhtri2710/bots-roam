@@ -1,6 +1,7 @@
 // What a held call is said to do, and how a name somebody chose is shown.
 import assert from "node:assert/strict";
 import { it } from "node:test";
+import { SUBAGENTS_OWN } from "../contract.ts";
 import { areAlike, newName, shownName } from "../names.ts";
 import { saidOf } from "../says.ts";
 import { shownOf } from "../shown.ts";
@@ -68,6 +69,16 @@ it("says which settings change, and whose", () => {
 		...{ act: "configure", target: { workspace: "s1" }, name: "New", shared: true, also: ["model", "location"] },
 	});
 	assert.equal(configure({ session: "s1" }), undefined, "it changes nothing");
+});
+
+it("says that a subagent changes its own settings, and nothing where it asks for more", () => {
+	const configure = (args: unknown) => said(SUBAGENTS_OWN, "pi__sessions__session__configure", args);
+	const own = { act: "configureOwn", target: { workspace: "own" } };
+	assert.deepEqual(configure({ thinking: "low" }), { ...own, also: ["thinking"] });
+	assert.deepEqual(configure({ session: "own", model: null }), { ...own, also: ["model"] });
+	for (const more of [{ session: "s1" }, { name: "New" }, { shared: true }, { opensWith: null }])
+		assert.equal(configure({ thinking: "low", ...more }), undefined, "Pi refuses it");
+	assert.equal(configure({}), undefined, "it changes nothing");
 });
 
 it("names each plugin once, and says when others are left as they are", () => {

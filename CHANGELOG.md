@@ -18,7 +18,22 @@
 - Talk live with a coordinator: press the microphone once and speak. Your words appear while you speak, a pause sends them after
   a second to cancel, and the answer is read aloud while it is still being written. Press again to end. Speech stays on the Mac
   Pi runs on. A real room, Safari and an iPhone are untested.
+
+## [0.8.1]
+
+- Another plugin can no longer switch off a Stop's hooks or Dream Mode by giving its own extension the name of this plugin's.
+- A project is taken out of Pi only when the person who allows the call may archive it. Before, it was enough that the person who
+  started the run may, and anyone with Participant in the session could say yes.
+- The id of a Private session no longer reaches people who can't open it, nor other sessions' agents: not in a coordinator's
+  sessions, nor in memories, dreams, jobs and proposals. They can't let such a session go or remove its role either.
+- The card of a held call says when a subagent changes only its own settings.
+- An answer read aloud no longer fails after a silent minute because macOS's `say` hung: it is ended after 10 seconds and
+  tried again, up to three times in all.
 - When an Admin turns Hex on or off, an open coordinator's sheet says at once who hears you and whether the microphone works.
+- An accepted job's report stays open to its coordinator also when the server ends just as Bots archives the session.
+- When a bot's last 5 dreams failed, its page says so and why the last one did. It no longer says that they changed nothing,
+  nor advises to turn Dream Mode off for it.
+- When two people change a bot's look at the same time, the later change decides the shape too.
 
 ## [0.8.0]
 

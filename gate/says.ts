@@ -5,6 +5,7 @@ import { MessagesKind } from "@earendil-works/pi-roam/v1/agent-to-agent";
 import { Project } from "@earendil-works/pi-roam/v1/coding";
 import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import { CoordinatorKind } from "../contract.ts";
+import { SUBAGENTS_OWN } from "./contract.ts";
 import { argumentsOf } from "./shown.ts";
 
 /** A workspace, or a thing in it; a thing alone is where it lives now. */
@@ -18,6 +19,8 @@ export type Said =
 	| { act: "rename"; target: Target; name: string }
 	| ({ act: "makeSession" | "makeProject"; target: Target; name: string } & Sets)
 	| ({ act: "configure"; target: Target; name?: string } & Sets)
+	/** Of one subagent in the target alone. */
+	| ({ act: "configureOwn"; target: Target } & Sets)
 	| { act: "move"; target: Target; to: Target }
 	/** `isAlone`: also where other plugins would have to follow. */
 	| { act: "turnOn" | "turnOff"; plugins: string[]; isAlone: boolean };
@@ -127,7 +130,7 @@ const KNOWN: ReadonlyMap<string, ReadonlyMap<string, Reads>> = new Map([
 				{
 					needs: [],
 					takes: ["session", "name", "model", "location", "shared", "opensWith", "thinking"],
-					// Its own session's only where the main agent calls: of another conversation's call the gate gives no `from`.
+					// Its own session's only where the main agent calls: the gate gives another conversation's call another `from`, or none.
 					said: ({ session, name, ...sets }: { session?: string; name?: string; shared?: boolean }, own) => {
 						const { shared, also } = setsOf(sets, sets.shared);
 						if (name === undefined && shared === undefined && also.length === 0) return undefined;
@@ -138,6 +141,24 @@ const KNOWN: ReadonlyMap<string, ReadonlyMap<string, Reads>> = new Map([
 							...(shared === undefined ? {} : { shared }),
 							also,
 						};
+					},
+				},
+			],
+		]),
+	],
+	[
+		SUBAGENTS_OWN,
+		new Map<string, Reads>([
+			[
+				agentTool(SessionWorkspace.name, "configure"),
+				{
+					needs: [],
+					takes: ["session", "model", "location", "thinking"],
+					// Pi refuses a subagent any other session.
+					said: ({ session, ...sets }: { session?: string }, own) => {
+						const { also } = setsOf(sets, undefined);
+						if (also.length === 0 || (session !== undefined && session !== own)) return undefined;
+						return { act: "configureOwn", target: at(own), also };
 					},
 				},
 			],

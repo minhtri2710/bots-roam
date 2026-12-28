@@ -171,7 +171,13 @@ it("lets the agent add, correct and remove entries by their ref", async () => {
 	assert.match(old.text, /changed since you read it/);
 	const by = await edit(async (one, ctx) => (await one.memoryChanges({}, ctx))[1]);
 	assert.deepEqual([by!.by.kind, by!.note], ["agent", "seen"]);
-	assert.ok(by!.id.startsWith(`${h.workspace}:`), "another session's call has another id");
+	// People get another id, which doesn't name the session: only the server reads the stored one.
+	assert.ok(!by!.id.includes(h.workspace));
+	const stored = await asServer(async (ctx) => {
+		const held = await ctx.get(BotKind.contract, { workspace: app, thing: bot });
+		return (await withTicks(held, "edit")!.memoryChanges({}, ctx))[1];
+	});
+	assert.ok(stored!.id.startsWith(`${h.workspace}:`), "another session's call has another id");
 	const add = (text: string) => `${B}remember({ add: [{ section: "facts", text: "${text}", confidence: "low" }] })`;
 	const both = await script(`await Promise.all([${add("One.")}, ${add("Two.")}]); return await ${B}memory({})`);
 	assert.match(both.text, /One\.[\s\S]*Two\.|Two\.[\s\S]*One\./);

@@ -8,20 +8,22 @@ import {
 	forbidden,
 	invalid,
 	type PiRoamPrincipal,
+	type RequestId,
 	type Self,
 	type SessionId,
+	SessionRequests,
 	type Static,
 	type WorkspaceId,
 } from "@earendil-works/pi-roam/v1";
 import { Project } from "@earendil-works/pi-roam/v1/coding";
-import { ServerRuntime, Things, WorkspaceKindOf } from "@earendil-works/pi-roam/v1/server";
+import { RequestOutcomeOf, ServerRuntime, Things, WorkspaceKindOf } from "@earendil-works/pi-roam/v1/server";
 import { MachineConnections, reachMachine } from "@earendil-works/pi-roam/v1/server/environments";
 import { nearestDefaults } from "@earendil-works/pi-roam/v1/server/sessions";
 import type { CoordinatorId } from "../contract.ts";
 import { holds, isSeen } from "../jobs/follow.ts";
 import { gh, git, githubRepo, whole } from "../looks/run.ts";
 import { BotsStore } from "../src/store.ts";
-import { Gate, type LOOK_AT, LOOKED_MAX, type LookedAt } from "./contract.ts";
+import { Approver, Gate, type LOOK_AT, LOOKED_MAX, type LookedAt } from "./contract.ts";
 import { commandOf } from "./look.ts";
 
 type Call = Ctx<PiRoamPrincipal>;
@@ -37,6 +39,32 @@ export function serveGate(host: FacetHost<PiRoamPrincipal>): void {
 					if (principal.kind !== "worker") throw forbidden("bots: a session's worker asks this");
 					const { items } = await store.sessions.of.page({ session: principal.session }, 1, ctx);
 					return items.length > 0;
+				},
+			};
+		},
+		{
+			admit: (_params, principal) =>
+				constant(principal.kind === "worker" ? allow({}) : deny("bots: a session's worker asks this")),
+		},
+	);
+}
+
+export function serveApprover(host: FacetHost<PiRoamPrincipal>): void {
+	host.serve(
+		Approver,
+		(_params, principal, _admitted, self) => {
+			const runtime = self.registry(ServerRuntime);
+			return {
+				of: async (asked, ctx) => {
+					const request = asked.request as RequestId;
+					if (principal.kind !== "worker") throw forbidden("bots: a session's worker asks this");
+					// Refused for a request of another session.
+					await (await ctx.get(SessionRequests, { session: principal.session })).read({ request }, ctx);
+					const { value } = await runtime.value.host.root(
+						async (root) => (await root.get(RequestOutcomeOf, { request })).outcome,
+						ctx,
+					);
+					return value.kind === "resolved" ? (value.answers[0]?.person ?? null) : null;
 				},
 			};
 		},

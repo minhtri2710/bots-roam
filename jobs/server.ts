@@ -1,6 +1,5 @@
 // The jobs and proposals of a bot on the server: its members for them, and the loop that takes each one on.
 import {
-	ArchivedPlace,
 	allow,
 	type Caller,
 	type Context,
@@ -44,8 +43,9 @@ import { heldBot, rowNow, settingsAt } from "../dream/places.ts";
 import { botsPlugin } from "../plugin.ts";
 import { peopleOnly } from "../src/people.ts";
 import { standingNow } from "../src/place.ts";
-import { attachHeld, givenAt } from "../src/roles.ts";
+import { attachHeld, attachProposal, givenAt, opensArchived } from "../src/roles.ts";
 import { EVERY } from "../src/store.ts";
+import { byShown, UNNAMED } from "../src/stored.ts";
 import { titled } from "../src/words.ts";
 import { JobRun } from "./contract.ts";
 import {
@@ -86,24 +86,6 @@ const ring = () => {
 
 const refused = (text: string) => invalid("args", `bots: ${text}`);
 
-/** Whether a person could open `workspace`, which is archived: an accepted job's session is, and gives nobody anything. */
-async function opensArchived(
-	host: Runtime["value"]["host"],
-	workspace: WorkspaceId,
-	caller: Caller,
-	live: Context,
-): Promise<boolean> {
-	if (caller.kind !== "person") return false;
-	const principal = { kind: "person", person: caller.person, name: "" } as const;
-	try {
-		await host.root((ctx) => ctx.get(ArchivedPlace, { workspace }), live, { principal });
-		return true;
-	} catch {
-		live.abortSignal?.throwIfAborted();
-		return false;
-	}
-}
-
 /** One still being stopped is `running` for others, with why `run-stopped` and in `detail` what hasn't ended yet. */
 const shownOf = ({ state, why, detail, left }: JobRow) =>
 	state === "stopping" ? ({ state: "running", why: "run-stopped", detail: left } as const) : { state, why, detail };
@@ -136,14 +118,20 @@ export const attachJobs = (
 				return { ref, member: () => ref.workspace };
 			});
 			// Pi gives what stands above a project to who is in the project alone; a coordinator's name isn't for them.
-			const named = (home !== undefined && (await seesIt(home))) || (await seesIt(asker as unknown as WorkspaceId));
+			const seesAsker = await seesIt(asker as unknown as WorkspaceId);
+			const named = (home !== undefined && (await seesIt(home))) || seesAsker;
 			seen.push({
 				...rest,
 				...shownOf(row),
-				...{ asker, session, canAct, hidden },
-				...(named ? {} : { coordinatorName: "" }),
+				...{ asker: seesAsker ? asker : UNNAMED, session: hidden ? UNNAMED : session, canAct, hidden },
 				// The note too: who closed it may have written it from the report.
-				...(hidden ? { report: null, detail: "", closed: row.closed && { ...row.closed, note: "" } } : {}),
+				closed: row.closed && {
+					...row.closed,
+					by: byShown(row.closed.by),
+					...(hidden ? { note: "" } : {}),
+				},
+				...(named ? {} : { coordinatorName: "" }),
+				...(hidden ? { report: null, detail: "" } : {}),
 			});
 		}
 		return seen;
@@ -168,11 +156,11 @@ function followed(
 			]);
 			return self.follow(attachJobs(() => runtime.value.host, caller, all));
 		},
-		proposal: () =>
-			self.derive(
-				[self.liveQuery(store.proposals.of, { thing: thing as ThingId }, { first: 1 })],
-				([{ rows }]) => rows[0]?.proposal ?? null,
-			),
+		proposal: () => {
+			const row = self.liveQuery(store.proposals.of, { thing: thing as ThingId }, { first: 1 });
+			const stored = self.derive([row], ([{ rows }]) => rows[0]?.proposal ?? null);
+			return self.follow(attachProposal(() => runtime.value.host, { thing: thing as BotId, caller, stored }));
+		},
 	};
 }
 

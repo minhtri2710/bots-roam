@@ -9,6 +9,7 @@ import {
 	type Job,
 	type Look,
 	type MemoryChange,
+	PERSONAL,
 	type Profile,
 	type Settings,
 	SettingsKind,
@@ -64,9 +65,13 @@ export function useStopping(): ReadonlySet<string> {
 /** The number of dreams without a change after which the page says so. */
 export const IDLE_DREAMS = 5;
 
+/** Whether the last dreams all failed. */
+export const dreamsFailed = (runs: readonly DreamRun[]): boolean =>
+	runs.length >= IDLE_DREAMS && runs.slice(0, IDLE_DREAMS).every(({ error }) => error !== "" && error !== PERSONAL);
+
 /**
- * Whether the last dreams all left the memory as it was. `changes`: those kept, the newest first; a dream older than
- * the oldest one may have made a change that is no longer kept, so it says nothing.
+ * Whether the last dreams all went well and left the memory as it was. `changes`: those kept, the newest first; a dream
+ * older than the oldest one may have made a change that is no longer kept, so it says nothing.
  */
 export function dreamsIdle(
 	runs: readonly DreamRun[],
@@ -78,7 +83,8 @@ export function dreamsIdle(
 	const allKept = rev === changes.length + changes.filter(({ undone }) => undone).length;
 	const oldest = allKept ? 0 : (changes.at(-1)?.at ?? Number.POSITIVE_INFINITY);
 	return (
-		last.length === IDLE_DREAMS && last.every(({ id, at }) => at >= oldest && !changes.some((one) => one.id === id))
+		last.length === IDLE_DREAMS &&
+		last.every(({ id, at, error }) => error === "" && at >= oldest && !changes.some((one) => one.id === id))
 	);
 }
 
