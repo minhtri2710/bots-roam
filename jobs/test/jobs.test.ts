@@ -69,6 +69,7 @@ import { BotsStore } from "../../src/store.ts";
 import { StopAll, type StopShown } from "../../stopall/contract.ts";
 import { StopStore } from "../../stopall/store.ts";
 import { takenNames } from "../../test/taken.ts";
+import { JobBack } from "../contract.ts";
 import { followJob, followProposal, holds, mayEdit } from "../follow.ts";
 import { type JobRow, JobStore } from "../store.ts";
 import { goalText } from "../text.ts";
@@ -254,11 +255,11 @@ const editOfBoss = async (thing: CoordinatorId, ctx: Call) =>
 	withTicks(await ctx.get(CoordinatorKind.contract, { workspace: pi, thing }), "edit")!;
 
 /** A stored job in `opening`, which no loop was told of. */
-const stored = (boss: Boss, { app, bot }: App) =>
+const stored = (boss: Boss, { app, bot }: App, max = 1) =>
 	asServer(async (ctx) => {
 		const names = { coordinatorName: "Goat", projectName: "App" };
 		const job = { bot, coordinator: boss.coordinator, ...names, project: app, asker: boss.session, ...SAID };
-		return (await ctx.get(JobStore, {})).ask({ job, state: "opening", max: 1 }, ctx);
+		return (await ctx.get(JobStore, {})).ask({ job, state: "opening", max }, ctx);
 	});
 
 it("makes no second session and sends no second goal, wherever the server stopped while opening", async () => {
@@ -2436,5 +2437,162 @@ it("lets nobody but an owner press Stop all work, see it or press Go on: no agen
 	assert.equal(await isPausedNow(project), true);
 	assert.equal((await stopSeen())!.lifted, false);
 	await goOn();
+	await closeOwn(boss, job, "dropped");
+});
+
+/** What a person's page holds to send job `id` back. */
+const heldBack = (job: string, ctx: Call) => ctx.get(JobBack, { job });
+const sendBack = (id: string, reportedAt: number, note: string, who = owner) =>
+	asPerson(who, async (ctx) => (await heldBack(id, ctx)).send({ reportedAt: reportedAt as EpochMs, note }, ctx));
+const earlierOf = (id: string, who = owner) => asPerson(who, async (ctx) => (await heldBack(id, ctx)).earlier.value);
+const reporting = (summary: string) => [
+	code(`return await ${B}report({ outcome: "done", summary: "${summary}", evidence: "npm test: 12 passed" })`),
+	"All done.",
+];
+const reportedAs = (id: string, summary: string) =>
+	becomes(id, ({ state, report }) => state === "reported" && report?.summary === summary, `reported as ${summary}`);
+
+it("sends a reported job back: it goes on in its session with the person's note, and reports anew", async () => {
+	const boss = await newCoordinator();
+	const project = await newProject([...reporting("First."), ...reporting("Second.")], ON);
+	const { job } = await openJob(boss, project);
+	const first = await becomes(job, "reported");
+	await hears(boss.session, "First.");
+	const note = "The total is still wrong for two carts.";
+	await sendBack(job, first.changedAt, note);
+	const second = await reportedAs(job, "Second.");
+	assert.deepEqual([second.session, second.openedAt], [first.session, first.openedAt]);
+	const said = JSON.parse(await transcript(first.session!)) as { data?: { author?: unknown } }[];
+	const notes = said.filter((entry) => JSON.stringify(entry).includes(note));
+	assert.equal(notes.length, 1);
+	const { kind, person: writer } = notes[0]!.data!.author as { kind: string; person: string };
+	assert.deepEqual({ kind, person: writer }, by());
+	assert.deepEqual(
+		(await earlierOf(job)).map(({ report, note }) => [report.summary, note]),
+		[["First.", note]],
+	);
+	assert.match(await hears(boss.session, "Second."), /A person had sent it back/);
+	await closeOwn(boss, job, "accepted");
+	await becomes(job, ({ state, todo }) => state === "closed" && todo === "none", "archived");
+	assert.equal((await earlierOf(job))[0]!.report.summary, "First.", "also once its session is archived");
+});
+
+it("sends back once for a double press, and never a newer report than the page showed", async () => {
+	const boss = await newCoordinator();
+	const project = await newProject([...reporting("First."), ...reporting("Second.")], ON);
+	const { job } = await openJob(boss, project);
+	const first = await becomes(job, "reported");
+	await Promise.all([1, 2].map(() => sendBack(job, first.changedAt, "Once more.")));
+	const second = await reportedAs(job, "Second.");
+	await assert.rejects(sendBack(job, first.changedAt, "Something else."), /changed since/);
+	await sendBack(job, first.changedAt, "Once more.");
+	await sleep(2_500);
+	assert.equal((await rowOf(job))!.rev, second.rev);
+	assert.equal(count(await transcript(first.session!), "Once more."), 1);
+	assert.equal((await earlierOf(job)).length, 1);
+	await closeOwn(boss, job, "dropped");
+});
+
+it("lets only an Editor send a job back, no agent, and shows earlier reports to who can open its session", async () => {
+	const boss = await newCoordinator();
+	const project = await newProject([...reporting("First."), ...reporting("Second.")], ON);
+	const { job } = await openJob(boss, project);
+	const { changedAt, session } = await becomes(job, "reported");
+	for (const agent of [boss.session, session!])
+		await assert.rejects(
+			asAgent(agent, async (ctx) => (await heldBack(job, ctx)).send({ reportedAt: changedAt, note: "Mine." }, ctx)),
+		);
+	const viewer = await person(t, { name: "Vic", in: [project.app], role: "viewer" }, context);
+	const outsider = await person(t, { name: "Olaf" }, context);
+	for (const who of [viewer, outsider])
+		await assert.rejects(sendBack(job, changedAt, "Mine.", who), /no such job here/);
+	assert.equal((await rowOf(job))!.state, "reported");
+	await sendBack(job, changedAt, "Again.");
+	await reportedAs(job, "Second.");
+	assert.equal((await earlierOf(job, viewer)).length, 1);
+	assert.deepEqual(await earlierOf(job, outsider), []);
+	await closeOwn(boss, job, "dropped");
+});
+
+it("sends no job back while its bot is paused, jobs are off or the project is full, and says why", async () => {
+	const boss = await newCoordinator();
+	const project = await newProject(reporting("First."), { mode: "on", max: 2 });
+	const { job } = await openJob(boss, project);
+	const { changedAt } = await becomes(job, "reported");
+	const back = () => sendBack(job, changedAt, "Again.");
+	await editBot(project, (bot, ctx) => bot.pause({ paused: true }, ctx));
+	await assert.rejects(back(), /paused/);
+	await editBot(project, (bot, ctx) => bot.pause({ paused: false }, ctx));
+	await editBot(project, (bot, ctx) => bot.setJobs({ mode: "off", max: 2 }, ctx));
+	await assert.rejects(back(), /jobs are off/);
+	await editBot(project, (bot, ctx) => bot.setJobs({ mode: "on", max: 2 }, ctx));
+	const other = await stored(boss, project, 2);
+	await editBot(project, (bot, ctx) => bot.setJobs(ON, ctx));
+	await assert.rejects(back(), /as many open jobs/);
+	assert.deepEqual([(await rowOf(job))!.state, await earlierOf(job)], ["reported", []]);
+	await becomes(other.id, ({ state }) => state !== "opening", "opened");
+	for (const id of [other.id, job]) await closeOwn(boss, id, "dropped");
+});
+
+it("counts a job sent back among the coordinator's jobs of the day", async () => {
+	const boss = await newCoordinator();
+	const project = await newProject([...reporting("First."), ...reporting("Second.")], ON);
+	const { job } = await openJob(boss, project);
+	const { changedAt } = await becomes(job, "reported");
+	const more = () =>
+		asServer(async (ctx) => {
+			const store = await ctx.get(JobStore, {});
+			const names = { coordinatorName: "Goat", projectName: "App" };
+			const of = { bot: "none" as BotId, coordinator: boss.coordinator, ...names, project: project.app };
+			const { id } = await store.ask({ job: { ...of, asker: boss.session, ...SAID }, state: "asked", max: 3 }, ctx);
+			await store.step({ id, from: ["asked"], to: { state: "closed" } }, ctx);
+		});
+	for (let at = 2; at < COORDINATOR_JOBS_A_DAY; at++) await more();
+	await sendBack(job, changedAt, "Again.");
+	const second = await reportedAs(job, "Second.");
+	await assert.rejects(more(), /20 jobs in 24 hours/);
+	await assert.rejects(sendBack(job, second.changedAt, "And again."), /20 jobs in 24 hours/);
+	await closeOwn(boss, job, "dropped");
+});
+
+it("sends the note once, also when the server stops right after the press", async () => {
+	const boss = await newCoordinator();
+	const project = await newProject([...reporting("First."), ...reporting("Second.")], ON);
+	const { job } = await openJob(boss, project);
+	const { changedAt, session } = await becomes(job, "reported");
+	// As the press stores it, with no loop told of it.
+	await asServer(async (ctx) => {
+		const of = { id: job, reportedAt: changedAt, note: "After the crash.", person: owner.person, name: "Ann" };
+		assert.equal(await (await ctx.get(JobStore, {})).sendBack({ ...of, max: 1 }, ctx), "sent");
+	});
+	t = await t.restart(context);
+	await reportedAs(job, "Second.");
+	assert.equal(count(await transcript(session!), "After the crash."), 1);
+	await closeOwn(boss, job, "dropped");
+});
+
+it("tries a job that was sent back once more when its run ends without a report, also one tried again before", async () => {
+	const boss = await newCoordinator();
+	const project = await newProject(["Hm.", ...reporting("First."), "Hm again.", ...reporting("Second.")], ON);
+	const { job } = await openJob(boss, project);
+	const first = await becomes(job, "reported");
+	assert.equal(first.retries, 1);
+	await sendBack(job, first.changedAt, "Look again.");
+	const second = await reportedAs(job, "Second.");
+	assert.equal(second.retries, 1);
+	assert.equal(count(await transcript(first.session!), AGAIN), 2);
+	await closeOwn(boss, job, "dropped");
+});
+
+it("goes on with a job sent back whose last run a person had stopped after its report", async () => {
+	const boss = await newCoordinator();
+	const hangs = callAnswer("bash", { command: "sleep 60" });
+	const project = await newProject([reporting("First.")[0]!, hangs, ...reporting("Second.")], ON);
+	const { job } = await openJob(boss, project);
+	const first = await becomes(job, "reported");
+	await hears(first.session!, "sleep 60");
+	await asServer(async (ctx) => (await ctx.get(SessionControl, { session: first.session! })).stop({}, ctx));
+	await sendBack(job, first.changedAt, "Go on.");
+	await reportedAs(job, "Second.");
 	await closeOwn(boss, job, "dropped");
 });

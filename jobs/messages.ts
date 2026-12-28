@@ -1,0 +1,44 @@
+// What sending a reported job back says on the page.
+import { botsPlugin } from "../plugin.ts";
+
+const en = {
+	sendBack: "Send back",
+	backTitle: (title: string) => `Send "${title}" back?`,
+	backText:
+		"The job goes on in the same session. Your note is sent there as your message, and the report stays under Details.",
+	backNote: "What is still missing?",
+	cancel: "Cancel",
+	earlier: (name: string, when: string) => `Earlier report, sent back by ${name} ${when}`,
+	backWrote: "Note",
+	backEmpty: "Write what is still missing.",
+	backGone: "This job isn't there for you any more.",
+	backLetGo: "The session that asked for this job no longer has the coordinator, so the job can't go on.",
+	backPaused: "The bot or the coordinator is paused. Resume it first, then send the job back.",
+	backOff: "Jobs are off in this project. Turn them on first, then send the job back.",
+	backStopping: "Its work is still being stopped. Try again in a moment.",
+	backChanged:
+		"The job changed since you opened this, so nothing was sent. Copy your note, close this and look again.",
+	backFull: "The project has as many open jobs as it may have. Close one first.",
+	backDay: "The coordinator has had all its jobs for 24 hours. Try again later.",
+};
+const vi: typeof en = {
+	sendBack: "Trả lại",
+	backTitle: (title) => `Trả lại "${title}"?`,
+	backText:
+		"Việc được làm tiếp trong cùng phiên. Ghi chú của bạn được gửi vào đó như tin nhắn của bạn, còn báo cáo vẫn xem được trong Chi tiết.",
+	backNote: "Còn thiếu gì?",
+	cancel: "Hủy",
+	earlier: (name, when) => `Báo cáo trước, ${name} trả lại lúc ${when}`,
+	backWrote: "Ghi chú",
+	backEmpty: "Hãy viết còn thiếu gì.",
+	backGone: "Bạn không còn thấy được việc này.",
+	backLetGo: "Phiên đã giao việc này không còn điều phối viên, nên không thể làm tiếp.",
+	backPaused: "Bot hoặc điều phối viên đang tạm dừng. Hãy cho chạy lại trước, rồi trả lại việc.",
+	backOff: "Dự án này đang tắt việc. Hãy bật lên trước, rồi trả lại việc.",
+	backStopping: "Việc này vẫn đang được dừng. Hãy thử lại sau giây lát.",
+	backChanged: "Việc đã thay đổi từ khi bạn mở, nên chưa gửi gì. Hãy chép lại ghi chú, đóng khung này và xem lại.",
+	backFull: "Dự án đã có đủ số việc được mở cùng lúc. Hãy đóng bớt một việc trước.",
+	backDay: "Điều phối viên đã dùng hết số việc trong 24 giờ. Hãy thử lại sau.",
+};
+
+export const messages = botsPlugin.messages<typeof en, "jobs">({ en, vi }, "jobs");

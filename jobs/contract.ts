@@ -1,5 +1,39 @@
-import { arr, int, method, obj, Server, Session, SessionId, str } from "@earendil-works/pi-roam/v1";
+import {
+	arr,
+	EpochMs,
+	int,
+	method,
+	obj,
+	Server,
+	Session,
+	SessionId,
+	type Static,
+	str,
+} from "@earendil-works/pi-roam/v1";
+import { JobId, JobReport } from "../contract.ts";
 import { botsPlugin } from "../plugin.ts";
+
+export const BACK_NOTE_MAX = 4_000;
+/** A report a person sent back: what they wrote, their name then, and when. */
+export const EarlierReport = obj({ report: JobReport, reportedAt: EpochMs, note: str(), name: str(), at: EpochMs });
+export type EarlierReport = Static<typeof EarlierReport>;
+
+/** For people alone: no agent holds it. */
+export const JobBack = botsPlugin.remote("job-back", {
+	version: 1,
+	params: { job: JobId },
+	hostAddress: () => Server(),
+	admission: obj({}),
+	/** The last one first; none for who can't open the job's session. */
+	state: { earlier: arr(EarlierReport) },
+	methods: {
+		/**
+		 * The job goes on in its session with `note`. `reportedAt`: the `changedAt` of the reported job the person saw; refused
+		 * when it changed since. The same said twice counts once.
+		 */
+		send: method(obj({ reportedAt: EpochMs, note: str({ min: 1, max: BACK_NOTE_MAX }) })),
+	},
+});
 
 /** For a session's worker alone: a run of its main conversation was stopped, so its job, if it has one, is stopped too. */
 export const JobRun = botsPlugin.remote("job-run", {

@@ -57,7 +57,8 @@ export const retryText = ({ why, detail, approvedBy }: Pick<JobRow, "why" | "det
 		.filter(Boolean)
 		.join("\n\n");
 
-export function newsText(job: JobRow): string {
+/** `wasBack`: a person had sent an earlier report of it back. */
+export function newsText(job: JobRow, wasBack = false): string {
 	const { id, title, projectName, state, why, report, detail, closed, retries, stoppedBy, left } = job;
 	const head = `Job ${id} (${line(title)}) in ${line(projectName)}`;
 	if (state === "stopping")
@@ -81,6 +82,7 @@ export function newsText(job: JobRow): string {
 	];
 	return [
 		`${head} ${WHAT[state as keyof typeof WHAT]}.`,
+		wasBack && "A person had sent it back with a note after an earlier report: this is what came of it since.",
 		stoppedBy === null || why === "paused" ? WHY[why] : "A person stopped it.",
 		state !== "reported" && retries > 0 && "It was tried once more by itself, and ended this way again.",
 		detail && `Details:\n${block(detail, TOLD_MAX)}`,

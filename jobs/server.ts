@@ -30,6 +30,7 @@ import {
 import { callerOfPrincipal, ServerRuntime } from "@earendil-works/pi-roam/v1/server";
 import {
 	type BotId,
+	COORDINATOR_JOBS_A_DAY,
 	type CoordinatorId,
 	type Job,
 	type JobClose,
@@ -43,11 +44,12 @@ import { heldBot, rowNow, settingsAt } from "../dream/places.ts";
 import { botsPlugin } from "../plugin.ts";
 import { peopleOnly } from "../src/people.ts";
 import { standingNow } from "../src/place.ts";
-import { attachHeld, attachProposal, givenAt, opensArchived } from "../src/roles.ts";
+import { attachHeld, attachProposal, givenAt, type Holds, opensArchived, type Server } from "../src/roles.ts";
 import { EVERY } from "../src/store.ts";
 import { byShown, UNNAMED } from "../src/stored.ts";
 import { titled } from "../src/words.ts";
-import { JobRun } from "./contract.ts";
+import { stopNow } from "../stopall/store.ts";
+import { JobBack, JobRun } from "./contract.ts";
 import {
 	answered,
 	archivedAtOf,
@@ -62,12 +64,14 @@ import {
 	isUnanswered,
 	jobSettingsOf,
 	lastAnswer,
+	lastBack,
 	mayEdit,
 	openRequest,
 	STOPPED_IN_SESSION,
 	stopStep,
 } from "./follow.ts";
-import { allOf, type JobRow, JobStore, serveJobStore } from "./store.ts";
+import { messages } from "./messages.ts";
+import { allOf, type Back, type JobRow, JobStore, serveJobStore } from "./store.ts";
 
 type Call = Ctx<PiRoamPrincipal>;
 type Runtime = Watchable<{ readonly host: Pick<Host<PiRoamPrincipal>, "root" | "hold"> }>;
@@ -90,6 +94,15 @@ const refused = (text: string) => invalid("args", `bots: ${text}`);
 const shownOf = ({ state, why, detail, left }: JobRow) =>
 	state === "stopping" ? ({ state: "running", why: "run-stopped", detail: left } as const) : { state, why, detail };
 
+type Seeing = { host: Runtime["value"]["host"]; caller: Caller; held: Holds; server: Server; live: Context };
+/** Whether the caller can't open the job's session. */
+async function isHidden({ session, state }: JobRow, { host, caller, held, server, live }: Seeing): Promise<boolean> {
+	if (session === null) return false;
+	const within = session as unknown as WorkspaceId;
+	if (Object.hasOwn((await givenAt(held, server, within, caller, live)) ?? {}, within)) return false;
+	return !(state === "closed" && (await opensArchived(host, within, caller, live)));
+}
+
 /** `rows` as `caller` may see them: none of a project they don't see, nothing said in a session they can't open. */
 export const attachJobs = (
 	host: () => Runtime["value"]["host"],
@@ -104,11 +117,7 @@ export const attachJobs = (
 			if (at === undefined || !Object.hasOwn(at, row.project)) continue;
 			const canAct = at[row.bot]?.ticks.includes("edit") === true;
 			if (mine && !canAct) continue;
-			const within = row.session === null ? undefined : (row.session as unknown as WorkspaceId);
-			const hidden =
-				within !== undefined &&
-				!Object.hasOwn((await givenAt(held, server, within, caller, live)) ?? {}, within) &&
-				!(row.state === "closed" && (await opensArchived(host(), within, caller, live)));
+			const hidden = await isHidden(row, { host: host(), caller, held, server, live });
 			const { asker, session, tries: _t, retries: _e, todo: _d, mark: _m, rev: _r, tell: _n, ...more } = row;
 			const { retrying: _g, stoppedBy: _s, stopAt: _a, left: _l, approvedBy: _p, ...rest } = more;
 			const seesIt = async (place: WorkspaceId) =>
@@ -277,6 +286,8 @@ export function botMembers(
 			if (job === undefined) throw refused("only the session of a job reports on it");
 			if (outcome === "done" && evidence.trim() === "")
 				throw refused("done needs evidence: what you ran and what came out");
+			if ((await runtime.value.host.root((root) => lastBack(job.id, root), ctx))?.sent === false)
+				throw refused("a person has just sent the job back: read their message first, it is on its way");
 			const from: JobRow["state"][] = ["running", "waiting", "failed", "stopped"];
 			// Blocked may become done once somebody helped; the same said twice wakes nobody.
 			if (job.report?.outcome === "blocked" && outcome === "done") from.push("reported");
@@ -454,6 +465,10 @@ const isAtRest = ({ state, retrying, tell, todo, changedAt }: JobRow): boolean =
 	state !== "running" &&
 	((tell === 0 && todo === "none") || Date.now() - changedAt > LOOK_MS);
 
+const NOT_BACK = { "let-go": "backLetGo", gone: "backGone", paused: "backPaused", off: "backOff" } as const;
+const notBack = (text: string, key: Parameters<typeof messages.message>[0]) =>
+	invalid("args", `bots: ${text}`, { message: messages.message(key) });
+
 const NEEDS: readonly JobRow["state"][] = ["waiting", "failed", "stopped", "reported"];
 
 export function serveJobs(host: FacetHost<PiRoamPrincipal>): void {
@@ -467,6 +482,67 @@ export function serveJobs(host: FacetHost<PiRoamPrincipal>): void {
 			const open = own.liveQuery(own.get(JobStore, {}).jobs.open, {}, { first: EVERY });
 			const rows = own.derive([open], ([now]) => now.rows.filter(({ state }) => NEEDS.includes(state)));
 			return { jobs: own.follow(attachJobs(() => runtime.value.host, caller, rows, true)) };
+		},
+		peopleOnly,
+	);
+	host.serve(
+		JobBack,
+		({ job: id }, principal, _admitted, own) => {
+			const caller = callerOfPrincipal(principal);
+			const store = own.get(JobStore, {});
+			const runtime = own.registry(ServerRuntime) as unknown as Runtime;
+			const one = own.liveQuery(store.jobs.one, { id }, { first: 1 });
+			const backs = own.liveQuery(store.backs.of, { id }, { first: EVERY });
+			const stored = own.derive([one, backs], ([job, all]): [JobRow | null, Back[]] => [
+				job.rows[0] ?? null,
+				[...all.rows],
+			]);
+			return {
+				earlier: own.follow(
+					attachHeld(
+						() => runtime.value.host,
+						stored,
+						async ([job, all], held, server, live) => {
+							if (job === null) return [];
+							const at = await givenAt(held, server, job.project, caller, live);
+							if (at === undefined || !Object.hasOwn(at, job.project)) return [];
+							if (await isHidden(job, { host: runtime.value.host, caller, held, server, live })) return [];
+							return all.map(({ report, reportedAt, note, name, at }) => ({
+								report,
+								reportedAt,
+								note,
+								name,
+								at,
+							}));
+						},
+					),
+				),
+				send: async ({ reportedAt, note }, ctx) => {
+					// `peopleOnly` lets persons in alone.
+					const { person, name } = principal as Extract<PiRoamPrincipal, { kind: "person" }>;
+					const text = note.trim();
+					if (text === "") throw notBack("write what is still missing", "backEmpty");
+					await runtime.value.host.root(async (root) => {
+						const job = (await store.jobs.one.page({ id }, 1, root)).items[0];
+						if (job === undefined || !(await mayEdit(person, job.bot, job.project, root)))
+							throw notBack("there is no such job here", "backGone");
+						const why = await hindrance(job, root);
+						if (why !== null) throw notBack(HINDERED[why], NOT_BACK[why]);
+						// Else the stop would end what the note starts.
+						const stop = await stopNow(root);
+						if (stop !== undefined && (stop.jobs === null || stop.jobs.includes(id)))
+							throw notBack("its work is still being stopped: look again in a moment", "backStopping");
+						const { max } = (await jobSettingsOf(job.project, job.bot, root)).jobSettings.value;
+						const done = await store.sendBack({ id, reportedAt, note: text, person, name, max }, root);
+						if (done === "changed") throw notBack("the job changed since you read it: look again", "backChanged");
+						if (done === "full") throw notBack("the project has as many open jobs as it may have", "backFull");
+						if (done === "day")
+							throw notBack(`a coordinator may have ${COORDINATOR_JOBS_A_DAY} jobs in 24 hours`, "backDay");
+					}, ctx);
+					ring();
+					return null;
+				},
+			};
 		},
 		peopleOnly,
 	);
