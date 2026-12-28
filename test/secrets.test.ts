@@ -144,6 +144,35 @@ const BESIDE: Record<string, readonly string[]> = {
 };
 
 const ORDINARY = [
+	"Pass: node26",
+	"pw = playwright1",
+	"First pass: v2_draft",
+	"First pass = 2026",
+	"Boarding pass: A1234",
+	"On the second pass: use_cache",
+	"The login code is 1200 lines",
+	"login code was 1500 lines before",
+	"The verification code is 2000 lines",
+	"code of the lock was 2000 lines",
+	"The security code review is 2026",
+	"security code scanning: 2026",
+	"2024 was the security code rewrite",
+	"2026 is the PIN year",
+	"Secret name: shop-prod-tls-2026",
+	"api key name is shop-prod-2026-key",
+	"Kubernetes secret: shop-prod-tls-2026",
+	"The secret is prod-db-credentials-v2 in Vault",
+	"The deploy key is id_ed25519_bots",
+	"design token = color-blue-500-dark",
+	"Design token: spacing-large-16px",
+	"sk-learn-2024-compatible-x",
+	"sk-toggleable__label-arrow2",
+	"https://maps.google.com/?q=a&key=section2",
+	"https://figma.com/file/abc?token=design2",
+	"postgres://postgres:postgres@localhost:5432/test",
+	"http://user:password@localhost:3000",
+	"redis://default:redis@localhost",
+	"ftp://anonymous:guest@ftp.org",
 	"The password is in 1Password.",
 	"The password is in 1Password: item Shop2024",
 	"Password: see 1Password",
@@ -222,6 +251,26 @@ it("finds a secret with the word right beside it, and leaves it out", () => {
 			else assert.equal(secretIn(masked(text)), undefined, masked(text));
 		}
 	assert.deepEqual(missed, []);
+});
+
+it("refuses what may be either", () => {
+	const passed = [
+		...[
+			"Pass: hunter2",
+			"MK: Mekong2",
+			"Pin: 2600",
+			"PIN 5432 is used",
+			"secret: shop-prod-tls-2026",
+			"Order 6011000990139424",
+		],
+		...[
+			"https://example.com/?key=abc12345",
+			"postgres://postgres:postgres@db.example.com/shop",
+			"Bearer tokens-are-used-in-v2-api",
+		],
+		...[`Secret name: ${long}`, `design token = ${long}`, "The login code is 1200", "First pass, password: node26"],
+	].filter((text) => secretIn(text) === undefined);
+	assert.deepEqual(passed, []);
 });
 
 it("takes ordinary things for no secret, and leaves their text as it is", () => {
