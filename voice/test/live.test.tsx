@@ -67,6 +67,8 @@ let given: MediaStreamTrack[];
 let loud: (on: boolean) => void;
 let words: ReturnType<typeof cell<{ turn: number; text: string }>>;
 let ended: ReturnType<typeof cell<string | null>>;
+/** The reader talks live on this page or another. */
+let talking: ReturnType<typeof cell<boolean>>;
 let view: ReturnType<typeof cell<unknown>>;
 let refuses: string | undefined;
 /** What this Mac can do, whether it can talk live, and what the reader may do in the session. */
@@ -97,6 +99,9 @@ function answered({ host }: ComponentPage) {
 			},
 			get ended() {
 				return ended;
+			},
+			get talking() {
+				return talking;
 			},
 			can: async () => can,
 			begin: logged("begin", () => readying ?? null),
@@ -186,7 +191,7 @@ async function opened({
 } = {}): Promise<Opened> {
 	[calls, texts, refuses, readying, asking] = [[], [], undefined, undefined, undefined];
 	[words, ended, view] = [cell({ turn: 0, text: "" }), cell<string | null>(null), cell<unknown>(conversation())];
-	[now, can] = [READY, true];
+	[now, can, talking] = [READY, true, cell(false)];
 	rights = Object.assign(cell({ kind: "live" as const }), { granted: new Set(["read", "send"]) });
 	const page = await componentPage(options);
 	await setSettings({ voice: { listen: true, speak: true, language: "en" } });
@@ -416,6 +421,34 @@ for (const [why, happens] of Object.entries(UNSEEN))
 		await sleep(1_500);
 		assert.deepEqual([made("hear").length, made("submit"), texts], [heard, [], ["Check the shop."]]);
 	});
+
+it("keeps the words in the message box when another page takes over and the server takes them back", async () => {
+	const on = await opened();
+	await start(on);
+	loud(true);
+	words.set({ turn: 0, text: "Check the" });
+	await on.screen.findByText("Check the");
+	ended.set("taken");
+	words.set({ turn: 0, text: "" });
+	await button(on, "Ended, as you started it elsewhere");
+	assert.deepEqual([open(), texts, made("submit")], [0, ["Check the"], []]);
+});
+
+it("reads nothing aloud while the reader talks live on another page, and stops what it was reading", async () => {
+	const on = await opened();
+	const reads = () => document.querySelector("[data-speaking]") !== null;
+	await finished(on, 200);
+	await waitFor(() => assert.ok(reads()));
+	talking.set(true);
+	await waitFor(() => assert.ok(!reads()));
+	assert.equal(made("speak").length, 1);
+	await finished(on, 300);
+	await sleep(300);
+	assert.deepEqual([made("speak").length, reads()], [1, false]);
+	talking.set(false);
+	await finished(on, 400);
+	await waitFor(() => assert.equal(made("speak").length, 2));
+});
 
 it("ends at once, unsent, when the session is left", async () => {
 	const on = await opened();

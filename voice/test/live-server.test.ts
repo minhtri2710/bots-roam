@@ -170,6 +170,7 @@ it("tells the words while they come, closes turn after turn, expects names and s
 });
 
 it("runs one helper for a person: another start takes it over and says so", MAC, async () => {
+	await set({ listen: true, speak: true, language: "en" });
 	await asPerson(owner, async (ctx) => {
 		const [one, two] = [
 			await ctx.get(LiveVoice, { session, tab: "one" }),
@@ -244,6 +245,41 @@ it("drops what was said but not yet told when it is turned off", MAC, async () =
 		await noneLeft();
 	});
 	await set({ listen: true });
+});
+
+it("ends one that is ended in the same moment as it begins", MAC, async () => {
+	await set({ listen: true, speak: true, language: "en" });
+	await asPerson(owner, async (ctx) => {
+		const live = await ctx.get(LiveVoice, { session, tab: "short" });
+		const begins = live.begin({ names: [] }, ctx);
+		await live.end(ctx);
+		await assert.rejects(begins, /over/);
+		assert.deepEqual(helpers(), []);
+		await live.begin({ names: [] }, ctx);
+		await live.end(ctx);
+	});
+});
+
+it("says that it ended before it takes the words back, so that the page can keep them", MAC, async () => {
+	await set({ listen: true, speak: true, language: "en" });
+	const sound = await speech("Samantha", "Please check the build of the shop.");
+	await asPerson(owner, async (ctx) => {
+		const live = await ctx.get(LiveVoice, { session, tab: "kept" });
+		await live.begin({ names: [] }, ctx);
+		for (const audio of sound) await live.hear({ audio }, ctx);
+		await until(live.words, ({ text }) => /check/i.test(text), within("words", ctx));
+		const news: string[] = [];
+		const [words, ended] = [await live.words.watch(ctx), await live.ended.watch(ctx)];
+		words.start(async (call) => void (call.kind === "value" && call.value.text === "" && news.push("no words")));
+		ended.start(async (call) => void (call.kind === "value" && call.value !== null && news.push(call.value)));
+		const other = await ctx.get(LiveVoice, { session, tab: "other" });
+		await other.begin({ names: [] }, ctx);
+		await until(live.words, ({ text }) => text === "", within("no words", ctx));
+		await sleep(50);
+		assert.deepEqual(news, ["taken", "no words"]);
+		await Promise.all([words.stop(), ended.stop()]);
+		await other.end(ctx);
+	});
 });
 
 it("leaves none when the page lets go of it, goes quiet, or the helper crashes", MAC, async (test) => {

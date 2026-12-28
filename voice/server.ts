@@ -58,7 +58,7 @@ export function serveVoice(host: FacetHost<PiRoamPrincipal>): void {
 		);
 		return made;
 	};
-	serveLiveVoice(host, speechIn);
+	const talksLive = serveLiveVoice(host, speechIn);
 	contribute(host, botsPlugin.id("voice-files"), (self) => {
 		const runtime = self.registry(ServerRuntime);
 		self.onLive((live) => speechIn(runtime.value.cacheDir).open(live.abortSignal));
@@ -125,13 +125,17 @@ export function serveVoice(host: FacetHost<PiRoamPrincipal>): void {
 				speak: ({ session, after }, ctx) =>
 					at(session, ctx, async ({ speak, language }, root) => {
 						if (!speak) throw refused("voice is off", "voiceOff");
+						// Another page of theirs would hear it and take it for their words.
+						const key = callerKeyOf(caller);
+						if (talksLive(key)) return null;
 						const { answers } = await (await root.get(SessionControl, { session })).answer(
 							{ entries: ENTRIES },
 							root,
 						);
 						const last = answers.at(-1);
 						const text = last !== undefined && last.at > after ? spoken(last.text, language) : "";
-						return text === "" ? null : told(speech().say(language, text, ctx.abortSignal));
+						const sound = text === "" ? null : await told(speech().say(language, text, ctx.abortSignal));
+						return talksLive(key) ? null : sound;
 					}),
 				download: ({ session }, ctx) =>
 					at(session, ctx, async ({ listen, language }, root) => {

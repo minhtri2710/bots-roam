@@ -37,7 +37,12 @@ export const LiveVoice = botsPlugin.remote("live-voice", {
 	hostAddress: () => Server(),
 	admission: obj({}),
 	/** `words`: what was heard since the last `close`, still changing; `turn` counts the closes before it. */
-	state: { words: obj({ turn: int({ min: 0 }), text: str() }), ended: union([oneOf(...LIVE_ENDS), nul()]) },
+	state: {
+		words: obj({ turn: int({ min: 0 }), text: str() }),
+		ended: union([oneOf(...LIVE_ENDS), nul()]),
+		/** The person talks live now, on this page or another of theirs: no page of theirs reads aloud into it. */
+		talking: bool(),
+	},
 	methods: {
 		/** Whether macOS can do it here in the language of the settings. */
 		can: method(obj({}), bool()),

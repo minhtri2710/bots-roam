@@ -21,7 +21,7 @@ import { type LiveSound, liveSound } from "./live-sound.ts";
 import { useSummary } from "./summary.ts";
 import type { Language } from "./text.ts";
 
-const LIVE = ["words", "ended"] as const;
+const LIVE = ["words", "ended", "talking"] as const;
 const TALKS = ["talks"] as const;
 const NOTHING = [] as const;
 /** Pieces of sound on their way; more than these, and the connection is too slow to talk over. */
@@ -214,14 +214,15 @@ export function useLive(of: LiveOf) {
 		told.current = isOn && view !== undefined ? { id, done, partial, busy } : undefined;
 		if (told.current !== undefined) now.current?.mode?.answer(told.current);
 	}, [isOn, view, id, done, partial, busy]);
-	const words = held?.data.words;
-	useEffect(() => {
-		if (words !== undefined) now.current?.mode?.heard(words);
-	}, [words]);
+	// Before the words: the server takes those back with the end, and what is shown then goes into the box.
 	const why = held?.data.ended;
 	useEffect(() => {
 		if (why !== null && why !== undefined && now.current?.mode !== undefined) end(why);
 	}, [why, end]);
+	const words = held?.data.words;
+	useEffect(() => {
+		if (words !== undefined) now.current?.mode?.heard(words);
+	}, [words]);
 	useEffect(() => {
 		if (connection !== "connected") end("connection");
 	}, [connection, end]);
@@ -250,6 +251,8 @@ export function useLive(of: LiveOf) {
 	}, [isUnseen, end]);
 	return {
 		isAvailable,
+		/** On any page of the reader's. */
+		talking: held?.data.talking === true,
 		shown,
 		ended,
 		start,

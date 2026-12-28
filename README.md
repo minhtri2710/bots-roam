@@ -318,9 +318,12 @@ pause of 0.7 seconds "Sending" shows for a second: Cancel puts the text into the
 nothing is sent and your words join the same turn. Otherwise it is sent like typed text. The answer is read aloud sentence by
 sentence while it is still being written. Press the button again to end.
 
-- It listens while it reads only after a whole answer was read without the microphone hearing it. Until then, and where it hears
-  itself, it doesn't listen while it reads, and "Stop reading" lets you speak. The page says which of the two holds.
-- Words that may be its own voice are never sent. What is in doubt goes into the message box.
+- At first it doesn't listen while it reads, and "Stop reading" lets you speak. It listens while it reads once it has read aloud
+  for about two seconds in one go in a quiet room and the microphone heard next to nothing of it. That can be after the first
+  sentences of an answer that is still being written. Where it hears itself, it stops listening while it reads until you end
+  the mode. The page says which of the two holds.
+- Words that may be its own voice are never sent. What is in doubt goes into the message box. While you talk live, your other
+  pages of this Pi read nothing aloud. It doesn't know what another person's page, or another program, plays in the room.
 - The first start takes some seconds longer, as a small program is compiled then. Until the page says "Microphone on", it
   doesn't hear you and says so.
 - The microphone is on only while the page says "Microphone on". It also ends when the page is hidden, the session changes, the

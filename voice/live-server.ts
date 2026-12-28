@@ -33,9 +33,17 @@ function recordingOf(pieces: readonly Uint8Array[]): Uint8Array {
 }
 const isOver = () => invalid("args", "bots: the live mode is over", { message: messages.message("notWritten") });
 
-export function serveLiveVoice(host: FacetHost<PiRoamPrincipal>, speechIn: (cache: string) => Speech): void {
+/** Answers whether a person, by their caller key, talks live now. */
+export function serveLiveVoice(
+	host: FacetHost<PiRoamPrincipal>,
+	speechIn: (cache: string) => Speech,
+): (key: string) => boolean {
 	/** Ends the mode a person has on now, by who they are. */
 	const running = new Map<string, () => void>();
+	const pages = new Set<{ readonly key: string; readonly tell: (talking: boolean) => void }>();
+	const tell = (key: string) => {
+		for (const page of pages) if (page.key === key) page.tell(running.has(key));
+	};
 	host.serve(
 		LiveVoice,
 		({ session }, principal, _admitted, self) => {
@@ -49,6 +57,10 @@ export function serveLiveVoice(host: FacetHost<PiRoamPrincipal>, speechIn: (cach
 			const ended = self.writable<End | null>(null);
 			let helper: LiveHelper | undefined;
 			let begun: symbol | undefined;
+			/** The last `begin`, until an `end`: that one may come before it is let in. */
+			let asked: symbol | undefined;
+			const talking = self.writable(running.has(key));
+			const page = { key, tell: (on: boolean) => talking.set(on) };
 			let spoken: string | undefined;
 			let looks: Promise<unknown> = Promise.resolve();
 			let gone = false;
@@ -59,10 +71,14 @@ export function serveLiveVoice(host: FacetHost<PiRoamPrincipal>, speechIn: (cach
 				clearTimeout(lost);
 				helper?.end();
 				helper = undefined;
-				if (running.get(key) === taken) running.delete(key);
+				if (running.get(key) === taken) {
+					running.delete(key);
+					tell(key);
+				}
 				if (gone) return;
-				words.set({ turn: 0, text: "" });
+				// First, as the page keeps the words it shows when it hears of the end.
 				if (why !== null) ended.set(why);
+				words.set({ turn: 0, text: "" });
 			};
 			const taken = () => end("taken");
 			const alive = () => {
@@ -75,9 +91,12 @@ export function serveLiveVoice(host: FacetHost<PiRoamPrincipal>, speechIn: (cach
 				return helper;
 			};
 			self.onLive(async (ctx) => {
+				pages.add(page);
+				page.tell(running.has(key));
 				try {
 					await untilAborted(ctx);
 				} finally {
+					pages.delete(page);
 					gone = true;
 					end(null);
 				}
@@ -106,6 +125,7 @@ export function serveLiveVoice(host: FacetHost<PiRoamPrincipal>, speechIn: (cach
 			return {
 				words: self.derive([words], ([now]) => now),
 				ended: self.derive([ended], ([now]) => now),
+				talking: self.derive([talking], ([now]) => now),
 				can: (_args, ctx) =>
 					runtime.value.host.root(async (root) => {
 						const { listen, language } = await voiceOf(root);
@@ -113,16 +133,18 @@ export function serveLiveVoice(host: FacetHost<PiRoamPrincipal>, speechIn: (cach
 							listen && (await speechIn(runtime.value.cacheDir).found("canListen", language)).state === "ready"
 						);
 					}, ctx),
-				begin: ({ names }, ctx) =>
-					runtime.value.host.root(async (root) => {
+				begin: ({ names }, ctx) => {
+					const mine = Symbol();
+					asked = mine;
+					return runtime.value.host.root(async (root) => {
 						const { listen, language } = await voiceOf(root);
 						if (!listen) throw invalid("args", "bots: voice is off", { message: messages.message("voiceOff") });
-						if (gone) throw isOver();
+						if (gone || asked !== mine) throw isOver();
 						end(null);
 						running.get(key)?.();
 						running.set(key, taken);
+						tell(key);
 						ended.set(null);
-						const mine = Symbol();
 						begun = mine;
 						spoken = language;
 						try {
@@ -150,7 +172,8 @@ export function serveLiveVoice(host: FacetHost<PiRoamPrincipal>, speechIn: (cach
 								throw invalid("args", `bots: ${error.message}`, { message: error.words });
 							throw isOver();
 						}
-					}, ctx),
+					}, ctx);
+				},
 				hear: async ({ audio }) => {
 					await allowed();
 					now().hear(audio);
@@ -188,6 +211,7 @@ export function serveLiveVoice(host: FacetHost<PiRoamPrincipal>, speechIn: (cach
 					return null;
 				},
 				end: async () => {
+					asked = undefined;
 					end(null);
 					return null;
 				},
@@ -195,4 +219,5 @@ export function serveLiveVoice(host: FacetHost<PiRoamPrincipal>, speechIn: (cach
 		},
 		peopleOnly,
 	);
+	return (key) => running.has(key);
 }

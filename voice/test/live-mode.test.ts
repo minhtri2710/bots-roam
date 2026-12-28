@@ -259,6 +259,20 @@ it("lets him talk over it once a whole reading left the microphone quiet, and go
 	assert.deepEqual([sent, box], [["Stop and open a new ticket"], []]);
 });
 
+it("lets him talk over it after two seconds read into a quiet microphone, also while the answer is still written", async () => {
+	const reads = async (count: number) => {
+		mode = make();
+		await quiet(10);
+		mode.answer({ id: 1, partial: "The build is green. Two jobs", done: undefined, busy: true });
+		await quiet(1);
+		await quiet(count);
+		playedOut!();
+		await quiet(2);
+		return mode.shown.over;
+	};
+	assert.deepEqual([await reads(15), await reads(25)], [false, true]);
+});
+
 /** The microphone hears what is played, as loud and as quiet as it is. */
 const echo = async () => {
 	const levels = [0.1, 0.3, 0.02, 0.2, 0.01, 0.25, 0.15, 0.01, 0.3, 0.05];
@@ -350,6 +364,7 @@ it("doesn't take late news of a turn that is over for new words", async () => {
 	await says("Check the build");
 	await quiet(PAUSE + CANCEL);
 	mode.heard({ turn: 0, text: "Check the build" });
+	assert.equal(mode.shown.words, "");
 	await quiet(PAUSE + CANCEL);
 	assert.deepEqual([sent, mode.shown.words], [["Check the build"], ""]);
 });

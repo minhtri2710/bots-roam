@@ -124,7 +124,7 @@ function Shown({ held, state, session, ended, onEnded, onText, onChange }: Shown
 	return (
 		<section aria-label={t("voice")} className={styles.voice} data-voice={listen} ref={row}>
 			{speak === "ready" ? (
-				<Answers held={held} line={line} quiet={talking} session={session} />
+				<Answers held={held} line={line} quiet={talking || live.talking} session={session} />
 			) : listen === "off" ? (
 				line(c("notSpoken"))
 			) : null}
@@ -365,7 +365,7 @@ function TalkLive({ live, hex, speaks, line, noVoice, popup, row }: TalkLiveProp
 				{isFirst ? (
 					<>
 						<p>{t("first")}</p>
-						<p className={styles.quiet}>{t("privacy")}</p>
+						<p className={styles.quiet}>{t(hex ? "privacyHex" : "privacy")}</p>
 						<Button
 							onClick={() => {
 								setTold(hears);
@@ -380,7 +380,7 @@ function TalkLive({ live, hex, speaks, line, noVoice, popup, row }: TalkLiveProp
 					<>
 						{live.ended === undefined ? null : <p>{t(live.ended)}</p>}
 						<p>{t("hint")}</p>
-						<p className={styles.quiet}>{t("privacy")}</p>
+						<p className={styles.quiet}>{t(hex ? "privacyHex" : "privacy")}</p>
 					</>
 				)}
 				{noVoice}
