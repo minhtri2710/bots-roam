@@ -5,6 +5,7 @@ import type { PersonId } from "@earendil-works/pi-roam/v1";
 import { type ComponentPageOptions, componentPage } from "@earendil-works/pi-roam/v1/testing/component";
 import { waitFor, within } from "@testing-library/dom";
 import { newCoordinator } from "../../test/world.node.ts";
+import { ofBots } from "../../view/stray.tsx";
 import { CalendarPart } from "../calendar.tsx";
 import { calendarHas, calendarOver, connected } from "./calendar.node.ts";
 import { KEY, LINK } from "./link.ts";
@@ -60,6 +61,60 @@ it("connects a calendar, says how it is, and never shows the link again", async 
 	await user.click(sure.getByRole("button", { name: "Remove" }));
 	await screen.findByText("No calendar is connected.");
 	assert.equal(calls.log.filter(({ method }) => method === "remove").length, 1);
+});
+
+it("lets no second click of a double click on its buttons press another, its own or Pi's", async () => {
+	await calendarHas("one");
+	const { screen, user, render, coordinator, sheet, calls, loaded } = await shown();
+	const Calendar = ofBots(CalendarPart);
+	let ofPi = 0;
+	render(
+		<>
+			<button onClick={() => ofPi++} type="button">
+				Of Pi
+			</button>
+			<Calendar coordinator={coordinator} />
+		</>,
+	);
+	await loaded();
+	/** Longer than any double click. */
+	const apart = () => new Promise((done) => setTimeout(done, 700));
+	const button = (name: string) => screen.findByRole("button", { name });
+	const press = (on: Element, detail = 1) => {
+		const at = { bubbles: true, cancelable: true, button: 0, clientX: 200, clientY: 200, pointerType: "mouse" };
+		on.dispatchEvent(new PointerEvent("pointerdown", { ...at, isPrimary: true }));
+		on.dispatchEvent(new PointerEvent("click", { ...at, detail }));
+	};
+	const did = () =>
+		calls.log.map(({ method }) => method).filter((method) => ["connect", "test", "remove"].includes(method));
+	const pis = await button("Of Pi");
+	const closed = () => waitFor(() => assert.ok(screen.queryByRole("dialog") === null));
+	const twice = async (first: Element, second: Element, expected: string[], says: string) => {
+		await apart();
+		press(first);
+		press(second, 2);
+		await loaded();
+		assert.deepEqual([did(), ofPi], [expected, 0], says);
+	};
+
+	await twice(await button("Connect"), pis, [], "Connect, then Pi's");
+	const form = await sheet();
+	await user.type(form.getByLabelText("Secret address in iCal format"), LINK);
+	await twice(form.getByRole("button", { name: "Connect" }), pis, ["connect"], "Connect in the sheet, then Pi's");
+	await closed();
+	const [test, replace, remove] = [await button("Test"), await button("Replace link"), await button("Remove")];
+	await twice(replace, test, ["connect"], "Replace link, then Test");
+	await twice((await sheet()).getByRole("button", { name: "Cancel" }), test, ["connect"], "Cancel, then Test");
+	await closed();
+	await twice(test, remove, ["connect", "test"], "Test, then Remove");
+	assert.ok(screen.queryByRole("dialog") === null, "Test, then Remove opens nothing");
+	await twice(remove, test, ["connect", "test"], "Remove, then Test");
+	const sure = (await sheet()).getByRole("button", { name: "Remove" });
+	await twice(sure, pis, ["connect", "test", "remove"], "Remove in the sheet, then Pi's");
+	await screen.findByText("No calendar is connected.");
+	await apart();
+	press(pis);
+	assert.equal(ofPi, 1, "by itself");
 });
 
 it("is there for owners alone", async () => {
