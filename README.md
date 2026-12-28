@@ -260,8 +260,8 @@ the request to open a job and the lines on failed dreams are also in Vietnamese,
 
 ### In the coding rail
 
-Below the pins the rail has the bots: the coordinators with a larger face, then the projects' bots by name, until you arrange
-them. Without a bot nothing is there.
+Below the pins the rail has the bots under the heading "Bots": the coordinators with a larger face, then the projects' bots by
+name, until you arrange them. Without a bot nothing is there, no heading either.
 
 - **The line** below a name says the first of these that is true: needs you, and for what; what it works on, a job with the
   time since ("Stopping" until a stopped one has ended), or of a coordinator how many of its jobs are at work and how

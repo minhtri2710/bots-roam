@@ -1,5 +1,9 @@
 # Changelog
 
+## [Unreleased]
+
+- The bots in the coding rail stand under the heading "Bots".
+
 ## [0.9.0]
 
 - The chat is the one place for bots: a press on one in the coding rail opens its chat, and starts one for a coordinator that has

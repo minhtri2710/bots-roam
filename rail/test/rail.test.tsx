@@ -73,6 +73,22 @@ it("takes no room where there is no bot", async () => {
 	assert.equal(document.querySelector("[data-group]")!.childElementCount, 0);
 });
 
+it("has the heading Bots over them, no link, once there is a bot", async () => {
+	const at = await componentPage();
+	await newSession(at.team, "Alone");
+	draw(at);
+	await at.loaded();
+	assert.equal(at.screen.queryByRole("heading"), null);
+	await newProject(at.team, "Shop");
+	const heading = await at.screen.findByRole("heading", { name: "Bots" });
+	assert.equal(heading.closest("a, button") ?? heading.querySelector("a, button"), null);
+	assert.ok(heading.compareDocumentPosition(rowOf("Shop")!) & Node.DOCUMENT_POSITION_FOLLOWING);
+	await newCoordinator(at.team, "Otto");
+	await waitFor(() => assert.deepEqual(names(), ["Otto", "Shop"]));
+	assert.equal(at.screen.getAllByRole("heading").length, 1);
+	assert.ok(heading.compareDocumentPosition(rowOf("Otto")!) & Node.DOCUMENT_POSITION_FOLLOWING);
+});
+
 it("has the coordinators first, with the larger face, then the projects' bots by name", async () => {
 	const { at } = await world();
 	await newProject(at.team, "Atlas");
