@@ -45,6 +45,7 @@ import {
 	ProfileForm,
 } from "./view/requests.tsx";
 import { MakeSettings, SETTINGS_READ, Settings } from "./view/settings.tsx";
+import { StrayClicks } from "./view/stray.ts";
 import { messages as voiceMessages } from "./voice/messages.ts";
 import { messages as waitsMessages } from "./waits/messages.ts";
 
@@ -77,6 +78,7 @@ export default defineFacet((_host, self) => {
 	entryRenderer(self, BriefEntry, BriefEntryView);
 	pageHold(self, Door);
 	pageHold(self, NoticesHold);
+	pageHold(self, StrayClicks);
 	command(self, OpenDoor);
 	self.contribute(SessionParts, [
 		{ slot: "header", part: botsPlugin.id("open-side"), component: HeaderButton },

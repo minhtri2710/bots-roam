@@ -17,6 +17,8 @@
 - Accept says that it archives the job's session.
 - A job that waits for an answer has "Answer" on its bot's page too.
 - The bots in the coding rail stand under the heading "Bots".
+- When either click of a double click is on a part of Bots and the two land on different buttons, the second one is dropped, so
+  it no longer accepts a job or declines a question that came under the pointer.
 
 ## [0.9.0]
 

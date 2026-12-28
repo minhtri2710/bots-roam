@@ -174,7 +174,7 @@ it(
 				await b.wait("document.querySelector('[data-stop-all] button') !== null");
 				for (const question of ["Which cart should I fix first?", LONG])
 					await b.wait(
-						`[...document.querySelectorAll('[data-door-sheet] a')].some((one) => one.textContent.includes("${question}"))`,
+						`[...document.querySelectorAll('[data-door-sheet] button')].some((one) => one.textContent.includes("${question}"))`,
 					);
 				await b.settled("[data-sheet-frame]");
 				await b.click(`${part} button`);

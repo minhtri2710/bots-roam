@@ -920,6 +920,94 @@ for (const [language, name] of [
 		assert.ok(stop.top < says.bottom, `the button starts at ${stop.top}, the line ends at ${says.bottom}`);
 	});
 
+/** A mouse's click at a fixed point, whatever lies there by then: `detail` 2 is the second of a double click. */
+const clickAt = (target: Element, detail: number) => {
+	const at = { bubbles: true, cancelable: true, button: 0, clientX: 200, clientY: 200 };
+	target.dispatchEvent(new PointerEvent("pointerdown", { ...at, isPrimary: true, pointerType: "mouse" }));
+	target.dispatchEvent(new PointerEvent("click", { ...at, detail, pointerType: "mouse" }));
+};
+
+it("lets the second click of a double click press nothing that came under the pointer", async () => {
+	const at = await doorPage({ as: "owner" });
+	await asked(at, "Speed up the cart");
+	await opened(at, "Coordinator: 1 waiting for you");
+	const needs = await part(at, "Needs you");
+	const running = await part(at, "Running");
+	const stops = () => at.calls.log.filter(({ method }) => method === "stopJob").length;
+	const stop = await running.findByRole("button", { name: "Stop" });
+	// The list scrolls to where the pointer is.
+	clickAt(needs.getByRole("button", { name: "1 running" }), 1);
+	clickAt(stop, 2);
+	await at.loaded();
+	assert.equal(stops(), 0, "after 1 running");
+	// The page a title leads to is not of Bots.
+	let pressed = 0;
+	const decline = document.createElement("button");
+	decline.addEventListener("click", () => pressed++);
+	document.body.append(decline);
+	try {
+		const title = running.getByRole("link", { name: "Speed up the cart" });
+		title.addEventListener("click", (event) => event.preventDefault());
+		clickAt(title, 1);
+		clickAt(decline, 2);
+		assert.equal(pressed, 0, "after a title");
+		clickAt(decline, 1);
+		assert.equal(pressed, 0, "nor where the system doesn't count the clicks");
+		decline.click();
+		assert.equal(pressed, 1, "a key's press does, at once");
+		await new Promise((done) => setTimeout(done, 700));
+		clickAt(decline, 1);
+		assert.equal(pressed, 2, "and a click of its own");
+		clickAt(decline, 2);
+		assert.equal(pressed, 3, "and a double click on one button");
+	} finally {
+		decline.remove();
+	}
+	await new Promise((done) => setTimeout(done, 700));
+	clickAt(stop, 1);
+	await waitFor(() => assert.equal(stops(), 1));
+});
+
+it("drops a stray click of a real mouse, and no click that a label passes on", async () => {
+	const at = await doorPage();
+	at.render(
+		<div data-bots="" style={{ position: "fixed", insetBlockStart: 200, insetInlineStart: 200 }}>
+			<label>
+				<input type="checkbox" /> Tick
+			</label>
+			<div data-place="" />
+		</div>,
+	);
+	await button(at, "Coordinator");
+	const box = await at.screen.findByRole<HTMLInputElement>("checkbox");
+	await at.user.click(at.screen.getByText("Tick"));
+	assert.equal(box.checked, true);
+	const place = document.querySelector("[data-place]")!;
+	const pressed: string[] = [];
+	const put = (name: string, then: () => void) => {
+		const one = document.createElement(name === "" ? "p" : "button");
+		one.style.cssText = "display: block; inline-size: 100px; block-size: 40px; margin: 0";
+		one.addEventListener("click", () => {
+			pressed.push(name);
+			then();
+		});
+		place.replaceChildren(one);
+		return one;
+	};
+	// The first click brings an empty place, the second one Decline.
+	const first = put("Open", () => put("", () => put("Decline", () => {})));
+	await at.user.mouse.move(first);
+	for (let n = 0; n < 3; n++) {
+		await at.user.mouse.down();
+		await at.user.mouse.up();
+	}
+	assert.deepEqual(pressed, ["Open", ""]);
+	await new Promise((done) => setTimeout(done, 700));
+	await at.user.mouse.down();
+	await at.user.mouse.up();
+	assert.deepEqual(pressed, ["Open", "", "Decline"]);
+});
+
 it("has no Stop all work for a person who doesn't own this Pi", async () => {
 	const at = await doorPage();
 	await newCoordinator(at.team, "Otto");

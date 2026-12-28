@@ -161,7 +161,7 @@ export function Form({
 	const { t } = useMessages(messages);
 	const { compact, pending, refreshing, failed, canAnswer, decline, openSheet } = form;
 	return (
-		<div className={styles.request} hidden={refreshing} inert={refreshing || pending}>
+		<div className={styles.request} data-bots="" hidden={refreshing} inert={refreshing || pending}>
 			{compact ? null : children}
 			{failed ? <ErrorLine text={t("answerFailed")} /> : null}
 			{canAnswer ? (
