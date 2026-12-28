@@ -398,17 +398,16 @@ export const lastBack = async (id: string, ctx: Call): Promise<Back | undefined>
 	(await (await ctx.get(JobStore, {})).backs.of.page({ id }, 1, ctx)).items[0];
 
 /** Sends the note a job was sent back with, once and as its person's own message; as in `retry`, not after a Stop. */
-async function goOnWith({ id, reportedAt, note, person, name }: Back, job: JobRow, ctx: Call): Promise<void> {
+export async function goOnWith({ id, reportedAt, note, person, name }: Back, job: JobRow, ctx: Call): Promise<void> {
 	const store = await ctx.get(JobStore, {});
 	const session = job.session!;
 	if (job.state === "running") {
 		const author = { kind: "person", person, name } as const;
 		const message = { text: note, author, requestId: `${id}:back:${reportedAt}`, whenBusy: "steer" } as const;
 		await (await ctx.get(SessionControl, { session })).send(message, ctx);
-		// What counts from now on is the run it starts.
+		// What counts from now on is the run it starts. Stopped meanwhile, that ends too: up to now, for the note is a person's.
 		const isOn = (await store.step({ id, from: ["running"], to: {} }, ctx)) !== null;
-		const now = isOn ? undefined : (await store.jobs.one.page({ id }, 1, ctx)).items[0];
-		if (!isOn && (await endWork(session, now?.stopAt ?? epochNow(), ctx)) !== "") return;
+		if (!isOn && (await endWork(session, epochNow(), ctx)) !== "") return;
 	}
 	await store.backSent({ id, reportedAt }, ctx);
 }

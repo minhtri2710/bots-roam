@@ -70,7 +70,7 @@ import { StopAll, type StopShown } from "../../stopall/contract.ts";
 import { StopStore } from "../../stopall/store.ts";
 import { takenNames } from "../../test/taken.ts";
 import { JobBack } from "../contract.ts";
-import { followJob, followProposal, holds, mayEdit } from "../follow.ts";
+import { followJob, followProposal, goOnWith, holds, lastBack, mayEdit } from "../follow.ts";
 import { type JobRow, JobStore } from "../store.ts";
 import { goalText } from "../text.ts";
 
@@ -2532,6 +2532,31 @@ it("sends no job back while its bot is paused, jobs are off or the project is fu
 	assert.deepEqual([(await rowOf(job))!.state, await earlierOf(job)], ["reported", []]);
 	await becomes(other.id, ({ state }) => state !== "opening", "opened");
 	for (const id of [other.id, job]) await closeOwn(boss, id, "dropped");
+});
+
+it("ends what the note started when a person stopped the job just as it went out", async () => {
+	const boss = await newCoordinator();
+	const hangs = callAnswer("bash", { command: "sleep 60" });
+	const project = await newProject([...reporting("First."), hangs, "Never."], ON);
+	const { job } = await openJob(boss, project);
+	const { changedAt, session } = await becomes(job, "reported");
+	await sleep(1_000);
+	await asServer(async (ctx) => {
+		const store = await ctx.get(JobStore, {});
+		const of = { id: job, reportedAt: changedAt, note: "Go on.", person: owner.person, name: "Ann" };
+		await store.sendBack({ ...of, max: 1 }, ctx);
+		const [back, before] = [(await lastBack(job, ctx))!, (await store.jobs.one.page({ id: job }, 1, ctx)).items[0]!];
+		const to = { state: "stopped", why: "run-stopped", stopAt: epochNow() } as const;
+		await store.step({ id: job, from: ["running"], to }, ctx);
+		await sleep(20);
+		// Read as running just before the Stop.
+		await goOnWith(back, before, ctx);
+	});
+	await sleep(1_000);
+	const row = await asServer((ctx) => rowNow(session!, ctx));
+	assert.deepEqual([row!.summary!.busy, row!.attention === "working"], [0, false]);
+	assert.equal((await rowOf(job))!.state, "stopped");
+	await closeOwn(boss, job, "dropped");
 });
 
 it("takes no note for a session its writer can't open", async () => {
