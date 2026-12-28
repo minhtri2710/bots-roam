@@ -43,7 +43,8 @@
   everyone who can open the project sees them, and the request says so.
 - What a session that read the calendar asks shows in its own chat alone. "Needs you", the answer sheet, the rail, the door, the
   view beside the chat and the daily brief say only that something waits, with a link to the session, and answer nothing in place.
-  A job's row shows no last answer, report or error of such a session. Pages that are open follow.
+  A job's row shows no last answer, report, error or branch of such a session: in place of the report one sentence leads to the
+  session, to read it there before you accept. Pages that are open follow, and keep an answer you were writing, to copy it.
 - Deleting a coordinator's session while it is being told of a job no longer holds up all other jobs for a minute.
 - The card of a held call in the chat says what the call does, or shows its start, and says when that is only a part. Where the
   full view has a warning, about a similar name for one, the card says that there is one. You still allow it only where the

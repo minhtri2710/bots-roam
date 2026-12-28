@@ -12,6 +12,7 @@ import {
 	idOf,
 	type PiRoamPrincipal,
 	Question,
+	RequestInbox,
 	type SessionId,
 	SessionRequestWrites,
 	sessionOf,
@@ -20,6 +21,7 @@ import {
 	uuidv7,
 	Workspace,
 	type WorkspaceId,
+	withAbortSignal,
 	withTicks,
 } from "@earendil-works/pi-roam/v1";
 import { Project } from "@earendil-works/pi-roam/v1/coding";
@@ -34,10 +36,14 @@ import {
 	testServer,
 } from "@earendil-works/pi-roam/v1/testing";
 import { briefOf, coordinatorAt } from "../../brief/brief.ts";
-import { AsksForMe, BotKind, CoordinatorKind } from "../../contract.ts";
-import { JobBack, ONLY_THERE } from "../../jobs/contract.ts";
-import { JobStore } from "../../jobs/store.ts";
+import { AsksForMe, BotKind, CoordinatorKind, JobsForMe } from "../../contract.ts";
+import { Today } from "../../door/contract.ts";
+import { BACK_UNSENT, JobBack, ONLY_THERE, STOPPED_IN_SESSION } from "../../jobs/contract.ts";
+import { type JobRow, JobStore } from "../../jobs/store.ts";
+import { saidOf, WITHHELD } from "../../jobs/words.ts";
 import { asksOf } from "../../src/asks.ts";
+import { StopAll } from "../../stopall/contract.ts";
+import { StopStore, stopNow } from "../../stopall/store.ts";
 import { clearLeft } from "../left.ts";
 import { note } from "../mark.ts";
 import { CalendarStore } from "../store.ts";
@@ -51,6 +57,8 @@ let t: TestServer;
 let owner: PagePerson;
 let pi: WorkspaceId;
 let made = 0;
+/** For what a mark alone brings about: later something else may have made the list read again. */
+const atOnce = (ctx: Call) => withAbortSignal(AbortSignal.timeout(3000), ctx);
 /** Stays open like a page, else the server lets it go and reads it anew, until nothing but a mark makes it read again. */
 async function opened(
 	ctx: Call,
@@ -108,7 +116,7 @@ const subagentAsks = (session: SessionId, question: string) =>
 		context,
 		{ principal: { kind: "worker", session } },
 	);
-const newJob = ({ project, bot, coordinator, asker }: Shop, session: SessionId, title: string, to: object) =>
+const newJob = ({ project, bot, coordinator, asker }: Shop, session: SessionId | null, title: string, to: object) =>
 	asServer(async (ctx) => {
 		const of = { bot, project, projectName: "Shop", coordinator, coordinatorName: "Goat", asker };
 		const store = await ctx.get(JobStore, {});
@@ -117,7 +125,7 @@ const newJob = ({ project, bot, coordinator, asker }: Shop, session: SessionId, 
 		await store.step({ id, from: ["opening"], to: { session, ...to } as never }, ctx);
 		return id;
 	});
-/** The server, whose marks can't be read, or which does `meanwhile` before the first of them is. */
+/** The server, whose marks can't be read, or which does `meanwhile` while it reads the Inbox. */
 const serverWith = (meanwhile?: () => Promise<unknown>) => {
 	let once: Promise<unknown> | undefined;
 	return {
@@ -126,8 +134,8 @@ const serverWith = (meanwhile?: () => Promise<unknown>) => {
 				(own: Call) => {
 					const get = own.get.bind(own) as (contract: { name: string }, params: object) => Promise<unknown>;
 					const value = async (contract: { name: string }, params: object) => {
-						if (contract.name === CalendarStore.name) {
-							if (meanwhile === undefined) throw new Error("broken");
+						if (meanwhile === undefined && contract.name === CalendarStore.name) throw new Error("broken");
+						if (meanwhile !== undefined && contract.name === RequestInbox.name) {
 							once ??= meanwhile();
 							await once;
 						}
@@ -145,6 +153,53 @@ const asked = async (request: string, server: Pick<typeof t.host, "root"> = t.ho
 	assert.ok(one, "it is still said that something waits");
 	return one;
 };
+
+// The first: jobs that other tests leave open make this list read again by themselves.
+it("names under Stop all work neither who is at work in a marked session nor a job it asks for", async () => {
+	const [one, other] = [await shop(), await shop()];
+	const [marked, free] = [await newSession(one.project), await newSession(other.project)];
+	const ids = [
+		await newJob(one, marked, "Allowed", { state: "running" }),
+		await newJob(other, free, "Free", { state: "running" }),
+		await newJob(one, null, "Dentist at nine", { state: "asked" }),
+	];
+	// As the server stores a stop. Its loop, which would end the jobs, isn't woken.
+	const store = await asServer(async (ctx) => {
+		const stops = await ctx.get(StopStore, {});
+		await stops.begin({ by: owner.person, held: [] }, ctx);
+		const { at } = (await stopNow(ctx))!;
+		await stops.found({ at, jobs: ids, sessions: [] }, ctx);
+		await stops.look({ at, to: { left: ids.slice(0, 2).map((job) => ({ job, left: "dentist helper" })) } }, ctx);
+		return { at };
+	});
+	try {
+		await asOwner(async (ctx) => {
+			const { now } = await ctx.get(StopAll, {});
+			const listed = () => now.value!.ending.map(({ title, left }) => [title, left]).sort();
+			await until(now, (stop) => stop?.ending.length === 3, ctx);
+			assert.deepEqual(listed(), [
+				["Allowed", "dentist helper"],
+				["Dentist at nine", ""],
+				["Free", "dentist helper"],
+			]);
+			await opened(ctx, now);
+			await mark(marked);
+			await mark(one.asker);
+			await until(now, (stop) => stop!.ending.some(({ title }) => title === WITHHELD.title), atOnce(ctx));
+			assert.deepEqual(listed(), [
+				[WITHHELD.title, ""],
+				["Allowed", ""],
+				["Free", "dentist helper"],
+			]);
+		});
+	} finally {
+		await asServer(async (ctx) => {
+			const stops = await ctx.get(StopStore, {});
+			await stops.look({ at: store.at, ended: ids, to: { uses: [] } }, ctx);
+			await stops.lift({ opened: [] }, ctx);
+		});
+	}
+});
 
 it("gives a page no word of what a marked session or its subagent asks, and says that it waits and where", async () => {
 	const { project } = await shop();
@@ -241,6 +296,81 @@ it("takes a marked session's last answer, report, failure and earlier reports ou
 		assert.equal(then.find(({ title }) => title === "Pay")!.report!.summary, ONLY_THERE);
 		const [first] = await until(earlier, ([first]) => first?.report === null, ctx);
 		assert.equal(first!.note, "Go on.", "a person wrote that");
+	});
+});
+
+it("takes a marked session's report out of the door's open list of what is done", async () => {
+	const one = await shop();
+	const session = await newSession(one.project);
+	const closed = { outcome: "accepted", by: { kind: "plugin" }, note: "" };
+	const id = await newJob(one, session, "Pay", { state: "closed", closed, report: REPORT });
+	await asOwner(async (ctx) => {
+		const { done } = await ctx.get(Today, {});
+		const report = (now: typeof done.value) => now.find((job) => job.id === id)?.report?.summary;
+		await until(done, (now) => report(now) === REPORT.summary, ctx);
+		await mark(session);
+		await until(done, (now) => report(now) === ONLY_THERE, ctx);
+	});
+});
+
+it("keeps of what a marked session said in a job only Bots' own sentences, also where the mark can't be read", async () => {
+	const [marked, free] = [await newSession(pi), await newSession(pi)];
+	await mark(marked);
+	const said = (session: SessionId, detail: string, server: Pick<typeof t.host, "root"> = t.host) =>
+		server.root(
+			(ctx) => saidOf({ session, report: REPORT, detail, left: "dentist helper" } as unknown as JobRow, ctx),
+			context,
+		);
+	const none = { report: { ...REPORT, summary: ONLY_THERE, evidence: "" }, left: "" };
+	for (const [detail, is] of [
+		["", ""],
+		["The dentist hung up.", ONLY_THERE],
+		[`The dentist hung up.\n${BACK_UNSENT}`, `${ONLY_THERE}\n${BACK_UNSENT}`],
+		[STOPPED_IN_SESSION, STOPPED_IN_SESSION],
+	] as const)
+		assert.deepEqual(await said(marked, detail), { ...none, detail: is });
+	const whole = { report: REPORT, detail: "It hung up.", left: "dentist helper" };
+	assert.deepEqual(await said(free, "It hung up."), whole);
+	assert.deepEqual(await said(free, "It hung up.", serverWith()), { ...none, detail: ONLY_THERE });
+});
+
+it("takes a marked session's words out of every open list, though nothing else changes there", async () => {
+	const one = await shop();
+	const [needs, runs, back] = [
+		await newSession(one.project),
+		await newSession(one.project),
+		await newSession(one.project),
+	];
+	const detail = "The dentist hung up.";
+	const ids = [
+		await newJob(one, needs, "Call", { state: "failed", why: "run-failed", detail }),
+		await newJob(one, runs, "Busy", { state: "running", why: "run-failed", detail }),
+		await newJob(one, back, "Ship", { state: "reported", report: REPORT }),
+	];
+	await asOwner(async (ctx) => {
+		const held = await ctx.get(BotKind.contract, { workspace: one.project, thing: one.bot });
+		await withTicks(held, "edit")!.setJobs({ mode: "ask", max: 3 }, ctx);
+		const { jobs } = withTicks(held, "follow")!;
+		const { jobs: forMe } = await ctx.get(JobsForMe, {});
+		const { running } = await ctx.get(Today, {});
+		const { earlier, send } = await ctx.get(JobBack, { job: ids[2]! });
+		const all = await until(jobs, (now) => now.length === 3, ctx);
+		await send({ reportedAt: all.find(({ id }) => id === ids[2])!.changedAt, note: "Go on." }, ctx);
+		const its = (now: readonly { id: string }[], n: number) =>
+			JSON.stringify(now.find(({ id }) => id === ids[n]) ?? "");
+		const tells = (n: number) => (now: readonly { id: string }[]) => SECRET.test(its(now, n));
+		const hides = (n: number) => (now: readonly { id: string }[]) => its(now, n) !== '""' && !tells(n)(now);
+		await until(jobs, tells(0), ctx);
+		await until(forMe, tells(0), ctx);
+		await until(running, tells(1), ctx);
+		await until(earlier, (now) => SECRET.test(JSON.stringify(now)), ctx);
+		await opened(ctx, jobs, forMe, running, earlier);
+		for (const session of [needs, runs, back]) await mark(session);
+		const soon = atOnce(ctx);
+		await until(jobs, hides(0), soon);
+		await until(forMe, hides(0), soon);
+		await until(running, hides(1), soon);
+		await until(earlier, (now) => now.length === 1 && !SECRET.test(JSON.stringify(now)), soon);
 	});
 });
 

@@ -258,7 +258,11 @@ const en = {
 	openAsking: "Open the session that asks",
 	openRequest: "Open the request",
 	unnamed: "Something waits for you",
+	typed: "What you wrote",
+	typedStays:
+		"This question now shows only in its session, which knows or may know words of the calendar, so nothing is sent from here: copy what you wrote and answer there.",
 	onlyThere: "Shown only in the job's session.",
+	readThere: "What it said is shown only in its session: read it there before you accept.",
 	details: "Details",
 	lessDetails: "Fewer details",
 	dropTitle: (title: string) => `Drop "${title}"?`,
@@ -360,7 +364,11 @@ const vi: Partial<typeof en> = {
 	openAsking: "Mở phiên đang hỏi",
 	openRequest: "Mở yêu cầu",
 	unnamed: "Có việc đang chờ bạn",
+	typed: "Phần bạn đã viết",
+	typedStays:
+		"Câu hỏi này giờ chỉ hiện trong phiên của nó, vì phiên đó biết hoặc có thể biết lời trong lịch, nên không gửi được gì từ đây: hãy chép phần bạn đã viết rồi trả lời ở đó.",
 	onlyThere: "Chỉ hiện trong phiên của việc này.",
+	readThere: "Nội dung này chỉ hiện trong phiên của việc: hãy đọc ở đó trước khi nhận.",
 	details: "Chi tiết",
 	lessDetails: "Ít chi tiết hơn",
 	goal: "Mục tiêu",

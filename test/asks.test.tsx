@@ -116,6 +116,29 @@ it("takes the words away from a list and from an answer that are open when the s
 	assert.equal(needs.queryByRole("button"), null);
 });
 
+it("keeps what a person typed when the session is marked meanwhile, to copy and not to send", async () => {
+	const { at, marked } = await world();
+	await ask(marked, "Dentist at nine?");
+	at.render(<Needs />);
+	const needs = within(await at.screen.findByRole("region", { name: "Needs you" }));
+	await at.loaded();
+	await at.user.click(await needs.findByRole("button", { name: "Dentist at nine?" }));
+	const sheet = () => at.screen.findByRole("dialog", { name: "Needs you" });
+	await at.user.type(await within(await sheet()).findByRole("textbox"), "Rather at ten");
+	await mark(marked);
+	await waitFor(() => tellsNothing());
+	const now = within(await sheet());
+	const mine = await now.findByRole<HTMLTextAreaElement>("textbox", { name: "What you wrote" });
+	assert.deepEqual([mine.value, mine.readOnly], ["Rather at ten", true]);
+	now.getByText(/shows only in its session.*nothing is sent from here/);
+	now.getByRole("link", { name: UNNAMED });
+	assert.equal(now.queryByRole("button", { name: /^(Submit|Answer|Send|Decline)/ }), null);
+	assert.deepEqual(
+		at.calls.log.filter(({ method }) => method === "answer" || method === "decline"),
+		[],
+	);
+});
+
 it("says in the rail only that a marked session needs its reader", async () => {
 	const { at, chat, marked } = await world();
 	const model = {
@@ -183,8 +206,10 @@ it("answers no question of a marked session from a job's row, nor shows there wh
 	await waitFor(() => tellsNothing());
 	const open = row("Pay").getByRole("link", { name: "Open session" });
 	assert.ok(open.getAttribute("href")!.includes(marked));
-	row("Call").getByText("Shown only in the job's session.");
+	const there = row("Call").getByRole("link", { name: /shown only in its session: read it there before you accept/ });
+	assert.ok(there.getAttribute("href")!.includes(over));
 	row("Call").getByRole("link", { name: "Open session" });
+	row("Ring").getByText("Shown only in the job's session.");
 	row("Ship").getByRole("button", { name: "Answer" });
 });
 
