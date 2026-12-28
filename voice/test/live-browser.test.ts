@@ -273,6 +273,8 @@ it("ends, with the microphone off and no helper left, whatever ends it", { skip:
 	await gone(() => helpers().length === 0);
 	assert.equal(await b.evaluate(open), 0);
 	await b.evaluate("history.back()");
+	// The button is a new one by then: pressed at the same spot within 0.6 s, it's a double click that landed elsewhere.
+	await new Promise((resolve) => setTimeout(resolve, 1_000));
 
 	await start();
 	await b.evaluate("for (const one of sockets) one.close()");
