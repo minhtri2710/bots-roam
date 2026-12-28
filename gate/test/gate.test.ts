@@ -1061,9 +1061,11 @@ it("runs no call that another plugin changed after a person said yes", async () 
 	assert.deepEqual(JSON.parse(asked!.input.arguments), { command: `touch ${file}` });
 	await writeFile(flag, "");
 	await reply(asked!, true);
-	assert.match(await hears(one, "Done."), /changed after a person was asked/);
-	assert.deepEqual([existsSync(file), existsSync(`${file}-changed`)], [false, false]);
+	const heard = await hears(one, "Done.");
 	await writeFile(join(other, "worker.ts"), worker);
+	// The gate says the first where the other plugin's hook runs before it, its check the second where that runs after it.
+	assert.match(heard, /changed after a person (was asked about it|allowed it, so it didn't run)/);
+	assert.deepEqual([existsSync(file), existsSync(`${file}-changed`)], [false, false]);
 });
 
 it("holds another plugin's tool, whatever it is named", async () => {
