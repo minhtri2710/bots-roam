@@ -1,4 +1,5 @@
 // What the door's sheet holds.
+import { Button } from "@earendil-works/elanor-react";
 import { type Context, PI_WORKSPACE, type SessionId } from "@earendil-works/pi-roam/v1";
 import { MyPreferences } from "@earendil-works/pi-roam/v1/preferences";
 import { AgentConversation } from "@earendil-works/pi-roam/v1/sessions";
@@ -24,16 +25,18 @@ import {
 } from "@earendil-works/pi-roam/v1/web/transcript";
 import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { AboutPart } from "../about/about.tsx";
+import { useMakeChat } from "../chat/make.ts";
+import { messages as chatMessages } from "../chat/messages.ts";
+import { InDoor } from "../chat/shown.ts";
 import { BotsApp, type CoordinatorId, type Job } from "../contract.ts";
 import { ReminderPart } from "../remind/remind.tsx";
-import { StopPart } from "../stopall/stop.tsx";
+import { StopButton, StoppedPart } from "../stopall/stop.tsx";
 import { JobRow } from "../view/jobs.tsx";
 import { messages as viewMessages } from "../view/messages.ts";
 import { NeedsList, useNeeds } from "../view/needs.tsx";
 import { type Unready, Waiting } from "../view/parts.tsx";
 import view from "../view/view.module.css";
-import { VoicePart } from "../voice/voice.tsx";
-import { Picked, type Talk, Talks, Today, talkKey } from "./contract.ts";
+import { firstOf, Picked, type Talk, Talks, Today, talkKey } from "./contract.ts";
 import { useDoneToday } from "./done.ts";
 import styles from "./door.module.css";
 import { Few, Fold, Late } from "./fold.tsx";
@@ -87,7 +90,7 @@ export function DoorSheet({
 	return (
 		<div className={styles.door} data-door-sheet="">
 			<div className={styles.now} data-waited={hasWaited || undefined}>
-				<StopPart />
+				<StoppedPart />
 				<Now />
 				{talk !== undefined ? <LooksPart key={talk.coordinator} talk={talk} /> : isLoading ? <Late /> : null}
 				<ReminderPart />
@@ -161,7 +164,7 @@ function talkFor(talks: readonly Talk[], picked: string, had: Talk | undefined):
 		talks.find((one) => talkKey(one) === picked) ??
 		talks.find((one) => had !== undefined && talkKey(one) === talkKey(had)) ??
 		talks.find(({ coordinator }) => coordinator === picked || coordinator === had?.coordinator);
-	return found ?? (had === undefined && picked === "" ? talks[0] : undefined);
+	return found ?? (had === undefined && picked === "" ? firstOf(talks) : undefined);
 }
 
 /** What needs the reader, what runs and what was done today; the last two of `coordinator` alone where one is given. */
@@ -185,7 +188,7 @@ export function Now({ coordinator }: { readonly coordinator?: CoordinatorId }) {
 			>
 				<NeedsList {...needs} none={t("nothingNeeds")} />
 			</Block>
-			<Block inline={running?.length === 0} title={t("running")}>
+			<Block action={<StopButton />} inline={running?.length === 0} title={t("running")}>
 				{today.kind === "loading" ? (
 					<Late />
 				) : running === undefined ? (
@@ -211,16 +214,22 @@ const nameOf = ({ name, sessionName, coordinator }: Talk, all: readonly Talk[]):
 function Block({
 	title,
 	inline = false,
+	action,
 	children,
 }: {
+	readonly action?: ReactNode;
 	readonly title: string;
 	readonly inline?: boolean;
 	readonly children: ReactNode;
 }) {
 	return (
 		<section aria-label={title} className={inline ? styles.line : styles.block}>
-			<h3 className={view.sideTitle}>{title}</h3>
-			{children}
+			<div className={styles.head}>
+				<h3 className={view.sideTitle}>{title}</h3>
+				{inline ? children : null}
+				{action}
+			</div>
+			{inline ? null : children}
 		</section>
 	);
 }
@@ -254,15 +263,17 @@ function None() {
 }
 
 function NoSession({ talk }: { readonly talk: Talk }) {
-	const { t } = useMessages(messages);
-	const links = useLinks();
-	const to = { kind: "thing", workspace: talk.place, thing: talk.coordinator } as const;
+	const { t } = useMessages(chatMessages);
+	const { start, pending, error } = useMakeChat(talk.place, talk.coordinator, talk.name, true);
 	return (
 		<div className={styles.none}>
 			<p>{t("noSession", talk.name)}</p>
-			<a className={view.link} href={links.href(to, TO_BOTS)}>
-				{t("openPage", talk.name)}
-			</a>
+			{start === undefined ? null : (
+				<Button onClick={() => void start()} pending={pending}>
+					{t("giveChat")}
+				</Button>
+			)}
+			{error === undefined ? null : <ErrorLine text={error} />}
 		</div>
 	);
 }
@@ -289,10 +300,9 @@ function Conversation({ session }: { readonly session: SessionId }) {
 			/>
 			<TranscriptDock>
 				{writes && main !== undefined ? (
-					<>
-						<VoicePart onText={(text) => composer.current?.insert(text)} session={session} />
+					<InDoor value={true}>
 						<SessionComposer conversation={main} key={main} ref={composer} session={session} />
-					</>
+					</InDoor>
 				) : null}
 			</TranscriptDock>
 		</>

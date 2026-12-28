@@ -43,11 +43,6 @@
 	white-space: nowrap;
 }
 
-/* The row under the composer centres its chips; this has the row to itself. */
-.voice {
-	inline-size: 100%;
-}
-
 @media (width < 48rem) {
 	.name {
 		display: none;

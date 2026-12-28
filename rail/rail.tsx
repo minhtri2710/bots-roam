@@ -1,12 +1,11 @@
-// The bots in the coding app's rail: those its reader pinned and put into sections of their own, then the other coordinators,
-// under each who works for it now, and the other projects' bots. All of it is what the door and the Bots app read too, each as
+// The bots in the coding app's rail: those its reader pinned and put into sections of their own, then the other coordinators
+// and the other projects' bots. All of it is what the door and the Bots app read too, each as
 // its reader may see it: an arrangement names bots, and each one named is read like any other.
 import { Button } from "@earendil-works/elanor-react";
 import { type EpochMs, idOf, type SessionId, sessionOf, type WorkspaceId } from "@earendil-works/pi-roam/v1";
 import { CodingApp } from "@earendil-works/pi-roam/v1/coding";
 import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import {
-	SmartToyIcon,
 	useAction,
 	useHeld,
 	useLinks,
@@ -20,7 +19,10 @@ import {
 import type { CodingRailSection, RailRow } from "@earendil-works/pi-roam/v1/web/coding";
 import { usePreference } from "@earendil-works/pi-roam/v1/web/preferences";
 import { TimeAgo } from "@earendil-works/pi-roam/v1/web/sessions";
-import { type ComponentProps, Fragment, type ReactNode, useEffect, useEffectEvent, useState } from "react";
+import { type ComponentProps, Fragment, useEffect, useEffectEvent, useRef, useState } from "react";
+import { useMakeChat } from "../chat/make.ts";
+import { messages as chatMessages } from "../chat/messages.ts";
+import { useTellRail } from "../chat/shown.ts";
 import {
 	type BotId,
 	BotKind,
@@ -32,9 +34,10 @@ import {
 	type Look,
 	RailBots,
 } from "../contract.ts";
-import { Picked, type Talk, Talks, Today, talkKey } from "../door/contract.ts";
+import { chiefOf, Picked, type Talk, Talks, Today, talkKey } from "../door/contract.ts";
 import { useDoneToday } from "../door/done.ts";
 import { botsPlugin } from "../plugin.ts";
+import { SIDE_PIECE } from "../side/side.tsx";
 import { Avatar } from "../view/avatar.tsx";
 import { isStopping, lookOf, useAllPaused } from "../view/data.ts";
 import { lookFrom } from "../view/look.ts";
@@ -55,14 +58,13 @@ const TALKS = ["talks"] as const;
 const TODAY = ["running", "done"] as const;
 const PROFILE = ["profile", "paused"] as const;
 const NAME = ["name"] as const;
-const FACE = ["name", "profile"] as const;
 const ACTIVITY = ["activity"] as const;
 const INFO = ["info"] as const;
 const TO_BOTS = { kind: "app", app: BotsApp } as const;
 const TO_CODING = { kind: "app", app: CodingApp } as const;
+const MOST = 99;
 const FEW_COORDINATORS = 3;
 const FEW_BOTS = 5;
-const FEW_JOBS = 3;
 
 export function BotsRail(props: RailProps) {
 	return (
@@ -75,13 +77,19 @@ export function BotsRail(props: RailProps) {
 }
 
 /** The jobs its reader may see: those that need them, those at work and those done today; undefined while they are read. */
-type Jobs = { readonly needs: readonly Job[]; readonly running: readonly Job[]; readonly done: readonly Job[] };
+type Jobs = {
+	readonly needs: readonly Job[];
+	readonly running: readonly Job[];
+	readonly done: readonly Job[];
+	readonly talks: readonly Talk[];
+};
 
 function Bots({ root, model }: RailProps) {
 	const { t } = useMessages(messages);
 	const told = useHeld(Talks, {}, TALKS);
 	const today = useHeld(Today, {}, TODAY);
-	const { jobs: needs } = useNeeds();
+	const { jobs: needs, requests: asks, error: unread } = useNeeds();
+	const [picked] = usePreference(Picked);
 	const waiting = useWaiting();
 	const requests = useRequests();
 	const { now } = useArranging();
@@ -89,7 +97,10 @@ function Bots({ root, model }: RailProps) {
 	const talks = told.kind === "ready" ? told.held.data.talks : [];
 	const lists = today.kind === "ready" ? today.held.data : { running: [], done: [] };
 	const done = useDoneToday(lists.done);
-	const jobs = today.kind === "loading" ? undefined : { ...lists, done, needs };
+	const chief = chiefOf(talks, picked);
+	const waits: Waits = { count: needs.length + asks.length, isUnread: unread !== undefined };
+	const waitsAt = (coordinator: CoordinatorId) => (coordinator === chief ? waits : undefined);
+	const jobs = today.kind === "loading" ? undefined : { running: lists.running, done, needs, talks };
 	const asked = [...new Set(requests.flatMap(({ conversation }) => conversation?.session ?? []))];
 	const asking = asked.flatMap((session) => places.get(session) ?? []);
 	const busy = new Set<WorkspaceId>([
@@ -100,7 +111,8 @@ function Bots({ root, model }: RailProps) {
 	const isBusy = (one: ArrangedBot) =>
 		"bot" in one
 			? busy.has(one.project)
-			: lists.running.some(({ coordinator }) => coordinator === one.coordinator) ||
+			: isWaited(waitsAt(one.coordinator)) ||
+				lists.running.some(({ coordinator }) => coordinator === one.coordinator) ||
 				talks.some(
 					({ coordinator, session }) =>
 						coordinator === one.coordinator && session !== null && waiting.has(session),
@@ -115,6 +127,7 @@ function Bots({ root, model }: RailProps) {
 				key={one.coordinator}
 				model={model}
 				talks={talks.filter(({ coordinator }) => coordinator === one.coordinator)}
+				waits={waitsAt(one.coordinator)}
 			/>
 		);
 	return (
@@ -147,17 +160,23 @@ function Bots({ root, model }: RailProps) {
 				</Fragment>
 			))}
 			{now.pinned.length + now.sections.length === 0 ? null : <GroupHead group={REST} />}
-			<Coordinators jobs={jobs} model={model} talks={talks} />
+			<Coordinators jobs={jobs} model={model} talks={talks} waitsAt={waitsAt} />
 			<BotsBelow asking={asking} jobs={jobs} model={model} busy={busy} path={model.rootPath} workspace={root} />
 		</>
 	);
 }
 
+/** What waits for the reader over all projects. `isUnread`: some of it couldn't be read. */
+type Waits = { readonly count: number; readonly isUnread: boolean };
+const isWaited = (waits: Waits | undefined) => waits !== undefined && (waits.count > 0 || waits.isUnread);
+
 function Coordinators({
 	talks,
 	jobs,
 	model,
+	waitsAt,
 }: {
+	readonly waitsAt: (coordinator: CoordinatorId) => Waits | undefined;
 	readonly talks: readonly Talk[];
 	readonly jobs: Jobs | undefined;
 	readonly model: Model;
@@ -173,6 +192,7 @@ function Coordinators({
 	if (byId.size === 0) return null;
 	const rows = inOrder([...byId.values()], now, (own) => own[0]!.coordinator);
 	const busy = (own: readonly Talk[]) =>
+		isWaited(waitsAt(own[0]!.coordinator)) ||
 		own.some(({ session }) => session !== null && waiting.has(session)) ||
 		jobs?.running.some(({ coordinator }) => coordinator === own[0]!.coordinator) === true;
 	const few = rows.filter((own, at) => at < FEW_COORDINATORS || busy(own));
@@ -186,6 +206,7 @@ function Coordinators({
 						key={own[0]!.coordinator}
 						model={model}
 						talks={own}
+						waits={waitsAt(own[0]!.coordinator)}
 					/>
 				))}
 				<Fold all={all} left={rows.length - few.length} setAll={setAll} />
@@ -195,6 +216,7 @@ function Coordinators({
 }
 
 type CoordinatorProps = {
+	readonly waits: Waits | undefined;
 	readonly coordinator: CoordinatorId;
 	readonly talks: readonly Talk[];
 	readonly jobs: Jobs | undefined;
@@ -209,7 +231,7 @@ function CoordinatorRow({ talks, ...rest }: CoordinatorProps) {
 	return talk === undefined ? null : <SeenCoordinator {...rest} talk={talk} talks={talks} />;
 }
 
-function SeenCoordinator({ talk, talks, jobs, model }: CoordinatorProps & { readonly talk: Talk }) {
+function SeenCoordinator({ talk, talks, jobs, model, waits }: CoordinatorProps & { readonly talk: Talk }) {
 	const { t } = useMessages(messages);
 	const links = useLinks();
 	const waiting = useWaiting();
@@ -224,56 +246,36 @@ function SeenCoordinator({ talk, talks, jobs, model }: CoordinatorProps & { read
 	const running = jobs?.running.filter(its) ?? [];
 	const asks = talks.find((one) => one.session !== null && waiting.has(one.session));
 	const works = activity.kind === "ready" && activity.held.data.activity.attention === "working";
-	const page = links.href({ kind: "thing", workspace: place, thing: coordinator }, TO_BOTS);
 	const line = (): Line | undefined => {
-		if (asks !== undefined) return { text: t("needsFor", asks.sessionName) };
+		if (asks !== undefined) return { text: t("needsFor", asks.sessionName), needs: true };
 		if (data === undefined || jobs === undefined) return undefined;
-		if (works) return { text: t("working") };
 		if (running.length > 0) {
 			const stops = running.filter(isStopping).length;
 			const works = running.length - stops;
 			const parts = [works > 0 && t("atWork", works), stops > 0 && t("jobsStopping", stops)];
 			return { text: parts.filter((part) => part !== false).join(", ") };
 		}
+		if (works) return { text: t("working") };
 		return restOf({ paused, done: jobs.done.find(isDone(its)), role: data.profile.role }, t);
 	};
 	const opens = asks?.session ?? session;
+	const { start, error } = useMakeChat(place, coordinator, name, opens === undefined);
+	const { t: c } = useMessages(chatMessages);
+	const none = error ?? c(start === undefined ? "noChat" : "startChat");
 	return (
 		<Row
-			chat={opens === undefined ? page : chatOf(opens, links)}
+			chat={opens === undefined ? start : chatOf(opens, links)}
 			large
-			line={line()}
+			line={opens === undefined ? { text: none } : line()}
 			look={data === undefined ? lookFrom(coordinator) : lookOf(coordinator, data.profile)}
 			model={model}
 			name={name}
 			one={{ coordinator }}
-			page={page}
+			openPage={() => links.open({ kind: "thing", workspace: place, thing: coordinator }, TO_BOTS)}
+			waits={waits}
 			shows={opens}
 			working={works}
-		>
-			{running.length === 0 ? null : <WorkingFor jobs={running} name={name} />}
-		</Row>
-	);
-}
-
-/** Who works for a coordinator now, on what and since when. */
-function WorkingFor({ jobs, name }: { readonly jobs: readonly Job[]; readonly name: string }) {
-	const { t } = useMessages(messages);
-	const [all, setAll] = useState(false);
-	const left = jobs.length - FEW_JOBS;
-	return (
-		<ul aria-label={t("workingFor", name)} className={styles.jobs}>
-			{(all ? jobs : jobs.slice(0, FEW_JOBS)).map((job) => (
-				<WorkingJob job={job} key={job.id} />
-			))}
-			{left > 0 && !all ? (
-				<li className={styles.fold}>
-					<Button density="compact" hierarchy="tertiary" onClick={() => setAll(true)}>
-						{t("moreJobs", left)}
-					</Button>
-				</li>
-			) : null}
-		</ul>
+		/>
 	);
 }
 
@@ -281,43 +283,6 @@ function WorkingFor({ jobs, name }: { readonly jobs: readonly Job[]; readonly na
 function saysOf(job: Job) {
 	if (isStopping(job)) return "stopping";
 	return job.state === "waiting" ? "waits" : job.state === "opening" ? "opening" : "workingOn";
-}
-
-function WorkingJob({ job }: { readonly job: Job }) {
-	const { t } = useMessages(messages);
-	const links = useLinks();
-	const hold = useThing(BotKind, job.project, job.bot, FACE);
-	const data = hold.kind === "ready" ? hold.held.data : undefined;
-	const name = data?.name ?? job.projectName;
-	const say = saysOf(job);
-	const line = say === "workingOn" ? job.title : t(say, job.title);
-	const row = (
-		<>
-			<Avatar
-				look={data === undefined ? lookFrom(job.bot) : lookOf(job.bot, data.profile)}
-				size={20}
-				working={job.state === "running"}
-			/>
-			<span className={styles.words}>
-				<span className={styles.name}>{name}</span>
-				<span className={styles.line} data-rail-line="">
-					{line}
-				</span>
-			</span>
-			<TimeAgo at={sinceOf(job)} className={styles.time} />
-		</>
-	);
-	return (
-		<li data-rail-job={job.id}>
-			{job.session === null || job.hidden ? (
-				<span className={styles.job}>{row}</span>
-			) : (
-				<a className={styles.job} href={chatOf(job.session, links)} title={`${name}: ${line}`}>
-					{row}
-				</a>
-			)}
-		</li>
-	);
 }
 
 type BelowProps = {
@@ -461,23 +426,27 @@ function BotRow({ bot, project, name, asking, jobs, model }: BotProps & { readon
 	const data = hold.kind === "ready" ? hold.held.data : undefined;
 	const paused = data?.paused === true || pausedHere;
 	const sessions = list.kind === "ready" ? list.rows : [];
-	const page = links.href({ kind: "workspace", workspace: project }, TO_BOTS);
 	const its = (job: Job) => job.project === project;
-	/** Without a session of its own to open, what happened to a job is on the bot's page. */
-	const whereIs = (job: Job) => (job.hidden || job.session === null ? { href: page } : { session: job.session });
+	const last = sessions[0] && sessionOf(sessions[0].row);
+	/** A job without a session its reader can open is in the view beside the bot's chat, else beside its coordinator's. */
+	const whereIs = (job: Job) => {
+		if (!job.hidden && job.session !== null) return { session: job.session };
+		const asker = jobs?.talks.find((one) => one.coordinator === job.coordinator && one.session !== null);
+		return { beside: true, session: last ?? asker?.session ?? undefined };
+	};
 	const working = sessions.find(({ attention }) => attention === "working");
 	const running = jobs?.running.find(its);
 
 	const line = (): Line | undefined => {
 		const failed = jobs?.needs.find(its);
-		if (failed !== undefined) return { text: t("needsFor", failed.title), ...whereIs(failed) };
+		if (failed !== undefined) return { text: t("needsFor", failed.title), needs: true, ...whereIs(failed) };
 		const asks = asking.find((one) => one.project === project);
-		if (asks !== undefined) return { text: t("needsFor", asks.name), session: asks.session };
+		if (asks !== undefined) return { text: t("needsFor", asks.name), needs: true, session: asks.session };
 		// Of the project itself: it is answered in the Inbox, for it has no session that shows it.
 		const request = requests.find((one) => one.workspace === project && one.conversation === undefined);
 		if (request !== undefined) {
 			const to = { ...TO_CODING, piece: ["~inbox", request.request] };
-			return { text: t("needs"), href: links.href({ kind: "workspace", workspace: project }, to) };
+			return { text: t("needs"), needs: true, href: links.href({ kind: "workspace", workspace: project }, to) };
 		}
 		if (data === undefined || jobs === undefined || list.kind === "loading") return undefined;
 		if (running !== undefined) {
@@ -487,34 +456,36 @@ function BotRow({ bot, project, name, asking, jobs, model }: BotProps & { readon
 		return restOf({ paused, done: jobs.done.find(isDone(its)), role: data.profile.role }, t);
 	};
 	const said = line();
-	const last = sessions[0];
-	const session = said?.session ?? (last && sessionOf(last.row));
-	const start = list.kind === "unavailable" ? page : links.href({ kind: "workspace", workspace: project }, TO_CODING);
+	const session = said?.session ?? last;
+	const start = links.href({ kind: "workspace", workspace: project }, TO_CODING);
 	return (
 		<Row
-			chat={said?.href ?? (session === undefined ? start : chatOf(session, links))}
+			chat={said?.href ?? (session === undefined ? start : chatOf(session, links, said?.beside))}
 			line={said}
 			look={data === undefined ? lookFrom(bot) : lookOf(bot, data.profile)}
 			model={model}
 			name={name}
 			one={{ bot, project }}
-			page={page}
+			openPage={() => links.open({ kind: "workspace", workspace: project }, TO_BOTS)}
 			shows={said?.href === undefined ? (session ?? project) : undefined}
 			working={working !== undefined || running?.state === "running"}
 		/>
 	);
 }
 
-/** What a row says; `at`: since when. `session`, `href`: where that is. */
+/** What a row says; `at`: since when. `session`, `href`: where that is; `beside`: in the view beside the chat. */
 type Line = {
 	readonly text: string;
+	/** The reader has to do something. */
+	readonly needs?: boolean;
 	readonly at?: EpochMs;
 	readonly session?: SessionId | undefined;
 	readonly href?: string;
+	readonly beside?: boolean;
 };
 
-const chatOf = (session: SessionId, links: ReturnType<typeof useLinks>) =>
-	links.href({ kind: "workspace", workspace: session }, TO_CODING);
+const chatOf = (session: SessionId, links: ReturnType<typeof useLinks>, beside = false) =>
+	links.href({ kind: "workspace", workspace: session }, { ...TO_CODING, ...(beside && { piece: SIDE_PIECE }) });
 
 const sinceOf = ({ state, openedAt, changedAt }: Job): EpochMs =>
 	state === "running" && openedAt !== null ? openedAt : changedAt;
@@ -531,71 +502,97 @@ function restOf(
 	return role === "" ? undefined : { text: role };
 }
 
-/** `shows`: what its link opens, for the mark of what is open now. */
+/** `chat`: its address, or what starts one; undefined where there is none to open. `shows`: what it opens, for the mark of what is open now. */
 function Row({
 	one,
 	name,
 	look,
 	line,
 	chat,
-	page,
+	openPage,
+	waits,
 	shows,
 	model,
 	working,
 	large = false,
-	children,
 }: {
 	readonly one: ArrangedBot;
 	readonly name: string;
 	readonly look: Look;
 	readonly line: Line | undefined;
-	readonly chat: string;
-	readonly page: string;
+	readonly chat: string | (() => Promise<void>) | undefined;
+	readonly openPage: () => void;
+	readonly waits?: Waits | undefined;
 	readonly shows: SessionId | WorkspaceId | undefined;
 	readonly model: Model;
 	readonly working: boolean;
 	readonly large?: boolean;
-	readonly children?: ReactNode;
 }) {
-	const { t } = useMessages(messages);
+	const { t: c } = useMessages(chatMessages);
 	const current = model.state.useSelected({ kind: "workspace", workspace: shows } as RailRow);
-	const moves = useMoves(one, name);
+	const moves = useMoves(one, name, openPage);
+	const at = useRef<HTMLLIElement>(null);
+	useTellRail(at, waits !== undefined);
+	const count = waits?.count ?? 0;
+	const number = count > MOST ? `${MOST}+` : String(count);
+	const link = {
+		...moves.link,
+		// Not aria-current: the rail's own row of the session has that.
+		"aria-description": current ? c("openNow") : undefined,
+		className: styles.chat,
+		"data-rail-chat": "",
+	};
+	const inside = (
+		<>
+			<Avatar look={look} size={large ? 44 : 28} working={working} />
+			<span className={styles.words}>
+				<span className={styles.name} title={name}>
+					{name}
+				</span>
+				{line === undefined ? null : (
+					<span
+						className={styles.line}
+						data-needs={line.needs ? "" : undefined}
+						data-rail-line=""
+						title={line.text}
+					>
+						{line.text}
+					</span>
+				)}
+			</span>
+			{line?.at === undefined ? null : <TimeAgo at={line.at} className={styles.time} data-rail-time="" />}
+			{isWaited(waits) ? (
+				<span
+					aria-label={[count > 0 && c("waits", number), waits?.isUnread && c("unread")].filter(Boolean).join(". ")}
+					className={styles.badge}
+					data-rail-waits=""
+					role="img"
+				>
+					{count > 0 ? number : ""}
+					{waits?.isUnread ? "?" : ""}
+				</span>
+			) : null}
+		</>
+	);
 	return (
-		<li data-rail-bot={name} data-rail-thing={thingOf(one)} data-rail-unread={moves.unread}>
+		<li data-rail-bot={name} data-rail-thing={thingOf(one)} data-rail-unread={moves.unread} ref={at}>
 			<div
 				{...moves.row}
 				className={styles.row}
 				data-current={current ? "" : undefined}
 				data-large={large ? "" : undefined}
 			>
-				<a
-					{...moves.link}
-					aria-current={current ? "page" : undefined}
-					className={styles.chat}
-					data-rail-chat=""
-					href={chat}
-				>
-					<Avatar look={look} size={large ? 44 : 28} working={working} />
-					<span className={styles.words}>
-						<span className={styles.name} title={name}>
-							{name}
-						</span>
-						{line === undefined ? null : (
-							<span className={styles.line} data-rail-line="" title={line.text}>
-								{line.text}
-							</span>
-						)}
-					</span>
-					{line?.at === undefined ? null : <TimeAgo at={line.at} className={styles.time} data-rail-time="" />}
-				</a>
-				<span className={styles.ends}>
-					<a aria-label={t("openPage", name)} className={styles.page} href={page} title={t("openPage", name)}>
-						<SmartToyIcon />
+				{typeof chat === "string" ? (
+					<a {...link} href={chat}>
+						{inside}
 					</a>
-					{moves.menu}
-				</span>
+				) : (
+					<button {...link} aria-disabled={chat === undefined} onClick={() => void chat?.()} type="button">
+						{inside}
+					</button>
+				)}
+				<span className={styles.ends}>{moves.menu}</span>
 			</div>
-			{children}
 		</li>
 	);
 }

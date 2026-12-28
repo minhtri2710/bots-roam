@@ -16,14 +16,15 @@ import { RemindMe } from "./contract.ts";
 import { messages } from "./messages.ts";
 import styles from "./remind.module.css";
 
-const READ = ["hours", "requests", "named"] as const;
+const DUE_READ = ["requests", "named"] as const;
+const HOURS_READ = ["hours"] as const;
 const HOURS = [1, 2, 4, 8, 24, 72];
 const FEW = 3;
 
 /** Inside `WaitingSessions`: one that was answered, or can't be any more, is not in the reader's Inbox. */
 export function ReminderNotice() {
 	const { t } = useMessages(messages);
-	const hold = useHeld(RemindMe, {}, READ);
+	const hold = useHeld(RemindMe, {}, DUE_READ);
 	const held = hold.kind === "ready" ? hold.held : undefined;
 	const action = useAction(held);
 	const waiting = useRequests();
@@ -53,7 +54,7 @@ export function ReminderNotice() {
 
 export function ReminderPart() {
 	const { t } = useMessages(messages);
-	const hold = useHeld(RemindMe, {}, READ);
+	const hold = useHeld(RemindMe, {}, HOURS_READ);
 	const held = hold.kind === "ready" ? hold.held : undefined;
 	const action = useAction(held);
 	if (hold.kind === "failed") return <ErrorLine text={hold.error} />;

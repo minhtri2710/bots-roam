@@ -43,6 +43,7 @@ import {
 	useRef,
 	useState,
 } from "react";
+import { messages as chatMessages } from "../chat/messages.ts";
 import { botsPlugin } from "../plugin.ts";
 import { addSection, editSection, groupOf, PINNED, put, REST, removeSection, type Spot, thingOf } from "./arrange.ts";
 import { type ArrangedBot, type Arrangement, RailArrangement, type Section } from "./contract.ts";
@@ -185,7 +186,8 @@ const besideOf = (from: Element, by: -1 | 1): Spot | undefined => {
 };
 
 /** What moves the row of a bot: its element's props, its link's, and its menu. */
-export function useMoves(one: ArrangedBot, name: string) {
+export function useMoves(one: ArrangedBot, name: string, openPage: () => void) {
+	const { t: c } = useMessages(chatMessages);
 	const { t } = useMessages(messages);
 	const { now, change, moved, settle, dragged, mark, drag, over, drop, ask } = useArranging();
 	const group = useContext(Group);
@@ -280,6 +282,7 @@ export function useMoves(one: ArrangedBot, name: string) {
 				},
 			},
 			inSection && { id: "out", label: t("takeOut", inSection.name), Icon: UndoIcon, act: to(REST) },
+			{ id: "page", label: c("page"), Icon: SmartToyIcon, act: openPage },
 		];
 		return made.filter((item) => typeof item === "object");
 	};

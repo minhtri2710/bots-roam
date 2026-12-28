@@ -7,14 +7,13 @@ import {
 	plugin,
 	type RouteShape,
 	useHeld,
-	useLinks,
 	useLocate,
 	useMessages,
 	usePageSlot,
 	useThing,
-	useWorkspace,
 } from "@earendil-works/pi-roam/v1/web";
 import { TitleBarItem } from "@earendil-works/pi-roam/v1/web/chrome";
+import { usePreference } from "@earendil-works/pi-roam/v1/web/preferences";
 import {
 	type ComposerButtonProps,
 	type SessionPartProps,
@@ -23,28 +22,38 @@ import {
 	type SideTabNameProps,
 	useSessionSide,
 } from "@earendil-works/pi-roam/v1/web/transcript";
-import { useEffect, useMemo } from "react";
+import { useContext, useEffect, useMemo } from "react";
 import { AboutPart } from "../about/about.tsx";
-import { BotKind, BotsApp, CoordinatorKind, type Profile } from "../contract.ts";
-import { type Talk, Talks } from "../door/contract.ts";
+import { messages as chatMessages } from "../chat/messages.ts";
+import { FaceCounts, InDoor, RailShown } from "../chat/shown.ts";
+import { BotKind, CoordinatorKind, type Profile } from "../contract.ts";
+import { chiefOf, Picked, type Talk, Talks, Today } from "../door/contract.ts";
+import { useDoneToday } from "../door/done.ts";
+import door from "../door/door.module.css";
 import { Beside, Fold } from "../door/fold.tsx";
 import { LooksPart } from "../door/looks.tsx";
-import { messages as doorMessages } from "../door/messages.ts";
 import { Now } from "../door/sheet.tsx";
 import { DoorShown } from "../door/shown.ts";
 import { botsPlugin } from "../plugin.ts";
+import { ReminderPart } from "../remind/remind.tsx";
+import { StoppedPart } from "../stopall/stop.tsx";
 import { ProjectShown, ThingShown, useBotIn } from "../view/app.tsx";
 import { Avatar } from "../view/avatar.tsx";
+import { CoordinatorMemory } from "../view/bot.tsx";
 import { lookOf } from "../view/data.ts";
+import { JobsPart } from "../view/jobs.tsx";
+import { useNeeds } from "../view/needs.tsx";
 import { type Unready, Waiting } from "../view/parts.tsx";
-import view from "../view/view.module.css";
 import { WaitingSessions } from "../view/waiting.tsx";
-import { useSummary, VoicePart } from "../voice/voice.tsx";
+import { useSummary } from "../voice/summary.ts";
+import { VoicePart } from "../voice/voice.tsx";
 import { messages } from "./messages.ts";
 import styles from "./side.module.css";
 
 const botsWeb = plugin(botsPlugin.name);
 export const BotSide = botsWeb.sidePart<undefined>("side");
+/** In the address of a session: the chat with this view beside it. */
+export const SIDE_PIECE = ["~side", BotSide.part] as const;
 /** It has one place; a shape is what lets its tab take the bot's name. */
 export const sideRoute: RouteShape<undefined> = {
 	parse: (segments) => (segments.length === 0 ? { value: undefined, inner: [] } : undefined),
@@ -53,8 +62,10 @@ export const sideRoute: RouteShape<undefined> = {
 /** The session areas whose header shows the button, so that the title bar doesn't show it too. */
 const InHeader = botsWeb.pageSlot<boolean>("side-in-header", { initial: false });
 
+const MOST = 99;
 const TALKS = ["talks"] as const;
-const INFO = ["info"] as const;
+const TODAY = ["running", "done"] as const;
+const JOBS_READ = ["jobs"] as const;
 const FACE = ["name", "profile"] as const;
 
 /** The coordinator the session took on, as the reader sees it. */
@@ -99,10 +110,14 @@ export function BotSideView({ session }: Pick<SidePartProps<undefined>, "session
 					<Beside value="open">{bot ?? <Nobody />}</Beside>
 				) : (
 					<Beside value="folded">
+						<StoppedPart />
 						<Now coordinator={talk.coordinator} />
-						<LooksPart key={talk.coordinator} talk={talk} />
+						<CoordinatorMemory thing={talk.coordinator} workspace={talk.place} />
 						<AboutPart />
-						<ThingShown focus={{ workspace: talk.place, thing: talk.coordinator }} />
+						<ThingShown focus={{ workspace: talk.place, thing: talk.coordinator }} short />
+						<OtherJobs talk={talk} />
+						<LooksPart key={talk.coordinator} talk={talk} />
+						<ReminderPart />
 						{bot === null ? null : (
 							<Fold title={t("projectBot")}>
 								<Beside value="open">{bot}</Beside>
@@ -115,26 +130,25 @@ export function BotSideView({ session }: Pick<SidePartProps<undefined>, "session
 	);
 }
 
+/** Its jobs that `Now` doesn't list: closed before today, or for another person to decide. */
+function OtherJobs({ talk }: { readonly talk: Talk }) {
+	const { t } = useMessages(chatMessages);
+	const follow = useThing(CoordinatorKind, talk.place, talk.coordinator, JOBS_READ);
+	const today = useHeld(Today, {}, TODAY);
+	const needs = useNeeds();
+	const lists = today.kind === "ready" ? today.held.data : { running: [], done: [] };
+	const done = useDoneToday(lists.done);
+	if (follow.kind !== "ready" || today.kind === "loading") return null;
+	const listed = new Set([...needs.jobs, ...lists.running, ...done].map(({ id }) => id));
+	const jobs = follow.held.data.jobs.filter(({ id }) => !listed.has(id));
+	if (jobs.length === 0) return null;
+	return <JobsPart hold={{ kind: "ready", held: { data: { jobs } } }} names="project" title={t("otherJobs")} />;
+}
+
 /** Only where the view was open already as its coordinator let the session go: nothing offers it there. */
 function Nobody() {
 	const { t } = useMessages(messages);
-	const { t: d } = useMessages(doorMessages);
-	const links = useLinks();
-	const home = useWorkspace(PI_WORKSPACE, INFO);
-	const at = home.kind === "ready" ? home.held.data.info.workspace : undefined;
-	return (
-		<p>
-			{t("nobody")}{" "}
-			{at === undefined ? null : (
-				<a
-					className={view.link}
-					href={links.href({ kind: "workspace", workspace: at }, { kind: "app", app: BotsApp })}
-				>
-					{d("openBots")}
-				</a>
-			)}
-		</p>
-	);
+	return <p>{t("nobody")}</p>;
 }
 
 type Face = { readonly id: string; readonly name: string; readonly profile: Profile };
@@ -152,20 +166,47 @@ function useFace(session: SessionId): Face | undefined {
 	return own !== undefined && bot.kind === "ready" ? { id: own, ...bot.held.data } : undefined;
 }
 
-function OpenButton({ session, open }: { readonly session: SessionId; readonly open: () => void }) {
+type OpenProps = { readonly session: SessionId; readonly open: () => void; readonly counts?: boolean };
+
+/** `counts`: with the number of what waits for the reader. */
+function OpenButton({ session, open, counts = false }: OpenProps) {
 	const { t } = useMessages(messages);
+	const { t: c } = useMessages(chatMessages);
+	const { error, jobs, requests } = useNeeds();
+	const count = jobs.length + requests.length;
+	const number = count > MOST ? `${MOST}+` : String(count);
 	const face = useFace(session);
+	const [, setFaces] = usePageSlot(FaceCounts);
+	const isShown = counts && face !== undefined;
+	useEffect(() => {
+		if (!isShown) return;
+		setFaces((now) => now + 1);
+		return () => setFaces((now) => now - 1);
+	}, [isShown, setFaces]);
 	if (face === undefined) return null;
+	const label = [
+		t("open", face.name),
+		counts && count > 0 && c("waits", number),
+		counts && error !== undefined && c("unread"),
+	]
+		.filter(Boolean)
+		.join(". ");
 	return (
 		<Button
-			aria-label={t("open", face.name)}
+			aria-label={label}
 			data-open-bot-side=""
 			hierarchy="tertiary"
 			iconStart={<Avatar look={lookOf(face.id, face.profile)} size={20} />}
 			onClick={open}
-			title={t("open", face.name)}
+			title={label}
 		>
 			<span className={styles.name}>{face.name}</span>
+			{counts && (count > 0 || error !== undefined) ? (
+				<span className={door.badge} data-face-badge="">
+					{count > 0 ? number : ""}
+					{error === undefined ? "" : "?"}
+				</span>
+			) : null}
 		</Button>
 	);
 }
@@ -178,16 +219,27 @@ export function HeaderButton({ session }: SessionPartProps) {
 		setShown(true);
 		return () => setShown(false);
 	}, [setShown]);
-	return side === undefined ? null : <OpenButton open={() => side.open(BotSide)} session={session} />;
+	return side === undefined ? null : (
+		<WaitingSessions>
+			<OpenButton open={() => side.open(BotSide)} session={session} />
+		</WaitingSessions>
+	);
 }
 
 /** The coding app's own session has no header: there it stands in the title bar. Mounted with the session's area. */
 export function TitleButton({ session, open }: SideCommandsProps<undefined>) {
 	const area = useSessionSide()?.area ?? "";
 	const [inHeader] = usePageSlot(InHeader, area);
+	const [hasRail] = usePageSlot(RailShown);
+	const { told, talk } = useTalk(session);
+	const [picked] = usePreference(Picked);
+	const chief = told.kind === "ready" ? chiefOf(told.held.data.talks, picked) : undefined;
+	const counts = !inHeader && !hasRail && talk !== undefined && talk.coordinator === chief;
 	return inHeader ? null : (
 		<TitleBarItem id={botsPlugin.id("open-side")}>
-			<OpenButton open={() => open()} session={session} />
+			<WaitingSessions>
+				<OpenButton counts={counts} open={() => open()} session={session} />
+			</WaitingSessions>
 		</TitleBarItem>
 	);
 }
@@ -198,11 +250,12 @@ export function SideName({ session, onName }: SideTabNameProps<undefined>) {
 	return null;
 }
 
-/** Voice at the composer of a session that a coordinator has: quiet while the door's sheet, which has its own, is open. */
+/** Voice in the message box of a session that a coordinator has: while the door's sheet is open, only in the sheet's. */
 export function ComposerVoice({ where: { session, conversation }, insert }: ComposerButtonProps) {
 	const [doorShown] = usePageSlot(DoorShown);
+	const inDoor = useContext(InDoor);
 	const { talk } = useTalk(session);
-	if (doorShown || session === undefined || talk === undefined) return null;
+	if (doorShown !== inDoor || session === undefined || talk === undefined) return null;
 	return <MainVoice conversation={conversation} insert={insert} session={session} />;
 }
 
@@ -216,9 +269,5 @@ function MainVoice({
 	readonly conversation: ComposerButtonProps["where"]["conversation"];
 }) {
 	const main = useSummary(session)?.main;
-	return main === undefined || main !== conversation ? null : (
-		<div className={styles.voice}>
-			<VoicePart onText={insert} session={session} />
-		</div>
-	);
+	return main === undefined || main !== conversation ? null : <VoicePart onText={insert} session={session} />;
 }

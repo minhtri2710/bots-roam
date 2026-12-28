@@ -192,9 +192,9 @@ it("offers a move up or down only where there is a bot on that side", async () =
 		await waitFor(() => assert.ok(at.screen.queryByRole("menu") === null));
 		return items;
 	};
-	assert.deepEqual(await offered("Ada"), ["Pin", "Move down", "New section…"]);
-	assert.deepEqual(await offered("Bob"), ["Pin", "Move up", "Move down", "New section…"]);
-	assert.deepEqual(await offered("Dot"), ["Pin", "Move up", "New section…"]);
+	assert.deepEqual(await offered("Ada"), ["Pin", "Move down", "New section…", "Whole page"]);
+	assert.deepEqual(await offered("Bob"), ["Pin", "Move up", "Move down", "New section…", "Whole page"]);
+	assert.deepEqual(await offered("Dot"), ["Pin", "Move up", "New section…", "Whole page"]);
 	await pick(at, "Dot", "Move up");
 	await has({ ...FIRST, [BOTS]: "Ada Bob Dot Cid" });
 });
@@ -215,10 +215,13 @@ it("still shows in a folded section who needs its reader or has a job at work, a
 	await has({ Work: "" });
 	await waitFor(async () => assert.equal((await stored(at)).sections[0]!.folded, true));
 	await ask(await newSession(bob.project, "Fix Bob"), "Which?");
-	await has({ Work: "Bob" });
+	// Otto, the one with a chat, carries the number of all that waits.
+	await has({ Work: "Bob Otto" });
+	assert.equal(rowOf("Otto").querySelector("[data-rail-waits]")?.textContent, "1");
 	await newJob({ ...by, ...dot }, "Fix Dot", { state: "failed", why: "run-failed" });
-	await has({ Work: "Bob Dot" });
+	await has({ Work: "Bob Dot Otto" });
 	await ask(chat, "Which one?");
+	await waitFor(() => assert.equal(lineOf("Otto"), "Needs you: Otto's"));
 	await has({ Work: "Bob Dot Otto" });
 	const others = { asker: chat, coordinator: ann, coordinatorName: "Ann" };
 	const job = await newJob({ ...others, ...ada }, "Fix Ada", { state: "running" });
@@ -297,8 +300,11 @@ it("has a busy bot beyond the first fifty once, pinned or in a folded section, a
 	await at.loaded();
 	assert.equal(new Set(names()).size, names().length, "each once");
 	await waitFor(() => assert.equal(lineOf("Z1"), "Working on Fix it"));
-	const page = rowOf("Z3").querySelector("a:not([data-rail-chat])")!.getAttribute("href");
-	assert.equal(linkOf("Z3").getAttribute("href"), page, "a job without a session: the bot's page");
+	const href = linkOf("Z3").getAttribute("href")!;
+	assert.ok(
+		href.includes(by.asker) && !href.includes("beowulf.bots.app"),
+		`beside its coordinator's chat, not ${href}`,
+	);
 
 	for (const one of [z1, z2])
 		await editBot({ workspace: one.project, bot: one.bot }, { rev: 0, name: `New ${one.projectName}` });
@@ -345,7 +351,7 @@ it("gives a bot beyond the first fifty no place in the order, and forgets none i
 	await at.user.click(await at.screen.findByRole("button", { name: "Arrange Z2" }));
 	await at.screen.findByRole("menu");
 	const items = at.screen.getAllByRole("menuitem").map((one: HTMLElement) => one.textContent);
-	assert.deepEqual(items, ["Pin", "New section…"]);
+	assert.deepEqual(items, ["Pin", "New section…", "Whole page"]);
 	await at.user.click(at.screen.getByRole("menuitem", { name: "Pin" }));
 	await has({ Pinned: "Z2", [COORDINATORS]: "Otto", [BOTS]: FIVE });
 	linkOf("P11").focus();

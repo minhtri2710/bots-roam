@@ -568,14 +568,21 @@ it("leaves out only the question a job waits for, not what else its session asks
 	needs.getByText("Job wait");
 });
 
-it("leads from the requests it has no room for to the whole Inbox", async () => {
+it("shows five of all that needs the reader, and the rest with a press", async () => {
 	const at = await world();
 	const otto = await at.otto();
 	for (const title of ["7", "6", "5", "4", "3", "2"]) await askJob(otto, title);
 	await askJob({ ...otto, ...(await newProject(at.team, "Docs")) }, "1");
 	await opened(at);
-	const more = await at.screen.findByRole("link", { name: "2 more in the Inbox" });
-	assert.match(hrefOf(more), /\/~inbox\?/);
+	await newJob(otto, "Failed", { state: "failed", why: "run-failed" });
+	const rows = async () => (await region(at, "Needs you")).getAllByRole("listitem").length;
+	const more = await at.screen.findByRole("button", { name: "3 more" });
+	assert.equal(await rows(), 5);
+	await at.user.click(more);
+	assert.equal(await rows(), 8);
+	(await region(at, "Needs you")).getByText("Failed");
+	await at.user.click(await at.screen.findByRole("button", { name: "Show less" }));
+	assert.equal(await rows(), 5);
 });
 
 it("shows no section when nothing needs the reader", async () => {

@@ -90,7 +90,17 @@ it("shows a coordinator's session what needs the reader, its own jobs, looks, wh
 	await side.findByRole("heading", { name: "Otto" });
 	await open("Soul");
 	side.getByText("Calm.");
-	for (const name of ["Jobs", "Memory", "Dream Mode"]) await side.findByRole("region", { name });
+	for (const name of ["Memory", "Dream Mode"]) await side.findByRole("region", { name });
+	assert.ok(side.queryByRole("region", { name: /jobs/i }) === null, "each job once");
+	const names = [...document.querySelectorAll("[data-bot-side] section[aria-label]")].map(
+		(one) => one.getAttribute("aria-label")!,
+	);
+	const first = ["Needs you", "Running", "Done today", "Memory", "What it knows about you", "Soul"];
+	assert.deepEqual(
+		names.filter((name) => first.includes(name)),
+		first,
+	);
+	assert.equal(names[0], "Needs you");
 	assert.ok(side.queryByRole("region", { name: /Conversation/ }) === null);
 	await open("Memory");
 	await at.user.click((await region(side, "Memory")).getByRole("button", { name: "Add an entry" }));
@@ -160,8 +170,6 @@ it("offers nothing in a session with neither, and says so where the view was ope
 	assert.equal(document.querySelectorAll("[data-open-bot-side]").length, 1);
 	at.render(<BotSideView session={session} />);
 	await at.screen.findByText(/No bot or coordinator belongs to this session/);
-	const link = await at.screen.findByRole("link", { name: "Open Bots" });
-	assert.match(link.getAttribute("href")!, /beowulf\.bots/);
 });
 
 it("shows a viewer the bot and offers no change", async () => {
@@ -193,7 +201,7 @@ it("shows a viewer a coordinator's page without its changes, and only what is kn
 	await rememberFor(at.team, coordinator, { add: [fact("Ship on Monday.")] });
 	await know("somebody-else" as PersonId, { add: [fact("Works from Hue.")] });
 	const side = await beside(at, session, "Otto");
-	for (const name of ["What it knows about you", "Soul", "Jobs", "Sessions", "Memory", "Dream Mode"])
+	for (const name of ["What it knows about you", "Soul", "Sessions", "Memory", "Dream Mode"])
 		await at.user.click(await side.findByRole("button", { name }));
 	await side.findByText("Ship on Monday.");
 	side.getByText("Calm.");

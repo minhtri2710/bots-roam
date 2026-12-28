@@ -8,10 +8,13 @@ import {
 	type ComponentPageOptions,
 	componentPage,
 } from "@earendil-works/pi-roam/v1/testing/component";
+import { SessionFrame } from "@earendil-works/pi-roam/v1/web/coding";
 import { waitFor, within } from "@testing-library/dom";
 import type { Step } from "../../jobs/store.ts";
+import { SIDE_PIECE } from "../../side/side.tsx";
 import { clockOfPage } from "../../test/clock.ts";
 import {
+	archivePlace,
 	ask,
 	askJob,
 	editBot,
@@ -99,6 +102,14 @@ it("says of a project's bot the first that is true: needs you, works, paused, la
 	await leadsTo("Mara", cart);
 	await stepJob(job, { state: "failed", why: "run-failed" });
 	await says("Mara", "Needs you: Fix the total");
+	const marked = () => [...document.querySelectorAll("[data-needs]")].map(({ textContent }) => textContent);
+	assert.deepEqual(marked(), ["Needs you: Fix the total"], "it stands out");
+	const waits = document.querySelectorAll("[data-rail-waits]");
+	assert.deepEqual(
+		[...waits].map((one) => [one.textContent, one.getAttribute("aria-label")]),
+		[["2", "2 waiting for you"]],
+	);
+	assert.ok(rowOf("Otto")!.contains(waits[0]!));
 });
 
 it("says what was last done for 24 hours, also on a page that stays open", async () => {
@@ -135,14 +146,41 @@ it("says of a coordinator what is true of it, and names nothing it isn't doing",
 	await says("Otto", "Needs you: Otto's");
 });
 
-it("opens the coordinator's session: the one picked in the door, else its first; its page where it has none", async () => {
-	const { at, chat, otto } = await world();
-	const ann = await newCoordinator(at.team, "Ann");
+it("opens the coordinator's session: the one picked in the door, else its first, and starts one where it has none", async () => {
+	const { at, chat } = await world();
+	await newCoordinator(at.team, "Ann");
 	draw(at);
 	await leadsTo("Otto", chat);
-	await leadsTo("Ann", ann);
-	const page = within(rowOf("Otto")!).getByRole("link", { name: "Open the page of Otto" });
-	assert.ok(page.getAttribute("href")!.includes(otto));
+	await says("Ann", "Press to start a chat");
+	assert.equal(linkOf("Ann"), undefined);
+	await at.loaded();
+	await at.user.click(rowOf("Ann")!.querySelector("[data-rail-chat]")!);
+	await waitFor(() => assert.match(linkOf("Ann") ?? "", /\/w\//));
+	assert.doesNotMatch(linkOf("Ann")!, /beowulf\.bots/);
+});
+
+it("starts another chat once the one it started was archived, and one alone however often it is pressed", async () => {
+	const { at } = await world();
+	await newCoordinator(at.team, "Ann");
+	draw(at);
+	const made = () => at.calls.log.filter(({ method }) => method === "makeWorkspace").length;
+	const press = async () => {
+		await says("Ann", "Press to start a chat");
+		await at.loaded();
+		const row = rowOf("Ann")!.querySelector<HTMLElement>("[data-rail-chat]")!;
+		row.click();
+		await new Promise((resolve) => setTimeout(resolve));
+		row.click();
+		await waitFor(() => assert.match(linkOf("Ann") ?? "", /\/w\//));
+		await at.loaded();
+		return linkOf("Ann")!;
+	};
+	const first = await press();
+	assert.equal(made(), 1);
+	const session = decodeURIComponent(first.split("?")[0]!.split("/").filter(Boolean).at(-1)!) as WorkspaceId;
+	await archivePlace(at.team, session);
+	assert.notEqual(await press(), first);
+	assert.equal(made(), 2);
 });
 
 it("opens the project bot's last active session, and where there is none the project, to start one", async () => {
@@ -159,18 +197,40 @@ it("opens the project bot's last active session, and where there is none the pro
 	await leadsTo("Mara", second);
 });
 
-it("leads a job without a session its reader can open to the bot's page, never to another session", async () => {
+it("marks the bot whose chat is open by its name alone: the page's own row is the rail's", async () => {
+	const { at, chat } = await world();
+	const model = {
+		...(MODEL as object),
+		state: { useSelected: ({ workspace }: { workspace: string }) => workspace === chat },
+	} as never;
+	at.render(<BotsRail model={model} root={at.team} />);
+	const link = (name: string) => rowOf(name)!.querySelector<HTMLElement>("[data-rail-chat]")!;
+	const weight = (name: string) =>
+		Number(getComputedStyle(within(link(name)).getByText(name, { selector: "[title]" })).fontWeight);
+	await leadsTo("Otto", chat);
+	await says("Mara", "Keeper of the shop");
+	assert.ok(weight("Otto") > weight("Mara"), `${weight("Otto")} and ${weight("Mara")}`);
+	assert.equal(document.querySelector("[aria-current]"), null);
+	assert.equal(link("Otto").getAttribute("aria-description"), "Open now");
+	assert.equal(link("Mara").getAttribute("aria-description"), null);
+	assert.equal(getComputedStyle(link("Otto").parentElement!).backgroundColor, "rgba(0, 0, 0, 0)");
+});
+
+it("leads a job without a session its reader can open to the view beside the bot's chat", async () => {
 	const { at, by, shop } = await world();
 	const other = await newSession(shop.project, "Something else");
 	draw(at);
 	await leadsTo("Mara", other);
-	const page = () => within(rowOf("Mara")!).getByRole("link", { name: "Open the page of Mara" }).getAttribute("href");
+	const beside = () => {
+		assert.ok(linkOf("Mara")!.includes(other));
+		assert.ok(linkOf("Mara")!.includes(SIDE_PIECE.map(encodeURIComponent).join("/")), linkOf("Mara")!);
+	};
 	const job = await newJob(by, "Fix the total", { state: "opening" });
 	await says("Mara", "Opening Fix the total");
-	assert.equal(linkOf("Mara"), page());
+	beside();
 	await stepJob(job, { state: "failed", why: "run-failed" });
 	await says("Mara", "Needs you: Fix the total");
-	assert.equal(linkOf("Mara"), page());
+	beside();
 	const own = await newSession(shop.project, "Fix the total");
 	await stepJob(job, { state: "failed", why: "run-failed", session: own });
 	await leadsTo("Mara", own);
@@ -184,29 +244,70 @@ it("leads a request to open a job to where it is answered", async () => {
 	await leadsTo("Mara", request);
 });
 
-it("shows under a coordinator who works for it, on what and since when", async () => {
-	const { at, by } = await world();
+it("has a bot once, also while it works for a coordinator, whose row counts its jobs", async () => {
+	const { at, by, chat } = await world();
 	const session = await newSession(by.project, "Fix the total");
 	await newJob(by, "Fix the total", { state: "running", session, openedAt: Date.now() - 7 * MINUTE } as Step);
-	const ann = await newCoordinator(at.team, "Ann");
 	draw(at);
-	await waitFor(() => assert.equal(document.querySelectorAll("[data-rail-job]").length, 1));
-	const list = within(within(rowOf("Otto")!).getByRole("list", { name: "Working for Otto" }));
-	const link = await list.findByRole("link", { name: /^Mara Fix the total/ });
-	assert.ok(link.getAttribute("href")!.includes(session));
-	assert.match(link.textContent!, /[67]m$/);
-	assert.ok(rowOf("Ann")!.querySelector("[data-rail-job]") === null, ann);
+	await says("Mara", "Working on Fix the total");
+	await says("Otto", "1 job at work");
+	await leadsTo("Mara", session);
+	assert.match(rowOf("Mara")!.querySelector("[data-rail-time]")!.textContent!, /[67]m$/);
+	assert.equal(at.screen.getAllByText("Mara").length, 1);
+	assert.equal(at.screen.getAllByText(/Fix the total/).length, 1);
+	const row = chat as unknown as WorkspaceId;
+	await at.things.setFacts({ row, kind: "pi.sessions.session", attention: "working", summary: undefined } as never);
+	await waitFor(() => assert.ok(rowOf("Otto")!.querySelector("[data-bot-avatar][data-working]") !== null));
+	assert.equal(lineOf("Otto"), "1 job at work", "also while it works itself");
 });
 
-it("says of a job under its coordinator that it opens or waits, not that it is worked on", async () => {
+for (const viewport of [
+	{ width: 1280, height: 900, phone: false },
+	{ width: 390, height: 844, phone: true },
+])
+	it(`names every job a coordinator's row counts beside its chat, one press from there, at ${viewport.width}`, async () => {
+		const { at, chat, by } = await world({ viewport });
+		const blog = await newProject(at.team, "Blog");
+		for (const title of ["Job one", "Job two"]) await newJob(by, title, { state: "running" });
+		await newJob(by, "Job that failed", { state: "failed", why: "run-failed" });
+		await newJob({ ...by, ...blog }, "Job of Blog", { state: "running" });
+		await newJob({ ...by, ...blog }, "Job that waits", { state: "waiting" });
+		draw(at);
+		await says("Mara", "Needs you: Job that failed");
+		await says("Otto", "4 jobs at work");
+		// From here Mara has no row.
+		draw(at, blog.project);
+		await waitFor(() => assert.deepEqual(names(), ["Otto", "Blog"]));
+		await says("Otto", "4 jobs at work");
+		assert.equal(rowOf("Otto")!.querySelector("[data-rail-waits]")!.textContent, "2");
+		await leadsTo("Otto", chat);
+		at.render(<SessionFrame session={chat} />);
+		const face = await at.screen.findByRole("button", { name: "Show Otto beside the chat" });
+		await at.loaded();
+		await at.user.click(face);
+		const jobIn = async (part: string, title: string) => {
+			const side = within(await waitFor(() => document.querySelector<HTMLElement>("[data-bot-side]")!));
+			const section = within(await side.findByRole("region", { name: part }));
+			const job = (await section.findByText(title)).closest("li")!;
+			job.scrollIntoView();
+			assert.ok(job.checkVisibility(), title);
+			return within(job);
+		};
+		for (const title of ["Job one", "Job two", "Job of Blog"]) {
+			const job = await jobIn("Running", title);
+			for (const name of ["Stop", "Details"]) job.getByRole("button", { name });
+		}
+		await jobIn("Needs you", "Job that waits");
+		(await jobIn("Needs you", "Job that failed")).getByRole("button", { name: "Accept" });
+	});
+
+it("says of a job that it waits, not that it is worked on", async () => {
 	const { at, by } = await world({ as: "viewer" });
 	const job = await newJob(by, "Fix the total", { state: "waiting" });
 	draw(at);
-	const line = () => document.querySelector("[data-rail-job] [data-rail-line]")?.textContent;
-	await waitFor(() => assert.equal(line(), "Waits for a person: Fix the total"));
 	await says("Mara", "Waits for a person: Fix the total");
 	await stepJob(job, { state: "running" });
-	await waitFor(() => assert.equal(line(), "Fix the total"));
+	await says("Mara", "Working on Fix the total");
 });
 
 it("says of a job that was stopped or dropped that it is stopping, until all of it has ended", async () => {
@@ -219,7 +320,6 @@ it("says of a job that was stopped or dropped that it is stopping, until all of 
 	await says("Mara", "Working on Fix the total");
 	await stepJob(job, { state: "stopping", why: "run-stopped", stopAt: Date.now() } as Step);
 	await says("Mara", "Stopping Fix the total");
-	assert.equal(document.querySelector("[data-rail-job] [data-rail-line]")!.textContent, "Stopping Fix the total");
 	await says("Otto", "1 job stopping");
 	await newJob(by, "Fix the cart", { state: "running" });
 	await says("Otto", "1 job at work, 1 job stopping");

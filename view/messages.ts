@@ -206,7 +206,6 @@ const en = {
 	needsYou: "Needs you",
 	inboxUnread: "The Inbox couldn't be read, so more may wait for you there. Reload the page to try again.",
 	requestIn: (place: string) => `A question in ${place}`,
-	moreRequests: (n: number) => `${n} more in the Inbox`,
 	jobs: "Jobs",
 	jobsLine: "Work a coordinator hands to a new session of this project.",
 	jobsLineCoordinator: "Work it handed to new sessions in projects.",

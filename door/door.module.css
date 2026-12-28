@@ -56,6 +56,19 @@
 	min-inline-size: 0;
 }
 
+.head {
+	display: flex;
+	flex: 1;
+	flex-wrap: wrap;
+	align-items: baseline;
+	gap: var(--semantic-dimension-space-gap-small);
+	min-inline-size: 0;
+}
+
+.stop {
+	margin-inline-start: auto;
+}
+
 .block {
 	display: grid;
 	grid-template-columns: minmax(0, 1fr);
@@ -164,11 +177,6 @@
 
 	/* While an answer is read aloud, the conversation gets the lists' room too. */
 	.door:has([data-speaking]) .now {
-		display: none;
-	}
-
-	/* The title bar has no room for it; the button keeps its name. */
-	.label {
 		display: none;
 	}
 }

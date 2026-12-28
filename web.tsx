@@ -13,6 +13,7 @@ import { composerPart, entryRenderer, SessionParts, sidePart } from "@earendil-w
 import { BriefEntry } from "./brief/contract.ts";
 import { BriefEntryView } from "./brief/view.tsx";
 import { messages as calendarMessages } from "./calendar/messages.ts";
+import { messages as chatMessages } from "./chat/messages.ts";
 import { BotKind, BotsApp, CoordinatorKind, JobRequest, messages, ProfileRequest, SettingsKind } from "./contract.ts";
 import { Door, OpenDoor } from "./door/door.tsx";
 import { messages as doorMessages, vietnamese as doorVietnamese } from "./door/messages.ts";
@@ -32,10 +33,10 @@ import { messages as sideMessages } from "./side/messages.ts";
 import { BotSide, BotSideView, ComposerVoice, HeaderButton, SideName, sideRoute, TitleButton } from "./side/side.tsx";
 import { messages as stopMessages } from "./stopall/messages.ts";
 import { BotsAppView, botsRoute } from "./view/app.tsx";
-import { BotPage, CoordinatorPage } from "./view/bot.tsx";
+import { BotSettings, CoordinatorSettings } from "./view/bot.tsx";
 import { BOT_READ, COORDINATOR_READ } from "./view/data.ts";
 import { vietnamese, messages as viewMessages } from "./view/messages.ts";
-import { BotsButton, RAIL_ACTIONS } from "./view/rail.tsx";
+import { RAIL_ACTIONS } from "./view/rail.tsx";
 import {
 	CallDescription,
 	CallForm,
@@ -52,7 +53,7 @@ export default defineFacet((_host, self) => {
 	// A plugin adds its translations in one call.
 	const parts = [
 		...[messages, viewMessages, doorMessages, looksMessages, voiceMessages, sideMessages, railMessages],
-		...[calendarMessages, noticesMessages, stopMessages, gateMessages, waitsMessages, remindMessages],
+		...[calendarMessages, noticesMessages, stopMessages, gateMessages, waitsMessages, remindMessages, chatMessages],
 	];
 	self.contribute(Translations, [...parts.flatMap(({ translations }) => translations), vietnamese, doorVietnamese]);
 	appView(self, {
@@ -63,7 +64,6 @@ export default defineFacet((_host, self) => {
 		route: botsRoute,
 	});
 	self.contribute(CodingRailSections, [
-		{ slot: "header", part: botsPlugin.id("open"), order: 3, component: BotsButton },
 		// Below the pins, above the places.
 		{ slot: "body", part: botsPlugin.id("rail"), order: 20, component: BotsRail },
 	]);
@@ -93,32 +93,19 @@ export default defineFacet((_host, self) => {
 			commands: TitleButton,
 		}),
 	]);
-	composerPart(self, { slot: "below", part: botsPlugin.id("voice"), component: ComposerVoice });
+	composerPart(self, { slot: "controls", part: botsPlugin.id("voice"), component: ComposerVoice });
+	// Without a view of its own a thing isn't in the rail's own list, where it would stand twice; its link opens its settings.
 	thingPage(self, BotKind, {
 		title: messages.message("bot"),
 		icon: SmartToyIcon,
-		views: [
-			{
-				id: botsPlugin.view("bot"),
-				title: messages.message("bot"),
-				area: "main",
-				component: BotPage,
-				read: BOT_READ,
-			},
-		],
+		views: [],
+		settings: { component: BotSettings, read: BOT_READ },
 	});
 	thingPage(self, CoordinatorKind, {
 		title: messages.message("coordinator"),
 		icon: GroupIcon,
-		views: [
-			{
-				id: botsPlugin.view("coordinator"),
-				title: messages.message("coordinator"),
-				area: "main",
-				component: CoordinatorPage,
-				read: COORDINATOR_READ,
-			},
-		],
+		views: [],
+		settings: { component: CoordinatorSettings, read: COORDINATOR_READ },
 	});
 	thingPage(self, SettingsKind, {
 		title: messages.message("settings"),

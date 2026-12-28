@@ -206,7 +206,8 @@ export async function waitingFor(person: PersonId, talks: readonly Row[], host: 
 			shownAt: session === null ? [] : [session],
 			inInbox: false,
 			from: { sessions: [], job: id },
-			path: at(project, BotsApp),
+			// Without a session its person can open, the project's bot page has the job.
+			path: session === null || job.hidden ? at(project, BotsApp) : at(asWorkspace(session), CodingApp),
 			...{ title: ENDED[job.state], body: short(`${title} (${projectName})`) },
 		});
 	}

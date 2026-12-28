@@ -187,7 +187,6 @@ it("shows the bots in the rail and in the phone's drawer, light and dark", { ski
 				await b.wait(`${lineOf("Ivo")} === "Needs you: Fix the cart"`);
 				await b.wait(`${lineOf("Mara")} === "Working on Fix the total"`);
 				await b.wait(`${lineOf("Goat")} === "2 jobs at work"`);
-				await b.wait(`document.querySelectorAll("${GROUP} [data-rail-job]").length === 2`);
 				await b.wait(`${lineOf("Bea")} === "Last done: Write the launch post"`);
 				assert.equal(
 					await b.evaluate(
@@ -204,13 +203,10 @@ it("shows the bots in the rail and in the phone's drawer, light and dark", { ski
 					`(() => { const g = document.querySelector("${GROUP}").getBoundingClientRect(); return [...document.querySelectorAll("${GROUP} *")].filter((e) => { const r = e.getBoundingClientRect(); return r.width > 0 && (r.right > g.right + 1 || r.left < g.left - 1); }).map((e) => e.outerHTML.slice(0, 140)); })()`,
 				);
 				assert.deepEqual(over, [], "nor beside it");
-				const titles = await b.evaluate<number[]>(
-					`[...document.querySelectorAll("${GROUP} [data-rail-job] [data-rail-line]")].map((e) => e.clientWidth)`,
+				const width = await b.evaluate<number>(
+					`document.querySelector('${GROUP} [data-rail-bot="Mara"] [data-rail-line]').clientWidth`,
 				);
-				assert.ok(
-					titles.length === 2 && titles.every((width) => width > 100),
-					`each job's title is seen: ${titles}`,
-				);
+				assert.ok(width > 100, `the job's title is seen: ${width}`);
 				await shot(`${size}-${scheme}`);
 				const few = await b.evaluate<string[]>(names);
 				await b.click(`${GROUP} [data-rail-fold] button`);
@@ -226,9 +222,8 @@ it("shows the bots in the rail and in the phone's drawer, light and dark", { ski
 				] as const) {
 					await b.click(`${GROUP} [data-rail-bot="${name}"] [data-rail-chat]`);
 					await b.wait(`location.pathname.includes("${session}")`);
-					await b.wait(
-						`document.querySelector('${GROUP} [data-rail-bot="${name}"] [aria-current=page]') !== null`,
-					);
+					await b.wait(`document.querySelector('${GROUP} [data-rail-bot="${name}"] [data-current]') !== null`);
+					assert.equal(await b.evaluate(`document.querySelectorAll('${GROUP} [aria-current]').length`), 0);
 					if (size !== "390") continue;
 					await b.wait("document.querySelector('[data-coding-drawer]') === null");
 					if (name !== "Ivo") await open(size);
@@ -349,9 +344,13 @@ it(
 				await b.call("Input.dispatchKeyEvent", { type: "keyUp", ...of });
 			};
 			await key("Tab", 9);
-			assert.equal(await b.evaluate("document.activeElement.ariaLabel"), "Open the page of Mara");
+			assert.equal(await b.evaluate("document.activeElement.ariaLabel"), "Arrange Mara");
 			assert.equal(await b.evaluate("getComputedStyle(document.activeElement).opacity"), "1");
 			await b.screenshot(join(SHOTS, "rail-1280-keyboard.png"));
+			await key("Enter", 13);
+			await b.wait("document.querySelector('[data-rail-menu]')?.contains(document.activeElement)");
+			await key("End", 35);
+			await b.wait("document.activeElement?.textContent.includes('Whole page')");
 			await key("Enter", 13);
 			await b.wait("document.querySelector('[data-bot-page]')?.textContent.includes('Keeper of the shop')");
 
@@ -374,25 +373,57 @@ it(
 );
 
 it(
-	"opens the bot's page, which has the job, for one that failed before it got a session",
+	"opens the bot's chat with the job beside it, for one that failed before it got a session",
 	{
 		skip,
 		timeout: 60_000,
 	},
 	async () => {
-		const { p, b, notes, path } = await world();
+		const { p, b, notes, projects, path } = await world();
 		try {
 			await p.open(path(notes));
 			await b.wait(`${lineOf("Dot")} === "Needs you: Count the orders"`);
 			await b.click(`${GROUP} [data-rail-bot="Dot"] [data-rail-chat]`);
-			await b.wait("document.querySelector('[data-bot-page]')?.textContent.includes('Count the orders')");
+			await b.wait("document.querySelector('[data-bot-side]')?.textContent.includes('Count the orders')");
+			await b.wait("document.querySelector('[data-composer-field]')?.checkVisibility() === true");
 			await b.screenshot(join(SHOTS, "rail-1280-failed-job.png"));
+			// Where a notice about such a job leads.
+			await p.open(`/at/w/${projects!.get("Data")!.project}?app=beowulf.bots.app`);
+			const row =
+				"[...document.querySelectorAll('[data-bot-page] [data-bot-job]')].find((e) => e.textContent.includes('Count the orders'))";
+			await b.wait(`[...(${row}?.querySelectorAll("button") ?? [])].some((e) => e.textContent.trim() === "Accept")`);
 			assert.deepEqual(b.errors, []);
 		} finally {
 			await p.close(context);
 		}
 	},
 );
+
+it("has each bot once in the rail, and opens it by the links made before", { skip, timeout: 110_000 }, async () => {
+	const { p, b, notes, goat, projects, path } = await world();
+	try {
+		await p.open(path(notes));
+		await b.wait(`${lineOf("Goat")} === "2 jobs at work"`);
+		await b.wait("document.querySelector('[data-coding-places] [data-coding-item]') !== null");
+		assert.deepEqual(
+			await b.evaluate("[...document.querySelectorAll('[data-coding-thing]')].map((e) => e.textContent)"),
+			[],
+		);
+		const { project, bot } = projects!.get("Shop")!;
+		const root = path(notes).split("/")[2];
+		for (const [at, view, role] of [
+			[`/at/w/${root}/t/${goat!.thing}`, "coordinator", "Looks after every project"],
+			[`/at/w/${project}/t/${bot}`, "bot", "Keeper of the shop"],
+		] as const)
+			for (const link of [at, `${at}?app=beowulf.bots.app`, `${at}/-/beowulf.bots.${view}?app=pi.coding.app`]) {
+				await p.open(link);
+				await b.wait(`document.querySelector('[data-bot-page]')?.textContent.includes("${role}")`);
+			}
+		assert.deepEqual(b.errors, []);
+	} finally {
+		await p.close(context);
+	}
+});
 
 it("takes no room where there is no bot", { skip, timeout: 60_000 }, async () => {
 	const { p, b, notes, path } = await world("owner", true);

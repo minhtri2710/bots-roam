@@ -276,6 +276,18 @@ it("tells of a job that ended after its coordinator had time to look at it", asy
 	assert.deepEqual(
 		phone.notices().map(({ path }) => path),
 		[`/at/w/${shop.project}?app=${BotsApp}`],
+		"without a session: the page that has the job",
+	);
+});
+
+it("leads from a job that ended to its session", async () => {
+	const phone = await device(owner);
+	const session = await newSession(shop.project);
+	await newJob(await newTalk(), "Fix the total", { state: "failed", why: "run-failed", session });
+	await step(Date.now() + 11 * MINUTE);
+	assert.deepEqual(
+		phone.notices().map(({ path }) => path),
+		[`/at/w/${session}?app=${CodingApp}`],
 	);
 });
 

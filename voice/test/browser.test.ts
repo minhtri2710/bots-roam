@@ -33,6 +33,7 @@ import {
 	within,
 } from "@earendil-works/pi-roam/v1/testing";
 import { SettingsKind } from "../../contract.ts";
+import { firstTalk } from "../../test/talk.ts";
 
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
 const FAKE = process.env.CHROMIUM_BIN?.endsWith("voice/test/chromium.sh") && process.env.CHROMIUM !== undefined;
@@ -135,6 +136,7 @@ it("writes down what is said into the draft, unsent, and speaks the answer", { s
 	const text = "document.querySelector('[data-stage] [contenteditable=true], [data-stage] textarea')";
 	const draft = `(${text}.value ?? ${text}.innerText).trim()`;
 	if (state === "ready") {
+		await firstTalk(b, "[data-talk]");
 		// Held with the mouse as long as the sentence takes.
 		const at = await b.evaluate<{ x: number; y: number }>(
 			"(() => { const r = document.querySelector('[data-talk]').getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()",

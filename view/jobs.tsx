@@ -56,7 +56,9 @@ export function JobsPart({
 	hold,
 	names,
 	held,
+	title,
 }: {
+	title?: string;
 	hold: Unready | { readonly kind: "ready"; readonly held: { readonly data: { readonly jobs: readonly Job[] } } };
 	names: "project" | "coordinator";
 	held?: BotHeld;
@@ -78,7 +80,7 @@ export function JobsPart({
 		</Few>
 	);
 	return (
-		<Part line={t(names === "project" ? "jobsLineCoordinator" : "jobsLine")} title={t("jobs")}>
+		<Part line={t(names === "project" ? "jobsLineCoordinator" : "jobsLine")} title={title ?? t("jobs")}>
 			{held === undefined ? null : <JobRules held={held} />}
 			{hold.kind !== "ready" ? <Waiting hold={hold} /> : open.length === 0 ? <p>{t("noJobs")}</p> : list(open)}
 			{closed.length === 0 ? null : (
@@ -130,7 +132,7 @@ function JobRules({ held }: { readonly held: BotHeld }) {
 const NOTHING = [] as const;
 const DONE = ["reported", "failed", "stopped"];
 
-/** `linked`: its title leads to its project's bot. */
+/** `linked`: its title leads to its session, without one to its project's bot. */
 export function JobRow({ job, name, linked = false }: { job: Job; name: string; linked?: boolean }) {
 	const { t } = useMessages(messages);
 	const links = useLinks();
@@ -151,18 +153,19 @@ export function JobRow({ job, name, linked = false }: { job: Job; name: string; 
 			? undefined
 			: t(WHY[job.why]);
 	const unproven = state === "failed" || state === "stopped";
-	const openSession = session !== null && !job.hidden && (
-		<a
-			className={unproven ? styles.framed : styles.link}
-			href={links.href({ kind: "workspace", workspace: session }, { kind: "app", app: CodingApp })}
-		>
+	const toSession =
+		session === null || job.hidden
+			? undefined
+			: links.href({ kind: "workspace", workspace: session }, { kind: "app", app: CodingApp });
+	const toBot = links.href({ kind: "workspace", workspace: job.project }, { kind: "app", app: BotsApp });
+	const openSession = toSession !== undefined && (
+		<a className={unproven ? styles.framed : styles.link} href={toSession}>
 			{t("openSession")}
 		</a>
 	);
-	const toBot = links.href({ kind: "workspace", workspace: job.project }, { kind: "app", app: BotsApp });
 	return (
 		<li className={styles.job} data-bot-job={job.id}>
-			<p className={styles.text}>{linked ? <a href={toBot}>{job.title}</a> : job.title}</p>
+			<p className={styles.text}>{linked ? <a href={toSession ?? toBot}>{job.title}</a> : job.title}</p>
 			<p className={styles.quiet}>{[stateOfJob(job, t), name, t("when", job.changedAt)].join(" · ")}</p>
 			{why === undefined ? null : <p className={styles.quiet}>{why}</p>}
 			{job.hidden ? <p className={styles.quiet}>{t("jobHidden")}</p> : null}

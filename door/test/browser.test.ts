@@ -41,6 +41,7 @@ import { BotKind, CoordinatorKind, SettingsKind } from "../../contract.ts";
 import { rowNow } from "../../dream/places.ts";
 import { allOf, JobStore, type Step } from "../../jobs/store.ts";
 import { look } from "../../looks/look.ts";
+import { firstTalk } from "../../test/talk.ts";
 
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
 const SHOTS = process.env.PI_ROAM_SHOTS ?? "/tmp/pi-roam-shots/";
@@ -183,9 +184,14 @@ it("opens from two pages by button and key, and sends what the person writes", {
 				await b.colorScheme(scheme);
 				for (const [name, path] of Object.entries(pages)) {
 					await p.open(path);
-					await b.wait("document.querySelector('[data-door-badge]') !== null");
+					// Beside the rail the number is at the coordinator there, and the key alone opens the sheet.
+					const hasRail = name === "project" && size === "1280";
+					await b.wait(
+						`document.querySelector('${hasRail ? "[data-rail-waits]" : "[data-door-badge]"}') !== null`,
+					);
+					await b.wait(`(document.querySelector('[data-door]') === null) === ${hasRail}`);
 					await shot(`${name}-${size}-${scheme}-closed`);
-					await b.click("[data-door]");
+					await (hasRail ? key() : b.click("[data-door]"));
 					await shown();
 					await shot(`${name}-${size}-${scheme}`);
 					await fits();
@@ -269,7 +275,17 @@ before(async () => {
 	folder = await mkdtemp(join(tmpdir(), "bots-door-"));
 	process.env.SAID = join(folder, "said.wav");
 	const say = ["-v", "Samantha", "-o", process.env.SAID, "--data-format=LEI16@48000", "--"];
-	execFileSync("/usr/bin/say", [...say, "Please check the build of the shop."]);
+	// macOS's `say` now and then never ends; here it only makes the recording.
+	for (let tries = 1; ; tries++)
+		try {
+			execFileSync("/usr/bin/say", [...say, "Please check the build of the shop."], {
+				timeout: 10_000,
+				killSignal: "SIGKILL",
+			});
+			break;
+		} catch (error) {
+			if ((error as { code?: string }).code !== "ETIMEDOUT" || tries === 5) throw error;
+		}
 });
 after(async () => {
 	if (folder !== undefined) await rm(folder, { recursive: true });
@@ -315,6 +331,7 @@ it(
 				assert.equal(await b.evaluate(`document.querySelector("${SHEET} [data-voice]").dataset.voice`), "ready");
 				await fits();
 				await shot(`voice-${size}-ready`);
+				if (at === 0) await firstTalk(b, TALK);
 				if (phone) {
 					await b.click(TALK);
 					await recorded();

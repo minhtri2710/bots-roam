@@ -11,13 +11,16 @@ import {
 	SwitchRow,
 	type ThingSettingsProps,
 	useAction,
+	useLinks,
 	useMakeState,
 	useMessages,
 	useOverriddenStart,
 } from "@earendil-works/pi-roam/v1/web";
 import { ModelPicker, useSessionModels } from "@earendil-works/pi-roam/v1/web/providers";
 import { BriefSettings } from "../brief/settings.tsx";
+import { messages as chatMessages } from "../chat/messages.ts";
 import {
+	BotsApp,
 	FIRST_SETTINGS,
 	LANGUAGES,
 	type Settings as SettingsData,
@@ -46,6 +49,8 @@ const withNow = (offered: readonly number[], now: number) =>
 export function Settings({ held, readOnly, workspace }: Props) {
 	const { t } = useMessages(messages);
 	const action = useAction(held);
+	const { t: c } = useMessages(chatMessages);
+	const links = useLinks();
 	const models = useSessionModels(workspace, "new");
 	const { paused, looks, retries, voice, dream, archive } = held.data.settings;
 	const set = readOnly ? undefined : held.can.edit?.set;
@@ -61,6 +66,10 @@ export function Settings({ held, readOnly, workspace }: Props) {
 					{...(save && { onChange: (on: boolean) => save({ paused: on }) })}
 				/>
 			</RowList>
+			<RowNote>
+				<a href={links.href({ kind: "workspace", workspace }, { kind: "app", app: BotsApp })}>{c("allBots")}</a>.{" "}
+				{c("allBotsLine")}
+			</RowNote>
 			<RowHeading>{t("looks")}</RowHeading>
 			<RowList>
 				<SwitchRow
