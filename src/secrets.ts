@@ -83,7 +83,7 @@ const TELLS = new RegExp(
 		"old|new|ready|available|unavailable|up|due|about|being|going|expiring|working|broken|case-sensitive|something|anything|nothing|everything",
 		"what|which|who|where|when|why|how|if|because|and|or|but|see|ask|look|use|check|read|try|let|must|should|can|may|will|enter|type|choose",
 		"minimum|maximum|min|max|between|more|less|over|one|two|three|four|five|six|seven|eight|nine|ten|twelve|expire|expires|str|bool|bytes|char",
-		"varchar|any|object|field|input|placeholder|2fa(?:-only)?|configurable|hers|contact|request|redacted|changeme|liên|tùy|tuỳ|trường",
+		"varchar|any|object|field|input|placeholder|2fa(?:-only)?|configurable|hers|contact|request|redacted|liên|tùy|tuỳ|trường",
 		"ở|trong|trên|nằm|được|đã|đang|sẽ|bị|không|chưa|phải|do|của|cần|lưu|dài|ngắn|tối|ít|gồm|hỏi|xem|để|có|như|giống|riêng|gì|bắt|sai|đúng",
 		"mới|cũ|chung|cho|từ|tại|một|hai|cái|thứ|khác|bằng|nên|rất|quá|tạm|mặc|bí|mạnh|yếu|hết|vẫn|cùng|theo|nơi|ai|này|đó|quan|tự",
 	].join("|")})$`,
@@ -174,7 +174,11 @@ function* named(text: string, name: RegExp, kind: "password" | "key"): Generator
 				!/^[:=]$/.test(joint ?? "") &&
 				/^[a-z]{3,}ed$/.test(said) &&
 				/^ (?:by|in|on|to|at|with|for) /.test(text.slice(to, to + 6));
-			if (isSaid && !isDone && about.split(" ").length <= 7 && (isPhrase || isWord(trimmed(said)))) {
+			// "Password: Lan has it".
+			const isHeld =
+				/^\p{L}+$/u.test(said) &&
+				/^ (?:(?:has|knows|keeps|holds) (?:it|them)|giữ|biết)[.!]?\s*(?:$|\n)/u.test(text.slice(to, to + 20));
+			if (isSaid && !isDone && !isHeld && about.split(" ").length <= 7 && (isPhrase || isWord(trimmed(said)))) {
 				// More words may belong to it.
 				const [more] = /[,.;:!?]$/.test(said)
 					? [""]

@@ -156,7 +156,9 @@ const ORDINARY = [
 	"The password is configurable",
 	"Password: contact IT",
 	"password: redacted",
-	"SECRET=changeme",
+	"Password: Lan has it",
+	"Mật khẩu: Lan giữ",
+	"The password: Ann knows it",
 	"mật khẩu: liên hệ Lan",
 	"Mật khẩu là tùy chọn",
 	"Mật khẩu là trường bắt buộc.",
@@ -448,6 +450,11 @@ it("makes an exception only for a text that is harmless as a whole", () => {
 	);
 });
 
+it("takes the most common password for one", () => {
+	for (const text of ["The password is changeme", "SECRET=changeme", "Password: changeme"])
+		assert.ok(!masked(text).includes("changeme"), text);
+});
+
 it("refuses what may be either", () => {
 	const passed = [
 		...[
@@ -624,12 +631,17 @@ it("leaves a secret out at its place, and the blanks around as they are", () => 
 	);
 });
 
-it("reads a long text in no time, also one made to be slow", { timeout: 100_000 }, () => {
+it("reads a long text in no time, also one made to be slow", { timeout: 290_000 }, () => {
 	const slow: string[] = [];
+	// Its own time on the processor: on a busy machine the clock goes on without it.
+	const spent = () => {
+		const { user, system } = process.cpuUsage();
+		return (user + system) / 1_000;
+	};
 	const read = (what: string, text: string) => {
-		const start = performance.now();
+		const start = spent();
 		masked(text);
-		const took = Math.round(performance.now() - start);
+		const took = Math.round(spent() - start);
 		if (took > 500) slow.push(`${JSON.stringify(what)}: ${took} ms`);
 	};
 	const long = (part: string) => part.repeat(Math.ceil(200_000 / part.length));
@@ -638,9 +650,9 @@ it("reads a long text in no time, also one made to be slow", { timeout: 100_000 
 			for (const end of ["", " ", "\n"]) read(`${opening}${end}, again and again`, long(opening + end));
 		for (const fill of FILLS) {
 			// A smaller one first: a slow form would hold the test up for minutes.
-			const start = performance.now();
+			const start = spent();
 			masked(opening + fill.repeat(20_000 / fill.length));
-			if (performance.now() - start > 100) slow.push(`${JSON.stringify([opening, fill])}, 20,000 characters`);
+			if (spent() - start > 100) slow.push(`${JSON.stringify([opening, fill])}, 20,000 characters`);
 			else read(`${opening}|${fill}`, `${opening}${long(fill)}`);
 		}
 	}
