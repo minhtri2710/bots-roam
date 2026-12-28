@@ -2,6 +2,7 @@
 // it, on a real server.
 import assert from "node:assert/strict";
 import { after, before, it } from "node:test";
+import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import {
 	type Ctx,
@@ -17,6 +18,7 @@ import {
 	ThingsList,
 	until,
 	uuidv7,
+	Workspace,
 	type WorkspaceId,
 	withTicks,
 } from "@earendil-works/pi-roam/v1";
@@ -36,6 +38,7 @@ import { AsksForMe, BotKind, CoordinatorKind } from "../../contract.ts";
 import { JobBack, ONLY_THERE } from "../../jobs/contract.ts";
 import { JobStore } from "../../jobs/store.ts";
 import { asksOf } from "../../src/asks.ts";
+import { clearLeft } from "../left.ts";
 import { note } from "../mark.ts";
 import { CalendarStore } from "../store.ts";
 
@@ -48,6 +51,14 @@ let t: TestServer;
 let owner: PagePerson;
 let pi: WorkspaceId;
 let made = 0;
+/** Stays open like a page, else the server lets it go and reads it anew, until nothing but a mark makes it read again. */
+async function opened(
+	ctx: Call,
+	...lists: { watch: (ctx: Call) => Promise<{ start: (on: () => Promise<void>) => void }> }[]
+) {
+	for (const list of lists) (await list.watch(ctx)).start(async () => {});
+	await sleep(1500);
+}
 const asServer = <A>(act: (ctx: Call) => Promise<A>): Promise<A> => t.host.root(act, context);
 const asOwner = async <A>(act: (ctx: Call) => Promise<A>): Promise<A> =>
 	(await t.client(owner, context)).root(act, context);
@@ -250,9 +261,30 @@ it("gives a page no word of a role or character that a marked session proposes",
 	await asOwner(async (ctx) => {
 		const held = await ctx.get(CoordinatorKind.contract, { workspace: pi, thing: one.coordinator });
 		const { proposal: shown } = withTicks(held, "follow")!;
-		await until(shown, (now) => now?.next.soul === text.soul, ctx);
+		await until(shown, (now) => now?.next.soul === text.soul && now.request !== null, ctx);
+		await opened(ctx, shown);
 		await mark(session);
-		const now = await until(shown, (one) => one !== null && !SECRET.test(JSON.stringify(one)), ctx);
-		assert.equal(now!.id, proposal.id);
+		const hides = (one: typeof shown.value) => one !== null && !SECRET.test(JSON.stringify(one));
+		assert.equal((await until(shown, hides, ctx))!.id, proposal.id);
 	});
+	// The proposal stays stored once its session is deleted, and so must the mark.
+	await asOwner(async (ctx) =>
+		withTicks(await ctx.get(Workspace, { workspace: pi }), "move")!.removeWorkspace(
+			{ workspace: session as unknown as WorkspaceId },
+			ctx,
+		),
+	);
+	await asServer(async (ctx) => {
+		const { marks } = await ctx.get(CalendarStore, {});
+		const isGone = async () => (await marks.gone.page({}, 100, ctx)).items.some((row) => row.session === session);
+		for (let i = 0; i < 100 && !(await isGone()); i++) await sleep(50);
+		assert.ok(await isGone(), "deleted, its mark kept until now");
+		await clearLeft(ctx);
+	});
+	const after = await asOwner(async (ctx) => {
+		const held = await ctx.get(CoordinatorKind.contract, { workspace: pi, thing: one.coordinator });
+		return until(withTicks(held, "follow")!.proposal, (now) => now !== null, ctx);
+	});
+	assert.equal(after!.id, proposal.id);
+	assert.doesNotMatch(JSON.stringify(after), SECRET, "its session deleted");
 });

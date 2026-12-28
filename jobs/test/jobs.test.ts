@@ -50,6 +50,7 @@ import {
 	testServer,
 	within,
 } from "@earendil-works/pi-roam/v1/testing";
+import { note } from "../../calendar/mark.ts";
 import {
 	type BotId,
 	BotKind,
@@ -3106,6 +3107,14 @@ it("names the branch of a job's own worktree to everyone who may open its sessio
 	await assert.rejects(changes(outsider), /no such job here/);
 	await setPrivate(place(session), true);
 	await assert.rejects(changes(viewer), /no such job here/);
+	await end();
+});
+
+it("names no branch of a session with a calendar's mark, which named it", async () => {
+	const { session, changes, end } = await jobInWorktree();
+	assert.deepEqual(await changes(), { kind: "branch", branch: "job-fix" });
+	await asServer((ctx) => note(session, "light", ctx));
+	assert.deepEqual(await changes(), { kind: "none" });
 	await end();
 });
 

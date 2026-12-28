@@ -1,4 +1,4 @@
-// The marks of deleted sessions: each is kept while a job still has the session's words, or a wait it asked for is to be told.
+// The marks of deleted sessions: each is kept while a job or a proposal still has the session's words, or a wait it asked for is to be told.
 import type { Ctx, PiRoamPrincipal } from "@earendil-works/pi-roam/v1";
 import { sessionsInJobs } from "../jobs/follow.ts";
 import { allOf } from "../jobs/store.ts";
