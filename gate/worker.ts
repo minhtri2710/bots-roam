@@ -170,6 +170,10 @@ const LASTS: ReadonlySet<string> = new Set([
 	...of(CoordinatorKind.name, ["remember", "remember_person", "pause_bot", "close_job", "propose_profile"]),
 	...of(BotKind.name, ["remember", "propose_profile"]),
 ]);
+const RENAME = agentTool(Workspace.name, "rename");
+/** A name lasts too, and every list shows it. */
+const renames = ({ name, arguments: args }: { name: string; arguments: unknown }): boolean =>
+	name === RENAME || (name === CONFIGURE && (args as { name?: unknown }).name !== undefined);
 /** What else passes by itself and waits under the full mark. */
 const REPORT = agentTool(BotKind.name, "report");
 const [SEND, ANSWER] = of(MessagesKind.name, ["send", "answer"]) as [string, string];
@@ -269,7 +273,7 @@ const heldBy =
 		}
 		const from = await originOf(call.name, isPlugins, api, context);
 		const isFreeNow = from !== undefined && isFree(call.name, from, api);
-		const lasts = LASTS.has(call.name);
+		const lasts = LASTS.has(call.name) || renames(call);
 		if (isFreeNow && !lasts && call.name !== REPORT) return undefined;
 		const mark = await markNow(context);
 		const afterEvents = mark === "full" || (mark === "light" && lasts);
