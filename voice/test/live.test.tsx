@@ -497,7 +497,7 @@ for (const [why, happens] of Object.entries(OUT_OF_VIEW))
 		await waitFor(() => assert.deepEqual([open(), state()], [0, undefined]));
 	});
 
-it("tells its details by a button also while it is on, and its button still ends it once Hex is turned on", async () => {
+it("tells its details by a button also while it is on, and names Hex only for a talk that began with it", async () => {
 	const on = await opened();
 	const details = () => document.querySelector("[data-voice-details]")?.textContent ?? "";
 	const about = () => on.user.click(document.querySelector("[data-voice-about]")!);
@@ -510,12 +510,16 @@ it("tells its details by a button also while it is on, and its button still ends
 	await waitFor(() => assert.match(details(), /Press to talk freely.*It isn't kept/));
 	now = { ...READY, hex: true };
 	await setHex(true);
-	await waitFor(() => assert.match(details(), /so does Hex/), { timeout: 5_000 });
-	assert.doesNotMatch(details(), /Start talking/);
+	await sleep(1_500);
+	assert.match(details(), /Press to talk freely.*It isn't kept/);
+	assert.doesNotMatch(details(), /Hex|Start talking/);
 	await on.user.keyboard("{Escape}");
 	assert.deepEqual([open(), state()], [1, "listening"]);
 	await press(on, "End talking");
 	await waitFor(() => assert.deepEqual([open(), state()], [0, undefined]));
+	// The next one has it, and says so first.
+	await about();
+	await waitFor(() => assert.match(details(), /so does Hex.*Start talking/));
 	await setHex(false);
 });
 

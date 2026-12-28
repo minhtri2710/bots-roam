@@ -490,6 +490,27 @@ it(
 			if (await b.evaluate(`${box} !== null`)) await b.click("[data-voice-details] button");
 			await b.wait("document.querySelector('[data-live=listening]') !== null");
 			assert.equal(await b.evaluate("document.querySelector('[data-live-bar]')"), null);
+			// Its details may cover the panel: something that says it is on and ends it is still in reach.
+			await b.click("[data-voice-about]");
+			await b.wait("document.querySelector('[data-voice-details]') !== null");
+			await new Promise((resolve) => setTimeout(resolve, 1_000));
+			await b.screenshot(join(SHOTS, `live-details-${size}.png`));
+			assert.ok(
+				await b.evaluate(`(() => {
+				const isHit = (one) => {
+					if (!one) return false;
+					const r = one.getBoundingClientRect();
+					return one.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+				};
+				const find = (what) => document.querySelector(what);
+				return isHit(find("[data-live-bar] button")) || (isHit(find("[data-live] output")) && isHit(find("[data-talk]")));
+			})()`),
+				size,
+			);
+			assert.equal(await b.evaluate("isOpen()"), true);
+			await b.escape();
+			await b.wait("document.querySelector('[data-voice-details]') === null");
+			await b.wait("document.querySelector('[data-live-bar]') === null");
 			await b.evaluate("void (document.querySelector('[data-live]').offsetParent.style.translate = '0 100vh')");
 			await b.wait("document.querySelector('[data-live-bar]')?.textContent.includes('Microphone on')");
 			await b.screenshot(join(SHOTS, `live-bar-${size}.png`));

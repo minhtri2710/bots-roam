@@ -345,6 +345,10 @@ function TalkLive({ live, hex, speaks, line, noVoice, popup, row }: TalkLiveProp
 	const hears = hex ? "live-hex" : "live-macos";
 	const isOn = live.shown !== undefined;
 	const isFirst = told !== hears && !isOn;
+	/** Hex hears only a talk that began with it. */
+	const began = useRef(hex);
+	if (!isOn) began.current = hex;
+	const privacy = t(hex && began.current ? "privacyHex" : "privacy");
 	const name = t(isOn ? "end" : "talk");
 	const openDetails = () => popup.onOpenChange(true);
 	return (
@@ -393,7 +397,7 @@ function TalkLive({ live, hex, speaks, line, noVoice, popup, row }: TalkLiveProp
 				{isFirst ? (
 					<>
 						<p>{t("first")}</p>
-						<p className={styles.quiet}>{t(hex ? "privacyHex" : "privacy")}</p>
+						<p className={styles.quiet}>{privacy}</p>
 						<Button
 							onClick={() => {
 								setTold(hears);
@@ -408,7 +412,7 @@ function TalkLive({ live, hex, speaks, line, noVoice, popup, row }: TalkLiveProp
 					<>
 						{live.ended === undefined ? null : <p>{t(live.ended)}</p>}
 						<p>{t("hint")}</p>
-						<p className={styles.quiet}>{t(hex ? "privacyHex" : "privacy")}</p>
+						<p className={styles.quiet}>{privacy}</p>
 					</>
 				)}
 				{noVoice}
