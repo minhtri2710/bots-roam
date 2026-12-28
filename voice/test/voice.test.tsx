@@ -459,6 +459,35 @@ it("records while it is held, and by the keyboard", async () => {
 	assert.deepEqual(tracks, { opened: 2, stopped: 2 });
 });
 
+it("ends a recording by its button also when Hex is turned on meanwhile", async () => {
+	const on = await opened({});
+	const turn = async (hex: boolean) => {
+		const before = calls.filter(({ method }) => method === "check").length;
+		now = { ...READY, hex };
+		await setHex(hex);
+		await waitFor(() => assert.ok(calls.filter(({ method }) => method === "check").length > before), {
+			timeout: 15_000,
+		});
+		await on.loaded();
+	};
+	await tap(on);
+	const button = await stop(on);
+	await turn(true);
+	await on.user.click(button);
+	await waitFor(() => assert.equal(texts.length, 1));
+	assert.equal(details(), null);
+	await inPhase("idle");
+	await turn(false);
+	await on.user.mouse.move(await talk(on));
+	await on.user.mouse.down();
+	await recorded(on);
+	await turn(true);
+	await on.user.mouse.up();
+	await waitFor(() => assert.equal(texts.length, 2));
+	assert.equal(details(), null);
+	assert.deepEqual(tracks, { opened: 2, stopped: 2 });
+});
+
 it("records while it is held also when the browser won't capture the pointer", async () => {
 	const on = await opened({});
 	put(Element.prototype, "setPointerCapture", () => {

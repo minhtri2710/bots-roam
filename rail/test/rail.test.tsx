@@ -13,6 +13,7 @@ import type { Step } from "../../jobs/store.ts";
 import { SIDE_PIECE } from "../../side/side.tsx";
 import { clockOfPage } from "../../test/clock.ts";
 import {
+	archivePlace,
 	ask,
 	askJob,
 	editBot,
@@ -155,6 +156,30 @@ it("opens the coordinator's session: the one picked in the door, else its first,
 	await at.user.click(rowOf("Ann")!.querySelector("[data-rail-chat]")!);
 	await waitFor(() => assert.match(linkOf("Ann") ?? "", /\/w\//));
 	assert.doesNotMatch(linkOf("Ann")!, /beowulf\.bots/);
+});
+
+it("starts another chat once the one it started was archived, and one alone however often it is pressed", async () => {
+	const { at } = await world();
+	await newCoordinator(at.team, "Ann");
+	draw(at);
+	const made = () => at.calls.log.filter(({ method }) => method === "makeWorkspace").length;
+	const press = async () => {
+		await says("Ann", "Press to start a chat");
+		await at.loaded();
+		const row = rowOf("Ann")!.querySelector<HTMLElement>("[data-rail-chat]")!;
+		row.click();
+		await new Promise((resolve) => setTimeout(resolve));
+		row.click();
+		await waitFor(() => assert.match(linkOf("Ann") ?? "", /\/w\//));
+		await at.loaded();
+		return linkOf("Ann")!;
+	};
+	const first = await press();
+	assert.equal(made(), 1);
+	const session = decodeURIComponent(first.split("?")[0]!.split("/").filter(Boolean).at(-1)!) as WorkspaceId;
+	await archivePlace(at.team, session);
+	assert.notEqual(await press(), first);
+	assert.equal(made(), 2);
 });
 
 it("opens the project bot's last active session, and where there is none the project, to start one", async () => {

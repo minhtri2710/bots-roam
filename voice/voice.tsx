@@ -201,8 +201,11 @@ function Talk({ held, session, onText, onTalking, hex, line, noVoice, popup, row
 	const { phase, seconds, note, hexFailed, error, button, discard } = useTalking({ held, session, onText, onTalking });
 	const [told, setTold] = usePageSlot(Told);
 	const hears = hex ? "hex" : "macos";
-	/** Nothing is recorded before the reader was told where it goes, and again when another program hears them. */
-	const isFirst = told !== hears;
+	/**
+	 * Nothing is recorded before the reader was told where it goes, and again when another program hears them; a recording
+	 * that runs keeps its button.
+	 */
+	const isFirst = told !== hears && phase === "idle";
 	const name = t(phase === "recording" ? "stopTalking" : "talk");
 	const openDetails = () => popup.onOpenChange(true);
 	const said = () => {
