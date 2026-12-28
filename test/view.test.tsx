@@ -41,6 +41,7 @@ import {
 	editCoordinator,
 	type JobOf,
 	jobNow,
+	lookAtJob,
 	memoryOf,
 	newCoordinator,
 	newJob,
@@ -423,7 +424,9 @@ it("lists a bot's jobs with what can be done, the closed ones folded, and the pr
 	over.getByRole("button", { name: "Always allow in this project" });
 	await at.user.click(over.getByRole("button", { name: "Decline" }));
 	await waitFor(() => assert.ok(at.screen.queryByRole("dialog") === null));
-	await waitFor(async () => assert.notEqual((await jobNow(asked)).state, "asked"));
+	await lookAtJob(asked);
+	assert.equal((await jobNow(asked)).why, "declined");
+	await jobs.findByRole("button", { name: "2 closed jobs" });
 	jobs.getByText(/^Working · Otto/);
 	jobs.getByText(/^Working · A coordinator/);
 	const own = jobs.getByText("Job busy").closest("li")!;
@@ -431,8 +434,9 @@ it("lists a bot's jobs with what can be done, the closed ones folded, and the pr
 	await jobs.findByText(/^Stopped/);
 	assert.deepEqual(calls(at, "stopJob"), [{ job: busy }]);
 	assert.ok(jobs.queryByText("Job old") === null);
-	await at.user.click(jobs.getByRole("button", { name: "1 closed job" }));
+	await at.user.click(jobs.getByRole("button", { name: "2 closed jobs" }));
 	await jobs.findByText("Job old");
+	jobs.getByText("Job new");
 	jobs.getByText("Ask first");
 });
 

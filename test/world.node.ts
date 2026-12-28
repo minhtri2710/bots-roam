@@ -116,6 +116,11 @@ export async function newJob({ projectName, project, bot, ...of }: JobOf, title:
 	);
 }
 
+/** Looks at the job as Bots' loop does, which nobody wakes for a job stored here. */
+export async function lookAtJob(id: string): Promise<void> {
+	await asServer((ctx) => followJob(id, caseServer().host, ctx));
+}
+
 export async function stepJob(id: string, to: Step): Promise<void> {
 	await asServer(async (ctx) => {
 		const store = await ctx.get(JobStore, {});
