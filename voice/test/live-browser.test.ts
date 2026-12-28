@@ -503,7 +503,9 @@ it(
 					return one.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
 				};
 				const find = (what) => document.querySelector(what);
-				return isHit(find("[data-live-bar] button")) || (isHit(find("[data-live] output")) && isHit(find("[data-talk]")));
+				// The words themselves: what stands beside them is as wide as the row.
+				const on = [...document.querySelectorAll("[data-live] span")].findLast((one) => one.textContent === "Microphone on");
+				return isHit(find("[data-live-bar] button")) || (isHit(on) && isHit(find("[data-talk]")));
 			})()`),
 				size,
 			);
