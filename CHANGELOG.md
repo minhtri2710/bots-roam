@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+- No memory takes a private key, an access key, a password, a PIN or one-time code, a card number or a link with a sign-in in it,
+  whether an agent, a dream or a person writes it. The refusal says of what kind it is and never repeats it. Dream Mode leaves out
+  the same.
 - When either click of a double click is on a part of Bots, its sheets and menus too, and the two land on different buttons, the
   second one is dropped, so it no longer stops a job or declines a question that came under the pointer.
 - A reported job can be sent back with a note: it goes on in its session, reports anew, and keeps the earlier report under

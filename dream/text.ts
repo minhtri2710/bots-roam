@@ -12,7 +12,8 @@ import {
 	type MemoryEdit,
 	SECTIONS,
 } from "../contract.ts";
-import { line, quoted } from "../src/words.ts";
+import { masked, secretIn } from "../src/secrets.ts";
+import { line, quoted, unquoted } from "../src/words.ts";
 
 /** At least this many UTF-8 bytes make a token, in English as in Chinese: the budget is kept without a tokenizer. */
 const BYTES_PER_TOKEN = 3;
@@ -22,11 +23,6 @@ const MOST_ADDED = 40;
 
 export const bytesFor = (tokens: number) => tokens * BYTES_PER_TOKEN;
 export const bytesOf = (text: string) => Buffer.byteLength(text);
-
-/** Keys of a well-known form. The rest is left to the model's instructions. */
-const KEYS =
-	/-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)|\b(?:sk-[\w-]{16,}|gh[pousr]_\w{20,}|github_pat_\w{20,}|glpat-[\w-]{16,}|xox[a-z]-[\w-]{10,}|A[KS]IA[A-Z0-9]{16}|AIza[\w-]{30,})/g;
-export const masked = (text: string): string => text.replace(KEYS, "[key left out]");
 
 /** What was said in `entry`, by whom; undefined for tool calls, results and markers. */
 export function lineOf(entry: EntryRecord): string | undefined {
@@ -86,7 +82,8 @@ export function promptOf(name: string, entries: readonly Entry[], told: readonly
 
 const oneOf = <T extends string>(all: readonly T[], value: unknown, or: T): T => all.find((one) => one === value) ?? or;
 const listOf = (value: unknown): unknown[] => (Array.isArray(value) ? value : []);
-const textOf = (value: unknown) => (typeof value === "string" ? masked(value).trim().slice(0, ENTRY_MAX) : "");
+const textOf = (value: unknown) =>
+	typeof value === "string" ? masked(unquoted(value)).trim().slice(0, ENTRY_MAX) : "";
 
 /** The model's answer as an edit of `entries`, those its prompt numbered. What names no entry, or a person's, is dropped. */
 export function editOf(answer: string, entries: readonly Entry[]): MemoryEdit {
@@ -133,9 +130,13 @@ export function editOf(answer: string, entries: readonly Entry[]): MemoryEdit {
 	return { add, update, remove, note: textOf(read.note).slice(0, 1_000) };
 }
 
-/** What of `edit` still fits `entries`, the memory now: not what changed since it was read, nor what grows it past the limit. */
+/**
+ * What of `edit` still fits `entries`, the memory now: not what changed since it was read, nor what grows it past the limit,
+ * nor a secret, which an answer kept by an older version may hold.
+ */
 export function stillFits(edit: MemoryEdit, entries: readonly Entry[]): MemoryEdit {
 	const now = new Map(entries.map((entry) => [entry.id, entry]));
+	const hasSecret = (text: string) => secretIn(unquoted(text)) !== undefined;
 	const same = ({ id, rev }: { id: string; rev: number }) => now.get(id)?.rev === rev;
 	const remove = (edit.remove ?? []).filter(same);
 	const removed = new Set(remove.map(({ id }) => id));
@@ -147,7 +148,9 @@ export function stillFits(edit: MemoryEdit, entries: readonly Entry[]): MemoryEd
 	};
 	const update = (edit.update ?? [])
 		.filter(same)
+		.filter(({ id, text }) => text === undefined || text === now.get(id)!.text || !hasSecret(text))
 		.filter(({ id, text }) => text === undefined || fits(text.length - now.get(id)!.text.length));
-	const add = (edit.add ?? []).filter(({ text }) => fits(text.length));
-	return { ...edit, add, update, remove };
+	const add = (edit.add ?? []).filter(({ text }) => !hasSecret(text) && fits(text.length));
+	const note = edit.note !== undefined && secretIn(edit.note) !== undefined ? "" : edit.note;
+	return { ...edit, add, update, remove, ...(note !== undefined && { note }) };
 }

@@ -104,6 +104,26 @@ it("passes on no key of a known form, neither to the model nor into the memory",
 	assert.equal(said("the task-force asked"), "Agent: the task-force asked");
 });
 
+it("passes on no password either, and takes none from an answer an older version kept", () => {
+	const word = ["Tr0ub", "4dor"].join("");
+	const secret = `The password is ${word}`;
+	assert.equal(said(secret), "Agent: The password is [password left out]");
+	const made = editOf(JSON.stringify({ add: [{ text: secret }], update: [{ n: 1, text: secret }], note: secret }), [
+		entry("a"),
+	]);
+	assert.ok(!JSON.stringify(made).includes(word));
+	const add = [
+		{ section: "facts", text: secret, confidence: "low" },
+		{ section: "facts", text: "Fine.", confidence: "low" },
+	] as const;
+	const update = [
+		{ id: "a", rev: 1, text: secret },
+		{ id: "b", rev: 1, text: secret },
+	];
+	const fits = stillFits({ add: [...add], update, note: secret }, [entry("a"), entry("b", { text: secret })]);
+	assert.deepEqual([fits.add, fits.update, fits.note], [[add[1]], [update[1]], ""]);
+});
+
 it("knows whose programs run, and when it can't know", () => {
 	const kept = (session: unknown, exitCode: number | null) => ({
 		tag: { owner: { kind: "session", session } },

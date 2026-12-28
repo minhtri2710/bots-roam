@@ -222,6 +222,20 @@ it("keeps what the agent was told, shows it as a change of the agent's, and lets
 	assert.deepEqual(await textsOf(owner), [SECRET]);
 });
 
+it("keeps no secret about a person, neither from an agent nor from them", async () => {
+	const one = await boss([]);
+	await go(one);
+	const word = ["Tr0ub", "4dor"].join("");
+	const isRefused = (error: Error) => /looks like a password/.test(error.message) && !error.message.includes(word);
+	await assert.rejects(remember(one, `Mật khẩu wifi là ${word}`), isRefused);
+	const add = [{ section: "facts" as const, text: `My password: ${word}`, confidence: "high" as const }];
+	await assert.rejects(
+		asOwner(async (ctx) => (await ctx.get(AboutMe, {})).changeMemory({ add }, ctx)),
+		isRefused,
+	);
+	assert.deepEqual(await textsOf(owner), [SECRET]);
+});
+
 it("keeps nothing in a run the person didn't start", async () => {
 	const one = await boss([code(ADD)]);
 	const sent = await hears(one, { kind: "plugin", plugin: "beowulf.bots", name: "Bots" });

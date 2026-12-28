@@ -140,15 +140,17 @@ it("tells a person in plain words why the memory didn't change", () =>
 		const { id, rev } = edit.memory.value.entries[0]!;
 		const [change] = await edit.memoryChanges({}, ctx);
 		const long = { section: "facts", text: "x".repeat(2_000), confidence: "high" } as const;
+		const pin = { section: "facts", text: "The PIN is 4821.", confidence: "high" } as const;
 		assert.deepEqual(
 			[
 				await told(edit.changeMemory({ remove: [{ id: "none", rev: 1 }] }, ctx)),
 				await told(edit.changeMemory({ update: [{ id, rev: rev + 1 }] }, ctx)),
 				await told(edit.changeMemory({ add: Array.from({ length: 13 }, () => long) }, ctx)),
+				await told(edit.changeMemory({ add: [pin] }, ctx)),
 				await told(edit.undoMemory({ change: "none" }, ctx)),
 				await told(edit.undoMemory({ change: change!.id }, ctx)),
 			],
-			["entryGone", "entryChanged", "memoryFull", "changeGone", "changeUndone"],
+			["entryGone", "entryChanged", "memoryFull", "secretCode", "changeGone", "changeUndone"],
 		);
 	}));
 

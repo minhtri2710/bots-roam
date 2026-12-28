@@ -11,6 +11,7 @@ import {
 	type MemoryEdit,
 	messages,
 } from "../contract.ts";
+import { type SecretKind, secretIn } from "./secrets.ts";
 import { line, unquoted } from "./words.ts";
 
 export class MemoryError extends Error {
@@ -39,6 +40,25 @@ function newest(changes: readonly MemoryChange[]): MemoryChange[] {
 	return changes.slice(0, Math.min(over === -1 ? changes.length : Math.max(over, 1), CHANGES_KEPT));
 }
 
+const SECRETS: Record<SecretKind, readonly [what: string, words: MessageData]> = {
+	privateKey: ["a private key", messages.message("secretPrivateKey")],
+	key: ["an access key", messages.message("secretKey")],
+	password: ["a password", messages.message("secretPassword")],
+	code: ["a PIN or a code", messages.message("secretCode")],
+	card: ["a card number", messages.message("secretCard")],
+	signIn: ["a link with a sign-in in it", messages.message("secretSignIn")],
+};
+/** Refuses a text with a secret in it, and says of what kind: never the text, which would be in the log then. */
+function refuseSecret(text: string): void {
+	const kind = secretIn(text);
+	if (kind === undefined) return;
+	const [what, words] = SECRETS[kind];
+	throw new MemoryError(
+		`this looks like ${what}, and a memory keeps no secrets: nothing was saved. Write where it is kept instead, never the secret itself`,
+		words,
+	);
+}
+
 function current(entries: readonly Entry[], { id, rev }: { id: string; rev: number }): Entry {
 	const entry = entries.find((one) => one.id === id);
 	if (entry === undefined)
@@ -64,6 +84,7 @@ export function changeMemory(
 	{ change, by, at, newId }: { change: string; by: By; at: EpochMs; newId: () => string },
 ): { kept: Kept; change: string | null } {
 	if (kept.changes.some(({ id }) => id === change)) return { kept, change };
+	refuseSecret(edit.note ?? "");
 	const { rev, entries } = kept.memory;
 	const next = rev + 1;
 	const removed: Entry[] = [];
@@ -71,6 +92,8 @@ export function changeMemory(
 	for (const { id, rev: read, ...given } of edit.update ?? []) {
 		const old = current(entries, { id, rev: read });
 		const fields = meant(given, by, old);
+		// One stored already stays as it is, and can be confirmed.
+		if (fields.text !== undefined && fields.text !== old.text) refuseSecret(fields.text);
 		if (updated.has(id)) throw new Error(`entry ${id} is named twice`);
 		removed.push(old);
 		// Only new text makes a new author: a dream leaves a person's entries alone, also one an agent confirmed.
@@ -83,7 +106,11 @@ export function changeMemory(
 		removed.push(current(entries, one));
 		gone.add(one.id);
 	}
-	const fresh = (edit.add ?? []).map((draft): Entry => ({ ...meant(draft, by), id: newId(), rev: next, at, by }));
+	const fresh = (edit.add ?? []).map((draft): Entry => {
+		const fields = meant(draft, by);
+		refuseSecret(fields.text);
+		return { ...fields, id: newId(), rev: next, at, by };
+	});
 	const added = [...updated.values(), ...fresh];
 	if (added.length === 0 && removed.length === 0) return { kept, change: null };
 	const after = [...entries.filter(({ id }) => !gone.has(id)).map((one) => updated.get(one.id) ?? one), ...fresh];

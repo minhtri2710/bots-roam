@@ -1,0 +1,175 @@
+// What no memory keeps, and what it must not take for a secret. The values are put together here, so that no scanner takes them for real.
+import assert from "node:assert/strict";
+import { it } from "node:test";
+import { masked, type SecretKind, secretIn } from "../src/secrets.ts";
+
+const word = ["Tr0ub", "4dor"].join("");
+const card = ["4111", "1111", "1111", "1111"];
+const long = "a1B2".repeat(10);
+const SECRETS: Record<SecretKind, readonly (readonly [text: string, secret: string])[]> = {
+	privateKey: ["", "RSA ", "OPENSSH ", "EC "].map((of) => {
+		const pem = [`-----BEGIN ${of}PRIVATE`, `KEY-----\nabc\n-----END ${of}PRIVATE`, "KEY-----"].join(" ");
+		return [`Deploy with ${pem} please`, "abc"] as const;
+	}),
+	key: [
+		...[
+			`sk-${long}`,
+			`sk-ant-api03-${long}`,
+			`sk_live_${long}`,
+			`ghp_${long}`,
+			`github_pat_${long}`,
+			`glpat-${long}`,
+		].map((key) => [`Use ${key} here`, key] as const),
+		...[`xoxb-${long}`, `AKIA${"A1B2".repeat(4)}`, `AIza${long}`, `npm_${long}`, `eyJ${long}.eyJ${long}.${long}`].map(
+			(key) => [`Use ${key} here`, key] as const,
+		),
+		[`https://hooks.slack.com/services/T0/B0/${long}`, long],
+		[`https://calendar.google.com/calendar/ical/a/private-${"0a1b".repeat(8)}/basic.ics`, "0a1b0a1b"],
+		[`The API key is ${long}`, long],
+		[`client_secret = "${long}"`, long],
+		[`Khoá API: ${long}`, long],
+		[`curl -H "Authorization: Bearer ${long}"`, long],
+	],
+	password: [
+		[`The password for staging is ${word}`, word],
+		[`password: ${word}`, word],
+		[`Password=${word}`, word],
+		[`DB_PASSWORD=${word}`, word],
+		[`{"password": "${word}"}`, word],
+		[`**Password:** ${word}`, word],
+		[`Password:\n${word}`, word],
+		[`the wifi password is now ${word}.`, word],
+		[`The password is "banana"`, "banana"],
+		["Password: banana", "banana"],
+		["The password is 123456", "123456"],
+		[`Log in with password ${word}`, word],
+		[`${word} is the password`, word],
+		[`Mật khẩu wifi là ${word}`, word],
+		[`Mật khẩu: ${word}`, word],
+		[`mat khau la ${word}`, word],
+		[`${word} là mật khẩu`, word],
+		[`pass wifi là ${word}`, word],
+		[`Mật khẩu wifi là ${word}`.normalize("NFD"), word],
+		[`pass\u200bword: ${word}`, word],
+		[`Recovery code: ${word}`, word],
+		[`my password's ${word}`, word],
+		[`password for the db, user ann: ${word}`, word],
+		[`Password (staging): ${word}`, word],
+		[`The password to log in to the staging server at Acme is ${word}`, word],
+		[`The password was changed to ${word}`, word],
+		[`Use ${word} as the password`, word],
+		[`Đổi mật khẩu thành ${word}`, word],
+	],
+	code: [
+		["The PIN is 4821.", "4821"],
+		["PIN 4821", "4821"],
+		["pin: 4821", "4821"],
+		["PIN for the door: 4821", "4821"],
+		["4821 is the PIN", "4821"],
+		["OTP 482193", "482193"],
+		["Your verification code is 482 193.", "482 193"],
+		["The door code is 48213", "48213"],
+		["The code to the door is 4821", "4821"],
+		["CVV: 482", "482"],
+		["Mã PIN là 4821", "4821"],
+		["Mã PIN của thẻ là 4821", "4821"],
+		["Mã OTP: 482193", "482193"],
+		["mã xác nhận là 482193", "482193"],
+		["482193 là mã OTP", "482193"],
+	],
+	card: [
+		[`Pay with ${card.join(" ")}`, card.join(" ")],
+		[`Card ${card.join("-")}, 12/29`, card.join("-")],
+		[card.join(""), card.join("")],
+		[["3782", "822463", "10005"].join(" "), "822463"],
+	],
+	signIn: [
+		[`postgres://shop:${word}@db.example.com/shop`, word],
+		[`https://ann:${word}@example.com`, word],
+		[`https://example.com/feed?token=${long}`, long],
+	],
+};
+
+const ORDINARY = [
+	"The password is in 1Password.",
+	"The password is in 1Password: item Shop2024",
+	"Password: see 1Password",
+	"Password: 1Password",
+	"The password manager is 1Password",
+	"Mật khẩu ở trong 1Password.",
+	"Mật khẩu: trong 1Password",
+	"1Password is our password manager",
+	"The password is wrong.",
+	"The password is required",
+	"Password: required",
+	"password: string",
+	"Passwords are 12+ characters",
+	"The password length is 8-64 characters",
+	"Password rotation is every 90 days, last on 2026-12-01",
+	"Password hashing is argon2id",
+	"password = process.env.DB_PASSWORD",
+	"password: $DB_PASSWORD",
+	"Never write a password into a memory.",
+	"The password reset page is /reset2",
+	"Call Ann on +84 90 123 45 67 or 0901234567.",
+	"Phones: 0901234567, 0912345678",
+	"+1 (415) 555-2671",
+	"The release is on 2026-12-28 at 14:30; the next on 28/12/2027.",
+	"Between 2026-12-28 and 2026-12-29",
+	"Office: 12 Nguyen Hue, District 1, Ho Chi Minh City 700000",
+	"Fixed in 8943548eba9ba064518f3a90251f3a0533417af2",
+	"The token fix is commit 8943548eba9ba064518f3a90251f3a0533417af2",
+	"The token is in the keychain",
+	"The token limit is 128000",
+	"Tests need Node 26 and port 5432.",
+	"Pin node to 2600",
+	"Pin the version: node 26.15.1",
+	"PIN 13 of the board is the LED",
+	"The OTP expires after 3000 ms",
+	"The OTP service port is 8080",
+	"The PIN was changed in 2026",
+	"The error code is 4821",
+	"Order 1735430400000 was paid",
+	"Order 4111111111111112 was paid",
+	"id 01a2a648-8f38-718b-bc08-ed3d2f03707d",
+	"sk-learn-compatible-estimators work",
+	"https://example.com/a?key=settings&page=2",
+	"postgres://localhost:5432/shop",
+	"postgres://shop:$DB_PASSWORD@db/shop",
+	"git@github.com:acme/shop.git",
+	"https://example.com:8080/a@b",
+	"Tests pass on CI: node26",
+	"Tests: pass: node26",
+	"Password: ask Ann",
+	"Mật khẩu: hỏi Lan",
+	"The password was changed to a longer one",
+	"The password check is in auth/password2.ts:12",
+	"The access token expires on 2026-12-28",
+	"The secret of a good test is a clear name.",
+	"She likes short answers; her email is ann@example.com.",
+];
+
+for (const [kind, all] of Object.entries(SECRETS))
+	it(`finds each ${kind}, and leaves it out`, () => {
+		for (const [text, secret] of all) {
+			assert.equal(secretIn(text), kind, text);
+			const left = masked(text);
+			assert.ok(!left.includes(secret), left);
+			assert.match(left, /left out\]/);
+			assert.equal(secretIn(left), undefined, `left out, it is none any more: ${left}`);
+		}
+	});
+
+it("takes ordinary things for no secret, and leaves their text as it is", () => {
+	const wrong = ORDINARY.filter((text) => secretIn(text) !== undefined).map((text) => [secretIn(text), text]);
+	assert.deepEqual(wrong, []);
+	for (const text of ORDINARY) assert.equal(masked(text), text);
+});
+
+it("reads a long text in no time, also one made to be slow", () => {
+	for (const part of ["a", "password ", "sk-", "4 ", "a.", "PIN a ", "eyJ-", "x:", "-----BEGIN "]) {
+		const start = performance.now();
+		masked(part.repeat(200_000 / part.length));
+		assert.ok(performance.now() - start < 2_000, part);
+	}
+});

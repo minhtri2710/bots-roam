@@ -77,7 +77,9 @@ Editor in the project change its name, role, character ("soul") and look. Its se
 
 **Memory** has Facts, Lessons and Preferences. Each entry has a date and a confidence; one nobody wrote or confirmed for 14
 days is marked stale. Agents change it with `beowulf__bots__bot__remember`; people read, edit, clear and undo. The prompt
-gives it as notes, below what a person says and what the code shows.
+gives it as notes, below what a person says and what the code shows. A memory, also the one about you, takes no private keys,
+access keys, passwords, PINs and one-time codes, card numbers or links with a sign-in in them, whoever writes them: nothing is
+saved then, and the refusal says of what kind it is without repeating it. Entries from before that check stay as they are.
 
 **Standing roles**: Reviewer, Lander, Deployer, Design Reviewer, Critic, or your own. A role has an instruction for the
 project's other sessions ("message Reviewer before you land") and a prompt for the session itself. People
@@ -674,8 +676,12 @@ Only a session's main agent can send. The receiver may answer each message once;
   Without a pick it is the model of the session read first.
 - A dream or the check before archiving starts a session's worker. A model call cut off by a restart may be paid twice; its
   changes are made once.
-- Keys of well-known forms are left out of what a dream reads and writes. For other secrets there is only the instruction to
-  the model not to keep them.
+- What looks like a secret is left out of what a dream reads and writes. It goes by the same list as the check on what is written
+  into a memory, and has the same gaps; beyond it there is only the instruction to the model not to keep secrets.
+- That list knows forms and the words before a value, in English and Vietnamese. It misses a password with no such word near it
+  ("the login is ann / ..."), and one of plain words that isn't in quotes ("the password is correct horse"). It can also refuse
+  something harmless that looks like a secret: write it another way. A secret that an agent tried to keep still stands in its
+  session, as the call it made.
 - While a machine is off or can't be reached, no session is archived anywhere: its terminals can't be asked. The server log
   says so once.
 - The check for open terminals relies on names internal to Pi Roam's terminals plugin (as of 1.11.0), which an update may

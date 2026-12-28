@@ -65,6 +65,44 @@ it("takes a text an agent sends back as it was shown for the same text", () => {
 	assert.deepEqual(texts(typed), ["Write &lt; for <."]);
 });
 
+it("keeps no new secret from anybody, and leaves one stored before as it is", () => {
+	const word = ["Tr0ub", "4dor"].join("");
+	const secret = `The password is ${word}`;
+	const start = edit(NO_MEMORY, "s1", { add: [fact("one"), fact("two")] });
+	const [first, second] = start.memory.entries;
+	const old: Kept = { ...start, memory: { ...start.memory, entries: [first!, { ...second!, text: secret }] } };
+	const authors = [
+		{ kind: "person", person: "ann" as never },
+		{ kind: "agent", session: "s" as never },
+		{ kind: "plugin" },
+	] as const;
+	for (const author of authors) {
+		const by = (what: MemoryEdit) =>
+			changeMemory(old, what, { change: `s${++ids}`, by: author, at: epochNow(), newId: () => `e${++ids}` }).kept;
+		for (const what of [
+			{ add: [fact("Fine."), fact(secret)] },
+			{ update: [{ id: first!.id, rev: first!.rev, text: secret }] },
+			{ add: [fact("Fine.")], note: secret },
+		])
+			assert.throws(
+				() => by(what),
+				(error: Error) =>
+					/looks like a password/.test(error.message) && !JSON.stringify([error, error.message]).includes(word),
+			);
+		const named = { id: second!.id, rev: second!.rev };
+		assert.deepEqual(texts(by({ update: [named] })), ["one", secret], "confirmed");
+		assert.deepEqual(
+			texts(by({ update: [{ ...named, text: secret, confidence: "low" }] })),
+			["one", secret],
+			"sent back",
+		);
+		assert.deepEqual(texts(by({ update: [{ ...named, text: "It is in 1Password." }] })), [
+			"one",
+			"It is in 1Password.",
+		]);
+	}
+});
+
 it("makes a change with the same id once", () => {
 	const one = edit(NO_MEMORY, "a", { add: [fact("one")] });
 	assert.equal(edit(one, "a", { add: [fact("one")] }), one);

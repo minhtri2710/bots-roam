@@ -23,6 +23,7 @@ import { messages as jobsMessages } from "./jobs/messages.ts";
 import { AskDescription, AskForm } from "./looks/ask.tsx";
 import { PersonRequest } from "./looks/contract.ts";
 import { messages as looksMessages } from "./looks/messages.ts";
+import { vietnamese as sharedVietnamese } from "./messages.ts";
 import { NoticesHold } from "./notices/hold.tsx";
 import { messages as noticesMessages } from "./notices/messages.ts";
 import { botsPlugin } from "./plugin.ts";
@@ -58,7 +59,12 @@ export default defineFacet((_host, self) => {
 		...[calendarMessages, noticesMessages, stopMessages, gateMessages, waitsMessages, remindMessages, chatMessages],
 		jobsMessages,
 	];
-	self.contribute(Translations, [...parts.flatMap(({ translations }) => translations), vietnamese, doorVietnamese]);
+	self.contribute(Translations, [
+		...parts.flatMap(({ translations }) => translations),
+		vietnamese,
+		doorVietnamese,
+		sharedVietnamese,
+	]);
 	appView(self, {
 		id: BotsApp,
 		title: viewMessages.message("bots"),
