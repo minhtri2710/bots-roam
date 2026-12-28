@@ -274,8 +274,10 @@ them. Without a bot nothing is there.
 - **The name in bold** is the bot whose chat is open. The rail's own row of that session is the one that is filled.
 - **The number** at a coordinator counts what waits for you over all projects. With several it stands at the one the door shows;
   "?" says that not all of it could be read.
-- **Each bot is there once.** A coordinator's line counts all its jobs at work, also a second one of the same bot and one of a
-  bot that has no row here. Beside its chat each is named, under "Running" or, when it needs you, under "Needs you".
+- **Each bot is there once.** The number of jobs in a coordinator's line is of all its jobs at work, also a second one of the same
+  bot and one of a bot that has no row here. Beside its chat each is named, under "Running" or, when it needs you, under "Needs
+  you". A coordinator without a chat you can open has no such number: its line says that, or lets you start one. The sheet names
+  its jobs too.
 - More than 3 coordinators or 5 bots are folded. A bot or coordinator that needs you or has a job
   at work isn't. The rail reads 50 bots at a time; such a bot further down the list is below those shown.
 - **Arrange them** with "..." at the end of a row, by hover or Tab, and always there on a phone, where it opens a sheet: Pin,
