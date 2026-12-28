@@ -539,6 +539,27 @@ for (const [width, height, phone] of [
 		assert.ok(open.right <= (await button(at, "Save")).getBoundingClientRect().left, "beside Save's column");
 	});
 
+it("says that the half made coordinator was deleted, and makes a new one with the next Save", async () => {
+	const at = await opened(await world());
+	const coordinator = await halfway(at);
+	await at.things.remove({ workspace: at.team, thing: coordinator });
+	await nameIt(at, "a");
+	await at.user.click(await button(at, "Save"));
+	await at.screen.findByText(/^Ann is gone: someone deleted it, or you may no longer open it\. Save makes a new one/);
+	for (const words of [/no access/, /only its chat is missing/]) assert.equal(at.screen.queryByText(words), null);
+	assert.equal(at.screen.queryByRole("button", { name: /^Open Ann/ }), null);
+	assert.deepEqual(madeBy(at), [1, 1, 0]);
+	at.calls.refuse(Workspace, "makeThing", invalid("args", "bots: not now"));
+	await new Promise((resolve) => setTimeout(resolve, 850));
+	await at.user.click(await button(at, "Save"));
+	await at.screen.findByText(/not now/);
+	await at.user.click(await button(at, "Save"));
+	await closedSheet(at);
+	assert.deepEqual(madeBy(at), [3, 2, 1]);
+	assert.equal((calls(at, "makeThing").at(-1) as { name: string }).name, "Anna");
+	await waitFor(() => assert.match(lastMove(at), /app=pi\.coding\.app/));
+});
+
 it("opens the page of a new coordinator where its maker can make no session", async () => {
 	const at = await world();
 	// The reader has nothing above this session, and a session holds no other.

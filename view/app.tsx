@@ -305,12 +305,14 @@ function NewCoordinator({
 	};
 	return (
 		<BotForm
-			action={{ pending: pending || isLoading, error }}
+			action={{ pending: pending || isLoading, error: made.gone === undefined ? error : undefined }}
 			first={{ name: "", role: "", soul: "", look }}
 			onClose={onClose}
 			folds
 			note={
-				left.coordinator === undefined ? null : (
+				left.gone !== undefined ? (
+					<output>{t("halfGone", left.gone.name)}</output>
+				) : left.coordinator === undefined ? null : (
 					<>
 						{left.theirs && <Theirs there={left.theirs} />}
 						{chats && <output>{t("halfMade", left.known!.name)}</output>}
@@ -325,7 +327,7 @@ function NewCoordinator({
 					</>
 				)
 			}
-			notice={left.theirs}
+			notice={left.theirs ?? left.gone}
 			onSave={async (draft) => {
 				// The sheet may still be there for a moment.
 				if (made.isDone) return;

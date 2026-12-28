@@ -56,6 +56,8 @@ const en = {
 	changedMeanwhile:
 		"This was changed while you were editing. Nothing was saved, and what you typed is still here. Copy what you want to keep, then close this and open it again.",
 	halfMade: (name: string) => `${name} is made already, only its chat is missing. Save goes on from here.`,
+	halfGone: (name: string) =>
+		`${name} is gone: someone deleted it, or you may no longer open it. Save makes a new one with what is written above.`,
 	openIt: (name: string) => `Open ${name}`,
 	thereNow: "What is there now",
 	theirs: (name: string) =>

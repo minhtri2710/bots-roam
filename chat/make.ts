@@ -100,6 +100,8 @@ type Made = {
 	readonly sent?: New | undefined;
 	/** What someone else made of it, which the reader is shown before it is written over. */
 	readonly theirs?: There | undefined;
+	/** The one made before, which the last press found deleted or closed to the reader: the next one makes another. */
+	readonly gone?: Pick<There, "name"> | undefined;
 	readonly session?: WorkspaceId;
 	readonly isDone?: boolean;
 };
@@ -135,13 +137,20 @@ export function useMakeAt(at: WorkspaceId | undefined) {
 				now = { ...now, ...more };
 				setMade(now);
 			};
+			if (now.gone !== undefined) keep({ gone: undefined });
 			if (now.coordinator === undefined) {
 				const { name, ...input } = asked;
 				const { thing } = await makeIn(workspace, CoordinatorKind, { name, input }, ctx);
 				keep({ coordinator: thing as CoordinatorId, as: asked, known: { rev: 0, name } });
 			}
 			const coordinator = now.coordinator!;
-			const ref = await host.get(CoordinatorKind.contract, { workspace, thing: coordinator }, ctx);
+			const ref = await host
+				.get(CoordinatorKind.contract, { workspace, thing: coordinator }, ctx)
+				.catch((error: unknown) => {
+					if (isChordError(error, "forbidden"))
+						setMade({ ...(now.session && { session: now.session }), gone: { name: now.known!.name } });
+					throw error;
+				});
 			try {
 				const edit = withTicks(ref, "edit")!;
 				const there: There = {

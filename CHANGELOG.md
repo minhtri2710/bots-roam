@@ -5,7 +5,8 @@
 - Save on a new coordinator opens its chat, for who may make a session there; before, you had to make a session and let it take the
   coordinator on. If the chat can't be started, the next press goes on from there. The form then says that the coordinator is
   made, with a button that opens it, and shows what someone else changed on it before Save replaces that. For the first 0.8
-  seconds of that notice Save takes nothing, and a key held down doesn't count.
+  seconds of that notice Save takes nothing, and a key held down doesn't count. If the coordinator is gone by then, the form says
+  so, and the next Save makes a new one.
 - Cancel while a new coordinator is being saved no longer closes the next form or moves you when that Save ends. The coordinator
   stays in the list.
 - The form for a new coordinator shows its name and look first; role, soul and the details of the look are folded. Editing shows
