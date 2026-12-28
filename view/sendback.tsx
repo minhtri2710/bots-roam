@@ -83,7 +83,7 @@ export function BackUnsent({ job }: { readonly job: Job }) {
 	return isBackUnsent(job) ? <p className={styles.quiet}>{t("backUnsent")}</p> : null;
 }
 
-/** The reports of the job that were sent back, the last one first. */
+/** The reports of the job that were sent back, the last one first; only the note where the report isn't for the reader. */
 export function EarlierReports({ job }: { readonly job: string }) {
 	const { t } = useMessages(messages);
 	const { t: view } = useMessages(viewMessages);
@@ -92,9 +92,13 @@ export function EarlierReports({ job }: { readonly job: string }) {
 	if (hold.kind !== "ready") return null;
 	return hold.held.data.earlier.map(({ report, reportedAt, note, name, at, isUnsent }) => (
 		<div className={styles.said} data-earlier={reportedAt} key={reportedAt}>
-			<p className={styles.label}>{t("earlier", name, view("when", at))}</p>
-			<p className={styles.text}>{report.summary}</p>
-			{report.evidence === "" ? null : (
+			{report === null ? null : (
+				<>
+					<p className={styles.label}>{t("earlier", name, view("when", at))}</p>
+					<p className={styles.text}>{report.summary}</p>
+				</>
+			)}
+			{report === null || report.evidence === "" ? null : (
 				<>
 					<p className={styles.label}>{view("evidence")}</p>
 					<p className={styles.text}>{report.evidence}</p>

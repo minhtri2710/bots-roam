@@ -54,7 +54,7 @@ import { byShown, UNNAMED } from "../src/stored.ts";
 import { titled } from "../src/words.ts";
 import { stopNow } from "../stopall/store.ts";
 import { readChanges } from "./changes.ts";
-import { type Changes, isBackUnsent, JobBack, JobChanges, JobRun } from "./contract.ts";
+import { BACK_UNSENT, type Changes, isBackUnsent, JobBack, JobChanges, JobRun } from "./contract.ts";
 import {
 	answered,
 	archivedAtOf,
@@ -111,7 +111,22 @@ async function isHidden({ session, state }: JobRow, { host, caller, held, server
 	return !(state === "closed" && (await opensArchived(host, within, caller, live)));
 }
 
-/** `rows` as `caller` may see them: none of a project they don't see, nothing said in a session they can't open. */
+/** Of the notes the job was sent back with, the last one first, those that never reached its session and won't any more. */
+const unsentOf = (job: JobRow, backs: readonly Back[]): Back[] =>
+	backs.filter(({ sent }, i) => !sent && (i > 0 || job.state === "closed" || isBackUnsent(job)));
+const isBy = ({ person }: Back, caller: Caller) => caller.kind === "person" && caller.person === person;
+
+/** Whether a note of the caller's own is one of those. */
+async function isOwnUnsent(job: JobRow, caller: Caller, ctx: Call): Promise<boolean> {
+	const { backs } = await ctx.get(JobStore, {});
+	const all = await allOf((options) => backs.of.page({ id: job.id }, PAGE, ctx, options));
+	return unsentOf(job, all).some((back) => isBy(back, caller));
+}
+
+/**
+ * `rows` as `caller` may see them: none of a project they don't see, nothing said in a session they can't open, but that their
+ * own note never got there.
+ */
 export const attachJobs = (
 	host: () => Runtime["value"]["host"],
 	caller: Caller,
@@ -127,6 +142,7 @@ export const attachJobs = (
 			if (mine && !canAct) continue;
 			const row = { ...stored, ...(await host().root((root) => wordsOf(stored, root), live)) };
 			const hidden = await isHidden(row, { host: host(), caller, held, server, live });
+			const isUnsent = hidden && (await host().root((root) => isOwnUnsent(row, caller, root), live));
 			const { asker, session, tries: _t, retries: _e, todo: _d, mark: _m, rev: _r, tell: _n, ...more } = row;
 			const { retrying: _g, stoppedBy: _s, stopAt: _a, left: _l, approvedBy: _p, ...rest } = more;
 			const seesIt = async (place: WorkspaceId) =>
@@ -149,7 +165,7 @@ export const attachJobs = (
 					...(hidden ? { note: "" } : {}),
 				},
 				...(named ? {} : { coordinatorName: "" }),
-				...(hidden ? { report: null, detail: "" } : {}),
+				...(hidden ? { report: null, detail: isUnsent ? BACK_UNSENT : "" } : {}),
 			});
 		}
 		return seen;
@@ -593,12 +609,14 @@ export function serveJobs(host: FacetHost<PiRoamPrincipal>): void {
 							if (job === null) return [];
 							const at = await givenAt(held, server, job.project, caller, live);
 							if (at === undefined || !Object.hasOwn(at, job.project)) return [];
-							if (await isHidden(job, { host: runtime.value.host, caller, held, server, live })) return [];
-							const isOver = job.state === "closed" || isBackUnsent(job);
-							return all.map(({ report, reportedAt, note, name, at, sent }, i) => ({
-								...{ report, reportedAt, note, name, at },
-								isUnsent: !sent && (i > 0 || isOver),
-							}));
+							const hidden = await isHidden(job, { host: runtime.value.host, caller, held, server, live });
+							const unsent = unsentOf(job, all);
+							const shown = hidden ? unsent.filter((back) => isBy(back, caller)) : all;
+							return shown.map((back) => {
+								const { report, reportedAt, note, name, at } = back;
+								const isUnsent = unsent.includes(back);
+								return { report: hidden ? null : report, reportedAt, note, name, at, isUnsent };
+							});
 						},
 					),
 				),

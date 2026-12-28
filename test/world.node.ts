@@ -9,6 +9,7 @@ import {
 	epochNow,
 	type FolderPath,
 	idOf,
+	type PersonId,
 	type PiRoamPrincipal,
 	Question,
 	type RequestId,
@@ -154,6 +155,18 @@ export async function stepJob(id: string, to: Step): Promise<void> {
 		const store = await ctx.get(JobStore, {});
 		const [job] = (await store.jobs.one.page({ id }, 1, ctx)).items;
 		await store.step({ id, from: [job!.state], to }, ctx);
+	});
+}
+
+/** Sends the reported job back with a note of `person`'s that never went out, as its session was deleted first. */
+export async function sendBackToNobody(id: string, person: PersonId, note: string): Promise<void> {
+	await asServer(async (ctx) => {
+		const store = await ctx.get(JobStore, {});
+		const { changedAt: reportedAt, project, session } = (await store.jobs.one.page({ id }, 1, ctx)).items[0]!;
+		await store.sendBack({ id, reportedAt, note, person, name: "Ann", max: 99 }, ctx);
+		const at = withTicks(await ctx.get(Workspace, { workspace: project }), "move")!;
+		await at.removeWorkspace({ workspace: session as unknown as WorkspaceId }, ctx);
+		await followJob(id, caseServer().host, ctx);
 	});
 }
 

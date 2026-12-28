@@ -15,7 +15,7 @@ import {
 import { useState } from "react";
 import { BotKind, BotsApp, JOB_MODES, JOBS_MAX, type Job } from "../contract.ts";
 import { Few } from "../door/fold.tsx";
-import { BACK_UNSENT } from "../jobs/contract.ts";
+import { BACK_UNSENT, isBackUnsent } from "../jobs/contract.ts";
 import { Changed } from "./changed.tsx";
 import { type BotHeld, isStopping } from "./data.ts";
 import { messages, type Words } from "./messages.ts";
@@ -193,7 +193,7 @@ export function JobRow({ job, name, linked = false }: { job: Job; name: string; 
 					)}
 				</dl>
 			) : null}
-			{open && !job.hidden ? <EarlierReports job={job.id} /> : null}
+			{open && (!job.hidden || isBackUnsent(job)) ? <EarlierReports job={job.id} /> : null}
 			<div className={styles.jobActs}>
 				{live && state === "asked" && job.request !== null ? (
 					<InboxLink place={job.project} request={job.request}>

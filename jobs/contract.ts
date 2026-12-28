@@ -5,6 +5,7 @@ import {
 	int,
 	lit,
 	method,
+	nul,
 	obj,
 	PersonId,
 	Server,
@@ -21,9 +22,9 @@ export const BACK_NOTE_MAX = 4_000;
 /** Ends the detail of a job that ended before the note it was sent back with was sent. */
 export const BACK_UNSENT = "The note it was sent back with was not sent.";
 export const isBackUnsent = ({ detail }: { readonly detail: string }): boolean => detail.endsWith(BACK_UNSENT);
-/** A report a person sent back: what they wrote, their name then, and when. */
+/** A report a person sent back: what they wrote, their name then, and when. No report for who can't open the job's session. */
 export const EarlierReport = obj({
-	...{ report: JobReport, reportedAt: EpochMs, note: str(), name: str(), at: EpochMs },
+	...{ report: union([JobReport, nul()]), reportedAt: EpochMs, note: str(), name: str(), at: EpochMs },
 	/** The note never reached the session, and won't any more. */
 	isUnsent: bool(),
 });
@@ -35,7 +36,7 @@ export const JobBack = botsPlugin.remote("job-back", {
 	params: { job: JobId },
 	hostAddress: () => Server(),
 	admission: obj({}),
-	/** The last one first; none for who can't open the job's session. */
+	/** The last one first; for who can't open the job's session only their own notes that were not sent. */
 	state: { earlier: arr(EarlierReport) },
 	methods: {
 		/**

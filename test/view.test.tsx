@@ -2,7 +2,14 @@
 // make. What agents and other people did is written on the server (./world.node.ts); no session here has run.
 import assert from "node:assert/strict";
 import { it } from "node:test";
-import { type EpochMs, invalid, type SessionId, Workspace, type WorkspaceId } from "@earendil-works/pi-roam/v1";
+import {
+	type EpochMs,
+	invalid,
+	type PersonId,
+	type SessionId,
+	Workspace,
+	type WorkspaceId,
+} from "@earendil-works/pi-roam/v1";
 import { Project } from "@earendil-works/pi-roam/v1/coding";
 import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import {
@@ -53,6 +60,7 @@ import {
 	propose,
 	remember,
 	type Shop,
+	sendBackToNobody,
 	setRole,
 	setSettings,
 	settle,
@@ -475,6 +483,37 @@ it("says of a job closed before its note could be sent that the note was not sen
 	const jobs = await region(at, "Jobs");
 	await at.user.click(await jobs.findByRole("button", { name: /closed/i }));
 	await jobs.findByText(/^The note this job was sent back with was not sent/);
+});
+
+it("shows a note that was not sent to its writer alone once the session is deleted", async () => {
+	const at = await world();
+	const otto = await at.otto();
+	for (const [title, writer, note] of [
+		["Job mine", at.person, "My own words."],
+		["Job theirs", "someone" as PersonId, "Their words."],
+	] as const)
+		await sendBackToNobody(
+			await newJob(otto, title, { ...REPORTED, session: await at.session(title) }),
+			writer,
+			note,
+		);
+	await opened(at, at.inShop);
+	const jobs = await region(at, "Jobs");
+	await at.user.click(await jobs.findByRole("button", { name: /closed/i }));
+	const said = async (title: string) => {
+		const li = (await jobs.findByText(title)).closest("li")!;
+		await at.user.click(within(li).getByRole("button", { name: "Details" }));
+		await at.loaded();
+		return li.textContent!;
+	};
+	const mine = await said("Job mine");
+	assert.match(mine, /was not sent\. It is under Details.*Note, not sentMy own words\./);
+	const theirs = await said("Job theirs");
+	assert.doesNotMatch(theirs, /not sent|Their words|sent back/);
+	for (const text of [mine, theirs]) {
+		assert.match(text, /You can't open its session/);
+		assert.doesNotMatch(text, /The cart is fast|12 passed/);
+	}
 });
 
 it("keeps the note when the job changed while it was written, and says so", async () => {

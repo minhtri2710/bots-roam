@@ -42,10 +42,11 @@ push in it, it may push. What it reports before it has read the note doesn't cou
 note. Only a person who is Editor in the project and may open the session can press it, never an agent. If the job changed since
 you opened the form, nothing is sent and your text stays there. If the coordinator can't see the
 job's session any more, as when it was made Private, nothing is sent and the form says so; you can write in that session yourself.
-If that happens after the press and before your note is sent, the job is closed, says that the note was not sent, and keeps it
-under Details for who may open the session. It counts like a new job: not while the bot or the coordinator
-is paused, jobs are off or the project is full, and it is one of the coordinator's 20 jobs of the day. If the job is stopped before
-your note is sent, or an older version of this plugin ends it without the note, the row says that the note was not sent, and keeps
+If that happens after the press and before your note is sent, or the session is deleted then, the job is closed, says that the note
+was not sent, and keeps it under Details for who may open the session. If you wrote the note, you are told so and find it there
+also when you can't open the session any more, without the report; others who can't open it aren't told of a note.
+It counts like a new job: not while the bot or the coordinator is paused, jobs are off or the project is full, and it is one of
+the coordinator's 20 jobs of the day. If the job is stopped before your note is sent, or an older version of this plugin ends it without the note, the row says that the note was not sent, and keeps
 it under Details.
 
 **What a job changed**: until it is closed, a job's row names the branch it works on, with a link to the diff in Pi's Changes

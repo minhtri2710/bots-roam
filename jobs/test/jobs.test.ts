@@ -2488,13 +2488,13 @@ it("sends a reported job back: it goes on in its session with the person's note,
 	const { kind, person: writer } = notes[0]!.data!.author as { kind: string; person: string };
 	assert.deepEqual({ kind, person: writer }, by());
 	assert.deepEqual(
-		(await earlierOf(job)).map(({ report, note }) => [report.summary, note]),
+		(await earlierOf(job)).map(({ report, note }) => [report?.summary, note]),
 		[["First.", note]],
 	);
 	assert.match(await hears(boss.session, "Second."), /A person had sent it back/);
 	await closeOwn(boss, job, "accepted");
 	await becomes(job, ({ state, todo }) => state === "closed" && todo === "none", "archived");
-	assert.equal((await earlierOf(job))[0]!.report.summary, "First.", "also once its session is archived");
+	assert.equal((await earlierOf(job))[0]!.report?.summary, "First.", "also once its session is archived");
 });
 
 it("sends back once for a double press, and never a newer report than the page showed", async () => {
@@ -2612,7 +2612,7 @@ it("takes no report for the answer to a note that the agent hasn't read yet", as
 	assert.equal(count(said, "Two carts are wrong."), 1);
 	assert.ok(said.indexOf("Two carts are wrong.") < said.indexOf('summary: \\"Second'), "it read the note first");
 	assert.deepEqual(
-		(await earlierOf(job)).map(({ report }) => report.summary),
+		(await earlierOf(job)).map(({ report }) => report?.summary),
 		["First."],
 	);
 	await closeOwn(boss, job, "dropped");
@@ -2691,7 +2691,7 @@ it("takes no report for the answer when the job is sent back just before it is s
 	await reportedAs(job, "Second.");
 	assert.equal(count(await transcript(session!), "Two carts are wrong."), 1);
 	assert.deepEqual(
-		(await earlierOf(job)).map(({ report }) => report.summary),
+		(await earlierOf(job)).map(({ report }) => report?.summary),
 		["First."],
 	);
 	await closeOwn(boss, job, "dropped");
@@ -2862,6 +2862,87 @@ it("goes on with other jobs when a session is deleted while it is being sent a n
 		async (ctx) => (await (await ctx.get(JobStore, {})).backs.of.page({ id: job }, 1, ctx)).items,
 	);
 	assert.deepEqual([back!.note, back!.sent], ["Words for it.", false]);
+});
+
+for (const what of ["deleted", "made Private"] as const)
+	it(`tells the writer alone that a note was not sent when the session was ${what}, and nothing the session said`, async () => {
+		const boss = await newCoordinator();
+		const project = await newProject(reporting("First."), ON);
+		const { job } = await openJob(boss, project);
+		const { changedAt, session } = await becomes(job, "reported");
+		const editor = (name: string) => person(t, { name, in: [project.app], role: "editor" }, context);
+		const [writer, other] = [await editor("Wil"), await editor("Ed")];
+		if (what === "made Private") await setPrivate(place(session!), true);
+		else
+			await asOwner(async (ctx) =>
+				withTicks(await ctx.get(Workspace, { workspace: project.app }), "move")!.removeWorkspace(
+					{ workspace: place(session!) },
+					ctx,
+				),
+			);
+		await asServer(async (ctx) => {
+			const store = await ctx.get(JobStore, {});
+			const press = { ...pressOf(job, changedAt, "Words for it."), person: writer.person, name: "Wil" };
+			await store.sendBack({ ...press, max: 1 }, ctx);
+			await followJob(job, t.host, ctx);
+		});
+		await becomes(job, "closed");
+		const listed = (who: PagePerson) =>
+			asPerson(who, async (ctx) => {
+				const { jobs } = withTicks(await heldBot(project, ctx), "follow")!;
+				const is = (one: Job) => one.id === job && one.state === "closed";
+				return (await until(jobs, (all) => all.some(is), within("the job", ctx))).find(is)!;
+			});
+		const own = await listed(writer);
+		assert.deepEqual([own.hidden, own.detail, own.report, own.session === session], [true, BACK_UNSENT, null, false]);
+		assert.deepEqual(
+			(await earlierOf(job, writer)).map(({ note, report, isUnsent }) => [note, report, isUnsent]),
+			[["Words for it.", null, true]],
+		);
+		// One who may open a Private session has it all, as before; nobody can open a deleted one.
+		for (const who of what === "deleted" ? [other, owner] : [other]) {
+			const row = await listed(who);
+			assert.deepEqual([row.hidden, row.detail, row.report], [true, "", null]);
+			assert.deepEqual(await earlierOf(job, who), []);
+		}
+		assert.doesNotMatch(JSON.stringify(await seeJobs(boss)), /Words for it|not sent/);
+	});
+
+it("tells each writer of their own note that was not sent, also when another sent the job back after them", async () => {
+	const boss = await newCoordinator();
+	const project = await newProject(reporting("First."), ON);
+	const { job } = await openJob(boss, project);
+	const { changedAt, session } = await becomes(job, "reported");
+	const editor = (name: string) => person(t, { name, in: [project.app], role: "editor" }, context);
+	const [first, second, other] = [await editor("Wil"), await editor("Sue"), await editor("Ed")];
+	await setPrivate(place(session!), true);
+	await asServer(async (ctx) => {
+		const store = await ctx.get(JobStore, {});
+		const press = (who: PagePerson, at: number, note: string) =>
+			store.sendBack({ ...pressOf(job, at, note), person: who.person, max: 1 }, ctx);
+		await press(first, changedAt, "Of the first.");
+		const report = { outcome: "done", summary: "Again.", evidence: "E." } as const;
+		const again = await store.step({ id: job, from: ["running"], to: { state: "reported", report } }, ctx);
+		await press(second, again!.changedAt, "Of the second.");
+		await followJob(job, t.host, ctx);
+	});
+	await becomes(job, "closed");
+	for (const [who, notes] of [
+		[first, ["Of the first."]],
+		[second, ["Of the second."]],
+		[other, []],
+	] as const) {
+		const row = await asPerson(who, async (ctx) => {
+			const { jobs } = withTicks(await heldBot(project, ctx), "follow")!;
+			const is = (one: Job) => one.id === job && one.state === "closed";
+			return (await until(jobs, (all) => all.some(is), within("the job", ctx))).find(is)!;
+		});
+		assert.equal(row.detail, notes.length === 0 ? "" : BACK_UNSENT);
+		assert.deepEqual(
+			(await earlierOf(job, who)).map(({ note }) => note),
+			notes,
+		);
+	}
 });
 
 it("refuses a plugin that sends a job back, and says why", async () => {
