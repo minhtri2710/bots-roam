@@ -466,9 +466,9 @@ the description only when it asks for it.
   holds also where jobs are on or always allowed, when you asked for it yourself, and whatever you write later. The request says
   that the session read the calendar, and shows the exact text to be remembered or names the job.
 - **Names** show in every list, Pi's own too. So once a session has read the calendar, each rename by its agent or a subagent, of the
-  session, a place or a thing, waits for a yes. The new name shows on that request alone. Left open: a name from before stays,
-  one you allow shows everywhere, and an agent under the lighter rule below that no coordinator holds renames by itself. Your own
-  renames, and the name Pi makes from your first message, never wait.
+  session, a place or a thing, waits for a yes. The new name shows on that request alone. The lighter rule below holds
+  renames too. Left open: a name from before stays, and one you allow shows everywhere. Your own renames, and the name Pi makes
+  from your first message, never wait.
 - **For how long**: until the session is deleted, since the events stay in its conversation. Letting the session go, another
   coordinator, Remove, a handoff, a compaction or a restart change nothing about it. A session let go still asks before every call
   listed under Safe, `bash` among them, and before `edit` and `write`. The request says so. For ordinary work start a new
@@ -481,8 +481,8 @@ the description only when it asks for it.
   place of a report, gets the same rule for good, before it is given the text.
 - **A text you allowed carries a lighter one**: a job's goal, a message to another session, a job's report. The request shows it
   whole, with hidden characters written out, and says that words of other people may be in it. Whoever gets it works on by itself,
-  with `bash`, `edit` and `write`, and reports, but asks before it remembers something, pauses a bot, opens or closes a job or
-  proposes a role or character. Whatever call it has to ask for, the request says that it read the calendar or words of a session
+  with `bash`, `edit` and `write`, and reports, but asks before it remembers something, renames anything, pauses a bot, opens or
+  closes a job or proposes a role or character. Whatever call it has to ask for, the request says that it read the calendar or words of a session
   that has. What it passes on carries the lighter rule too. A yes to the text allows no push, publish,
   deploy, merge or delete that the job's goal doesn't name.
 - **A proposed role or character you apply carries no rule on.** So the request to apply it says first that its session read the

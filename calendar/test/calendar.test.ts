@@ -1255,6 +1255,51 @@ it("renames nothing without a person's yes once the session read the calendar, b
 	await stop(one);
 });
 
+it("asks before a rename under the light mark too, by either tool, and before nothing else of configure", async () => {
+	const nameOf = (session: SessionId) =>
+		asServer(async (ctx) => (await ctx.get(Workspace, { workspace: place(session) })).info.value.name);
+	const rename = 'await tools.pi__things__workspace__rename({ name: "Dentist" });';
+	const configure = (args: object) => `await tools.pi__sessions__session__configure(${JSON.stringify(args)});`;
+	const spawn = 'await tools.pi__subagents__tools__spawn({ name: "helper", task: "Go.", context: "fresh" });';
+	const lightly = async (script: string[]) => {
+		const one = await plain(script);
+		await asServer((ctx) => note(one.session, "light", ctx));
+		return one;
+	};
+	for (const call of [rename, configure({ name: "Dentist", thinking: "off" })])
+		for (const yes of [false, true]) {
+			const one = await lightly([code(call)]);
+			const before = await nameOf(one.session);
+			await say(one);
+			const [held] = await heldCalls(one, 1);
+			assert.match(held!.shown, /read the calendar, or words of a session that has/, call);
+			assert.equal(await nameOf(one.session), before, "it waits");
+			await settle(held!.request, yes);
+			await answered(one, 0, 1);
+			assert.equal(await nameOf(one.session), yes ? "Dentist" : before, call);
+		}
+	// Fresh, it begins with the script's first answer.
+	const helped = await lightly([
+		code(`if ((await tools.pi__subagents__tools__list({})) !== 0) ${rename}`),
+		code(spawn),
+	]);
+	await say(helped);
+	const [first] = await heldCalls(helped, 1);
+	await settle(first!.request, false);
+	await reached(async () => {
+		const [sub] = await heldCalls(helped, 1).catch(() => []);
+		return sub !== undefined && sub.request !== first!.request && sub.tool === "pi__things__workspace__rename";
+	}, "a subagent's rename doesn't wait");
+	await stop(helped);
+	const other = await lightly([code(configure({ thinking: "off" }))]);
+	await go(other);
+	await heldCalls(other, 0);
+	const free = await plain([code(rename)]);
+	await go(free);
+	await heldCalls(free, 0);
+	assert.equal(await nameOf(free.session), "Dentist", "without a mark");
+});
+
 it("lets a session with a light mark write files by itself", async () => {
 	const file = join(folder, "written-lightly");
 	const to = await plain([code(`await tools.write({ path: ${JSON.stringify(file)}, content: "x" });`)]);
