@@ -382,12 +382,16 @@ the description only when it asks for it.
   event. A question stands in your Inbox, and the daily brief may name it, in the session that its owner alone can open. The
   brief's own entry is read by no agent.
 - **A job it asks for** shows its title, goal and "done when" on the request to open it, in the Inbox of those who may answer, and
-  in the session's own conversation. Until one of them allows it, every other place says "A job nobody has said yes to": the rail, the door, the view beside the chat,
-  the Bots page, the brief, and what other agents read of jobs and waits. That stays so for a job that was
-  declined, expired or dropped before a yes, once the session is deleted, and where Bots can't tell whether it read the calendar.
+  in the session's own conversation. Until one of them allows it, every other place says "A job nobody has said yes to": the rail,
+  the door, the view beside the chat, the Bots page, the brief, and what other agents read of jobs and waits. That stays so for a
+  job that was declined, expired or dropped before a yes, once the session is deleted, and where Bots can't tell whether it read
+  the calendar.
   After a yes everyone who can open the project sees these words in those places, and the job's session is named after the title.
   The request says so. Where jobs are always allowed, such a session's job still waits for a yes; only a job of a session without
   this rule opens, and shows, at once.
+- **A job dropped before a yes** leaves its request in the Inbox, with these words, for those who may answer it, also after a
+  restart. Its card offers only **Decline**. A yes that still arrives opens nothing: the job stays closed, its words stay hidden in
+  the lists, and "Always allow" changes no setting.
 - **A notice carries none of it**, also with **Show details** on: where a session under this rule or the lighter one below asks,
   answers, or asked for, worked on or closed the job it is about, the notice says only that something waits and links there. It
   names no session, question or job, whoever wrote them, also once that session is deleted. The same where Bots can't tell. The
