@@ -925,6 +925,8 @@ it("turns off a microphone that is allowed after another session or the door's s
 	await allOff(1);
 	assert.equal(phase(), "idle");
 
+	// The other session's button lies where the first press was: at once, this one would be the second of a double click.
+	await sleep(700);
 	await tap(on);
 	await inPhase("starting");
 	await on.user.keyboard(DOOR);
