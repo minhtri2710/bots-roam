@@ -1,5 +1,6 @@
 // Starts Dream Mode and the archiving on the server, and gives a bot its members for them.
 import {
+	type Caller,
 	type Context,
 	type Ctx,
 	contribute,
@@ -15,8 +16,9 @@ import {
 	withAbortSignal,
 } from "@earendil-works/pi-roam/v1";
 import { ServerRuntime, serveSelections } from "@earendil-works/pi-roam/v1/server";
-import type { By } from "../contract.ts";
+import type { BotId, By, CoordinatorId } from "../contract.ts";
 import { botsPlugin } from "../plugin.ts";
+import { attachDreams } from "../src/roles.ts";
 import { archiveIdle, followRestored } from "./archive.ts";
 import { dream, startDue, TRIES_MAX } from "./dream.ts";
 import { AllBots, AllSessions, AllSettings, botsNow, settingsAt } from "./places.ts";
@@ -37,20 +39,22 @@ const ring = () => {
 /** A bot's `dreams` and `dreamNow`. */
 export function dreamMembers(
 	self: Self<PiRoamPrincipal>,
-	{ thing, by, paused }: { thing: string; by: By; paused: () => boolean },
+	{ thing, caller, by, paused }: { thing: BotId | CoordinatorId; caller: Caller; by: By; paused: () => boolean },
 ) {
 	const store = self.get(DreamStore, {});
 	const runtime = self.registry(ServerRuntime);
 	const id = thing as ThingId;
 	return {
-		dreams: () =>
-			self.derive([self.liveQuery(store.rows.of, { thing: id }, { first: 1 })], ([{ rows }]) => {
+		dreams: () => {
+			const stored = self.derive([self.liveQuery(store.rows.of, { thing: id }, { first: 1 })], ([{ rows }]) => {
 				const { open = null, runs = [] } = rows[0] ?? {};
 				return {
 					open: open && { id: open.id, startedAt: open.startedAt, sessions: open.sessions },
 					runs,
 				};
-			}),
+			});
+			return self.follow(attachDreams(() => runtime.value.host, { thing, caller, stored }));
+		},
 		dreamNow: async (ctx: Ctx<PiRoamPrincipal>) => {
 			// As the server, from where the bot lives: a caller may hold it from below, and not see the settings.
 			const above = await runtime.value.host.root(async (root) => {

@@ -74,7 +74,8 @@ resumes a project's bot when you tell it to (`pause_bot`): only in a run your ow
 **Take a project away** by telling a coordinator to. It archives the project in Pi, with its sessions, its bot and the projects in
 it, and never touches a folder: what is on the machine stays as it is. Each time you get a request that names the project and the
 projects in it. The call is refused when these changed since, while a session or terminal is at work in the project or in one
-inside it, and in a run your own message didn't start: there the request still comes, and your yes does nothing. To take it back,
+inside it, and in a run your own message didn't start: there the request still comes, and your yes does nothing. Both who started
+the run and who says yes must be allowed to archive the project; a yes from anyone else does nothing. To take it back,
 press Restore in Pi's Archive.
 
 **The settings** are the thing "Bots" in Pi; what runs by itself, the notices and the microphone are off at first, but for the one retry of
@@ -88,7 +89,7 @@ session with a coordinator that only one person can open: others can read a bot'
 This holds for a coordinator's dreams and for a project bot's. So where you are the only person, a coordinator's own dreams
 read nothing of its sessions. If nothing else has news, the run reads nothing, asks no
 model, and the page says why. Each run shows what it read, its tokens and what it changed, and can be undone. When a bot's
-last 5 dreams changed nothing, its page says so.
+last 5 dreams went well and changed nothing, its page says so. When all 5 failed, it says that instead, with why the last one did.
 
 **Archiving** puts away sessions idle for the time you set. Never the newest of a bot, one with a role, one at work, one
 waiting for a person, one whose last run was stopped, one with a job that isn't closed, one with a terminal still open (a
@@ -110,8 +111,9 @@ their place, their last change and their id. It catches only common lookalikes, 
 place and the id on the card tell which one it is. A name the call will give stands on lines of its own, with every sign that doesn't
 plainly show written out by its number. Who can see a session or a project after the call is said where the call sets it; a
 model, a folder, a machine, a thinking level or a view is only named, and its value is in the full call below. Of any other
-call the card says nothing more, nor of settings that a subagent or a branch of the conversation changes, because those may
-be its own alone. A call that differs from the one shown when it comes to run is refused; what this can't notice is under
+call the card says nothing more. Where a subagent changes its own settings, the card says that only that one subagent's change,
+not the session's. Of settings that a branch of the conversation changes it says nothing, because those may be its own alone.
+A call that differs from the one shown when it comes to run is refused; what this can't notice is under
 [Limits](#limits). There is no "always". A call nobody answers doesn't run, and one too long to show
 whole (20,000 characters) is refused.
 
@@ -253,8 +255,8 @@ stop, its subagents too. The sheet shows the jobs that still end, and what it le
 an agent still works, such as a coordinator's own, and sessions with a program in a terminal. **Go on** lifts these pauses and
 no other: a bot you had paused before stays paused, and a stopped job stays stopped. Until then nobody can resume a single bot.
 It holds after a restart. The daily brief still comes meanwhile, as no agent works for it. A job that was just being opened
-isn't opened, and counts as stopped by whoever pressed the button, also where its bot was paused before. This part, a job's row
-and the request to open a job are also in Vietnamese, where the browser or Pi's settings ask for it.
+isn't opened, and counts as stopped by whoever pressed the button, also where its bot was paused before. This part, a job's row,
+the request to open a job and the lines on failed dreams are also in Vietnamese, where the browser or Pi's settings ask for it.
 
 ### In the coding rail
 
@@ -371,7 +373,9 @@ Only a session's main agent can send. The receiver may answer each message once;
 - A coordinator's session sees the names, bots, memories and sessions of every project below the coordinator's place, also
   for people in that session who can't open those projects; the looks' news and questions come there too. What is Private, or
   inside a Private place, never shows. Give a coordinator only to a session whose people may know this.
-- The role of a Private session is told to that session alone, and on the page to people who can open it.
+- The role of a Private session is told to that session alone, and on the page to people who can open it. So is that it took a
+  coordinator on, and only they can let it go or remove its role. In what others read of memories, dreams, jobs and proposals its
+  id is left out; that an agent wrote an entry, and how many sessions a dream read, stays.
 - What a person allows runs as it is: a `bash` command can change files.
 - A plugin that puts its own code in a tool's place can do something else with an allowed call than the card shows, and this
   plugin can't notice it where that code runs closer to the tool than its own check. The card of such a call has no sentence,
@@ -414,9 +418,9 @@ Only a session's main agent can send. The receiver may answer each message once;
   seen any more.
 - A coordinator's agent reads the report of an accepted job as long as it may read the job's session. After that its list says
   that the report is no longer open to it. The session of an accepted job is archived, and Pi tells no plugin whether an
-  archived session is Private: so the report stays open only while the session is archived as Bots did it. Once you restored it
-  and archived it again, or where 0.6.0 or an older version archived it, it is closed to the agent, though not to people who
-  can open the session.
+  archived session is Private: so the report stays open only while the session stays archived as Bots did it. Where you archived
+  it yourself, before Bots did or again after you restored it, or where 0.6.0 or an older version archived it, it is closed to
+  the agent, though not to people who can open the session.
 - You can go back to 0.6.0 on the same data: it has all jobs, and what came after it is kept for your return, but it knows
   nothing of "Stop all work". While that is on, your coordinators and bots simply run again there, except those you paused
   yourself, and a coordinator is told of its stopped jobs. Stopped jobs stay stopped. To keep the bots still, pause each one
