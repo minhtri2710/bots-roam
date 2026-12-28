@@ -167,6 +167,31 @@ it("takes nothing of a dream that began before a text was forgotten for good, wh
 	);
 });
 
+it("forgets a text for good also where it stands as agents read it, or with other blanks", () => {
+	for (const [text, other] of [
+		["Ann lives in <Hue>.", "Ann lives in &lt;Hue>."],
+		["Ann lives\nin Hue.", "Ann lives / in Hue."],
+		["Ann lives in Hue.", "Ann  lives\nin Hue. "],
+	] as const) {
+		const one = edit(NO_MEMORY, "a", { add: [fact(text)] });
+		const [entry] = one.memory.entries;
+		const two = edit(one, "b", { remove: [entry!] });
+		const three = edit(two, "c", { add: [fact("Other.")], note: `Replaces: ${other}` });
+		const at = { change: "b", entry: entry!.id, side: "removed" } as const;
+		const gone = forgetText(three, at);
+		assert.ok(!JSON.stringify(gone).includes("lives"), other);
+		assert.deepEqual(texts(gone), ["Other."]);
+		const person = {
+			change: "d",
+			by: { kind: "person", person: "ann" as never },
+			at: epochNow(),
+			newId: () => "again",
+		} as const;
+		const again = changeMemory(three, { add: [fact(other)] }, person).kept;
+		assert.throws(() => forgetText(again, at), /still in the memory/, other);
+	}
+});
+
 it("forgets what an entry said before, and an undo then leaves the entry as it is", () => {
 	const one = edit(NO_MEMORY, "a", { add: [fact("The old word.")] });
 	const { id, rev } = one.memory.entries[0]!;

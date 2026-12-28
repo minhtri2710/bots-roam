@@ -13,7 +13,7 @@ import {
 	messages,
 } from "../contract.ts";
 import { type SecretKind, secretIn } from "./secrets.ts";
-import { line, unquoted } from "./words.ts";
+import { bare, line, unquoted } from "./words.ts";
 
 export class MemoryError extends Error {
 	readonly words: MessageData;
@@ -180,7 +180,8 @@ export function forgetText(
 ): Kept {
 	const text = kept.changes.find(({ id }) => id === change)?.[side].find(({ id }) => id === entry)?.text;
 	if (text === undefined) throw new MemoryError("this text is no longer kept there", messages.message("textGone"));
-	if (kept.memory.entries.some((one) => one.text === text))
+	const says = bare(text);
+	if (kept.memory.entries.some((one) => bare(one.text) === says))
 		throw new MemoryError(
 			"this text is still in the memory: remove its entry first",
 			messages.message("textRemembered"),
@@ -193,9 +194,9 @@ export function forgetText(
 		changes: marks.concat(
 			changes.map((one) => {
 				const gone = new Set(
-					[...one.removed, ...one.added].filter((each) => each.text === text).map(({ id }) => id),
+					[...one.removed, ...one.added].filter((each) => bare(each.text) === says).map(({ id }) => id),
 				);
-				if (gone.size === 0) return one.note.includes(text) ? { ...one, note: "" } : one;
+				if (gone.size === 0) return says !== "" && bare(one.note).includes(says) ? { ...one, note: "" } : one;
 				const left = (entries: Entry[]) => entries.filter(({ id }) => !gone.has(id));
 				return { ...one, note: "", removed: left(one.removed), added: left(one.added) };
 			}),

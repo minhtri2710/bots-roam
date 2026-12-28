@@ -31,6 +31,7 @@ import {
 	SECTIONS,
 } from "../contract.ts";
 import { Few } from "../door/fold.tsx";
+import { bare } from "../src/words.ts";
 import type { AnyHeld } from "./data.ts";
 import { messages } from "./messages.ts";
 import { Part, SaveError } from "./parts.tsx";
@@ -275,10 +276,10 @@ function Changes({ held }: { readonly held: MemoryHeld }) {
 	const sheet = useSheet();
 	const [picked, setPicked] = useState<KeptText>();
 	// Each text once, where it stands first, and none that an entry still says.
-	const offered = new Set(held.data.memory.entries.map(({ text }) => text));
+	const offered = new Set(held.data.memory.entries.map(({ text }) => bare(text)));
 	const forgetButton = (at: KeptText, text: string) => {
-		if (forget === undefined || offered.has(text)) return null;
-		offered.add(text);
+		if (forget === undefined || offered.has(bare(text))) return null;
+		offered.add(bare(text));
 		return (
 			<Button
 				hierarchy="tertiary"
