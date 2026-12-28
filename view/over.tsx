@@ -96,6 +96,7 @@ function Over(props: OverProps) {
 			{call === undefined && (isTyped || hasPicked) ? (
 				<p className={styles.text}>{t(isTyped ? "typedStays" : "pickedUnsent")}</p>
 			) : null}
+			{call?.declines && isTyped ? <p className={styles.text}>{t("typedUnsent")}</p> : null}
 			{isTyped ? (
 				<ControlAndLabel label={t("typed")}>
 					<TextArea readOnly rows={4} value={typed} />
@@ -106,13 +107,13 @@ function Over(props: OverProps) {
 	);
 }
 
-/** An answer that was sent off; `ended` whichever way. */
-type Call = { readonly ended: Promise<unknown> };
+/** An answer or a refusal that was sent off; `ended` whichever way. */
+type Call = { readonly declines: boolean; readonly ended: Promise<unknown> };
 
 /** What became of it, as the server has it: the form that sent it is gone. */
 function Sent({ ask, call }: { readonly ask: Ask; readonly call: Call }) {
 	const { t } = useMessages(messages);
-	const [arrived, setArrived] = useState<boolean>();
+	const [end, setEnd] = useState<"answered" | "declined" | "unknown">();
 	const hold = useHeld(Request, { request: ask.request }, []);
 	const held = hold.kind === "ready" ? hold.held : undefined;
 	const view = held?.can.view;
@@ -124,18 +125,23 @@ function Sent({ ask, call }: { readonly ask: Ask; readonly call: Call }) {
 		void (async () => {
 			await call.ended;
 			const now = view && (await overlap((ctx) => view.read({}, ctx)));
-			if (isCurrent) setArrived(now?.kind === "done" && (now.value.youAnswered || now.value.youDeclined === true));
+			const { youAnswered, youDeclined } = now?.kind === "done" ? now.value : {};
+			if (isCurrent) setEnd(youDeclined ? "declined" : youAnswered ? "answered" : "unknown");
 		})();
 		return () => {
 			isCurrent = false;
 		};
 	}, [call, isLoading, overlap, view]);
+	const says = {
+		sending: call.declines ? "declineSending" : "answerSending",
+		unknown: call.declines ? "declineUnknown" : "answerUnknown",
+		answered: "answerSent",
+		declined: "declineSent",
+	} as const;
 	return (
 		<>
-			<output className={styles.text}>
-				{t(arrived === undefined ? "answerSending" : arrived ? "answerSent" : "answerUnknown")}
-			</output>
-			{arrived ? (
+			<output className={styles.text}>{t(says[end ?? "sending"])}</output>
+			{end === "answered" || end === "declined" ? (
 				<InboxLink place={ask.workspace} session={ask.session ?? undefined}>
 					{t("openAsking")}
 				</InboxLink>
@@ -175,16 +181,16 @@ function Named({
 	}, [hasReplied, hasAnswered, onClose]);
 	const session = shown?.available ? shown.conversation?.session : undefined;
 	const told =
-		(send: Send): Send =>
+		(send: Send, declines: boolean): Send =>
 		(...said) => {
 			const ended = send(...said);
-			onSend({ ended });
+			onSend({ declines, ended });
 			return ended;
 		};
 	const renderForm: typeof state.renderForm = (openSheet) => {
 		const form = state.renderForm(openSheet);
 		if (!isValidElement<{ answer: Send; decline: Send }>(form)) return form;
-		return cloneElement(form, { answer: told(form.props.answer), decline: told(form.props.decline) });
+		return cloneElement(form, { answer: told(form.props.answer, false), decline: told(form.props.decline, true) });
 	};
 	return (
 		<SheetFrame onClose={onClose} title={t("needsYou")}>

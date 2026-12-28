@@ -17,7 +17,7 @@ import { BOT_READ } from "../view/data.ts";
 import { NeedsYou } from "../view/needs.tsx";
 import { ofBots } from "../view/stray.tsx";
 import { WaitingSessions } from "../view/waiting.tsx";
-import { subagentAsks } from "./asks.node.ts";
+import { asksPerson, subagentAsks } from "./asks.node.ts";
 import {
 	ask,
 	askCall,
@@ -140,15 +140,19 @@ it("keeps what a person typed when the session is marked meanwhile, to copy and 
 });
 
 /** A question of the marked session, open in the sheet and at rest: Pi's form comes back as a new one after each change. */
-async function opened(choices?: string[]) {
+async function opened(
+	choices?: string[],
+	asks: (session: SessionId, what: string, choices?: string[]) => Promise<unknown> = ask,
+	button: string | RegExp = /^Submit/,
+) {
 	const { at, marked } = await world();
-	await ask(marked, "Dentist at nine?", choices);
+	await asks(marked, "Dentist at nine?", choices);
 	at.render(<Needs />);
 	const needs = within(await at.screen.findByRole("region", { name: "Needs you" }));
 	await at.loaded();
-	await at.user.click(await needs.findByRole("button", { name: "Dentist at nine?" }));
+	await at.user.click(await needs.findByRole("button", { name: /entist/ }));
 	const sheet = async () => within(await at.screen.findByRole("dialog", { name: "Needs you" }));
-	await (await sheet()).findByRole("button", { name: /^Submit/ });
+	await (await sheet()).findByRole("button", { name: button });
 	await at.loaded();
 	const answers = () => at.calls.log.filter(({ method }) => method === "answer").length;
 	return { at, marked, sheet, answers };
@@ -176,6 +180,42 @@ for (const [what, end, says] of [
 			await now.findByText(says);
 			assert.equal(now.queryByRole("link", { name: UNNAMED }) === null, String(says).includes("was sent"));
 			assert.equal(answers(), 1);
+		} finally {
+			held.release();
+		}
+	});
+
+for (const [form, name, end, says] of [
+	["a question", "Decline", "release", "You declined this."],
+	["a question", "Decline", "refuse", /^You declined this, but that may not have arrived/],
+	["a coordinator's question", "Dismiss", "release", "You declined this."],
+	["a held call", "Decline", "release", "You declined this."],
+] as const)
+	it(`says of a refusal on its way when the mark came that it is one: ${form}, ${end}`, async () => {
+		const asks = { "a question": ask, "a coordinator's question": asksPerson, "a held call": askCall }[form];
+		const { at, marked, sheet, answers } = await opened(undefined, asks, name);
+		const isTyped = form !== "a held call";
+		if (isTyped) await at.user.type(await (await sheet()).findByRole("textbox"), "Rather at ten");
+		const held = at.calls.hold(Request, "decline");
+		try {
+			await at.user.click(await (await sheet()).findByRole("button", { name }));
+			await held.made;
+			await mark(marked);
+			await waitFor(() => tellsNothing());
+			const now = await sheet();
+			const rests = () => {
+				assert.equal(now.queryByText(/[Yy]our answer/), null);
+				assert.equal(now.queryByText("What you wrote was not sent.") !== null, isTyped);
+				const mine = now.queryByRole<HTMLTextAreaElement>("textbox", { name: "What you wrote" });
+				assert.equal(mine?.value, isTyped ? "Rather at ten" : undefined);
+			};
+			await now.findByText("You declined this. That is being sent.", {}, { timeout: 5_000 });
+			rests();
+			if (end === "release") held.release();
+			else held.refuse(new Error("The link was lost."));
+			await now.findByText(says, {}, { timeout: 5_000 });
+			rests();
+			assert.equal(answers(), 0);
 		} finally {
 			held.release();
 		}
