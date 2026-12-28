@@ -526,7 +526,8 @@ Only a session's main agent can send. The receiver may answer each message once;
   at once with "Forget for good".
 - "Forget for good" takes a text out of the memory's changes only. The chat it came from, what other sessions' agents wrote after
   reading it, and backups of Pi made before still have it, and an entry worded differently stays. The database may keep the bytes
-  on the disk until it writes over them.
+  on the disk until it writes over them. A dream that began before is dropped with its answer, but a later dream that reads the
+  chat for the first time can remember the text again.
 - `read` opens any file the session's machine lets it read, without asking.
 - When a memory or a role changes, the prompt of all the project's sessions changes: each one's next turn is not read from
   the provider's cache, so it costs more.

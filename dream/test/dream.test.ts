@@ -55,8 +55,9 @@ import {
 import { StopAll } from "../../stopall/contract.ts";
 import { takenNames } from "../../test/taken.ts";
 import { archiveIdle } from "../archive.ts";
+import { DreamWork } from "../contract.ts";
 import { dream, startDue } from "../dream.ts";
-import { rowNow } from "../places.ts";
+import { botsNow, rowNow } from "../places.ts";
 import { DreamStore } from "../store.ts";
 
 type Call = Ctx<PiRoamPrincipal>;
@@ -378,6 +379,80 @@ for (const [stop, applied] of [
 		t = await t.restart(context);
 		assert.equal((await settled(app, 1)).entries.length, 1);
 	});
+
+it("drops an answer asked for before a text was forgotten for good, also a stored one after a restart", async () => {
+	const app = await newProject();
+	const session = await newSession(app, "One");
+	await say(session, "Remember the database.");
+	const id = await answeredRun(app, session);
+	await asOwner(async (ctx) => {
+		const { bot } = await botIn(app, ctx);
+		const { memory } = await bot.changeMemory({ add: [FACT] }, ctx);
+		const { id: entry, rev } = memory.entries[0]!;
+		const { change } = await bot.changeMemory({ remove: [{ id: entry, rev }] }, ctx);
+		await bot.forgetText({ change: change!, entry, side: "removed" }, ctx);
+		// Whoever writes under the run's id by now is refused by the memory itself.
+		await assert.rejects(
+			asServer(async (root) => (await botIn(app, root)).bot.changeMemory({ add: [FACT], id }, root)),
+			/forgotten for good since/,
+		);
+	});
+	t = await t.restart(context);
+	const { runs, entries, changes } = await settled(app, 1);
+	assert.match(runs[0]!.error, /forgotten for good meanwhile/);
+	assert.deepEqual([runs[0]!.id, entries.length], [id, 0]);
+	const stored = await asServer(async (ctx) => {
+		const { thing } = await botIn(app, ctx);
+		return JSON.stringify((await (await ctx.get(DreamStore, {})).rows.of.page({ thing }, 1, ctx)).items);
+	});
+	assert.ok(!(JSON.stringify(changes) + stored).includes(FACT.text), "it stands nowhere");
+
+	// The same chat isn't read again, but one not read before can bring it back.
+	await dreamNow(app);
+	assert.deepEqual((await settled(app, 2)).runs[0]!.sessions, []);
+	await say(await newSession(app, "Two"), "And now?");
+	await dreamNow(app);
+	const third = await settled(app, 3);
+	assert.deepEqual([third.runs[0]!.error, third.entries.length], ["", 1], "a later dream may learn it again");
+});
+
+it("neither writes nor stores an answer that comes after a text was forgotten for good", async () => {
+	const app = await newProject();
+	const session = await newSession(app, "One");
+	await say(session, "Remember the database.");
+	await asServer(async (ctx) => {
+		const { thing, bot } = await botIn(app, ctx);
+		const store = await ctx.get(DreamStore, {});
+		await store.start({ thing, by: { kind: "plugin" } }, ctx);
+		const run = (await store.rows.of.page({ thing }, 1, ctx)).items[0]!.open!;
+		const place = (await botsNow(ctx)).find((one) => one.thing === thing)!;
+		const stored: unknown[] = [];
+		const get = ctx.get.bind(ctx) as (contract: unknown, params: unknown) => Promise<unknown>;
+		// The text is forgotten while the model is at work.
+		const slow = async (contract: unknown, params: unknown) => {
+			const held = await get(contract, params);
+			if (contract !== DreamWork) return held;
+			return {
+				ask: async (...args: unknown[]) => {
+					const said = await (held as { ask: (...all: unknown[]) => Promise<unknown> }).ask(...args);
+					const { memory } = await bot.changeMemory({ add: [FACT] }, ctx);
+					const { id: entry, rev } = memory.entries[0]!;
+					const { change } = await bot.changeMemory({ remove: [{ id: entry, rev }] }, ctx);
+					await bot.forgetText({ change: change!, entry, side: "removed" }, ctx);
+					stored.push(said);
+					return said;
+				},
+			};
+		};
+		Object.defineProperty(ctx, "get", { value: slow, configurable: true });
+		await dream(place, run, [], ctx);
+		assert.ok(JSON.stringify(stored).includes(FACT.text), "the model did answer it");
+		assert.ok(!JSON.stringify((await store.rows.of.page({ thing }, 1, ctx)).items).includes(FACT.text));
+	});
+	const { runs, entries } = await settled(app, 1);
+	assert.match(runs[0]!.error, /forgotten for good meanwhile/);
+	assert.equal(entries.length, 0);
+});
 
 it("ends each run once, whenever the server stops", async () => {
 	const app = await newProject();

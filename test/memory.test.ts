@@ -147,6 +147,26 @@ it("forgets a text for good in every change kept, and leaves the other undos as 
 	assert.throws(() => forgetText(gone, { change: "c", entry: "none", side: "removed" }), /no longer kept/);
 });
 
+it("takes nothing of a dream that began before a text was forgotten for good, whatever changed since", () => {
+	const by = { kind: "person", person: "ann" as never } as const;
+	const mark = (id: string) => ({ id, at: epochNow(), by });
+	const one = edit(NO_MEMORY, "5", { add: [fact("Ann lives in Hue.")] });
+	const [entry] = one.memory.entries;
+	const two = edit(one, "6", { remove: [entry!] });
+	let gone = forgetText(two, { change: "6", entry: entry!.id, side: "removed" }, mark("7"));
+	for (let at = 0; at < CHANGES_KEPT + 5; at++) gone = edit(gone, `8${at}`, { add: [fact(`more ${at}`)] });
+	assert.throws(() => edit(gone, "69", { add: [fact("Ann lives in Hue.")] }), /forgotten for good since/);
+	assert.ok(edit(gone, "9", { add: [fact("later")] }));
+	assert.equal(gone.changes.length, CHANGES_KEPT + 1, "the mark is beside those kept");
+	const [last] = gone.changes;
+	const again = undoMemory(gone, last!.id);
+	const once = forgetText(again, { change: last!.id, entry: last!.added[0]!.id, side: "added" }, mark("91"));
+	assert.deepEqual(
+		once.changes.filter(({ id }) => id.startsWith("forgot-")).map(({ id }) => id),
+		["forgot-91"],
+	);
+});
+
 it("forgets what an entry said before, and an undo then leaves the entry as it is", () => {
 	const one = edit(NO_MEMORY, "a", { add: [fact("The old word.")] });
 	const { id, rev } = one.memory.entries[0]!;

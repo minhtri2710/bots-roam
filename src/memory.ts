@@ -38,8 +38,19 @@ function newest(changes: readonly MemoryChange[]): MemoryChange[] {
 		left -= JSON.stringify(change).length;
 		return left < 0;
 	});
-	return changes.slice(0, Math.min(over === -1 ? changes.length : Math.max(over, 1), CHANGES_KEPT));
+	const kept = Math.min(over === -1 ? changes.length : Math.max(over, 1), CHANGES_KEPT);
+	return changes.filter((change, at) => at < kept || isMark(change));
 }
+
+const MARK = "forgot-";
+/**
+ * Whether it is no change but the mark that a text was forgotten for good, and when: it holds no text, only the last one
+ * is kept, and no limit pushes it out.
+ */
+export const isMark = ({ id }: Pick<MemoryChange, "id">): boolean => id.startsWith(MARK);
+/** Whether the dream `run` began before a text was forgotten for good: its answer may hold that text. Both ids tell the time. */
+export const isVoid = (changes: readonly MemoryChange[], run: string): boolean =>
+	changes.some((change) => isMark(change) && run < change.id.slice(MARK.length));
 
 const SECRETS: Record<SecretKind, readonly [what: string, words: MessageData]> = {
 	privateKey: ["a private key", messages.message("secretPrivateKey")],
@@ -85,6 +96,8 @@ export function changeMemory(
 	{ change, by, at, newId }: { change: string; by: By; at: EpochMs; newId: () => string },
 ): { kept: Kept; change: string | null } {
 	if (kept.changes.some(({ id }) => id === change)) return { kept, change };
+	if (by.kind === "plugin" && isVoid(kept.changes, change))
+		throw new Error("a text was forgotten for good since this dream began: nothing was saved");
 	refuseSecret(edit.note ?? "");
 	const { rev, entries } = kept.memory;
 	const next = rev + 1;
@@ -157,9 +170,14 @@ export function undoMemory(kept: Kept, id: string): Kept {
 
 /**
  * Takes a text no entry says any more out of every change, for good. In a change that has it the entry goes on both sides,
- * so that undoing the rest neither brings it back nor touches the entry; the note goes too, as it may tell of it.
+ * so that undoing the rest neither brings it back nor touches the entry; the note goes too, as it may tell of it. With
+ * `mark`, no dream that began before writes into the memory any more.
  */
-export function forgetText(kept: Kept, { change, entry, side }: KeptText): Kept {
+export function forgetText(
+	kept: Kept,
+	{ change, entry, side }: KeptText,
+	mark?: { readonly id: string; readonly at: EpochMs; readonly by: By },
+): Kept {
 	const text = kept.changes.find(({ id }) => id === change)?.[side].find(({ id }) => id === entry)?.text;
 	if (text === undefined) throw new MemoryError("this text is no longer kept there", messages.message("textGone"));
 	if (kept.memory.entries.some((one) => one.text === text))
@@ -167,13 +185,20 @@ export function forgetText(kept: Kept, { change, entry, side }: KeptText): Kept 
 			"this text is still in the memory: remove its entry first",
 			messages.message("textRemembered"),
 		);
+	const marks: MemoryChange[] =
+		mark === undefined ? [] : [{ ...mark, id: `${MARK}${mark.id}`, note: "", removed: [], added: [], undone: true }];
+	const changes = mark === undefined ? kept.changes : kept.changes.filter((one) => !isMark(one));
 	return {
 		memory: { ...kept.memory, rev: kept.memory.rev + 1 },
-		changes: kept.changes.map((one) => {
-			const gone = new Set([...one.removed, ...one.added].filter((each) => each.text === text).map(({ id }) => id));
-			if (gone.size === 0) return one.note.includes(text) ? { ...one, note: "" } : one;
-			const left = (entries: Entry[]) => entries.filter(({ id }) => !gone.has(id));
-			return { ...one, note: "", removed: left(one.removed), added: left(one.added) };
-		}),
+		changes: marks.concat(
+			changes.map((one) => {
+				const gone = new Set(
+					[...one.removed, ...one.added].filter((each) => each.text === text).map(({ id }) => id),
+				);
+				if (gone.size === 0) return one.note.includes(text) ? { ...one, note: "" } : one;
+				const left = (entries: Entry[]) => entries.filter(({ id }) => !gone.has(id));
+				return { ...one, note: "", removed: left(one.removed), added: left(one.added) };
+			}),
+		),
 	};
 }

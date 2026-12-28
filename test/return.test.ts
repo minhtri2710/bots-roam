@@ -446,10 +446,14 @@ it(
 
 		await use(before);
 		t = await t.restart(context);
-		assert.deepEqual(await read(old), kept, "all as it was");
+		// It shows the mark that a text was forgotten as one more change, an empty one that can't be undone.
+		const [marked, own] = await read(old);
+		const [mark, ...others] = marked!.changes;
+		assert.deepEqual([mark!.removed, mark!.added, mark!.note, mark!.undone], [[], [], "", true]);
+		assert.deepEqual([{ ...marked!, changes: others }, own], kept, "all else as it was");
 		await asOwner(async (ctx) => {
 			for (const one of await memories(old, ctx)) {
-				const [last] = await one.memoryChanges({}, ctx);
+				const last = (await one.memoryChanges({}, ctx)).find(({ undone }) => !undone);
 				await one.undoMemory({ change: last!.id }, ctx);
 				await one.changeMemory({ add: [fact("Written there.")] }, ctx);
 			}
@@ -461,7 +465,8 @@ it(
 
 		await use(ROOT);
 		t = await t.restart(context);
-		assert.deepEqual(await read(here), changed);
+		const again = changed.map((one) => ({ ...one, changes: one.changes.filter(({ id }) => id !== mark!.id) }));
+		assert.deepEqual(await read(here), again);
 		assert.ok(!JSON.stringify(changed).includes(WORD), "it never came back");
 		assert.deepEqual(t.errors, []);
 	},
