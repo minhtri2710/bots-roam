@@ -314,7 +314,12 @@ function NewCoordinator({
 					<>
 						{left.theirs && <Theirs there={left.theirs} />}
 						{chats && <output>{t("halfMade", left.known!.name)}</output>}
-						<Button disabled={pending} hierarchy="secondary" onClick={() => leave(left.coordinator!)}>
+						<Button
+							className={styles.openIt}
+							disabled={pending}
+							hierarchy="secondary"
+							onClick={() => leave(left.coordinator!)}
+						>
 							{t("openIt", left.known!.name)}
 						</Button>
 					</>

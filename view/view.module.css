@@ -230,6 +230,12 @@
 	overflow-wrap: anywhere;
 }
 
+/* It leaves the form, so it stays out of Save's column: a second click there is on nothing. */
+.openIt {
+	justify-self: start;
+	max-inline-size: calc(100% - 6rem);
+}
+
 /* A request's words, which open it over the page. */
 .ask {
 	justify-self: start;

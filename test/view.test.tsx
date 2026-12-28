@@ -508,6 +508,37 @@ it("opens the chat when Save is pressed twice after a long error", async () => {
 	assert.match(lastMove(at), /app=pi\.coding\.app/);
 });
 
+/** What a second click would press where `save` stood before it was pressed, once the form says `says`. */
+async function underSave(at: At, says: RegExp) {
+	const save = await button(at, "Save");
+	save.scrollIntoView({ block: "nearest" });
+	const { left, top, width, height } = save.getBoundingClientRect();
+	await at.user.click(save);
+	await at.screen.findByText(says);
+	await at.loaded();
+	return [0.05, 0.5, 0.95].map((part) => {
+		const under = document.elementFromPoint(left + width * part, top + height / 2);
+		if (under?.closest("[role=dialog] form") == null) return "outside";
+		return under.closest("button")?.textContent ?? "nothing";
+	});
+}
+
+for (const [width, height, phone] of [
+	[1280, 900, false],
+	[380, 800, true],
+] as const)
+	it(`has no button that leaves the form where Save was, at ${width}`, async () => {
+		const at = await opened(await world());
+		await at.setViewport({ width, height, phone });
+		const coordinator = await halfway(at);
+		await editCoordinator(at.team, coordinator, { rev: 0, soul: "Theirs." });
+		await nameIt(at, " who looks after everything in this place and has a very long name");
+		for (const under of await underSave(at, /changed Ann meanwhile/))
+			assert.ok(["nothing", "Save"].includes(under), under);
+		const open = (await button(at, /^Open Ann/)).getBoundingClientRect();
+		assert.ok(open.right <= (await button(at, "Save")).getBoundingClientRect().left, "beside Save's column");
+	});
+
 it("opens the page of a new coordinator where its maker can make no session", async () => {
 	const at = await world();
 	// The reader has nothing above this session, and a session holds no other.
