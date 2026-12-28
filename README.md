@@ -50,7 +50,8 @@ is paused, jobs are off or the project is full, and it is one of the coordinator
 link to the diff in Pi's Changes pane. Details names the files. It is read from the folder the job's session works in, when the
 job changes and when you open Details; only who may open the session sees it. A job's agent is told to move its session to
 its own worktree. While the session still stands in the project's own checkout, the row says that its changes can't be told apart
-there, and shows none. Pull requests and checks aren't shown.
+there, and shows none. Commits that the project's own checkout has too aren't counted; the diff behind the link is Pi's and shows
+the whole branch, those among them. Pull requests and checks aren't shown.
 
 **A job that fails, or ends without a report**, is tried once more by itself, in the same session and with a message that
 says so. Only if it ends that way again is its coordinator told, once, and asks you one question. One that somebody stopped,

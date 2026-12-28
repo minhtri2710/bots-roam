@@ -12,7 +12,7 @@ const en = {
 	backWrote: "Note",
 	changed: (branch: string, files: number, plus: number, minus: number, isPart: boolean) =>
 		`Changes on ${branch || "no branch"}: ${files} ${files === 1 ? "file" : "files"}, ${isPart ? "at least " : ""}+${plus} −${minus}`,
-	noChanges: (branch: string) => `No changes on ${branch || "no branch"} yet`,
+	noChanges: (branch: string) => `Nothing new on ${branch || "no branch"}`,
 	changedFolder: (path: string, files: number) => `${path}/ (${files} new files)`,
 	changedMore: (n: number) => `${n} more in the diff`,
 	changesShared:
@@ -45,7 +45,7 @@ const vi: typeof en = {
 	backWrote: "Ghi chú",
 	changed: (branch, files, plus, minus, isPart) =>
 		`Thay đổi trên ${branch || "không có nhánh"}: ${files} tệp, ${isPart ? "ít nhất " : ""}+${plus} −${minus}`,
-	noChanges: (branch) => `Chưa có thay đổi trên ${branch || "không có nhánh"}`,
+	noChanges: (branch) => `Không có gì mới trên ${branch || "không có nhánh"}`,
 	changedFolder: (path, files) => `${path}/ (${files} tệp mới)`,
 	changedMore: (n) => `Còn ${n} mục trong phần so sánh`,
 	changesShared:

@@ -23,17 +23,23 @@ export async function readChanges(
 	const read = await vcs.stack({ at }, ctx);
 	if (read.kind === "none") return { kind: "none" };
 	const { root, branch, base, revisions, cut } = read.stack;
+	const theirs = new Set<string>();
 	if (project !== null && project.machine === at.machine) {
 		// By the checkout's root: the session may stand in a folder of it.
 		const own = project.folder === at.folder ? read : await vcs.stack({ at: project }, ctx);
-		if (own.kind === "repository" && own.stack.root === root) return { kind: "shared" };
+		if (own.kind === "repository") {
+			if (own.stack.root === root) return { kind: "shared" };
+			for (const { kind, revision } of own.stack.revisions) if (kind !== "working") theirs.add(revision);
+		}
 	}
 	if (base === null) return { kind: "no-base" };
-	const [newest, oldest] = [revisions[0], revisions.at(-1)];
+	// The job's branch may have left one of the project's that isn't merged yet: those commits aren't the job's.
+	const mine = revisions.filter(({ revision }) => !theirs.has(revision));
+	const [newest, oldest] = [mine[0], mine.at(-1)];
 	if (newest === undefined || oldest === undefined)
 		return { kind: "read", branch, files: [], folders: [], cut: false };
 	const range = { from: oldest.revision, to: newest.revision };
 	const changed = await vcs.files({ at, range }, ctx);
-	// A cut stack lacks the oldest commits, so their files too.
-	return { kind: "read", branch, ...changed, cut: cut || changed.cut };
+	// A cut stack lacks the oldest commits, so their files too, unless it reaches the project's.
+	return { kind: "read", branch, ...changed, cut: (cut && oldest === revisions.at(-1)) || changed.cut };
 }

@@ -2895,6 +2895,16 @@ it("reads what a job changed in its own worktree, and nothing of the project's f
 	await end();
 });
 
+it("counts no commit of the project's own checkout as a job's, also one that is not on the main branch yet", async () => {
+	const path = join(t.home, `ahead-${made}`);
+	const ahead =
+		"git checkout -q -b feature && echo x > other.txt && git add other.txt && git -c user.name=T -c user.email=t@example.invalid commit -qm 'Not the job'";
+	const { changes, end } = await jobInRepository(`${ahead} && ${worktree(path)}`, [movedTo(path)]);
+	const read = await changes();
+	assert.deepEqual(read.kind === "read" && read.files.map((file) => file.path), ["fixed.txt"]);
+	await end();
+});
+
 it("shows no changes as a job's own while its session stands in the project's checkout, also in a folder of it", async () => {
 	const stays = await jobInRepository(worktree(join(t.home, `stays-${made}`)));
 	assert.deepEqual(await stays.changes(), { kind: "shared" });
