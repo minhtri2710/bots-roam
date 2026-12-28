@@ -39,7 +39,9 @@ for (const when of ["before", "0", "1", "3", "8", "after"])
 			coordinator: CoordinatorId;
 			session: SessionId;
 			now: number;
+			pending: { until: number } | null;
 		};
+		assert.equal(made.pending?.until, made.now, "the kill didn't fall on the sending");
 
 		const t = await testServer({ plugins: [ROOT], dataDir: made.dataDir }, context);
 		test.after(() => t.close(context));

@@ -18,7 +18,7 @@ import { agentAsks, owner as machineOwner, testServer } from "@earendil-works/pi
 import { CoordinatorKind } from "../../contract.ts";
 import { giveBriefs, type Server } from "../brief.ts";
 import { BriefWork } from "../contract.ts";
-import { BriefStore } from "../store.ts";
+import { BriefStore, storedOf } from "../store.ts";
 import { dayAt } from "../time.ts";
 
 const [file, when] = process.argv.slice(2) as [string, string];
@@ -43,12 +43,15 @@ await agentAsks(t.host, session, Question, { input: { question: "Which cart?" },
 await asServer(async (ctx) => (await ctx.get(BriefWork, { session })).has({ id: "none" }, ctx));
 
 const now = Date.now() as EpochMs;
-writeFileSync(file, JSON.stringify({ dataDir: t.dataDir, coordinator, session, now }));
+const made = { dataDir: t.dataDir, coordinator, session, now };
 const die = () => process.kill(process.pid, "SIGKILL");
-/** The server, but killed around its one call that sends: the others are made as a person. */
+/** The server, but killed around its one call that sends: the one made once the brief is stored as pending. */
 const host: Server = {
 	root: async (act, of, options) => {
 		if (options !== undefined) return t.host.root(act, of, options);
+		const { pending } = (await asServer((ctx) => storedOf(coordinator, ctx)))!;
+		if (pending === null) return t.host.root(act, of);
+		writeFileSync(file, JSON.stringify({ ...made, pending }));
 		if (when === "before") die();
 		const sent = t.host.root(act, of);
 		await (when === "after" ? sent : sleep(Number(when)));
