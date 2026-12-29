@@ -557,6 +557,8 @@ Only a session's main agent can send. The receiver may answer each message once;
   plugin can't notice it where that code runs closer to the tool than its own check. The card of such a call has no sentence,
   and when the code comes only after the card was shown, the call is refused.
 - An allowed call goes to the id on the card. What has that id can be renamed or moved between the yes and the run.
+- An agent that may move things in both places can move a session's Orchestrator plan out, have it rewritten elsewhere and move it
+  back; your approval then still counts as your start, as if the plan were the one your own run wrote.
 - The gate is this plugin's: while the plugin is off, or failed to load, nothing is held. A session let go by its coordinator
   is a session like any other again; a call that waited then still waits.
 - What a coordinator's agent says of you in its answers, and what it writes when it remembers something, is part of that
