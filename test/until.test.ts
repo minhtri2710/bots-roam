@@ -78,12 +78,8 @@ it("changes and takes away the day of one entry, never making a second, and undo
 		[["Shut.", undefined]],
 	]);
 	assert.equal(new Set([none, set, moved, reworded, gone].map(({ memory }) => memory.entries[0]!.id)).size, 1);
-	const steps = [gone.change, reworded.change, moved.change, set.change];
-	let kept: Kept = gone;
-	const back = steps.map((change) => {
-		kept = undo(kept, change);
-		return seen(kept);
-	});
+	// Each from where it left the entry: what an undo brings back counts as changed since, so an older change leaves it alone.
+	const back = [gone, reworded, moved, set].map((kept) => seen(undo(kept, kept.change)));
 	assert.deepEqual(back, [
 		[["Shut.", "2027-01-05"]],
 		[["Closed.", "2027-01-05"]],
@@ -153,7 +149,7 @@ it("names what has ended as the first to remove when the memory is full", () => 
 			act();
 		} catch (error) {
 			assert.ok(error instanceof MemoryError);
-			return [error.message, (error.words as { args?: unknown }).args] as const;
+			return [error.message, error.words.params] as const;
 		}
 		return assert.fail("not refused");
 	};
