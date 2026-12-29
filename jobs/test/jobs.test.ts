@@ -74,7 +74,17 @@ import { StopStore } from "../../stopall/store.ts";
 import { takenNames } from "../../test/taken.ts";
 import { readChanges } from "../changes.ts";
 import { BACK_UNSENT, type Changes, JobBack, JobChanges } from "../contract.ts";
-import { followJob, followProposal, goOnWith, holds, lastBack, mayEdit, stopStep } from "../follow.ts";
+import {
+	followJob,
+	followProposal,
+	goOnWith,
+	holds,
+	lastAnswer,
+	lastBack,
+	mayEdit,
+	sendAs,
+	stopStep,
+} from "../follow.ts";
 import { takeBack, takeReport } from "../server.ts";
 import { type JobRow, JobStore } from "../store.ts";
 import { goalText } from "../text.ts";
@@ -910,6 +920,19 @@ it("goes on with other jobs when a session is deleted while it is being told of 
 	await requested((await openJob(next, other)).job);
 	const row = await becomes(job, ({ tell }) => tell === 0, "done with");
 	assert.deepEqual([row.state, row.why, row.closed?.note], ["closed", "declined", "Not now."]);
+});
+
+it("gives up a message to a deleted session, and the look for its last answer, long before Pi does", async () => {
+	const { session } = await newCoordinator();
+	await asOwner(async (ctx) => {
+		const at = withTicks(await ctx.get(Workspace, { workspace: pi }), "move")!;
+		await at.removeWorkspace({ workspace: place(session) }, ctx);
+	});
+	const message = { text: "Hello.", author: { name: "Bots" }, requestId: "late", whenBusy: "followUp" } as const;
+	const began = Date.now();
+	await assert.rejects(asServer((ctx) => sendAs(session, message as never, ctx)));
+	await assert.rejects(asServer((ctx) => lastAnswer(session, ctx)));
+	assert.ok(Date.now() - began < 20_000, `it took ${Date.now() - began} ms`);
 });
 
 it("lets only people with Editor change the setting, stop or close a job", async () => {
@@ -2852,7 +2875,7 @@ it("goes on with other jobs when a session is deleted while it is being sent a n
 		const store = await ctx.get(JobStore, {});
 		await store.sendBack({ ...pressOf(job, changedAt, "Words for it."), max: 1 }, ctx);
 		// After the look whether the session is there, and before the note goes out.
-		await assert.rejects(followJob(job, t.host, crossed(ctx, "backs", remove)), /went while it was sent a message/);
+		await assert.rejects(followJob(job, t.host, crossed(ctx, "backs", remove)), /went while it was called/);
 	});
 	// Pi waits 60 seconds for a session that is gone.
 	assert.ok(Date.now() - began < 20_000, `it took ${Date.now() - began} ms`);

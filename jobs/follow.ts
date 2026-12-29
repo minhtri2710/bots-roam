@@ -311,7 +311,6 @@ async function open(job: JobRow, ctx: Call): Promise<void> {
 	}
 }
 
-/** Gives up once the session is gone: Pi would wait a minute for it, and every other job with it. */
 async function send(session: SessionId, text: string, requestId: string, ctx: Call): Promise<void> {
 	await sendAs(session, { text, author: AUTHOR, requestId, whenBusy: "followUp" }, ctx);
 }
@@ -319,16 +318,19 @@ async function send(session: SessionId, text: string, requestId: string, ctx: Ca
 type Sent = Parameters<Awaited<ReturnType<typeof controlOf>>["send"]>[0];
 const controlOf = (session: SessionId, ctx: Call) => ctx.get(SessionControl, { session });
 
-async function sendAs(session: SessionId, message: Sent, ctx: Call): Promise<void> {
-	const sending = async () => void (await (await controlOf(session, ctx)).send(message, ctx));
+export const sendAs = (session: SessionId, message: Sent, ctx: Call): Promise<void> =>
+	whileThere(session, async () => void (await (await controlOf(session, ctx)).send(message, ctx)), ctx);
+
+/** What `act` gives. Gives up once the session is gone: Pi would wait a minute for it, and all that comes after with it. */
+async function whileThere<A>(session: SessionId, act: () => Promise<A>, ctx: Call): Promise<A> {
 	const { context, cancel } = withCancel(ctx);
-	const gone = async () => {
+	const gone = async (): Promise<never> => {
 		do await sleep(GONE_MS, context);
 		while ((await rowNow(session, ctx)) !== undefined);
-		throw new Error(`session ${session} went while it was sent a message`);
+		throw new Error(`session ${session} went while it was called`);
 	};
 	try {
-		await Promise.race([sending(), gone()]);
+		return await Promise.race([act(), gone()]);
 	} finally {
 		cancel();
 	}
@@ -336,7 +338,8 @@ async function sendAs(session: SessionId, message: Sent, ctx: Call): Promise<voi
 
 /** The last thing the session's agent said, which stands where a report is missing. */
 export async function lastAnswer(session: SessionId, ctx: Call) {
-	const { answers } = await (await ctx.get(SessionControl, { session })).answer({ entries: ENTRIES }, ctx);
+	const read = async () => (await controlOf(session, ctx)).answer({ entries: ENTRIES }, ctx);
+	const { answers } = await whileThere(session, read, ctx);
 	const summary = (answers.at(-1)?.text ?? "").slice(0, REPORT_MAX);
 	return { outcome: "none", summary, evidence: "" } as const;
 }

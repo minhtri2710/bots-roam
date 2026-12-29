@@ -10,10 +10,9 @@ import {
 	type WorkspaceId,
 } from "@earendil-works/pi-roam/v1";
 import { RequestOutcomeOf, raiseAsServer, Things } from "@earendil-works/pi-roam/v1/server";
-import { SessionControl } from "@earendil-works/pi-roam/v1/sessions";
 import type { CoordinatorId } from "../contract.ts";
 import type { Call } from "../dream/places.ts";
-import { holds } from "../jobs/follow.ts";
+import { holds, sendAs } from "../jobs/follow.ts";
 import { allOf, JobStore } from "../jobs/store.ts";
 import { type Asked, PersonRequest } from "./contract.ts";
 import { LookStore, type Matter } from "./store.ts";
@@ -39,7 +38,7 @@ async function settled(row: Matter, ctx: Call): Promise<Matter["state"]> {
 	if (outcome.kind === "resolved" && (await holds(row, ctx))) {
 		const text = answerText(row, outcome.result as { choice?: string; text?: string });
 		const message = { text, author: AUTHOR, requestId: `ask:${row.request}`, whenBusy: "followUp" } as const;
-		await (await ctx.get(SessionControl, { session: row.asker })).send(message, ctx);
+		await sendAs(row.asker, message, ctx);
 	}
 	const state = outcome.kind === "declined" ? "dismissed" : "answered";
 	await (await ctx.get(LookStore, {})).asked({ ...row, state }, ctx);

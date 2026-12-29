@@ -1,12 +1,11 @@
 // The waits of every coordinator, one step: each checked when it is due, and what ended told in one message. What is stored
 // first and what after is chosen as for the looks: a server that stops anywhere neither loses a wake nor sends one twice.
 import { type EpochMs, reportError, type SessionId, type WorkspaceId } from "@earendil-works/pi-roam/v1";
-import { SessionControl } from "@earendil-works/pi-roam/v1/sessions";
 import { markOf, note } from "../calendar/mark.ts";
 import type { CoordinatorId } from "../contract.ts";
 import { isPaused } from "../dream/dream.ts";
 import { type Bot, type Call, settingsAt } from "../dream/places.ts";
-import { botOf, holds, homeOf, isSeen, noteWords, sessionsWith } from "../jobs/follow.ts";
+import { botOf, holds, homeOf, isSeen, noteWords, sendAs, sessionsWith } from "../jobs/follow.ts";
 import { allOf, type JobRow, JobStore } from "../jobs/store.ts";
 import { wordsOf } from "../jobs/words.ts";
 import { isQuiet, listenerOf } from "../looks/look.ts";
@@ -174,6 +173,6 @@ async function tell(wake: string, rows: readonly WaitRow[], other: SessionId, ct
 		if (what === "job" && state !== "gone") await noteTitle(to, ref, ctx);
 	}
 	const message = { text: wakeText(said), author: AUTHOR, requestId: `wait:${wake}`, whenBusy: "followUp" } as const;
-	await (await ctx.get(SessionControl, { session: to })).send(message, ctx);
+	await sendAs(to, message, ctx);
 	await (await ctx.get(WaitStore, {})).told({ wake }, ctx);
 }
