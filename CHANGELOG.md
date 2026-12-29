@@ -22,7 +22,7 @@
   for 8 seconds.
 - One press ends Talk live, whatever it is doing: it stops the reading and drops what wasn't sent yet, where Cancel and "Stop
   reading" were before. What was sent can't be taken back, and an answer still coming then isn't read aloud afterwards. Where it
-  ends by itself, what wasn't sent still goes into the message box.
+  ends by itself, what wasn't sent still goes into the message box. A double click that ends it doesn't start it again.
 - The "i" beside the microphone is gone. A right click on the microphone, the up arrow, or for Talk live while it is off a held
   finger, shows what it held; the Voice part of the settings also says where the sound goes.
 - The spoken language can also be changed beside the microphone, in those details, by who may change it in the settings. It says for

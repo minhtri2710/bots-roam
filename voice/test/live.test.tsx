@@ -232,6 +232,8 @@ const conversation = (done: readonly string[] = [], partial?: string) => {
 const END = /^End talking\./;
 const button = (on: ComponentPage, name: string | RegExp) => on.screen.findByRole("button", { name });
 const press = async (on: ComponentPage, name: string | RegExp) => on.user.click(await button(on, name));
+/** A press sooner than this after the one that ended it is the second of a double click. */
+const DOUBLE_CLICK = 700;
 const state = () => document.querySelector<HTMLElement>("[data-live]")?.dataset.live;
 const inState = (name: string | undefined) => waitFor(() => assert.equal(state(), name), { timeout: 8_000 });
 const panel = () => document.querySelector("[data-live]")?.textContent ?? "";
@@ -281,6 +283,7 @@ it("says first that a pause sends, and opens the microphone only after Start tal
 	await press(on, END);
 	await inState(undefined);
 	assert.deepEqual([open(), made("begin").length, made("end").length], [0, 1, 1]);
+	await sleep(DOUBLE_CLICK);
 	await start(on);
 });
 
@@ -337,6 +340,7 @@ it("says that the microphone is still off until the helper is ready, and can be 
 	assert.equal(panel(), "Microphone on, listening");
 	await press(on, END);
 	await inState(undefined);
+	await sleep(DOUBLE_CLICK);
 	const late = Promise.withResolvers<null>();
 	readying = late.promise;
 	await press(on, "Talk live");
@@ -851,6 +855,18 @@ for (const reduced of [false, true])
 		assert.equal(shapes.size, 5);
 		await press(on, END);
 	});
+
+it("stays ended after a double click, and starts again with a later press", async () => {
+	const on = await opened();
+	await start(on);
+	const talk = document.querySelector<HTMLElement>("[data-talk]")!;
+	await on.user.click(talk);
+	await on.user.click(talk);
+	await sleep(DOUBLE_CLICK);
+	assert.deepEqual([state(), open()], [undefined, 0]);
+	await start(on);
+	await press(on, END);
+});
 
 it("ends when a dialog covers the page, so that nothing there could end it", async () => {
 	const on = await opened();

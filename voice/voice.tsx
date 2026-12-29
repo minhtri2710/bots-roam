@@ -27,6 +27,7 @@ import {
 import { messages as chatMessages } from "../chat/messages.ts";
 import { botsPlugin } from "../plugin.ts";
 import { useSettings } from "../view/data.ts";
+import { DOUBLE_MS } from "../view/stray.tsx";
 import { useAnswers } from "./answers.ts";
 import type { VoiceState } from "./contract.ts";
 import { useVoice, type VoiceHeld } from "./held.ts";
@@ -421,7 +422,16 @@ function TalkLive({ live, hex, line, noVoice, popup, row }: TalkLiveProps) {
 	const name = live.shown === undefined ? t("talk") : `${t("end")}. ${t(stateOf(live.shown))}`;
 	const openDetails = () => popup.onOpenChange(true);
 	const { isHeld, ...hold } = useHold(isOn ? undefined : openDetails);
-	const press = isOn ? live.end : isFirst ? openDetails : () => void live.start(names);
+	const endedAt = useRef(Number.NEGATIVE_INFINITY);
+	const end = () => {
+		endedAt.current = performance.now();
+		live.end();
+	};
+	const start = () => {
+		// The second click of a double click that ended it opens no microphone.
+		if (performance.now() - endedAt.current > DOUBLE_MS) void live.start(names);
+	};
+	const press = isOn ? end : isFirst ? openDetails : start;
 	return (
 		<>
 			{live.shown === undefined ? (
