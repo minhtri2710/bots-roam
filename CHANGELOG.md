@@ -5,6 +5,8 @@
 - A pause and "Stop all work" also hold schedules of the Schedule plugin, in a coordinator's session and in a project's. What falls
   due meanwhile is skipped, not sent late, and the chat says so below the prompt, also in Vietnamese. A person's message is
   answered as before.
+- Bots draws no microphone and reads nothing aloud while a plugin named Voice, which isn't published yet, says that it does speech.
+  Without that plugin nothing changes. An Admin of this Pi can have it told where which of Bots' voice settings begin.
 - Save on a new coordinator opens its chat, for who may make a session there; before, you had to make a session and let it take the
   coordinator on. If the chat can't be started, the next press goes on from there. The form then says that the coordinator is
   made, with a button that opens it, and shows what someone else changed on it before Save replaces that. For the first 0.8

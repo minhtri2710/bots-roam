@@ -419,6 +419,11 @@ the first recording on a device, and again when Hex is turned on or off, it says
 "Start talking". The "i" beside it shows that at any time, also while you talk live, and what went wrong. While the sheet is
 open, only the sheet has it.
 
+A plugin named Voice, which isn't published yet, can take speech over. While it says so, or hasn't said yet whether it does, Bots
+draws no microphone and reads nothing aloud; what is being recorded or read at that moment ends. Without it, or once it is turned
+off, everything here is as described. Bots tells an Admin of this Pi, and nobody else, where which of its voice settings begin,
+Private places among them, so that Voice can start with the same. That changes nothing in Bots.
+
 Who may change Bots' settings for that chat also finds the spoken language there. It is the same choice as in the settings: it
 changes for everyone at the place named under it, and ends talking live.
 
@@ -810,4 +815,4 @@ Only a session's main agent can send. The receiver may answer each message once;
 Chrome or Chromium, or Playwright's) and fail without one. The tests of the whole app in a browser are run by themselves; the
 heads of `brief/test/browser.test.ts`, `chat/test/browser.test.ts`, `door/test/browser.test.ts`, `notices/test/browser.test.ts`,
 `side/test/browser.test.ts`, `stopall/test/browser.test.ts`, `view/test/memory-browser.test.ts`, `voice/test/browser.test.ts`,
-`voice/test/live-browser.test.ts` and `waits/test/browser.test.ts` say how.
+`voice/test/live-browser.test.ts`, `voice/test/aside-browser.test.ts` and `waits/test/browser.test.ts` say how.
