@@ -489,49 +489,63 @@ it("takes a card's answer for a person's start only where people alone started t
 	}
 });
 
-it("takes the approval of a plan or a project for a person's start only where people alone started the run that wrote it", async (test) => {
+/** A person's approval of a plan or a project, as Orchestrator and Teamwork send it. */
+const approves = ({ session }: Boss) =>
+	asServer(async (ctx) => {
+		const author = { ...by(), name: "Beowulf" };
+		const message = { text: "Approved.", author, requestId: uuidv7(), whenBusy: "followUp" } as never;
+		await (await ctx.get(SessionControl, { session })).send(message, ctx);
+	});
+const WRITE = "beowulf__orchestrator__plan__write";
+const PROPOSE = "beowulf__teamwork__project__propose";
+
+it("takes the approval of a plan for a person's start only where people alone started the run that wrote it", async (test) => {
 	const folderOf = await withKnown(test);
-	for (const [name, tool, later] of [
-		["orchestrator", "beowulf__orchestrator__plan__write", "beowulf__orchestrator__plan__write"],
-		["teamwork", "beowulf__teamwork__project__propose", "beowulf__teamwork__project__propose"],
-		["teamwork", "beowulf__teamwork__project__propose", "beowulf__teamwork__project__halt"],
+	const { Kind } = await import(join(folderOf("orchestrator"), "contract.ts"));
+	const planIn = ({ session }: Boss) =>
+		asServer(async (ctx) => {
+			const args = { workspace: place(session), name: "Plan", input: { disabled: [] }, by: by() };
+			await makeThing(await ctx.get(Things, {}), Kind, args as never, ctx);
+		});
+	for (const [starts, asks] of [
+		[[go], []],
+		[[news], [NOTES[0]]],
+		// What such a run writes over is not theirs any more; what a person's run writes over is.
+		[[go, news], [NOTES[0]]],
+		[[news, go], []],
 	] as const) {
-		const { Kind } = await import(join(folderOf(name), "contract.ts"));
-		for (const [starts, asks] of [
-			[[go], []],
-			[[news], [NOTES[0]]],
-			// What such a run writes over is not theirs any more; what a person's run writes over is.
-			[[go, news], [NOTES[0]]],
-			[[news, go], []],
-		] as const) {
-			const said = starts.map((_, at) => `Written ${at}.`);
-			const key = uuidv7();
-			const project = thingIdFor(pi, Kind, key);
-			const its = name === "teamwork" ? { project } : {};
-			// Only a run nobody started makes the later call: a halt by a person's run leaves whose it is as it was.
-			const calls = starts.map((start, at) => each([[at > 0 && start === news ? later : tool, its]]));
-			const one = await boss(...said.flatMap((text, at) => [calls[at]!, text]), each([NOTES]), "Done.");
-			const args = { workspace: place(one.session), name: "Mine", input: { disabled: [] }, by: by(), key };
-			await asServer(async (ctx) => makeThing(await ctx.get(Things, {}), Kind, args as never, ctx));
-			for (const [at, start] of starts.entries()) {
-				await start(one);
-				await hears(one, said[at]!);
-			}
-			await sleep(20);
-			await asServer(async (ctx) =>
-				(await ctx.get(SessionControl, { session: one.session })).send(
-					{
-						text: "Approved.",
-						author: { ...by(), name: "Beowulf" },
-						requestId: uuidv7(),
-						whenBusy: "followUp",
-					} as never,
-					ctx,
-				),
-			);
-			assert.deepEqual(await askedBy(one), asks, `${name}: ${starts.map((start) => start.name).join(", ")}`);
+		const said = starts.map((_, at) => `Written ${at}.`);
+		const one = await boss(...said.flatMap((text) => [each([[WRITE, {}]]), text]), each([NOTES]), "Done.");
+		await planIn(one);
+		for (const [at, start] of starts.entries()) {
+			await start(one);
+			await hears(one, said[at]!);
 		}
+		await sleep(20);
+		await approves(one);
+		assert.deepEqual(await askedBy(one), asks, starts.map((start) => start.name).join(", "));
 	}
+});
+
+it("takes no approval in a session with a Teamwork project for a person's start: another session may have rewritten it", async (test) => {
+	const folderOf = await withKnown(test);
+	const keys = { orchestrator: uuidv7(), teamwork: uuidv7() };
+	const { Kind } = await import(join(folderOf("teamwork"), "contract.ts"));
+	const propose: ToolCall = [PROPOSE, { project: thingIdFor(pi, Kind, keys.teamwork) }];
+	const mine = await boss(each([[WRITE, {}], propose]), "Written.", each([NOTES]), "Done.");
+	for (const name of ["orchestrator", "teamwork"] as const) {
+		const { Kind } = await import(join(folderOf(name), "contract.ts"));
+		const args = { workspace: place(mine.session), name, input: { disabled: [] }, by: by(), key: keys[name] };
+		await asServer(async (ctx) => makeThing(await ctx.get(Things, {}), Kind, args as never, ctx));
+	}
+	await go(mine);
+	await hears(mine, "Written.");
+	const other = await boss(each([propose]), "Rewritten.");
+	await news(other);
+	await hears(other, "Rewritten.");
+	await sleep(20);
+	await approves(mine);
+	assert.deepEqual(await askedBy(mine), [NOTES[0]]);
 });
 
 it("asks for what runs, deletes or sets rights also in a run a person started", async (test) => {

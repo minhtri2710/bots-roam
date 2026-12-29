@@ -151,11 +151,12 @@ propose, plan, assign and halt a Teamwork project. In a run that people's messag
 agent also does without asking: make and cancel a schedule; make, write and edit documents; make boards, draw on them and change what is there; comment and reply in a review; message and
 stop other sessions; start, message, change and stop subagents; make sessions and projects, unless the call says who can see
 them; rename, archive and restore. A message or a new session can so have another session work with that session's own rights,
-`bash` among them, and what a schedule sends later is a run that no person started. The answer to a decision card, the approval
-of a plan and a decision on a Teamwork project come as that person's message, but the run they start counts as started by a
-person only where the card, plan or project came from a run that people's messages alone started. Otherwise, and where that
-can't be known surely, as for those made before this version or with several projects in one session of which one isn't known,
-these calls ask again while such a plan is carried out, and a job waits for a person's yes. In a run that a job's report, a look, a schedule, a
+`bash` among them, and what a schedule sends later is a run that no person started. The answer to a decision card and the
+approval of a plan come as that person's message, but the run they start counts as started by a person only where the card or
+plan came from a run that people's messages alone started. A decision on a Teamwork project never counts so, since another
+session may have rewritten the project, and neither does the approval of a plan in a session that has such a project. Nor does an
+answer to a card or a plan made before this version, or to a card older than the last 200 noted. Then these calls ask again while
+the plan or project is carried out, and a job waits for a person's yes. In a run that a job's report, a look, a schedule, a
 subagent's report or another session's agent started or wrote into, and in a subagent that an agent set to work, each of these
 waits. `edit` and `write` are refused. Every other call, `bash`, making or changing a widget, starting a swarm, typing into a terminal, moving, deleting
 and sharing, settings and plugins, any other tool of a plugin and any that a plugin wraps among them, waits: a person

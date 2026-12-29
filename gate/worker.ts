@@ -70,7 +70,7 @@ import {
 	SUBAGENTS_OWN,
 	WHY_HELD,
 } from "./contract.ts";
-import { areTheirs, changesProject, forget, isMade, keep, runInputs } from "./origin.ts";
+import { areTheirs, forget, isMade, keep, runInputs } from "./origin.ts";
 import { shownOf } from "./shown.ts";
 
 const of = (name: string, verbs: readonly string[]) => verbs.map((verb) => agentTool(name, verb));
@@ -293,11 +293,7 @@ const gate = (asks: Asks) => {
 	return hook(ToolTask, {
 		beforeTool: async (call, api, context) => {
 			const decided = await held(call, api, context);
-			if (
-				decided === undefined &&
-				(isMade(call) || (changesProject(call) && (await peopleAlone(asks.open, api, context)).length === 0))
-			)
-				await forget(asks.open, call, context);
+			if (decided === undefined && isMade(call)) await forget(asks.open, call, context);
 			// The receiver has its mark before the message. One that is refused then has it too.
 			if (decided === undefined && call.name === SEND)
 				await chord(
