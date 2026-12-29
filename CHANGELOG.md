@@ -2,6 +2,15 @@
 
 ## [Unreleased]
 
+- What a look, a wait or an answer to a question sends to a session deleted at that moment is given up within seconds, and so is
+  reading a job's last answer there. Before, each held up the others for a minute.
+- A job's row names no branch where the project's own folder is itself the git worktree its session stands in.
+- The check for secrets in a memory finds a password before "đồng ý", before a comma and a counted word, and one of letters and
+  digits before a currency.
+- What you are writing in a memory stays when you go to another session and come back, until you save or cancel it or load the page
+  again. A Save that is refused after you left says so where that memory is shown, with your text.
+- The key for the coordinator's sheet no longer drops a note you are writing under **Send back**: it is there when you press that
+  again. Cancel still drops it.
 - A pause and "Stop all work" also hold schedules of the Schedule plugin, in a coordinator's session and in a project's. What falls
   due meanwhile is skipped, not sent late, and the chat says so below the prompt, also in Vietnamese. A person's message is
   answered as before.

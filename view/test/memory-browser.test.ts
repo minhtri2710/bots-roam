@@ -548,6 +548,79 @@ for (const [what, from, to] of [
 		}
 	});
 
+it(
+	"keeps what is written in a memory when the session is left, also by a Save refused after that",
+	{ skip, timeout: 110_000 },
+	async () => {
+		const w = await world();
+		const { p, b } = w;
+		const TEXT = "[role=dialog] textarea";
+		const ADD = "[...document.querySelectorAll('[data-bot-side] [data-memory-add]')][0]";
+		const SECRET = "The wifi password is Kestrel77x";
+		/** As a link does, without loading the page again. */
+		const go = async (path: string) => {
+			await b.evaluate(
+				`(() => { const a = document.createElement("a"); a.href = ${JSON.stringify(path)}; document.body.append(a); a.click(); a.remove(); })()`,
+			);
+			await b.wait(`location.pathname.startsWith(${JSON.stringify(path)})`);
+			await b.wait(`document.querySelector("${TEXT}") === null`);
+		};
+		const leaveAndReturn = async (meanwhile = async () => {}) => {
+			await go(w.paths.work);
+			await sleep(500);
+			await meanwhile();
+			await go(w.paths.boss);
+			await openSide(w);
+		};
+		const open = async () => {
+			await b.wait(`${ADD}?.disabled === false`);
+			await b.evaluate(`${ADD}.click()`);
+			await b.settled(TEXT);
+			return b.evaluate<string>(`document.querySelector("${TEXT}").value`);
+		};
+		try {
+			await b.call("Page.addScriptToEvaluateOnNewDocument", {
+				source: `window.hold = false; window.held = []; { const send = WebSocket.prototype.send; WebSocket.prototype.send = function (data) {
+				const text = typeof data === "string" ? data : new TextDecoder().decode(data);
+				if (!window.hold || !/"add":\\[/.test(text)) return send.call(this, data);
+				window.hold = false;
+				window.held.push(() => send.call(this, data));
+			}; }`,
+			});
+			await w.asOwner(async (ctx) =>
+				(await w.memories.coordinator(ctx)).changeMemory(
+					{ add: [{ section: "facts", text: "Tea is green.", confidence: "high" }] },
+					ctx,
+				),
+			);
+			await p.open(w.paths.boss);
+			await b.evaluate("window.stays = true");
+			await openSide(w);
+			assert.equal(await open(), "");
+			await b.type(TEXT, "Ship on Monday.");
+			await leaveAndReturn();
+			assert.equal(await open(), "Ship on Monday.");
+			await b.escape();
+			await b.wait(`document.querySelector("${TEXT}") === null`);
+			assert.equal(await open(), "", "a cancelled one");
+
+			await b.type(TEXT, SECRET);
+			await b.evaluate("window.hold = true");
+			await b.click("[role=dialog] button[type=submit]");
+			await b.wait("window.held.length === 1");
+			await leaveAndReturn(async () => {
+				await b.evaluate("window.held[0]()");
+				await sleep(1_000);
+			});
+			await b.wait("document.querySelector('[data-bot-side]').innerText.includes(\"wasn't saved\")");
+			assert.equal(await open(), SECRET);
+			assert.equal(await b.evaluate("window.stays"), true, "the page was never loaded again");
+		} finally {
+			await p.close(context);
+		}
+	},
+);
+
 /**
  * A Save that is still out, or never answered, while the form that began it is gone: `hold` keeps the page's next Save from the
  * server, `deaf` lets the server have it and the page not hear of it; then the connection is closed.

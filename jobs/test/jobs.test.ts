@@ -74,7 +74,17 @@ import { StopStore } from "../../stopall/store.ts";
 import { takenNames } from "../../test/taken.ts";
 import { readChanges } from "../changes.ts";
 import { BACK_UNSENT, type Changes, JobBack, JobChanges } from "../contract.ts";
-import { followJob, followProposal, goOnWith, holds, lastBack, mayEdit, stopStep } from "../follow.ts";
+import {
+	followJob,
+	followProposal,
+	goOnWith,
+	holds,
+	lastAnswer,
+	lastBack,
+	mayEdit,
+	sendAs,
+	stopStep,
+} from "../follow.ts";
 import { takeBack, takeReport } from "../server.ts";
 import { type JobRow, JobStore } from "../store.ts";
 import { goalText } from "../text.ts";
@@ -910,6 +920,19 @@ it("goes on with other jobs when a session is deleted while it is being told of 
 	await requested((await openJob(next, other)).job);
 	const row = await becomes(job, ({ tell }) => tell === 0, "done with");
 	assert.deepEqual([row.state, row.why, row.closed?.note], ["closed", "declined", "Not now."]);
+});
+
+it("gives up a message to a deleted session, and the look for its last answer, long before Pi does", async () => {
+	const { session } = await newCoordinator();
+	await asOwner(async (ctx) => {
+		const at = withTicks(await ctx.get(Workspace, { workspace: pi }), "move")!;
+		await at.removeWorkspace({ workspace: place(session) }, ctx);
+	});
+	const message = { text: "Hello.", author: { name: "Bots" }, requestId: "late", whenBusy: "followUp" } as const;
+	const began = Date.now();
+	await assert.rejects(asServer((ctx) => sendAs(session, message as never, ctx)));
+	await assert.rejects(asServer((ctx) => lastAnswer(session, ctx)));
+	assert.ok(Date.now() - began < 20_000, `it took ${Date.now() - began} ms`);
 });
 
 it("lets only people with Editor change the setting, stop or close a job", async () => {
@@ -2798,6 +2821,23 @@ it("doesn't say so of a note that went out just before the server and then the j
 	assert.equal(count(await transcript(session!), "Just in time."), 1);
 	await closeOwn(boss, job, "dropped");
 });
+
+it("sends the note also when the job waits for a person by then", async () => {
+	const boss = await newCoordinator();
+	const project = await newProject([...reporting("First."), ...reporting("Second.")], ON);
+	const { job } = await openJob(boss, project);
+	const { changedAt, session } = await becomes(job, "reported");
+	await asServer(async (ctx) => {
+		const store = await ctx.get(JobStore, {});
+		await store.sendBack({ ...pressOf(job, changedAt, "Which cart?"), max: 1 }, ctx);
+		const waiting = await store.step({ id: job, from: ["running"], to: { state: "waiting" } }, ctx);
+		await goOnWith((await lastBack(job, ctx))!, waiting!, ctx);
+		assert.equal((await lastBack(job, ctx))!.sent, true);
+	});
+	await reportedAs(job, "Second.");
+	assert.equal(count(await transcript(session!), "Which cart?"), 1);
+	await closeOwn(boss, job, "dropped");
+});
 const followedOnce = (job: string) => asServer((ctx) => followJob(job, t.host, ctx));
 
 it("sends no job back whose session the coordinator can't see any more, and says why", async () => {
@@ -2852,7 +2892,7 @@ it("goes on with other jobs when a session is deleted while it is being sent a n
 		const store = await ctx.get(JobStore, {});
 		await store.sendBack({ ...pressOf(job, changedAt, "Words for it."), max: 1 }, ctx);
 		// After the look whether the session is there, and before the note goes out.
-		await assert.rejects(followJob(job, t.host, crossed(ctx, "backs", remove)), /went while it was sent a message/);
+		await assert.rejects(followJob(job, t.host, crossed(ctx, "backs", remove)), /went while it was called/);
 	});
 	// Pi waits 60 seconds for a session that is gone.
 	assert.ok(Date.now() - began < 20_000, `it took ${Date.now() - began} ms`);
@@ -3175,6 +3215,8 @@ it("names no branch of another repository than the project's, and runs nothing t
 		await startsIn(project, start);
 		assert.deepEqual(await seen(), [APART, APART], what);
 	}
+	await startsIn(project, own);
+	assert.deepEqual(await seen(), [APART, APART], "the project's own folder is that worktree");
 	await startsIn(project, folder);
 	assert.deepEqual(await seen(), [branch, branch]);
 	await assert.rejects(stat(ran), "nothing ran");

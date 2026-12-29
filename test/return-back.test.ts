@@ -96,6 +96,8 @@ for (const [version, commit] of Object.entries(RELEASED))
 			const back = { id, reportedAt, note: "Again.", person: owner.person, name: "Ann", max: 1 };
 			assert.equal(await store.sendBack(back, ctx), "sent");
 			await store.backSent({ id, reportedAt }, ctx);
+			// A report's time is part of its note's key: not in the same millisecond.
+			await new Promise((done) => setTimeout(done, 5));
 			const second = await store.step(
 				{ id, from: ["running"], to: { state: "reported", report: said("Second.") } },
 				ctx,

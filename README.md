@@ -44,7 +44,8 @@ and how many at once (1 to 3; ask first and 1 at the start), and stop or close a
 Your note is sent there as your own message, and the job reports anew. The agent takes the note as your word: if you ask for a
 push in it, it may push. What it reports before it has read the note doesn't count. The report you sent back stays under Details with your
 note. Only a person who is Editor in the project and may open the session can press it, never an agent. If the job changed since
-you opened the form, or was closed, nothing is sent, the form says so, and your text stays there until you close it. If the coordinator can't see the
+you opened the form, or was closed, nothing is sent, the form says so, and your text stays there until you close it. The key for the coordinator's sheet closes the form
+too; the text is there again at the next **Send back**, until the page is loaded again. If the coordinator can't see the
 job's session any more, as when it was made Private, nothing is sent and the form says so; you can write in that session yourself.
 If that happens after the press and before your note is sent, or the session is deleted then, the job is closed, says that the note
 was not sent, and keeps it under Details for who may open the session. If you wrote the note, you are told so and find it there

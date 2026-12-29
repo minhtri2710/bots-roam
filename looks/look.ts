@@ -2,12 +2,11 @@
 // message. What is stored first and what after is chosen so that a server that stops anywhere neither loses a change nor
 // tells one twice.
 import { type EpochMs, reportError, type SessionId, type WorkspaceId } from "@earendil-works/pi-roam/v1";
-import { SessionControl } from "@earendil-works/pi-roam/v1/sessions";
 import { summaryFrom } from "../brief/store.ts";
 import { type BotId, BotProjects, type CoordinatorId, type Settings } from "../contract.ts";
 import { isPaused } from "../dream/dream.ts";
 import { type Bot, botsNow, type Call, rowsOf, sessionsOf, settingsAt } from "../dream/places.ts";
-import { botOf, holds, isSeen } from "../jobs/follow.ts";
+import { botOf, holds, isSeen, sendAs } from "../jobs/follow.ts";
 import { allOf } from "../jobs/store.ts";
 import { spentAt } from "./spent.ts";
 import { LookStore, NO_ROUND, type Wake } from "./store.ts";
@@ -144,7 +143,7 @@ async function tell({ coordinator, rev, news, session: first }: Wake, other: Ses
 		const session = (await holds({ coordinator, asker: first }, ctx)) ? first : other;
 		const requestId = `look:${coordinator}:${rev}`;
 		const message = { text: newsText(open), author: AUTHOR, requestId, whenBusy: "followUp" } as const;
-		await (await ctx.get(SessionControl, { session })).send(message, ctx);
+		await sendAs(session, message, ctx);
 	}
 	await store.told({ coordinator, rev }, ctx);
 	return true;
