@@ -518,6 +518,13 @@ it("fills the chosen language alone, also while the other one has the focus", as
 		(await language(on, other)).focus();
 		assert.notEqual(await fill(chosen), none, chosen);
 		assert.equal(await fill(other), none, other);
+		// By key, as a ring shows only then.
+		await on.user.keyboard(chosen === "English" ? "{Tab}" : "{Shift>}{Tab}{/Shift}");
+		const its = await language(on, chosen);
+		assert.equal(document.activeElement, its);
+		const { outlineStyle, outlineColor, borderColor } = getComputedStyle(its);
+		assert.equal(outlineStyle, "solid");
+		assert.notEqual(outlineColor, borderColor, "the focus shows on the chosen one too");
 		await closeDetails(on);
 	}
 });

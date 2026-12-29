@@ -68,6 +68,11 @@
 	color: var(--semantic-color-text-on-primary-fill);
 }
 
+.details button[aria-pressed="true"]:focus-visible {
+	outline-color: var(--semantic-color-text-on-primary-fill);
+	outline-offset: -5px;
+}
+
 .quiet {
 	color: var(--semantic-color-text-secondary);
 	font: var(--semantic-typography-ui-secondary);
