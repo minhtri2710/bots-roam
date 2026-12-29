@@ -28,6 +28,7 @@ import {
 	type Cursor,
 	chord,
 	defineExtension,
+	type EntryId,
 	type Extension,
 	type HookApi,
 	hook,
@@ -46,6 +47,7 @@ import {
 	getThingWith,
 	HarnessPlugins,
 	type HeldThing,
+	type OpenHarness,
 	SessionHarness,
 	SessionSettings,
 	topLevel,
@@ -68,6 +70,7 @@ import {
 	SUBAGENTS_OWN,
 	WHY_HELD,
 } from "./contract.ts";
+import { areTheirs, changesProject, forget, isMade, keep, runInputs } from "./origin.ts";
 import { shownOf } from "./shown.ts";
 
 const of = (name: string, verbs: readonly string[]) => verbs.map((verb) => agentTool(name, verb));
@@ -115,13 +118,16 @@ const READS: ReadonlyMap<string, readonly string[]> = new Map([
 	["beowulf.swarm.swarm", of("beowulf.swarm.swarm", ["read"])],
 	["beowulf.teamwork.project", of("beowulf.teamwork.project", ["read"])],
 ]);
-/** What passes only in a run that people alone started, in a session without a calendar's mark. */
-const FOR_PEOPLE: ReadonlyMap<string, readonly string[]> = new Map([
+/** What passes in any run, in a session without a calendar's mark: cards and plans, which a person answers or approves. */
+const PLANS: ReadonlyMap<string, readonly string[]> = new Map([
 	["beowulf.inbox.tools", of("beowulf.inbox.tools", ["ask"])],
-	["beowulf.schedule.tools", of("beowulf.schedule.tools", ["create", "cancel"])],
 	["beowulf.orchestrator.plan", of("beowulf.orchestrator.plan", ["write", "done", "replan", "finish"])],
 	["beowulf.swarm.swarm", of("beowulf.swarm.swarm", ["plan", "tasks", "note", "finish"])],
 	["beowulf.teamwork.project", of("beowulf.teamwork.project", ["propose", "plan", "own", "halt"])],
+]);
+/** What passes only in a run that people alone started, in a session without a calendar's mark. */
+const FOR_PEOPLE: ReadonlyMap<string, readonly string[]> = new Map([
+	["beowulf.schedule.tools", of("beowulf.schedule.tools", ["create", "cancel"])],
 	["pi.markdown-documents.document", of("pi.markdown-documents.document", ["make", "write", "edit"])],
 	["pi.canvas.board", of("pi.canvas.board", ["make", "draw", "change"])],
 	["pi.vcs.tools", of("pi.vcs.tools", ["comment", "reply"])],
@@ -180,29 +186,35 @@ const PAGE = 100;
 export async function authorsOf(
 	api: HookApi,
 	context: Context,
-): Promise<{ kinds: ReadonlySet<string>; persons: PersonId[] }> {
+): Promise<{ kinds: ReadonlySet<string>; persons: PersonId[]; entries: EntryId[] }> {
+	const entries: EntryId[] = [];
 	const kinds = new Set<string>();
 	const persons = new Set<PersonId>();
 	const first = (await api.snapshot(LiveDoc, api.conversationId, context))?.run?.first;
-	if (first === undefined) return { kinds, persons: [] };
+	if (first === undefined) return { kinds, persons: [], entries };
 	let cursor: Cursor | undefined;
 	do {
 		const page = await api.entries({ minEntryId: first, order: "ascending" }, PAGE, cursor, context);
 		for (const entry of page.items) {
 			const author = inputAuthor(entry);
 			if (author === undefined) continue;
+			entries.push(entry.id);
 			kinds.add(entry.kind === INPUT_ENTRY ? author.kind : "other");
 			if (author.kind === "person") persons.add(author.person);
 		}
 		cursor = page.next;
 	} while (cursor !== undefined);
-	return { kinds, persons: [...persons] };
+	return { kinds, persons: [...persons], entries };
 }
 
-/** The people whose messages alone are in the run: none where a look's, a job's change or another agent's is. In doubt, none. */
-async function peopleAlone(api: HookApi, context: Context): Promise<PersonId[]> {
-	const { kinds, persons } = await authorsOf(api, context);
-	return kinds.size === 1 && kinds.has("person") ? persons : [];
+/**
+ * The people whose messages alone are in the run: none where a look's, a job's change or another agent's is, or a person's
+ * answer to what such a run made. In doubt, none.
+ */
+async function peopleAlone(open: Asks["open"], api: HookApi, context: Context): Promise<PersonId[]> {
+	const { kinds, persons, entries } = await authorsOf(api, context);
+	if (kinds.size !== 1 || !kinds.has("person")) return [];
+	return (await areTheirs(open, api.conversationId, entries, context)) ? persons : [];
 }
 
 /** What lasts: once the session has a mark each call waits, for good. An open_job is made to wait by the server. */
@@ -268,6 +280,7 @@ const asShown = (tool: string): Wrap => ({
 const WRAPPED_MS = 50;
 
 type Asks = {
+	open: () => OpenHarness | undefined;
 	/** Whether a plugin installed an extension under that name itself. */
 	isPlugins: (extension: string) => boolean;
 	isMain: (conversation: ConversationId) => boolean;
@@ -280,6 +293,11 @@ const gate = (asks: Asks) => {
 	return hook(ToolTask, {
 		beforeTool: async (call, api, context) => {
 			const decided = await held(call, api, context);
+			if (
+				decided === undefined &&
+				(isMade(call) || (changesProject(call) && (await peopleAlone(asks.open, api, context)).length === 0))
+			)
+				await forget(asks.open, call, context);
 			// The receiver has its mark before the message. One that is refused then has it too.
 			if (decided === undefined && call.name === SEND)
 				await chord(
@@ -289,7 +307,9 @@ const gate = (asks: Asks) => {
 			return decided;
 		},
 		// Here, since the other session may read the calendar while its answers are fetched; nothing of them is given yet.
-		afterTool: async (call, result, _api, context) => {
+		afterTool: async (call, result, api, context) => {
+			if (isMade(call) && !result.isError && (await peopleAlone(asks.open, api, context)).length > 0)
+				await keep(asks.open, call, result.structuredOutput, context);
 			if (call.name !== ANSWER || result.isError) return undefined;
 			try {
 				await chord(
@@ -309,9 +329,9 @@ const gate = (asks: Asks) => {
 type BeforeTool = NonNullable<ToolHooks["beforeTool"]>;
 /** Lets a call pass, refuses it, or has it wait for a person's yes. */
 const heldBy =
-	({ isPlugins, isMain, isSubagent, wrap }: Asks) =>
+	({ open, isPlugins, isMain, isSubagent, wrap }: Asks) =>
 	async (...[call, api, context]: Parameters<BeforeTool>): Promise<Awaited<ReturnType<BeforeTool>>> => {
-		if (TOLD.has(call.name)) await api.memo<PersonId[]>(STARTED, await peopleAlone(api, context), context);
+		if (TOLD.has(call.name)) await api.memo<PersonId[]>(STARTED, await peopleAlone(open, api, context), context);
 		if (call.name === CALENDAR) {
 			const { kinds, persons } = await authorsOf(api, context);
 			if (kinds.size > 0) await api.memo<CalendarRun>(CALENDAR_RUN, { kinds: [...kinds], persons }, context);
@@ -325,8 +345,10 @@ const heldBy =
 		if (isFreeNow && !afterEvents) return undefined;
 		const asked = await api.memo<Asked>(ASKED, context);
 		// What lasts among them needs no place in LASTS: under either mark all of them wait, as they did.
-		if (asked === undefined && mark === null && from !== undefined && isForPeople(call, from))
-			if ((await peopleAlone(api, context)).length > 0) return undefined;
+		if (asked === undefined && mark === null && from !== undefined) {
+			if (PLANS.get(from)?.includes(call.name)) return undefined;
+			if (isForPeople(call, from) && (await peopleAlone(open, api, context)).length > 0) return undefined;
+		}
 		const holds = await chord(async (ctx) => (await ctx.get(Gate, {})).holds({}, ctx), context);
 		// One that was asked about waits for its answer, also when the coordinator was let go since.
 		if (asked === undefined && !holds && !afterEvents) return undefined;
@@ -377,8 +399,10 @@ export function gateWorker(host: FacetHost<PiRoamPrincipal>): void {
 		const plugins = part.registry(HarnessPlugins);
 		const settings = part.registry(SessionSettings);
 		const harness = part.registry(SessionHarness);
+		const open = () => harness.value;
 		const hooks = [
 			gate({
+				open,
 				isPlugins: (extension) => plugins.value.has(extension),
 				isMain: (conversation) =>
 					settings.value?.known === true && settings.value.main === conversationKey(conversation),
@@ -392,7 +416,9 @@ export function gateWorker(host: FacetHost<PiRoamPrincipal>): void {
 				wrap: (tool) => wrap(tool),
 			}),
 		];
-		part.contribute(HarnessPlugins, [defineExtension({ name: ownExtension("gate"), hooks })]);
+		part.contribute(HarnessPlugins, [
+			defineExtension({ name: ownExtension("gate"), hooks: [...hooks, runInputs(open)] }),
+		]);
 	});
 	// Apart from the gate, whose place among the hooks must not depend on when this one comes.
 	contribute(host, botsPlugin.id("shown"), (part) => {

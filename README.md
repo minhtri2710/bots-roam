@@ -145,15 +145,17 @@ and it has the full idle time again.
 A session that took a coordinator on, its subagents too, does by itself in every run only what reads (files, docs, its earlier
 messages, places and things, what other sessions answered; boards, documents, widgets, terminals, review comments, models,
 plugins and their errors, skills, schedules, plans, swarms and Teamwork projects), what its coordinator's own tools do, and Pi's
-own question to a person. In a run that people's messages alone started, and in a session without the calendar's rule or the
-lighter one, its main agent also does without asking: ask by a decision card of Inbox; write, tick off, drop and finish a plan;
-plan a swarm, its tasks and notes, and finish it; propose, plan, assign and halt a Teamwork project; make and cancel a schedule;
-make, write and edit documents; make boards, draw on them and change what is there; comment and reply in a review; message and
+own question to a person. In a session without the calendar's rule or the lighter one it also does in every run, without asking:
+ask by a decision card of Inbox; write, tick off, drop and finish a plan; plan a swarm, its tasks and notes, and finish it;
+propose, plan, assign and halt a Teamwork project. In a run that people's messages alone started, and in such a session, its main
+agent also does without asking: make and cancel a schedule; make, write and edit documents; make boards, draw on them and change what is there; comment and reply in a review; message and
 stop other sessions; start, message, change and stop subagents; make sessions and projects, unless the call says who can see
 them; rename, archive and restore. A message or a new session can so have another session work with that session's own rights,
 `bash` among them, and what a schedule sends later is a run that no person started. The answer to a decision card, the approval
-of a plan and a decision on a Teamwork project come as that person's message, so the run they start counts as started by a
-person, also where a person allowed the card in a run that nobody started. In a run that a job's report, a look, a schedule, a
+of a plan and a decision on a Teamwork project come as that person's message, but the run they start counts as started by a
+person only where the card, plan or project came from a run that people's messages alone started. Otherwise, and where that
+can't be known surely, as for those made before this version or with several projects in one session of which one isn't known,
+these calls ask again while such a plan is carried out, and a job waits for a person's yes. In a run that a job's report, a look, a schedule, a
 subagent's report or another session's agent started or wrote into, and in a subagent that an agent set to work, each of these
 waits. `edit` and `write` are refused. Every other call, `bash`, making or changing a widget, starting a swarm, typing into a terminal, moving, deleting
 and sharing, settings and plugins, any other tool of a plugin and any that a plugin wraps among them, waits: a person

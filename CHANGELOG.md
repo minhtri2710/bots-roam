@@ -2,9 +2,10 @@
 
 ## [Unreleased]
 
-- A coordinator's session no longer asks before every call of another plugin. What only reads passes in any run. Decision cards,
-  plans, schedules, documents, boards, review comments, messages, subagents, new sessions and projects, and rename, archive and
-  restore pass in a run that people's messages alone started. Under the calendar's rule or the lighter one those still ask. What
+- A coordinator's session no longer asks before every call of another plugin. What only reads passes in any run, and
+  so do decision cards and plans. Schedules, documents, boards, review comments, messages, subagents, new sessions and projects,
+  and rename, archive and restore pass in a run that people's messages alone started. A person's answer to a card or approval of a
+  plan or a Teamwork project counts as such a start only where the card, plan or project came from one. Under the calendar's rule or the lighter one those still ask. What
   runs commands, deletes, shares or changes settings asks as before.
 - "Forget for good" under a memory's Changes takes a removed text out of every change kept, after one question. The chat it came
   from still has it. A dream that began before is dropped with its answer; a later one that reads that chat can remember it again.

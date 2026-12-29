@@ -30,7 +30,7 @@ import {
 } from "@earendil-works/pi-roam/v1";
 import { Project } from "@earendil-works/pi-roam/v1/coding";
 import { ThisDevice } from "@earendil-works/pi-roam/v1/environments";
-import { makeThing, makeWorkspace, OneThing, Things } from "@earendil-works/pi-roam/v1/server";
+import { makeThing, makeWorkspace, OneThing, Things, thingIdFor } from "@earendil-works/pi-roam/v1/server";
 import { AgentConversation, AgentKind, SessionControl, SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import {
 	callAnswer,
@@ -292,8 +292,10 @@ const KNOWN = [
 	["swarm", "swarm", ["read", "plan", "tasks", "note", "finish", "start", "integrate", "check", "cleanup"]],
 	["teamwork", "project", ["read", "propose", "plan", "own", "halt", "submit"]],
 ] as const;
-async function withKnown(test: { after: (fn: () => Promise<void>) => void }): Promise<void> {
+/** Answers the folder of each by its name. "ask" with a person has that person's answer come as Inbox sends it. */
+async function withKnown(test: { after: (fn: () => Promise<void>) => void }): Promise<(name: string) => string> {
 	const root = await mkdtemp(join(tmpdir(), "bots-known-"));
+	await symlink(join(ROOT, "node_modules"), join(root, "node_modules"));
 	// The tests after this one go on with the server.
 	test.after(async () => {
 		await t.close(context);
@@ -325,11 +327,22 @@ async function withKnown(test: { after: (fn: () => Promise<void>) => void }): Pr
 		];
 		await writeFile(join(at, "server.ts"), server.join("\n"));
 		const worker = [
-			'import { agentTool, defineFacet, obj } from "@earendil-works/pi-roam/v1";',
+			'import { agentTool, defineFacet, obj, opt, str, uuidv7 } from "@earendil-works/pi-roam/v1";',
+			'import { inputDraft } from "@earendil-works/pi-roam/v1/harness";',
 			'import { answered, defineTool, switchedTools, switchesTools } from "@earendil-works/pi-roam/v1/worker/harness";',
 			'import { Kind, VERBS } from "./contract.ts";',
-			"const tool = (verb) => defineTool({ name: agentTool(Kind.name, verb), description: verb, parameters: obj({}),",
-			"	structuredOutputSchema: obj({}), execute: async () => answered({}) });",
+			"const tool = (verb) => defineTool({ name: agentTool(Kind.name, verb), description: verb,",
+			"	parameters: obj({ person: opt(str()), project: opt(str()) }),",
+			"	structuredOutputSchema: obj({ request: opt(str()), project: opt(str()) }),",
+			"	execute: async ({ person, project }, api, context) => {",
+			"		if (person === undefined) return answered(project === undefined ? {} : { project });",
+			"		const request = uuidv7();",
+			"		const conversation = await api.conversation(api.conversationId, context);",
+			'		const draft = inputDraft({ kind: "person", person, name: "Beowulf" }, "The answer.", []);',
+			'		const requestId = "beowulf.inbox:" + request;',
+			'		await api.commit((tx) => conversation.admit(tx, { ...draft, whenBusy: "followUp", requestId }), context);',
+			"		return answered({ request });",
+			"	} });",
 			"export default defineFacet((_host, self) => {",
 			"	switchedTools(self, Kind, VERBS.map(tool));",
 			`	switchesTools(self, Kind, { description: "Tools.", names: VERBS, seed: "${name}" });`,
@@ -339,6 +352,7 @@ async function withKnown(test: { after: (fn: () => Promise<void>) => void }): Pr
 	}
 	await t.close(context);
 	await serve(other, ...folders);
+	return (name) => join(root, name);
 }
 type ToolCall = readonly [tool: string, args: object];
 const known = (verbs: Partial<Record<(typeof KNOWN)[number][0], readonly string[]>>): ToolCall[] =>
@@ -407,16 +421,16 @@ it("lets what only reads in other plugins through in any run, also under a calen
 	}
 });
 
-it("lets the plugins' everyday calls through only in a run that people alone started", async (test) => {
+it("lets a card and the plans through in any run, the other everyday calls only in one that people alone started", async (test) => {
 	await withKnown(test);
+	const plans = known({
+		inbox: ["ask"],
+		orchestrator: ["write", "done", "replan", "finish"],
+		swarm: ["plan", "tasks", "note", "finish"],
+		teamwork: ["propose", "plan", "own", "halt"],
+	});
 	const calls: ToolCall[] = [
-		...known({
-			inbox: ["ask"],
-			schedule: ["create", "cancel"],
-			orchestrator: ["write", "done", "replan", "finish"],
-			swarm: ["plan", "tasks", "note", "finish"],
-			teamwork: ["propose", "plan", "own", "halt"],
-		}),
+		...known({ schedule: ["create", "cancel"] }),
 		NOTES,
 		["pi__markdown_documents__document__write", { document: none, markdown: "x" }],
 		["pi__markdown_documents__document__edit", { document: none, edits: [{ old: "a", new: "b" }] }],
@@ -437,15 +451,87 @@ it("lets the plugins' everyday calls through only in a run that people alone sta
 		["pi__things__workspace__archive", { workspace: none }],
 		["pi__things__workspace__restore", { workspace: none }],
 	];
-	const mine = await boss(each(calls), "Done.");
+	const mine = await boss(each([...plans, ...calls]), "Done.");
 	await go(mine);
 	assert.deepEqual(await askedBy(mine), []);
-	const job = await boss(each(calls), "Done.");
+	const job = await boss(each([...plans, ...calls]), "Done.");
 	await news(job);
 	assert.deepEqual(await askedBy(job), namesOf(calls));
 	const told = await boss(each([CARD, NOTES]), "Done.");
 	await news(told, mine);
-	assert.deepEqual(await askedBy(told), namesOf([CARD, NOTES]));
+	assert.deepEqual(await askedBy(told), [NOTES[0]]);
+});
+
+it("takes a card's answer for a person's start only where people alone started the run that asked", async (test) => {
+	await withKnown(test);
+	await jobsOn();
+	const card: ToolCall = [CARD[0], { person: owner.person }];
+	const job = JSON.stringify({ project: app, title: "After a card", goal: "Do it.", doneWhen: "It is done." });
+	for (const [start, asks] of [
+		[go, []],
+		[news, [NOTES[0]]],
+	] as const) {
+		const one = await boss(each([card]), "Asked.", code(`return await ${C}open_job(${job})`), each([NOTES]), "Done.");
+		await start(one);
+		assert.deepEqual(await askedBy(one), asks);
+		assert.match(await transcript(one), /The answer\./);
+		const { items } = await asServer(async (ctx) =>
+			(await ctx.get(JobStore, {})).jobs.ofCoordinator.page(
+				{ coordinator: one.coordinator, closed: false },
+				10,
+				ctx,
+			),
+		);
+		assert.deepEqual(
+			items.map(({ state }) => state === "asked"),
+			[start === news],
+		);
+	}
+});
+
+it("takes the approval of a plan or a project for a person's start only where people alone started the run that wrote it", async (test) => {
+	const folderOf = await withKnown(test);
+	for (const [name, tool, later] of [
+		["orchestrator", "beowulf__orchestrator__plan__write", "beowulf__orchestrator__plan__write"],
+		["teamwork", "beowulf__teamwork__project__propose", "beowulf__teamwork__project__propose"],
+		["teamwork", "beowulf__teamwork__project__propose", "beowulf__teamwork__project__halt"],
+	] as const) {
+		const { Kind } = await import(join(folderOf(name), "contract.ts"));
+		for (const [starts, asks] of [
+			[[go], []],
+			[[news], [NOTES[0]]],
+			// What such a run writes over is not theirs any more; what a person's run writes over is.
+			[[go, news], [NOTES[0]]],
+			[[news, go], []],
+		] as const) {
+			const said = starts.map((_, at) => `Written ${at}.`);
+			const key = uuidv7();
+			const project = thingIdFor(pi, Kind, key);
+			const its = name === "teamwork" ? { project } : {};
+			// Only a run nobody started makes the later call: a halt by a person's run leaves whose it is as it was.
+			const calls = starts.map((start, at) => each([[at > 0 && start === news ? later : tool, its]]));
+			const one = await boss(...said.flatMap((text, at) => [calls[at]!, text]), each([NOTES]), "Done.");
+			const args = { workspace: place(one.session), name: "Mine", input: { disabled: [] }, by: by(), key };
+			await asServer(async (ctx) => makeThing(await ctx.get(Things, {}), Kind, args as never, ctx));
+			for (const [at, start] of starts.entries()) {
+				await start(one);
+				await hears(one, said[at]!);
+			}
+			await sleep(20);
+			await asServer(async (ctx) =>
+				(await ctx.get(SessionControl, { session: one.session })).send(
+					{
+						text: "Approved.",
+						author: { ...by(), name: "Beowulf" },
+						requestId: uuidv7(),
+						whenBusy: "followUp",
+					} as never,
+					ctx,
+				),
+			);
+			assert.deepEqual(await askedBy(one), asks, `${name}: ${starts.map((start) => start.name).join(", ")}`);
+		}
+	}
 });
 
 it("asks for what runs, deletes or sets rights also in a run a person started", async (test) => {
@@ -762,13 +848,17 @@ it("holds a call over a restart of the server", async () => {
 	assert.ok(existsSync(at("restart")));
 });
 
-it("opens a job at once only in a run that a person started, also where jobs are always allowed", async () => {
-	await asOwner(async (ctx) => {
+/** Lets jobs in the project start by themselves. */
+const jobsOn = () =>
+	asOwner(async (ctx) => {
 		const { list } = await ctx.get(ThingsList, { workspace: app, kind: BotKind.name, from: "" });
 		const [row] = (await until(list, ({ rows }) => rows.length > 0, within("the bot", ctx))).rows;
 		const bot = withTicks(await ctx.get(BotKind.contract, { workspace: app, thing: idOf(BotKind, row!)! }), "edit")!;
 		await bot.setJobs({ mode: "on", max: 3 }, ctx);
 	});
+
+it("opens a job at once only in a run that a person started, also where jobs are always allowed", async () => {
+	await jobsOn();
 	const open = (title: string) =>
 		code(
 			`return await ${C}open_job(${JSON.stringify({ project: app, title, goal: "Do it.", doneWhen: "It is done." })})`,
