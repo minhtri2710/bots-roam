@@ -43,7 +43,7 @@ export const rememberPersonTool = ({ thing }: Held, session: string) =>
 		scope: "main",
 		description:
 			"Changes what is known about the person you talk to, for their sessions with any coordinator, all or nothing; they see each change on their page and can undo it. " +
-			"Works only in a run that person started, in a session nobody else can open. add, update, remove, note: as in remember; the refs are in about_person in your prompt. Say in your answer what you kept.",
+			"Works only in a run that person started, in a session nobody else can open. add, update, remove, until, note: as in remember; the refs are in about_person in your prompt. Say in your answer what you kept.",
 		parameters: Remember,
 		structuredOutputSchema: obj({}),
 		subject: changeOf,

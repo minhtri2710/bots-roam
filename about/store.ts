@@ -17,23 +17,24 @@ import {
 	str,
 	uuidv7,
 } from "@earendil-works/pi-roam/v1";
-import { By, KeptText, Memory, MemoryAnswer, MemoryChange, MemoryEdit } from "../contract.ts";
+import { By, KeptText, KeptV1, MemoryAnswer, MemoryChange, MemoryEdit, MemoryKept } from "../contract.ts";
 import { botsPlugin } from "../plugin.ts";
 import { changeMemory, forgetText, type Kept, NO_MEMORY, undoMemory } from "../src/memory.ts";
 import { plain, refused, shortId } from "../src/stored.ts";
+import { told as asTold, keptOf, storedKept } from "../src/until.ts";
 
-const KeptAbout = obj({ memory: Memory, changes: arr(MemoryChange) });
+const KeptAbout = obj({ memory: MemoryKept, changes: arr(MemoryChange) });
 
 const Abouts = botsPlugin.table("about", {
 	version: 1,
-	columns: { person: PersonId, kept: json(KeptAbout, { version: 1 }) },
+	columns: { person: PersonId, kept: json(KeptV1, { version: 1 }) },
 	key: ["person"],
 });
 
 const Told = botsPlugin.table("about-told", { version: 1, columns: { session: SessionId }, key: ["session"] });
 
 export const AboutStore = botsPlugin.local("about-store", {
-	version: 1,
+	version: 2,
 	params: {},
 	members: {
 		kept: queries(KeptAbout, { of: obj({ person: PersonId }) }),
@@ -63,17 +64,17 @@ export function serveAboutStore(host: FacetHost<PiRoamPrincipal>): void {
 				const row = await tx.get(abouts, { person });
 				let next: { kept: Kept; change: A };
 				try {
-					next = move(row === undefined ? NO_MEMORY : plain(row.kept as Kept));
+					next = move(row === undefined ? NO_MEMORY : keptOf(plain(row.kept)));
 				} catch (error) {
 					throw refused(error);
 				}
-				tx.put(abouts, { person, kept: next.kept });
-				return { change: next.change, memory: next.kept.memory };
+				tx.put(abouts, { person, kept: storedKept(next.kept) });
+				return { change: next.change, memory: asTold(next.kept.memory) };
 			}, ctx);
 		return {
 			kept: self.queries(
 				abouts,
-				{ map: ({ kept }) => kept, reads: ["kept"] },
+				{ map: ({ kept }) => keptOf(kept), reads: ["kept"] },
 				{ of: ({ person }: { person: PersonId }) => query(Abouts).where((row) => eq(row.person, person)) },
 			),
 			change: ({ person, edit, by }, ctx) => {

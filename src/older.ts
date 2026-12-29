@@ -1,0 +1,41 @@
+// How a page or a worker of the version before last days is served while it is still open. It gets what is in force, without the
+// day, which it couldn't tell its agents; and as it names no day in what it writes, every entry keeps the one it has.
+import type { Entry, EntryV1, Inspected, Memory, MemoryChange, MemoryEditV1 } from "../contract.ts";
+import { inForce } from "./until.ts";
+
+const entry = ({ until: _, ...rest }: Entry): EntryV1 => rest;
+const memory = (now: Memory) => ({ rev: now.rev, entries: inForce(now, Date.now()).map(entry) });
+const answer = (now: { change: string | null; memory: Memory }) => ({ ...now, memory: memory(now.memory) });
+const edit = (old: MemoryEditV1) => old;
+
+const members = {
+	state: { memory },
+	methods: {
+		changeMemory: { args: edit, result: answer },
+		memoryChanges: {
+			result: (now: MemoryChange[]) =>
+				now.map((one) => ({ ...one, removed: one.removed.map(entry), added: one.added.map(entry) })),
+		},
+		undoMemory: { result: answer },
+	},
+};
+
+/** By the version each contract had then. */
+export const OLDER_BOT = { 4: members };
+export const OLDER_ABOUT = { 2: members };
+export const OLDER_COORDINATOR = {
+	7: {
+		...members,
+		methods: {
+			...members.methods,
+			inspect: {
+				result: (now: Inspected) => ({
+					...now,
+					bot: now.bot && { ...now.bot, memory: now.bot.memory.map(entry) },
+				}),
+			},
+			aboutPerson: { result: (now: Memory | null) => now && memory(now) },
+			rememberPerson: { args: <A extends { edit: MemoryEditV1 }>(old: A) => old, result: answer },
+		},
+	},
+};

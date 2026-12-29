@@ -23,10 +23,12 @@ import { markOf } from "../calendar/mark.ts";
 import type { MemoryEdit } from "../contract.ts";
 import { botsPlugin } from "../plugin.ts";
 import { NO_MEMORY } from "../src/memory.ts";
+import { OLDER_ABOUT } from "../src/older.ts";
 import { peopleOnly } from "../src/people.ts";
 import { openTo } from "../src/place.ts";
 import { BotsStore } from "../src/store.ts";
 import { refused } from "../src/stored.ts";
+import { told } from "../src/until.ts";
 import { AboutMe } from "./contract.ts";
 import { AboutStore, serveAboutStore } from "./store.ts";
 
@@ -44,7 +46,7 @@ export function serveAbout(host: FacetHost<PiRoamPrincipal>): void {
 			const rows = self.liveQuery(store.kept.of, { person }, { first: 1 });
 			const kept = () => rows.value.rows[0] ?? NO_MEMORY;
 			return {
-				memory: self.derive([rows], ([now]) => (now.rows[0] ?? NO_MEMORY).memory),
+				memory: self.derive([rows], ([now]) => told((now.rows[0] ?? NO_MEMORY).memory)),
 				changeMemory: (edit, ctx) => store.change({ person, edit, by: caller }, ctx),
 				memoryChanges: async () => kept().changes,
 				undoMemory: ({ change }, ctx) => store.undo({ person, change }, ctx),
@@ -54,7 +56,7 @@ export function serveAbout(host: FacetHost<PiRoamPrincipal>): void {
 				},
 			};
 		},
-		peopleOnly,
+		{ ...peopleOnly, accepts: OLDER_ABOUT },
 	);
 	contribute(host, botsPlugin.id("about"), (self) => {
 		const store = self.get(AboutStore, {});
@@ -111,7 +113,7 @@ export function aboutMembers(self: Self<PiRoamPrincipal>, { reader }: { reader: 
 				if (person === null || persons.some((one) => one !== person)) return null;
 				const store = await root.get(AboutStore, {});
 				await store.tell({ session }, root);
-				return ((await store.kept.of.page({ person }, 1, root)).items[0] ?? NO_MEMORY).memory;
+				return told(((await store.kept.of.page({ person }, 1, root)).items[0] ?? NO_MEMORY).memory);
 			}, ctx),
 		rememberPerson: ({ person: by, edit }: { person: PersonId; edit: MemoryEdit }, ctx: Call) =>
 			asServer(async (session, root) => {

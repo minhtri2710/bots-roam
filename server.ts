@@ -1,5 +1,4 @@
 import {
-	arr,
 	bool,
 	type Caller,
 	type Ctx,
@@ -53,9 +52,9 @@ import {
 	JobRequest,
 	JobSettings,
 	type KeptText,
+	KeptV1,
 	type Look,
-	Memory,
-	MemoryChange,
+	type Memory,
 	type MemoryEdit,
 	type Profile,
 	ProfileRequest,
@@ -81,6 +80,7 @@ import { isPreset } from "./presets.ts";
 import { serveRemind } from "./remind/server.ts";
 import { serveAsks } from "./src/asks.ts";
 import { changeMemory, forgetText, isMark, type Kept, NO_MEMORY, undoMemory } from "./src/memory.ts";
+import { OLDER_BOT, OLDER_COORDINATOR } from "./src/older.ts";
 import { inspect, overview } from "./src/overview.ts";
 import { OwnPause } from "./src/pause.ts";
 import { standingNow } from "./src/place.ts";
@@ -88,6 +88,7 @@ import { serveProjectBots } from "./src/projects.ts";
 import { attachRoles, attachTaken, opensArchived } from "./src/roles.ts";
 import { BotsStore, EVERY, serveStore } from "./src/store.ts";
 import { changeId, changeShown, entryShown, lastEdits, plain, refused, shortId, storedChange } from "./src/stored.ts";
+import { keptOf, storedKept, told } from "./src/until.ts";
 import { serveStopAll } from "./stopall/server.ts";
 import { StopStore } from "./stopall/store.ts";
 import { serveVoice } from "./voice/server.ts";
@@ -114,7 +115,7 @@ const keptLook = (look: Look): KeptLook =>
 	({ ...look, shape: drawnOf(look) === null ? look.shape : STAND_IN }) as KeptLook;
 const shownProfile = (profile: Static<typeof ProfileV1>, shape: Drawn): Profile =>
 	shape === null || profile.look.shape !== STAND_IN ? profile : { ...profile, look: { ...profile.look, shape } };
-const memory = { version: 1, schema: obj({ memory: Memory, changes: arr(MemoryChange) }), empty: NO_MEMORY } as const;
+const memory = { version: 1, schema: KeptV1, empty: NO_MEMORY } as const;
 
 const BotWho = botsPlugin.thingValue(BotKind, "bot-who", who);
 const BotDrawn = botsPlugin.thingValue(BotKind, "bot-drawn", drawn);
@@ -147,7 +148,7 @@ const lookEdits = lastEdits();
 
 const byOf = (caller: Caller): By => (caller.kind === "server" ? { kind: "plugin" } : caller);
 
-const memoryShown = ({ memory }: Kept): Memory => ({ ...memory, entries: memory.entries.map(entryShown) });
+const memoryShown = ({ memory }: Kept): Memory => told({ ...memory, entries: memory.entries.map(entryShown) });
 
 type Value<T> = { readonly value: Watchable<T>; update(fn: (now: T) => T, ctx: Call): Promise<null> };
 
@@ -155,7 +156,7 @@ type Value<T> = { readonly value: Watchable<T>; update(fn: (now: T) => T, ctx: C
 function shared(
 	self: Self<PiRoamPrincipal>,
 	thing: { id: BotId | CoordinatorId; caller: Caller },
-	stored: { who: Value<Who>; drawn: Value<Drawn>; kept: Value<Kept> },
+	stored: { who: Value<Who>; drawn: Value<Drawn>; kept: Value<Static<typeof KeptV1>> },
 ) {
 	const things = self.get(Things, {});
 	const by = byOf(thing.caller);
@@ -166,11 +167,11 @@ function shared(
 		let result: { kept: Kept; answer: A } | undefined;
 		await stored.kept.update((now) => {
 			try {
-				result = move(plain(now));
+				result = move(keptOf(plain(now)));
 			} catch (error) {
 				throw refused(error);
 			}
-			return result.kept;
+			return storedKept(result.kept);
 		}, ctx);
 		return { change: result!.answer, memory: memoryShown(result!.kept) };
 	};
@@ -178,7 +179,7 @@ function shared(
 		profile: () =>
 			self.derive([stored.who.value, stored.drawn.value], ([{ profile }, shape]) => shownProfile(profile, shape)),
 		paused: () => self.derive([stored.who.value, stops], ([{ paused }, now]) => paused || isHeld(now)),
-		memory: () => self.derive([stored.kept.value], ([kept]) => memoryShown(kept)),
+		memory: () => self.derive([stored.kept.value], ([kept]) => memoryShown(keptOf(kept))),
 		...dreamMembers(self, {
 			thing: thing.id,
 			caller: thing.caller,
@@ -215,7 +216,7 @@ function shared(
 				return { kept, answer: id === null || thing.caller.kind === "server" ? id : changeId({ id, by }) };
 			}, ctx),
 		memoryChanges: async () => {
-			const { changes } = stored.kept.value.value;
+			const { changes } = keptOf(stored.kept.value.value);
 			return thing.caller.kind === "server" ? changes : changes.filter((one) => !isMark(one)).map(changeShown);
 		},
 		undoMemory: ({ change: id }: { change: string }, ctx: Call) =>
@@ -301,6 +302,7 @@ export default defineFacet((host, self) => {
 	serveVoice(host);
 	serveNotices(host);
 	thingServer(host, BotKind, {
+		accepts: OLDER_BOT,
 		values: [BotWho, BotDrawn, BotMemory, BotJobs],
 		implement: ({ thing, caller, self }) => {
 			const store = self.get(BotsStore, {});
@@ -363,6 +365,7 @@ export default defineFacet((host, self) => {
 		},
 	});
 	thingServer(host, CoordinatorKind, {
+		accepts: OLDER_COORDINATOR,
 		values: [CoordinatorWho, CoordinatorDrawn, CoordinatorMemory],
 		implement: ({ thing, caller, self }) => {
 			const store = self.get(BotsStore, {});

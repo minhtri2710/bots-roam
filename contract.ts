@@ -142,12 +142,23 @@ export const ENTRY = {
 	text: str({ min: 1, max: ENTRY_MAX }),
 	confidence: oneOf(...CONFIDENCES),
 };
-export const EntryDraft = obj(ENTRY);
+/** The last day an entry counts, as 2026-12-31. */
+export const Day = str({ min: 10, max: 10 });
+const EntryDraftV1 = obj(ENTRY);
+export const EntryDraft = obj({ ...ENTRY, until: opt(Day) });
 export type EntryDraft = Static<typeof EntryDraft>;
 /** `at`: when it was written or last confirmed. `by`: who wrote its text; confirming it doesn't change that. */
-export const Entry = obj({ id: EntryId, rev: Rev, ...ENTRY, at: EpochMs, by: By });
+const ENTRY_V1 = { id: EntryId, rev: Rev, ...ENTRY, at: EpochMs, by: By };
+/** As it is stored, and as an older Bots knows it: src/until.ts makes the one of the other. */
+const EntryV1 = obj(ENTRY_V1);
+export type EntryV1 = Static<typeof EntryV1>;
+const MemoryV1 = obj({ rev: Rev, entries: arr(EntryV1) });
+export const Entry = obj({ ...ENTRY_V1, until: opt(Day) });
 export type Entry = Static<typeof Entry>;
-export const Memory = obj({ rev: Rev, entries: arr(Entry) });
+export const MemoryKept = obj({ rev: Rev, entries: arr(Entry) });
+export type MemoryKept = Static<typeof MemoryKept>;
+/** `zone`: the time zone of the machine Pi runs on, in which its days count; there only where an entry has a last day. */
+export const Memory = obj({ rev: Rev, entries: arr(Entry), zone: opt(str()) });
 export type Memory = Static<typeof Memory>;
 
 /**
@@ -156,44 +167,57 @@ export type Memory = Static<typeof Memory>;
  * change's own; an edit with the id of a change made already changes nothing, so a repeat after a restart is safe
  * while that change is kept.
  */
+const UPDATE = {
+	id: EntryId,
+	rev: Rev,
+	section: opt(ENTRY.section),
+	text: opt(ENTRY.text),
+	confidence: opt(ENTRY.confidence),
+};
+const EDIT_REST = {
+	remove: opt(arr(obj({ id: EntryId, rev: Rev }), { max: 1_000 })),
+	note: opt(str({ max: 1_000 })),
+};
+/** A dream's answer is stored in this form. */
+export const MemoryEditV1 = obj({
+	id: opt(EntryId),
+	add: opt(arr(EntryDraftV1, { max: 200 })),
+	update: opt(arr(obj(UPDATE), { max: 1_000 })),
+	...EDIT_REST,
+});
+export type MemoryEditV1 = Static<typeof MemoryEditV1>;
+/** `until` null: it has no last day any more. */
+export const Until = union([Day, nul()]);
 export const MemoryEdit = obj({
 	id: opt(EntryId),
 	add: opt(arr(EntryDraft, { max: 200 })),
-	update: opt(
-		arr(
-			obj({
-				id: EntryId,
-				rev: Rev,
-				section: opt(ENTRY.section),
-				text: opt(ENTRY.text),
-				confidence: opt(ENTRY.confidence),
-			}),
-			{ max: 1_000 },
-		),
-	),
-	remove: opt(arr(obj({ id: EntryId, rev: Rev }), { max: 1_000 })),
-	note: opt(str({ max: 1_000 })),
+	update: opt(arr(obj({ ...UPDATE, until: opt(Until) }), { max: 1_000 })),
+	...EDIT_REST,
 });
 export type MemoryEdit = Static<typeof MemoryEdit>;
 /** How many changes a memory keeps, to look at and undo, and how many characters they take stored; the newest always. */
 export const CHANGES_KEPT = 50;
 export const CHANGES_SIZE = 200_000;
 /** A change made: the entries it took away (an updated one as it was) and those it put there. */
-export const MemoryChange = obj({
-	id: EntryId,
-	at: EpochMs,
-	by: By,
-	note: str(),
-	removed: arr(Entry),
-	added: arr(Entry),
-	undone: bool(),
-});
+const CHANGE = { id: EntryId, at: EpochMs, by: By, note: str() };
+const MemoryChangeV1 = obj({ ...CHANGE, removed: arr(EntryV1), added: arr(EntryV1), undone: bool() });
+export const MemoryChange = obj({ ...CHANGE, removed: arr(Entry), added: arr(Entry), undone: bool() });
 export type MemoryChange = Static<typeof MemoryChange>;
+/** A memory as it is stored: never changed, so that an older Bots opens it. */
+export const KeptV1 = obj({ memory: MemoryV1, changes: arr(MemoryChangeV1) });
 /** One text a change kept: that of its entry `entry`, as the change took it away or put it there. */
 export const KeptText = obj({ change: EntryId, entry: EntryId, side: oneOf("removed", "added") });
 export type KeptText = Static<typeof KeptText>;
 /** `change`: the id to undo it by; null when nothing changed. */
+const MemoryAnswerV1 = obj({ change: union([EntryId, nul()]), memory: MemoryV1 });
 export const MemoryAnswer = obj({ change: union([EntryId, nul()]), memory: Memory });
+/** The shared members of 0.3.0, which later contracts start from. */
+export const MEMORY_V1 = {
+	Memory: MemoryV1,
+	MemoryEdit: MemoryEditV1,
+	MemoryAnswer: MemoryAnswerV1,
+	MemoryChange: MemoryChangeV1,
+};
 
 export const ICONS = ["rocket", "merge", "shield", "sparkles", "flame", "compass", "wrench", "crown"] as const;
 export const ROLE_TEXT_MAX = 4_000;
@@ -239,15 +263,15 @@ export const Dreams = obj({
 });
 export type Dreams = Static<typeof Dreams>;
 
-const SHARED_STATE = { profile: ProfileV1, paused: bool(), memory: Memory, dreams: Dreams };
+const SHARED_STATE = { profile: ProfileV1, paused: bool(), memory: MemoryV1, dreams: Dreams };
 const SHARED_METHODS = {
 	editProfile: method(obj({ ...EDIT_PROFILE, look: opt(LookV1) }), ProfileV1),
 	pause: method(obj({ paused: bool() })),
-	changeMemory: method(MemoryEdit, MemoryAnswer),
+	changeMemory: method(MemoryEditV1, MemoryAnswerV1),
 	/** The changes kept, the newest first: `CHANGES_KEPT` at most, fewer when they are large. */
-	memoryChanges: method(obj({}), arr(MemoryChange)),
+	memoryChanges: method(obj({}), arr(MemoryChangeV1)),
 	/** Takes a change back: what it added goes, what it removed returns; entries changed since stay as they are. */
-	undoMemory: method(obj({ change: EntryId }), MemoryAnswer),
+	undoMemory: method(obj({ change: EntryId }), MemoryAnswerV1),
 	/** Starts a dream now, whether or not Dream Mode is on; refused while one is under way or the bot is paused. */
 	dreamNow: method(),
 };
@@ -301,19 +325,22 @@ export const Overview = obj({
 export type Overview = Static<typeof Overview>;
 /** The most sessions `inspect` answers, the last active first. */
 export const INSPECT_SESSIONS = 30;
-export const Inspected = obj({
-	name: str(),
-	bot: union([obj({ name: str(), role: str(), soul: str(), paused: bool(), memory: arr(Entry) }), nul()]),
-	sessions: arr(
-		obj({
-			session: SessionId,
-			name: str(),
-			role: opt(str()),
-			state: oneOf("none", "working", "needs-you", "failed"),
-			lastActive: EpochMs,
-		}),
-	),
-});
+const inspectedWith = <E extends typeof EntryV1 | typeof Entry>(Each: E) =>
+	obj({
+		name: str(),
+		bot: union([obj({ name: str(), role: str(), soul: str(), paused: bool(), memory: arr(Each) }), nul()]),
+		sessions: arr(
+			obj({
+				session: SessionId,
+				name: str(),
+				role: opt(str()),
+				state: oneOf("none", "working", "needs-you", "failed"),
+				lastActive: EpochMs,
+			}),
+		),
+	});
+const InspectedV1 = inspectedWith(EntryV1);
+export const Inspected = inspectedWith(Entry);
 export type Inspected = Static<typeof Inspected>;
 
 /** Belongs to no project; the sessions below its place may take it on, each at most one. */
@@ -327,7 +354,7 @@ const CoordinatorKindV1 = botsPlugin.thing("coordinator", {
 		letGo: method(obj({ session: SessionId })),
 		/** For the agents of a session that took it on. */
 		overview: method(obj({}), Overview),
-		inspect: method(obj({ project: WorkspaceId }), Inspected),
+		inspect: method(obj({ project: WorkspaceId }), InspectedV1),
 	},
 	ticks: {
 		read: { label: messages.message("tickRead"), gives: [...SHARED_READS, "sessions"], atLeast: viewer },
@@ -586,10 +613,19 @@ const BotKindV3 = BotKindV2.evolve((e) => e.state("profile", Profile).method("ed
 	input: INPUT,
 });
 
-export const BotKind = BotKindV3.evolve((e) =>
+const BotKindV4 = BotKindV3.evolve((e) =>
 	e.addMembers(FORGET).changeTick("edit", {
 		gives: [...EDIT, "setRole", "removeRole", "setJobs", "stopJob", "closeJob", "forgetText"],
 	}),
+);
+
+/** An entry of a memory may have a last day. */
+export const BotKind = BotKindV4.evolve((e) =>
+	e
+		.state("memory", Memory)
+		.method("changeMemory", MemoryEdit, MemoryAnswer)
+		.result("memoryChanges", arr(MemoryChange))
+		.result("undoMemory", MemoryAnswer),
 );
 
 /** Every project's bot below a place, for the rail. */
@@ -651,9 +687,9 @@ const CoordinatorKindV3 = CoordinatorKindV2.evolve((e) =>
 				 * The memory about the one person who can open the calling session; null where that isn't so, or `persons`,
 				 * whose messages are in the run, has anybody else.
 				 */
-				aboutPerson: method(obj({ persons: arr(PersonId) }), union([Memory, nul()])),
+				aboutPerson: method(obj({ persons: arr(PersonId) }), union([MemoryV1, nul()])),
 				/** Refused unless `person`, whose messages alone are in the run, is that one. */
-				rememberPerson: method(obj({ person: PersonId, edit: MemoryEdit }), MemoryAnswer),
+				rememberPerson: method(obj({ person: PersonId, edit: MemoryEditV1 }), MemoryAnswerV1),
 			},
 		})
 		/** `byPerson`: a person started the run that asks. Left out, a person is asked first, whatever the project's mode. */
@@ -728,8 +764,19 @@ const CoordinatorKindV6 = CoordinatorKindV5.evolve((e) =>
 		.changeTick("edit", { gives: [...EDIT, "takeOn", "letGo", "mute", "cancelWait"] }),
 );
 
-export const CoordinatorKind = CoordinatorKindV6.evolve((e) =>
+const CoordinatorKindV7 = CoordinatorKindV6.evolve((e) =>
 	e.addMembers(FORGET).changeTick("edit", { gives: [...EDIT, "takeOn", "letGo", "mute", "cancelWait", "forgetText"] }),
+);
+
+export const CoordinatorKind = CoordinatorKindV7.evolve((e) =>
+	e
+		.state("memory", Memory)
+		.method("changeMemory", MemoryEdit, MemoryAnswer)
+		.result("memoryChanges", arr(MemoryChange))
+		.result("undoMemory", MemoryAnswer)
+		.result("inspect", Inspected)
+		.result("aboutPerson", union([Memory, nul()]))
+		.method("rememberPerson", obj({ person: PersonId, edit: MemoryEdit }), MemoryAnswer),
 );
 
 /**

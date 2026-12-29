@@ -2,6 +2,7 @@
 // session take it on. Private projects and sessions never show.
 import {
 	type Ctx,
+	epochNow,
 	type Host,
 	idOf,
 	invalid,
@@ -26,6 +27,7 @@ import {
 } from "../contract.ts";
 import { botsPlugin } from "../plugin.ts";
 import { openTo } from "./place.ts";
+import { inForce } from "./until.ts";
 
 type Root = Ctx<PiRoamPrincipal>;
 type Server = Pick<Host<PiRoamPrincipal>, "root">;
@@ -116,7 +118,7 @@ export const inspect = (
 						role: bot.profile.value.role,
 						soul: bot.profile.value.soul,
 						paused: bot.paused.value,
-						memory: bot.memory.value.entries,
+						memory: inForce(bot.memory.value, epochNow()),
 					}
 				: null,
 			sessions: rows.map(({ row, name, attention, touchedAt }) => {

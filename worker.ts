@@ -200,6 +200,7 @@ function remember(Kind: typeof BotKind | typeof CoordinatorKind, { thing }: Held
 		description:
 			"Changes the memory, all or nothing; people see it and can undo it. add: one short entry per fact, lesson or preference. " +
 			"update and remove name an entry by its ref (the first part of its tag, such as k3f9x2a1.4); an update with a ref alone confirms the entry as of today. " +
+			"until: the last day an entry counts, as 2026-12-31, only for what is plainly temporary; null in an update takes it away, left out it stays. " +
 			"note: why. Answers the memory as it is now, with the new refs.",
 		parameters: Remember,
 		structuredOutputSchema: obj({ memory: str() }),
@@ -225,7 +226,8 @@ function remember(Kind: typeof BotKind | typeof CoordinatorKind, { thing }: Held
 function readMemory(Kind: typeof BotKind | typeof CoordinatorKind, bot: () => Bot | undefined) {
 	return defineTool({
 		name: agentTool(Kind.name, "memory"),
-		description: "Reads the memory as it is now, each entry tagged [ref | date | confidence], stale ones marked.",
+		description:
+			"Reads the memory as it is now, each entry tagged [ref | date | confidence], stale ones and a last day marked.",
 		parameters: obj({}),
 		structuredOutputSchema: obj({ memory: str() }),
 		replay: "safe",

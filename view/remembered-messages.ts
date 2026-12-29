@@ -1,8 +1,10 @@
 // What the line in the chat says under an agent's change of a memory.
 import type { CatalogShape } from "@earendil-works/pi-roam/v1";
 import { botsPlugin } from "../plugin.ts";
+import { dayOf } from "./messages.ts";
 
 const en = {
+	until: (text: string, day: string) => `${text} (until ${dayOf(day)})`,
 	remembered: (text: string) => `Remembered: ${text}`,
 	changed: (text: string) => `Changed: ${text}`,
 	confirmed: (text: string) => `Still true: ${text}`,
@@ -17,6 +19,7 @@ const en = {
 	changedSince: "Changed since",
 };
 const vi: CatalogShape<typeof en> = {
+	until: (text, day) => `${text} (đến hết ${dayOf(day)})`,
 	remembered: (text) => `Đã ghi nhớ: ${text}`,
 	changed: (text) => `Đã sửa: ${text}`,
 	confirmed: (text) => `Vẫn đúng: ${text}`,

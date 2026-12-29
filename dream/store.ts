@@ -25,7 +25,7 @@ import {
 	union,
 	uuidv7,
 } from "@earendil-works/pi-roam/v1";
-import { By, DREAMS_KEPT, DreamRun, MemoryEdit, PERSONAL } from "../contract.ts";
+import { By, DREAMS_KEPT, DreamRun, MemoryEditV1, PERSONAL } from "../contract.ts";
 import { botsPlugin } from "../plugin.ts";
 
 /** Bookmarks kept per bot, the last read first. */
@@ -34,7 +34,7 @@ const READ_KEPT = 1_000;
 /** Up to which entry a session was read, and its last activity then. */
 export const Bookmark = obj({ session: SessionId, entry: int({ min: 0 }), at: EpochMs });
 export type Bookmark = Static<typeof Bookmark>;
-const Answered = obj({ edit: MemoryEdit, tokens: int({ min: 0 }), read: arr(Bookmark) });
+const Answered = obj({ edit: MemoryEditV1, tokens: int({ min: 0 }), read: arr(Bookmark) });
 export const OpenRun = obj({
 	id: str(),
 	startedAt: EpochMs,

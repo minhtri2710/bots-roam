@@ -176,3 +176,23 @@ it("fits a phone, in Vietnamese too, and has no line without a change", async ()
 		[true, false, false, false],
 	);
 });
+
+it("says with the text until when it counts, and that a change of the day alone is one, and takes it back", async () => {
+	const at = await world();
+	const of = bot(at.shop);
+	const added = await remember(of, { add: [{ ...CENTS, until: "2099-12-31" }] });
+	const moved = await remember(of, { update: [{ ...only(added.memory.entries[0]!), until: "2100-01-31" }] });
+	const thing = at.shop.bot;
+	at.draw({ thing, change: added.change }, { thing, change: moved.change });
+	await at.screen.findByText(/^Remembered: Prices are in cents\. \(until .*2099\)$/);
+	await at.screen.findByText(/^Changed: Prices are in cents\. \(until .*2100\)$/);
+	await at.screen.findByText("Changed since");
+	await at.loaded();
+	await at.user.click(await at.screen.findByRole("button", { name: "Undo" }));
+	await at.screen.findByText("Undone");
+	const { entries } = await memoryOf(of);
+	assert.deepEqual(
+		entries.map(({ text, until }) => [text, until]),
+		[[CENTS.text, "2099-12-31"]],
+	);
+});

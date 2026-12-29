@@ -11,10 +11,11 @@ const en = {
 	tickEditSettings: "Change the settings",
 	entryGone: "Someone removed this entry meanwhile. Nothing was saved.",
 	entryChanged: "Someone changed this entry meanwhile. Nothing was saved. Look at it again.",
-	memoryFull: (most: number) =>
-		`Not saved: the memory would be larger than ${most.toLocaleString("en")} characters. Shorten or remove entries first.`,
-	undoFull: (most: number) =>
-		`Not undone: the memory would be larger than ${most.toLocaleString("en")} characters. Shorten or remove entries first, then undo this.`,
+	noDay: "Not saved: the last day is none there is, or is over already.",
+	memoryFull: (most: number, ended: number) =>
+		`Not saved: the memory would be larger than ${most.toLocaleString("en")} characters. ${ended === 0 ? "Shorten or remove entries first." : `Remove what has ended first: ${ended === 1 ? "one entry" : `${ended} entries`} marked "Ended".`}`,
+	undoFull: (most: number, ended: number) =>
+		`Not undone: the memory would be larger than ${most.toLocaleString("en")} characters. ${ended === 0 ? "Shorten or remove entries first" : `Remove what has ended first (${ended === 1 ? "one entry" : `${ended} entries`} marked "Ended")`}, then undo this.`,
 	secretPrivateKey:
 		"Not saved: this looks like a private key, and a memory keeps no secrets. Write it without the value, for example where it is kept.",
 	secretKey:
@@ -40,6 +41,7 @@ const en = {
 export const messages = botsPlugin.messages<typeof en>({ en });
 /** Why a secret wasn't saved or a text not forgotten is in Vietnamese too; the others stay English. */
 const vi = {
+	noDay: "Chưa lưu: ngày cuối không có thật hoặc đã qua.",
 	textGone: "Nội dung này không còn được giữ ở đó.",
 	textRemembered: "Bộ nhớ vẫn còn ghi điều này. Hãy xoá mục đó trước, rồi quên hẳn.",
 	secretPrivateKey:

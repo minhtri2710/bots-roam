@@ -1741,3 +1741,82 @@ it("reads its piece of the address, and offers the rail's items where they apply
 	assert.deepEqual(on(SessionWorkspace.name), ["beowulf.bots.set-role"]);
 	assert.deepEqual(on(Project.name, "inert"), []);
 });
+
+const TILL = "2099-12-31";
+const OVER = "2020-01-01";
+
+it("takes a last day in the form, shows it, and takes it away again", async () => {
+	const at = await world();
+	await remember(bot(at.shop), { add: [FRESH] });
+	const now = async () => (await memoryOf(bot(at.shop))).entries[0]!;
+	await opened(at, at.inShop);
+	await at.user.click(await button(at, "Edit entry"));
+	const day = () => at.screen.findByLabelText("Last day it counts");
+	await at.user.type(await day(), TILL);
+	await at.user.click(await button(at, "Save"));
+	await closedSheet(at);
+	await at.screen.findByText(/Until .*2099/);
+	assert.deepEqual([(await now()).until, (await now()).text], [TILL, FRESH.text]);
+	await at.user.click(await button(at, "Changes"));
+	await at.screen.findByText(/^ · Until .*2099/);
+	await at.loaded();
+	await at.user.click(await button(at, "Edit entry"));
+	assert.equal(((await day()) as HTMLInputElement).value, TILL);
+	await at.user.clear(await day());
+	await at.user.click(await button(at, "Save"));
+	await closedSheet(at);
+	await waitFor(async () => assert.equal((await now()).until, undefined));
+	const sent = calls(at, "changeMemory") as { update: { until?: string | null }[] }[];
+	assert.deepEqual(
+		sent.map(({ update }) => update[0]!.until),
+		[TILL, null],
+	);
+});
+
+it("lists what has ended apart, to renew or remove, and lets nothing go by itself", async () => {
+	const at = await world();
+	await remember(bot(at.shop), {
+		add: [
+			{ ...OLD, until: OVER },
+			{ ...FRESH, until: OVER },
+			{ ...FRESH, text: "Stays." },
+		],
+	});
+	await opened(at, at.inShop);
+	const ended = async () =>
+		within((await at.screen.findByText("Ended: no agent gets these any more")).parentElement as HTMLElement);
+	const list = await ended();
+	assert.equal(list.getAllByText(/Ended after .*2020/).length, 2);
+	assert.ok(list.queryByText("Stays.") === null);
+	const entry = (text: string) => within(at.screen.getByText(text).closest("li") as HTMLElement);
+	await at.user.click(entry(OLD.text).getByRole("button", { name: "Renew" }));
+	const day = await at.screen.findByLabelText("Last day it counts");
+	await at.user.clear(day);
+	await at.user.type(day, TILL);
+	await at.user.click(await button(at, "Save"));
+	await closedSheet(at);
+	await waitFor(() => assert.ok(entry(OLD.text).queryByText(/Until .*2099/)));
+	await at.user.click(entry(FRESH.text).getByRole("button", { name: "Remove" }));
+	await waitFor(() => assert.ok(at.screen.queryByText("Ended: no agent gets these any more") === null));
+	assert.deepEqual((await memoryOf(bot(at.shop))).entries.map(({ text }) => text).sort(), [OLD.text, "Stays."].sort());
+});
+
+it("doesn't write an open form over a last day that changed meanwhile", async () => {
+	const at = await world();
+	const { memory } = await remember(bot(at.shop), { add: [FRESH] });
+	const { id, rev } = memory.entries[0]!;
+	await opened(at, at.inShop);
+	await at.user.click(await button(at, "Edit entry"));
+	await at.user.type(await at.screen.findByRole("textbox", { name: "Text" }), " Always.");
+	await remember(bot(at.shop), { update: [{ id, rev, until: TILL }] });
+	await at.screen.findByText(/Until .*2099/);
+	await at.user.click(await button(at, "Save"));
+	await waitFor(() => assert.equal(calls(at, "changeMemory").length, 1));
+	await at.loaded();
+	const { entries } = await memoryOf(bot(at.shop));
+	assert.deepEqual(
+		entries.map(({ text, until }) => [text, until]),
+		[[FRESH.text, TILL]],
+	);
+	assert.ok(at.screen.queryByRole("dialog") !== null, "the form stays, with what was written");
+});

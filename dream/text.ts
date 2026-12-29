@@ -9,7 +9,7 @@ import {
 	type EntryDraft,
 	isStale,
 	MEMORY_MAX,
-	type MemoryEdit,
+	type MemoryEditV1,
 	SECTIONS,
 } from "../contract.ts";
 import { masked, secretIn } from "../src/secrets.ts";
@@ -53,18 +53,26 @@ Keep only what makes a future session decide better:
 - lessons: what went wrong or worked, and what to do because of it
 - preferences: how the people want things done
 Leave out what one task alone needed, progress reports, what the code says, and secrets, keys or passwords of any kind.
-Prefer updating an entry to adding a similar one. Remove an entry only when it is superseded, wrong or a duplicate. Entries marked "person" were written by a person: you can't change them. An update without new fields confirms an entry the conversations showed to be still true.
+Prefer updating an entry to adding a similar one. Remove an entry only when it is superseded, wrong or a duplicate. Entries marked "person" were written by a person: you can't change them. One marked "until" counts up to that day and then goes by itself; it keeps that day when you update it. An update without new fields confirms an entry the conversations showed to be still true.
 Write absolute dates. An entry is one or two sentences and stands alone. Changing nothing is a good answer.
 
 Answer with one JSON object and nothing else:
 {"add":[{"section":"facts|lessons|preferences","text":"...","confidence":"high|medium|low"}],"update":[{"n":1,"text":"...","confidence":"high"}],"remove":[2],"note":"one sentence: what changed and why"}
 confidence: high when a person or a tool's output confirmed it, medium when it follows from several conversations, low when it is a guess.`;
 
-export function promptOf(name: string, entries: readonly Entry[], told: readonly Told[], now: number): string {
-	const size = entries.reduce((sum, { text }) => sum + text.length, 0);
+/** `ended`: the characters of the ended entries, which it doesn't get and which count toward the limit. */
+export function promptOf(
+	name: string,
+	entries: readonly Entry[],
+	told: readonly Told[],
+	now: number,
+	ended = 0,
+): string {
+	const size = entries.reduce((sum, { text }) => sum + text.length, ended);
 	const memory = entries.map((entry, at) => {
 		const marks = [entry.section, entry.confidence, new Date(entry.at).toISOString().slice(0, 10)];
 		if (isStale(entry, now)) marks.push("stale");
+		if (entry.until !== undefined) marks.push(`until ${entry.until}`);
 		if (entry.by.kind === "person") marks.push("person");
 		return `${at + 1}. [${marks.join(", ")}] ${shown(entry.text)}`;
 	});
@@ -89,7 +97,7 @@ const textOf = (value: unknown) =>
 	typeof value === "string" ? masked(unquoted(value)).trim().slice(0, ENTRY_MAX) : "";
 
 /** The model's answer as an edit of `entries`, those its prompt numbered. What names no entry, or a person's, is dropped. */
-export function editOf(answer: string, entries: readonly Entry[]): MemoryEdit {
+export function editOf(answer: string, entries: readonly Entry[]): MemoryEditV1 {
 	let read: Record<string, unknown>;
 	try {
 		read = JSON.parse(answer.slice(answer.indexOf("{"), answer.lastIndexOf("}") + 1)) as Record<string, unknown>;
@@ -136,12 +144,19 @@ export function editOf(answer: string, entries: readonly Entry[]): MemoryEdit {
 
 /**
  * What of `edit` still fits `entries`, the memory now: not what changed since it was read, nor what grows it past the limit,
- * nor a secret, which an answer kept by an older version may hold.
+ * nor a secret, which an answer kept by an older version may hold, nor what touches one of `ended`, which ended meanwhile.
  */
-export function stillFits(edit: MemoryEdit, entries: readonly Entry[]): MemoryEdit {
+export function stillFits(
+	edit: MemoryEditV1,
+	entries: readonly Entry[],
+	ended: (entry: Entry) => boolean = () => false,
+): MemoryEditV1 {
 	const now = new Map(entries.map((entry) => [entry.id, entry]));
 	const hasSecret = (text: string) => secretIn(unquoted(text)) !== undefined;
-	const same = ({ id, rev }: { id: string; rev: number }) => now.get(id)?.rev === rev;
+	const same = ({ id, rev }: { id: string; rev: number }) => {
+		const entry = now.get(id);
+		return entry?.rev === rev && !ended(entry);
+	};
 	const remove = (edit.remove ?? []).filter(same);
 	const removed = new Set(remove.map(({ id }) => id));
 	let size = entries.reduce((sum, { id, text }) => sum + (removed.has(id) ? 0 : text.length), 0);
