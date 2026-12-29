@@ -31,7 +31,7 @@ SOFTWARE.
 
 ## Lucide
 
-The icons of special threads (`view/role-icon.tsx`) and the microphone (`voice/voice.tsx`) are from [Lucide](https://github.com/lucide-icons/lucide).
+The icons of special threads (`view/role-icon.tsx`) are from [Lucide](https://github.com/lucide-icons/lucide).
 
 ISC License
 

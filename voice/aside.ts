@@ -1,10 +1,10 @@
-// How Bots meets the plugin Voice: it learns whether Voice does speech on this page, so that Bots doesn't, by the page's own
-// table, known from its first draw; and it tells its voice settings, for Voice to begin with the same.
+// How Bots meets the plugin Voice, which does speech. Voice stays silent beside a Bots that lacks either of these, also once it
+// has taken over: the page's own table, where Voice says so, and Bots' voice settings, for Voice to begin with the same.
 import { arr, bool, method, obj, oneOf, Server, str, WorkspaceId } from "@earendil-works/pi-roam/v1";
 import { LANGUAGES } from "../contract.ts";
 import { botsPlugin } from "../plugin.ts";
 
-/** What Voice tells: `yes` once it has taken over from Bots. While Voice is off or not there, nobody tells. */
+/** What Voice tells: `yes` once it has taken over from Bots, and only then does it speech. */
 export type Elsewhere = "yes" | "no";
 export const VoiceElsewhere = botsPlugin.registry<Elsewhere, Elsewhere>("voice-elsewhere", { version: 1 });
 

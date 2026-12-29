@@ -1682,7 +1682,7 @@ it("sends only the setting that was changed, not the ones beside it", async () =
 		<Settings {...({ held, readOnly: false, workspace: at.team } as unknown as Parameters<typeof Settings>[0])} />,
 	);
 	for (const name of [
-		...[/^Pause every bot/, /^Look at projects/, /^Try a failed job/, /^Microphone/, /^Read answers/],
+		...[/^Pause every bot/, /^Look at projects/, /^Try a failed job/],
 		...[/^Dream Mode/, /^Use the model of/, /^Archive idle sessions/],
 	]) {
 		const before = sent.length;
@@ -1693,8 +1693,6 @@ it("sends only the setting that was changed, not the ones beside it", async () =
 		{ paused: true },
 		{ looks: { on: true } },
 		{ retries: 0 },
-		{ voice: { listen: true } },
-		{ voice: { speak: true } },
 		{ dream: { on: true } },
 		{ dream: { model: null } },
 		{ archive: { on: true } },

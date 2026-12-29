@@ -143,7 +143,7 @@
 	}
 }
 
-/* The microphone takes its room from the lists, so that the answer it reads aloud can be read too. */
+/* The plugin Voice's microphone takes its room from the lists, so that the answer it reads aloud can be read too. */
 .door:has([data-voice]) .now {
 	max-block-size: 30%;
 }

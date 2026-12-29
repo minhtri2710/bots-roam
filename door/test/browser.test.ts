@@ -1,14 +1,13 @@
 // The door in a real browser on a real server. Runs with PI_ROAM_BROWSER_TESTS=1 and CHROMIUM_BIN; screenshots go to
 // PI_ROAM_SHOTS. With the server register, as the page test kit takes the place of the WebSocket events it needs:
 // node --import @earendil-works/pi-roam/v1/testing/register --test door/test/browser.test.ts
-// The case with a microphone needs macOS, CHROMIUM=<chromium> and CHROMIUM_BIN=voice/test/chromium.sh.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { chmod, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { after, before, it } from "node:test";
+import { it } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import {
@@ -41,8 +40,6 @@ import { BotKind, CoordinatorKind, SettingsKind } from "../../contract.ts";
 import { rowNow } from "../../dream/places.ts";
 import { allOf, JobStore, type Step } from "../../jobs/store.ts";
 import { look } from "../../looks/look.ts";
-import { firstTalk } from "../../test/talk.ts";
-import { recordingPlugin } from "../../voice/test/recording.ts";
 
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
 const SHOTS = process.env.PI_ROAM_SHOTS ?? "/tmp/pi-roam-shots/";
@@ -258,144 +255,6 @@ for (const [size, viewport] of VIEWPORTS)
 			}
 		},
 	);
-
-const speechSkip =
-	skip ||
-	(process.platform === "darwin" &&
-	process.env.CHROMIUM &&
-	process.env.CHROMIUM_BIN?.endsWith("voice/test/chromium.sh")
-		? false
-		: "needs macOS and voice/test/chromium.sh as CHROMIUM_BIN");
-const ANSWER =
-	"The build of the shop is green. Two jobs are done and one is still running. Nothing else needs you today.";
-
-// Chromium starts once for the file, and reads what its microphone says then.
-let folder: string | undefined;
-before(async () => {
-	if (speechSkip) return;
-	folder = await mkdtemp(join(tmpdir(), "bots-door-"));
-	process.env.SAID = join(folder, "said.wav");
-	const say = ["-v", "Samantha", "-o", process.env.SAID, "--data-format=LEI16@48000", "--"];
-	// macOS's `say` now and then never ends; here it only makes the recording.
-	for (let tries = 1; ; tries++)
-		try {
-			execFileSync("/usr/bin/say", [...say, "Please check the build of the shop."], {
-				timeout: 10_000,
-				killSignal: "SIGKILL",
-			});
-			break;
-		} catch (error) {
-			if ((error as { code?: string }).code !== "ETIMEDOUT" || tries === 5) throw error;
-		}
-});
-after(async () => {
-	if (folder !== undefined) await rm(folder, { recursive: true });
-});
-
-it(
-	"writes what is said into the draft, unsent, and reads the answer aloud until Stop",
-	{
-		skip: speechSkip,
-		timeout: 110_000,
-	},
-	async () => {
-		const plugin = join(folder!, "bots");
-		await recordingPlugin(plugin);
-		const { p, b, asServer, pi, shown, closed, shot, sent, fits } = await world(
-			VIEWPORTS.map(() => ANSWER),
-			plugin,
-		);
-		try {
-			const thing = await asServer(async (ctx) =>
-				until((await ctx.get(OneThing, { kind: SettingsKind.name })).thing, (id) => id !== "", ctx),
-			);
-			await (await p.server.client(p.as, context)).root(async (ctx) => {
-				const held = await ctx.get(SettingsKind.contract, { workspace: pi, thing: thing as never });
-				await withTicks(held, "edit")!.set({ voice: { listen: true, speak: true, language: "en" } }, ctx);
-			}, context);
-			// What plays, as the page's own player tells it.
-			await b.call("Page.addScriptToEvaluateOnNewDocument", {
-				source: `const play = HTMLMediaElement.prototype.play;
-				HTMLMediaElement.prototype.play = function () { globalThis.player = this; return play.call(this); };`,
-			});
-			const field = `document.querySelector(${JSON.stringify(FIELD)})`;
-			const draft = `(${field}.value ?? ${field}.innerText).trim()`;
-			const phase = (name: string) =>
-				b.wait(`document.querySelector("${SHEET} [data-talk]")?.dataset.talk === "${name}"`);
-			// From the third second on: a busy page can skip one.
-			const recorded = () =>
-				b.wait(`Number(/0:(\\d\\d)/.exec(document.querySelector("${SHEET} [role=timer]")?.textContent)?.[1]) >= 3`);
-			const TALK = `${SHEET} [data-talk]`;
-			const SAID = "check the build of the shop";
-			for (const [at, [size, viewport]] of VIEWPORTS.entries()) {
-				const phone = size === "390";
-				await b.size(viewport);
-				await p.open("/");
-				await b.click("[data-door]");
-				await shown();
-				await b.wait(`document.querySelector("${SHEET} [data-voice]") !== null`);
-				assert.equal(await b.evaluate(`document.querySelector("${SHEET} [data-voice]").dataset.voice`), "ready");
-				await fits();
-				await shot(`voice-${size}-ready`);
-				if (at === 0) await firstTalk(b, TALK);
-				if (phone) {
-					await b.click(TALK);
-					await recorded();
-					await shot(`voice-${size}-recording`);
-					await fits();
-					await b.click(TALK);
-				} else {
-					const { x, y, width, height } = await b.box(TALK);
-					const mouse = (type: string) =>
-						b.call("Input.dispatchMouseEvent", {
-							...{ type, x: x + width / 2, y: y + height / 2 },
-							...{ button: "left", buttons: 1, clickCount: 1 },
-						});
-					await mouse("mousePressed");
-					await recorded();
-					await shot(`voice-${size}-recording`);
-					await mouse("mouseReleased");
-				}
-				await b.wait(`${draft} !== ""`);
-				await phase("idle");
-				assert.ok((await b.evaluate<string>(draft)).toLowerCase().includes(SAID));
-				await shot(`voice-${size}-draft`);
-				assert.equal((await sent(SAID)).length, at, "the draft was not sent");
-				if (phone) await b.click(`${SHEET} [data-composer-send]`);
-				else {
-					await b.evaluate(`${field}.focus()`);
-					await b.enter();
-				}
-				await b.wait(`document.querySelector("${SHEET} [data-speaking=playing]") !== null`);
-				const mine = await sent(SAID);
-				assert.equal(mine.length, at + 1);
-				assert.ok(mine.at(-1)!.includes(p.as.person), mine.at(-1));
-				assert.equal(await b.evaluate(draft), "");
-				await b.wait("player.currentTime > 0.3");
-				await shot(`voice-${size}-speaking`);
-				if (phone) {
-					const { y } = await b.box(`${SHEET} [data-voice]`);
-					const { y: top } = await b.box(`${SHEET} section[aria-label^="Conversation"]`);
-					assert.ok(y - top >= viewport.height / 2, `the conversation has ${y - top} of ${viewport.height} px`);
-				}
-				await fits();
-				await b.evaluate("globalThis.spoken = player, 0");
-				await b.click(`${SHEET} [data-speaking] button`);
-				await b.wait(`document.querySelector("${SHEET} [data-speaking]") === null`);
-				const { paused, now, whole } = await b.evaluate<{ paused: boolean; now: number; whole: number }>(
-					"({ paused: spoken.paused, now: spoken.currentTime, whole: spoken.duration })",
-				);
-				assert.ok(paused && now < whole - 0.5, `stopped at ${now} of ${whole} s`);
-				await shot(`voice-${size}-stopped`);
-				await b.escape();
-				await closed();
-			}
-			assert.deepEqual(b.errors, []);
-		} finally {
-			await p.close(context);
-		}
-	},
-);
 
 /** Answers the looks as gh does, from says.json: a repository's runs, or why it fails. */
 const GH = `#!${process.execPath}

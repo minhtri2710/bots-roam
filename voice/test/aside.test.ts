@@ -1,4 +1,5 @@
-// What Bots tells the plugin Voice of its settings, on a real server: where they begin, and to whom.
+// What Bots tells the plugin Voice of the speech it did, on a real server: where its settings begin, whether Hex was chosen, and
+// to whom.
 import assert from "node:assert/strict";
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
@@ -28,6 +29,8 @@ import {
 } from "@earendil-works/pi-roam/v1/testing";
 import { FIRST_SETTINGS, type Settings, SettingsKind } from "../../contract.ts";
 import { VoiceSettings } from "../aside.ts";
+import { Voice } from "../contract.ts";
+import { HearingStore } from "../store.ts";
 
 type Call = Ctx<PiRoamPrincipal>;
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
@@ -109,6 +112,23 @@ it("tells each place where other settings begin, and none that only follows the 
 	assert.equal(places.length, 4);
 	assert.equal(places[0]!.workspace, pi, "from Pi down");
 	assert.ok(places.findIndex((one) => one.workspace === shop) < places.findIndex((one) => one.workspace === apart));
+});
+
+it("tells people whether Hex was chosen before, as Voice asks it", async () => {
+	const hex = () => asPerson(owner, async (ctx) => (await (await ctx.get(Voice, {})).hearing({}, ctx)).hex);
+	assert.equal(await hex(), false);
+	await asServer(async (ctx) => (await ctx.get(HearingStore, {})).setHex({ hex: true }, ctx));
+	assert.equal(await hex(), true);
+	const at = sessionOf(await session("Quiet now", pi));
+	await assert.rejects(
+		asPerson(owner, async (ctx) => (await ctx.get(Voice, {})).check({ session: at }, ctx)),
+		/speech is in the plugin Voice/,
+	);
+	const principal = { kind: "worker", session: sessionOf(await session("Listens", pi)) } as const;
+	await assert.rejects(
+		t.host.root(async (ctx) => (await ctx.get(Voice, {})).hearing({}, ctx), context, { principal }),
+		/people only/,
+	);
 });
 
 it("tells an Admin of this Pi alone, also of what is Private", async () => {

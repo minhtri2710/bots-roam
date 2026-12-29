@@ -49,7 +49,6 @@ import { followJob, followProposal } from "../jobs/follow.ts";
 import { JobStore, type Step } from "../jobs/store.ts";
 import { botsPlugin } from "../plugin.ts";
 import { BotsStore } from "../src/store.ts";
-import { HearingStore } from "../voice/store.ts";
 
 type Call = Ctx<PiRoamPrincipal>;
 const BY = { kind: "plugin", plugin: botsPlugin.name } as const;
@@ -279,11 +278,6 @@ export async function setSettings(edit: Static<typeof SettingsEdit>): Promise<vo
 		const held = await ctx.get(SettingsKind.contract, { workspace, thing: thing as never });
 		await withTicks(held, "edit")!.set(edit, ctx);
 	});
-}
-
-/** Whether Hex turns speech into text, for the whole Pi. */
-export async function setHex(hex: boolean): Promise<void> {
-	await asServer(async (ctx) => (await ctx.get(HearingStore, {})).setHex({ hex }, ctx));
 }
 
 /** An agent of `session` proposes this soul for the bot; answers it once its request is there. */

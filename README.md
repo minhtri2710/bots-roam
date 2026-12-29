@@ -135,7 +135,7 @@ inside it, and in a run your own message didn't start: there the request still c
 the run and who says yes must be allowed to archive the project; a yes from anyone else does nothing. To take it back,
 press Restore in Pi's Archive.
 
-**The settings** are the thing "Bots" in Pi; what runs by itself, the notices and the microphone are off at first, but for the one retry of
+**The settings** are the thing "Bots" in Pi; what runs by itself and the notices are off at first, but for the one retry of
 a job that failed, which is on. Changing them needs Admin. A project may have its own, which then apply there instead.
 
 **Dream Mode** reads, at an interval or on "Dream now", what was said in a bot's sessions since the last time, asks a model
@@ -395,84 +395,12 @@ You see and change there what you may on the Bots pages, no more. Making or list
 
 ### Voice
 
-Off until an Admin turns it on in the settings, listening and speaking each by itself, in Vietnamese or English.
+Bots does no speech any more: no microphone, no Talk live, nothing read aloud. The plugin
+[Voice](https://github.com/minhtri2710/voice-roam) does it, in every session, a coordinator's and the sheet's among them.
 
-**Talk** to a coordinator: hold the microphone while you speak, or tap it to start and tap again to stop. What you said is
-written into the message box, for you to correct and send. Voice never approves or answers a request; that takes its buttons.
-
-**Talk live**, where the Mac can do it: press the microphone once and speak freely. The button turns into five moving bars, and
-nothing else shows. After a pause of 0.7 seconds the bars draw together for a second: if you go on speaking, nothing is sent and
-your words join the same turn. Otherwise it is sent like typed text. The answer is read aloud sentence by sentence while it is
-still being written.
-
-Press the button again to end, whatever it is doing. That stops the reading and drops what you said and wasn't sent yet. It can't
-take back what was sent: about 1.7 seconds after your last word the message is gone, and the agent goes on with it. "Stop" in the
-message box stops the agent. An answer that was still coming when you ended isn't read aloud afterwards. A press within 0.6
-seconds of the one that ended it does nothing, so a double click doesn't open the microphone again.
-
-- The bars have a shape and a movement of their own while it gets ready, listens, is about to send, waits for the answer and
-  reads; they follow how loud you or the reading are. With reduced motion they stand still, each state in its shape. The name of
-  the button and the text under the pointer say the state in words, and a screen reader is told each change.
-- Words show only where you must know something: that a message couldn't be sent, or why the mode ended by itself. They go after
-  8 seconds or at the next press.
-- At first it doesn't listen while it reads: the microphone stays open, but what it hears is dropped. It listens while it reads
-  once it has read aloud for about two seconds in one go in a quiet room and the microphone heard next to nothing of it. That can
-  be after the first sentences of an answer that is still being written. Where it hears itself, it stops listening while it reads
-  until you end the mode. The button's text says which of the two holds.
-- Words that may be its own voice are never sent. What is in doubt goes into the message box. While you talk live, your other
-  pages of this Pi read nothing aloud. It doesn't know what another person's page, or another program, plays in the room.
-- The first start takes some seconds longer, as a small program is compiled then. Until the five points turn into bars, it doesn't
-  hear you, and the button's text says so.
-- The microphone is on only while the button shows the bars. It also ends when the page is hidden, the session changes, the
-  connection is lost, after two minutes of silence, or when you start it on another page: one at a time for each person. It ends
-  too when listening is turned off, the language or speaking is changed, you may no longer send there, or nothing on the
-  page can show and end it, as in a hidden tab or behind a dialog. Where the button is only scrolled away, cut off or covered by
-  the details, a bar at the top says "Microphone on" and has "End talking". Where it ends by itself, what wasn't sent goes into the
-  message box.
-- With Hex chosen, macOS hears the words while you speak, and Hex's text is sent if it comes within that second.
-- The sound goes from the page to the Mac Pi runs on. Bots keeps no sound of it, except for Hex: Hex reads each turn from a
-  file that is then deleted.
-- Where it isn't possible, or once it failed, the button records as described above. Opening the chat again checks once more
-  whether you can talk live.
-
-The microphone is a button in the message box, beside Send: in the door's sheet and in a session a coordinator took on. Before
-the first recording on a device, and again when Hex is turned on or off, it says where the recording goes and records only after
-"Start talking". A right click on the button, or the up arrow while it has the focus, shows that at any time, also while you talk
-live, and why it ended while that is still told. While Talk live is off, a finger held on its button does the same. The Voice part of the settings says
-where the sound goes too. While the sheet is open, only the sheet has the button.
-
-A plugin named Voice, which isn't published yet, can take speech over. While it says so, Bots draws no microphone and reads
-nothing aloud; what is being recorded or read at that moment ends. Until it has said so on a page, Bots does speech there.
-Without it, or once it is turned off, everything here is as described. Bots tells an Admin of this Pi, and nobody else, where
-which of its voice settings begin, Private places among them, so that Voice can start with the same. That changes nothing in
-Bots.
-
-Who may change Bots' settings for that chat also finds the spoken language there. It is the same choice as in the settings: it
-changes for everyone at the place named under it, and ends talking live.
-
-**Answers** that finish while the coordinator is open are read aloud, their first sentences only and without code. Stop
-ends it. A browser that doesn't play sound by itself shows "Play the answer" instead. Safari and an iPhone may do so when the
-sound comes some seconds late; that is untested.
-
-**Hex**, if you use that dictation program on the Mac Pi runs on, can turn the speech into text instead: in the settings,
-"Speech to text by". It is one choice for the whole Pi, macOS at first, and only an Admin of this Pi changes it. Bots runs
-Hex's own command from `/Applications/Hex.app` with the model chosen in Hex, and changes nothing in Hex. When Hex is missing,
-fails or takes more than 20 seconds, macOS does it and the page says so, or says that neither could and what macOS needs.
-The settings say whether Hex is missing or is there but doesn't start.
-
-The recording goes to the Mac Pi runs on, is turned into text there by macOS or Hex and is then deleted. One exception: if
-Pi's server is killed at that moment, the recording can stay on that Mac until this plugin next starts, which deletes it.
-The same holds for the part of an answer that is read aloud and its sound: macOS reads the text from a file only your user
-can open.
-The text you send goes to the coordinator's model provider, like anything you type.
-
-What it needs, and the page says which is missing:
-
-- macOS on the machine Pi runs on; for the microphone macOS 26 and Apple's Command Line Tools (`xcode-select --install`):
-  a small program in this plugin is compiled there when it is first needed.
-- The page opened over https, or on that machine itself: browsers give no microphone otherwise.
-- macOS's speech model for the language. Where it is missing, an Admin can press Download; nothing is downloaded before.
-- The voices Linh (Vietnamese) or Samantha (English), for spoken answers.
+If you used speech in Bots, install Voice and press "Take over from Bots" in its settings; **until then nobody does speech.** It
+copies which places had listening and speaking on, in which language, and whether Hex was chosen. Bots keeps these as they were
+and shows them nowhere; it tells them to an Admin of this Pi alone, Private places among them.
 
 ### What it knows about you
 
@@ -692,19 +620,6 @@ Only a session's main agent can send. The receiver may answer each message once;
 - Coordinators can't give jobs to coordinators, a job's session opens none, and no job goes to a session that is there already.
 - The reason given for a proposal is shown to the project's people, also when its agent wrote it in a Private session.
 
-**Voice**
-
-- A recording is at most 60 seconds, then it stops by itself and is written down. Two recordings and two answers are worked
-  on at once, for all people together.
-- A spoken answer is at most 400 characters.
-- Hex has to know the language with the model chosen in it; otherwise macOS does it each time. When macOS has no speech model
-  for the language, the page offers its Download only while Hex isn't chosen, isn't there or doesn't start.
-- An answer that finishes while you record isn't read aloud.
-- Anyone who can read the session can hear its answers and use the microphone there.
-- Talk live is tested with generated speech in Chromium only. A real room with loudspeakers, Safari and an iPhone, also with its
-  keyboard open, are untested.
-- Talk live understands the one language of the settings. macOS often mishears names, above all in Vietnamese.
-
 **Google Calendar**
 
 - One calendar for each coordinator, by its secret address on calendar.google.com. An account of a company or school may not offer it.
@@ -841,5 +756,5 @@ Only a session's main agent can send. The receiver may answer each message once;
 `npm ci`, `npm run link`, then `npm run check` and `npm test`. The page tests need a Chromium (`CHROMIUM_BIN`, an installed
 Chrome or Chromium, or Playwright's) and fail without one. The tests of the whole app in a browser are run by themselves; the
 heads of `brief/test/browser.test.ts`, `chat/test/browser.test.ts`, `door/test/browser.test.ts`, `notices/test/browser.test.ts`,
-`side/test/browser.test.ts`, `stopall/test/browser.test.ts`, `view/test/memory-browser.test.ts`, `voice/test/browser.test.ts`,
-`voice/test/live-browser.test.ts`, `voice/test/aside-browser.test.ts` and `waits/test/browser.test.ts` say how.
+`side/test/browser.test.ts`, `stopall/test/browser.test.ts`, `view/test/memory-browser.test.ts` and
+`waits/test/browser.test.ts` say how.

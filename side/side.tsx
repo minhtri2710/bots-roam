@@ -10,23 +10,21 @@ import {
 	useLocate,
 	useMessages,
 	usePageSlot,
-	useRegistry,
 	useThing,
 } from "@earendil-works/pi-roam/v1/web";
 import { TitleBarItem } from "@earendil-works/pi-roam/v1/web/chrome";
 import { usePreference } from "@earendil-works/pi-roam/v1/web/preferences";
 import {
-	type ComposerButtonProps,
 	type SessionPartProps,
 	type SideCommandsProps,
 	type SidePartProps,
 	type SideTabNameProps,
 	useSessionSide,
 } from "@earendil-works/pi-roam/v1/web/transcript";
-import { useContext, useEffect, useLayoutEffect, useMemo, useRef } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { AboutPart } from "../about/about.tsx";
 import { messages as chatMessages } from "../chat/messages.ts";
-import { FaceCounts, InDoor, RailShown } from "../chat/shown.ts";
+import { FaceCounts, RailShown } from "../chat/shown.ts";
 import { BotKind, CoordinatorKind, type Profile } from "../contract.ts";
 import { chiefOf, Picked, type Talk, Talks, Today } from "../door/contract.ts";
 import { useDoneToday } from "../door/done.ts";
@@ -34,7 +32,6 @@ import door from "../door/door.module.css";
 import { Beside, Fold } from "../door/fold.tsx";
 import { LooksPart } from "../door/looks.tsx";
 import { Now } from "../door/sheet.tsx";
-import { DoorShown } from "../door/shown.ts";
 import { botsPlugin } from "../plugin.ts";
 import { ReminderPart } from "../remind/remind.tsx";
 import { StoppedPart } from "../stopall/stop.tsx";
@@ -46,9 +43,6 @@ import { JobsPart } from "../view/jobs.tsx";
 import { useNeeds } from "../view/needs.tsx";
 import { type Unready, Waiting } from "../view/parts.tsx";
 import { WaitingSessions } from "../view/waiting.tsx";
-import { VoiceElsewhere } from "../voice/aside.ts";
-import { useSummary } from "../voice/summary.ts";
-import { VoicePart } from "../voice/voice.tsx";
 import { messages } from "./messages.ts";
 import styles from "./side.module.css";
 
@@ -270,27 +264,4 @@ export function SideName({ session, onName }: SideTabNameProps<undefined>) {
 	const name = useFace(session)?.name;
 	useEffect(() => onName(name), [name, onName]);
 	return null;
-}
-
-/** Voice in the message box of a session that a coordinator has: while the door's sheet is open, only in the sheet's. */
-export function ComposerVoice({ where: { session, conversation }, insert }: ComposerButtonProps) {
-	const [doorShown] = usePageSlot(DoorShown);
-	const inDoor = useContext(InDoor);
-	const { talk } = useTalk(session);
-	const elsewhere = useRegistry(VoiceElsewhere);
-	if (elsewhere !== "no" || doorShown !== inDoor || session === undefined || talk === undefined) return null;
-	return <MainVoice conversation={conversation} insert={insert} session={session} />;
-}
-
-/** A subagent's composer has none: what is read aloud is what the session itself answers. */
-function MainVoice({
-	session,
-	conversation,
-	insert,
-}: Pick<ComposerButtonProps, "insert"> & {
-	readonly session: SessionId;
-	readonly conversation: ComposerButtonProps["where"]["conversation"];
-}) {
-	const main = useSummary(session)?.main;
-	return main === undefined || main !== conversation ? null : <VoicePart onText={insert} session={session} />;
 }

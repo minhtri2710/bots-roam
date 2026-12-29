@@ -836,6 +836,7 @@ const LOOKS = {
 	wakesPerDay: int({ min: 1, max: 24 }),
 };
 export const LANGUAGES = ["vi", "en"] as const;
+/** Bots does no speech any more. Kept for the plugin Voice to copy, and for a Bots set back to a version with speech. */
 const VOICE = { listen: bool(), speak: bool(), language: oneOf(...LANGUAGES) };
 /**
  * `paused` pauses every bot there and below, as each bot's own `paused` does it alone. `retries`: how often a job that

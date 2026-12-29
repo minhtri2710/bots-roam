@@ -9,13 +9,7 @@ import {
 	thingPage,
 } from "@earendil-works/pi-roam/v1/web";
 import { CodingRailActions, CodingRailSections } from "@earendil-works/pi-roam/v1/web/coding";
-import {
-	composerPart,
-	entryRenderer,
-	SessionParts,
-	sidePart,
-	toolCard,
-} from "@earendil-works/pi-roam/v1/web/transcript";
+import { entryRenderer, SessionParts, sidePart, toolCard } from "@earendil-works/pi-roam/v1/web/transcript";
 import { BriefEntry } from "./brief/contract.ts";
 import { BriefEntryView } from "./brief/view.tsx";
 import { messages as calendarMessages } from "./calendar/messages.ts";
@@ -40,7 +34,7 @@ import { messages as railMessages } from "./rail/messages.ts";
 import { BotsRail } from "./rail/rail.tsx";
 import { messages as remindMessages } from "./remind/messages.ts";
 import { messages as sideMessages } from "./side/messages.ts";
-import { BotSide, BotSideView, ComposerVoice, HeaderButton, SideName, sideRoute, TitleButton } from "./side/side.tsx";
+import { BotSide, BotSideView, HeaderButton, SideName, sideRoute, TitleButton } from "./side/side.tsx";
 import { SkippedEntry } from "./stopall/contract.ts";
 import { messages as stopMessages } from "./stopall/messages.ts";
 import { SkippedView } from "./stopall/skipped.tsx";
@@ -120,7 +114,6 @@ export default defineFacet((host, self) => {
 			commands: ofBots(TitleButton),
 		}),
 	]);
-	composerPart(self, { slot: "controls", part: botsPlugin.id("voice"), component: ofBots(ComposerVoice) });
 	// Without a view of its own a thing isn't in the rail's own list, where it would stand twice; its link opens its settings.
 	thingPage(self, BotKind, {
 		title: messages.message("bot"),

@@ -1,4 +1,4 @@
-// Speech in and out, on the Mac this Pi runs on.
+// What the plugin Voice asks of Bots when it takes over: Bots did speech before, and does none now.
 import {
 	bool,
 	bytes,
@@ -15,8 +15,9 @@ import {
 } from "@earendil-works/pi-roam/v1";
 import { LANGUAGES } from "../contract.ts";
 import { botsPlugin } from "../plugin.ts";
-import { RECORDING_BYTES } from "./wav.ts";
 
+/** What a recording had at most. */
+const RECORDING_BYTES = 960_044;
 /**
  * `off`: the settings say so. `no-tools`: Apple's compiler isn't there. `no-model`: macOS has no speech model for the
  * language yet. `no-voice`: the voice isn't installed. `unsupported`: macOS knows no such language.
@@ -49,9 +50,8 @@ export const VoiceState = obj({
 export type VoiceState = Static<typeof VoiceState>;
 
 /**
- * For people only, each call about a session whose conversation they may read: the settings nearest to it hold, but for
- * Hex, a program on the machine, which is chosen for the whole Pi. No method sends, approves or answers anything: a
- * transcript is an answer to its caller.
+ * For people only. Voice asks `hearing` alone, but reaches it only while all of this is as it was: what did speech stays
+ * declared, and refuses.
  */
 export const Voice = botsPlugin.remote("voice", {
 	version: 3,

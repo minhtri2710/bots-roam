@@ -1,5 +1,5 @@
-// The settings of a place: the pause of every bot, a coordinator's looks and voice, the reader's own notices, the
-// retry of jobs, Dream Mode and the archiving of idle sessions. What runs by itself, and the microphone, is off at first.
+// The settings of a place: the pause of every bot, a coordinator's looks, the reader's own notices, the
+// retry of jobs, Dream Mode and the archiving of idle sessions. What runs by itself is off at first.
 import type { Context, Static } from "@earendil-works/pi-roam/v1";
 import {
 	ErrorLine,
@@ -22,13 +22,11 @@ import { messages as chatMessages } from "../chat/messages.ts";
 import {
 	BotsApp,
 	FIRST_SETTINGS,
-	LANGUAGES,
 	type Settings as SettingsData,
 	type SettingsEdit,
 	SettingsKind,
 } from "../contract.ts";
 import { NoticeSettings } from "../notices/section.tsx";
-import { HearingRow } from "../voice/hearing.tsx";
 import { messages } from "./messages.ts";
 
 export const SETTINGS_READ = ["settings"] as const;
@@ -52,7 +50,7 @@ export function Settings({ held, readOnly, workspace }: Props) {
 	const { t: c } = useMessages(chatMessages);
 	const links = useLinks();
 	const models = useSessionModels(workspace, "new");
-	const { paused, looks, retries, voice, dream, archive } = held.data.settings;
+	const { paused, looks, retries, dream, archive } = held.data.settings;
 	const set = readOnly ? undefined : held.can.edit?.set;
 	const save = set && ((next: Static<typeof SettingsEdit>) => void action.run((ctx: Context) => set(next, ctx)));
 	return (
@@ -121,32 +119,6 @@ export function Settings({ held, readOnly, workspace }: Props) {
 					label={t("retry")}
 					{...(save && { onChange: (on: boolean) => save({ retries: on ? 1 : 0 }) })}
 				/>
-			</RowList>
-			<RowHeading>{t("voice")}</RowHeading>
-			<RowList>
-				<SwitchRow
-					checked={voice.listen}
-					description={t("listenLine")}
-					disabled={action.pending}
-					label={t("listen")}
-					{...(save && { onChange: (listen: boolean) => save({ voice: { listen } }) })}
-				/>
-				<SwitchRow
-					checked={voice.speak}
-					description={t("speakLine")}
-					disabled={action.pending}
-					label={t("speak")}
-					{...(save && { onChange: (speak: boolean) => save({ voice: { speak } }) })}
-				/>
-				<PickRow
-					label={t("language")}
-					options={LANGUAGES.map((value) => ({ value, label: t(value) }))}
-					value={voice.language}
-					{...(save && {
-						onPick: (language: SettingsData["voice"]["language"]) => save({ voice: { language } }),
-					})}
-				/>
-				<HearingRow />
 			</RowList>
 			<RowHeading>{t("dreamMode")}</RowHeading>
 			<RowList>

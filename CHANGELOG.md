@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+- Bots does no speech any more: the microphone, Talk live, reading answers aloud and their settings are gone from it. The plugin
+  Voice (https://github.com/minhtri2710/voice-roam) does them. **Before you update, install Voice and press "Take over from Bots" in
+  its settings;** without that nobody does speech. It can still be pressed afterwards: Bots keeps what was set.
 - What a look, a wait or an answer to a question sends to a session deleted at that moment is given up within seconds, and so is
   reading a job's last answer there. Before, each held up the others for a minute.
 - A job's row names no branch where the project's own folder is itself the git worktree its session stands in.
@@ -19,8 +22,6 @@
 - A pause and "Stop all work" also hold schedules of the Schedule plugin, in a coordinator's session and in a project's. What falls
   due meanwhile is skipped, not sent late, and the chat says so below the prompt, also in Vietnamese. A person's message is
   answered as before.
-- Bots draws no microphone and reads nothing aloud while a plugin named Voice, which isn't published yet, says that it does speech.
-  Without that plugin nothing changes. An Admin of this Pi can have it told where which of Bots' voice settings begin.
 - Save on a new coordinator opens its chat, for who may make a session there; before, you had to make a session and let it take the
   coordinator on. If the chat can't be started, the next press goes on from there. The form then says that the coordinator is
   made, with a button that opens it, and shows what someone else changed on it before Save replaces that. For the first 0.8
@@ -33,18 +34,6 @@
 - The form for a new coordinator shows its name and look first; role, soul and the details of the look are folded. Editing shows
   every field, as before.
 - A coordinator's new chat begins with one line, "I'm Goat. What should I take care of?", also in Vietnamese. No model reads it.
-- Talk live shows one moving icon in place of the microphone, and no box, words or further buttons. Its five bars have a shape and
-  a movement for each state; the button's name and text say it in words. Why it ended, or that a message couldn't be sent, shows
-  for 8 seconds.
-- One press ends Talk live, whatever it is doing: it stops the reading and drops what wasn't sent yet, where Cancel and "Stop
-  reading" were before. What was sent can't be taken back, and an answer still coming then isn't read aloud afterwards. Where it
-  ends by itself, what wasn't sent still goes into the message box. A double click that ends it doesn't start it again.
-  The next answer is read, also where that one was stopped or failed.
-- The "i" beside the microphone is gone. A right click on the microphone, the up arrow, or for Talk live while it is off a held
-  finger, shows what it held; the Voice part of the settings also says where the sound goes.
-- The spoken language can also be changed beside the microphone, in those details, by who may change it in the settings. It says for
-  which place it changes, and that a change ends talking live. The chosen one is filled, so that the focus on the other doesn't
-  look like a choice.
 - A coordinator's session no longer asks before every call of another plugin. What only reads passes in any run, and
   so do decision cards and plans. Schedules, documents, boards, review comments, messages, subagents, new sessions and projects,
   and rename, archive and restore pass in a run that people's messages alone started. A person's answer to a card or approval of a
@@ -112,10 +101,6 @@
 - Dream Mode looks again right before it asks the model: if a session it read was made Private, moved or archived by then, was told
   something personal or read a calendar, nothing is sent.
 - The request to open a job and the one to apply a proposed role or character write out hidden characters in their text.
-- Talk live with a coordinator: press the microphone once and speak. A pause and one more second send what you said, and
-  the answer is read aloud while it is still being written. Press again to end. Speech stays on the Mac
-  Pi runs on. A real room, Safari and an iPhone are untested.
-- A press on Talk live that can't begin says so, and why a talk ended is still shown when you come back to the chat.
 - What you are writing in a memory's Add or Edit form beside a chat is still there when you turn the phone or resize the window and
   open the form again. Cancelling drops it. While it is being saved its button is off. If the save is refused, or no answer comes, the
   text is kept and a line says so; saving the same text again doesn't store it twice. It stays in this page and is never stored

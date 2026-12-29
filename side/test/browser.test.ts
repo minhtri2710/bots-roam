@@ -26,7 +26,7 @@ import { makeThing, makeWorkspace, OneThing, Things } from "@earendil-works/pi-r
 import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import { agentAsks, DESKTOP, openPage, owner, PHONE } from "@earendil-works/pi-roam/v1/testing";
 import { AboutStore } from "../../about/store.ts";
-import { BotKind, CoordinatorKind, type EntryDraft, SettingsKind } from "../../contract.ts";
+import { BotKind, CoordinatorKind, type EntryDraft } from "../../contract.ts";
 import { JobStore, type Step } from "../../jobs/store.ts";
 
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
@@ -186,40 +186,3 @@ it("opens from the session in one press, at every width, light and dark", { skip
 		await p.close(context);
 	}
 });
-
-it(
-	"has the voice at the composer of a coordinator's own session alone",
-	{
-		skip: skip || (process.platform === "darwin" ? false : "needs macOS"),
-		timeout: 110_000,
-	},
-	async () => {
-		const { p, b, pi, sessions, path } = await world();
-		try {
-			const thing = await p.server.host.root(
-				async (ctx) => until((await ctx.get(OneThing, { kind: SettingsKind.name })).thing, (id) => id !== "", ctx),
-				context,
-			);
-			await (await p.server.client(p.as, context)).root(async (ctx) => {
-				const held = await ctx.get(SettingsKind.contract, { workspace: pi, thing: thing as never });
-				await withTicks(held, "edit")!.set({ voice: { listen: true, speak: true, language: "en" } }, ctx);
-			}, context);
-			for (const [size, viewport] of VIEWPORTS)
-				for (const scheme of ["light", "dark"] as const) {
-					await b.size(viewport);
-					await b.colorScheme(scheme);
-					await p.open(path(sessions.coordinator));
-					await b.wait("document.querySelector('[data-voice]')?.checkVisibility() === true");
-					await b.wait(READY);
-					await b.screenshot(join(SHOTS, `side-voice-${size}-${scheme}.png`));
-					assert.ok(await b.evaluate("document.documentElement.scrollWidth <= innerWidth"));
-					await p.open(path(sessions.project));
-					await b.wait(READY);
-					assert.equal(await b.evaluate("document.querySelector('[data-voice]') === null"), true);
-				}
-			assert.deepEqual(b.errors, []);
-		} finally {
-			await p.close(context);
-		}
-	},
-);

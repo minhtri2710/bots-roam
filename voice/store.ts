@@ -1,4 +1,5 @@
-// Whether Hex turns speech into text, for the whole Pi. Server code of this plugin only: it checks no caller.
+// Whether Hex was chosen to turn speech into text, for the whole Pi: kept for the plugin Voice, and for a Bots set back to a
+// version with speech. Server code of this plugin only: it checks no caller.
 import {
 	bool,
 	type FacetHost,

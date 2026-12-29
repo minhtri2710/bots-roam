@@ -1,6 +1,6 @@
 // What this page shows now, so that one thing isn't there twice.
 import { plugin, useNarrowViewport, usePageSlot } from "@earendil-works/pi-roam/v1/web";
-import { createContext, type RefObject, useEffect } from "react";
+import { type RefObject, useEffect } from "react";
 import { botsPlugin } from "../plugin.ts";
 
 const slots = plugin(botsPlugin.name);
@@ -8,8 +8,6 @@ const slots = plugin(botsPlugin.name);
 export const RailShown = slots.pageSlot<boolean>("rail-shown", { initial: false });
 /** How many buttons of a session show that number: the door's own isn't needed beside them. */
 export const FaceCounts = slots.pageSlot<number>("face-counts", { initial: 0 });
-/** Set around the conversation in the door's sheet. */
-export const InDoor = createContext(false);
 
 /** Tells whether `at`, the row that `has` the number, is in sight. A collapsed sidebar keeps it, hidden; so does a phone's drawer. */
 export function useTellRail(at: RefObject<HTMLElement | null>, has: boolean): void {

@@ -12,7 +12,6 @@ import {
 	useHeld,
 	useLinks,
 	useMessages,
-	usePageSlot,
 	useWorkspace,
 } from "@earendil-works/pi-roam/v1/web";
 import { MainConversationOf, type MainConversationTold, NOT_TOLD } from "@earendil-works/pi-roam/v1/web/sessions";
@@ -27,7 +26,6 @@ import { type ReactNode, type RefObject, useEffect, useLayoutEffect, useRef, use
 import { AboutPart } from "../about/about.tsx";
 import { useMakeChat, useMakeCoordinator } from "../chat/make.ts";
 import { messages as chatMessages } from "../chat/messages.ts";
-import { InDoor } from "../chat/shown.ts";
 import { BotsApp, type CoordinatorId, type Job } from "../contract.ts";
 import { ReminderPart } from "../remind/remind.tsx";
 import { StopButton, StoppedPart } from "../stopall/stop.tsx";
@@ -43,7 +41,6 @@ import styles from "./door.module.css";
 import { Few, Fold, Late } from "./fold.tsx";
 import { LooksPart } from "./looks.tsx";
 import { messages } from "./messages.ts";
-import { DoorShown } from "./shown.ts";
 
 const TALKS = ["talks"] as const;
 const PICK = ["current"] as const;
@@ -71,11 +68,6 @@ export function DoorSheet({
 	const had = last.current?.picked === picked ? last.current.talk : undefined;
 	/** Nobody is shown before the pick is read: the words could go to another one. Who is shown stays when it can't be read. */
 	const isPickRead = picked !== "" || mine.kind === "ready" || had !== undefined;
-	const [, setShown] = usePageSlot(DoorShown);
-	useLayoutEffect(() => {
-		setShown(true);
-		return () => setShown(false);
-	}, [setShown]);
 	const [hasWaited, setWaited] = useState(false);
 	useEffect(() => {
 		const timer = setTimeout(() => setWaited(true), WAITED_MS);
@@ -375,9 +367,7 @@ function Conversation({ session }: { readonly session: SessionId }) {
 			/>
 			<TranscriptDock>
 				{writes && main !== undefined ? (
-					<InDoor value={true}>
-						<SessionComposer conversation={main} key={main} ref={composer} session={session} />
-					</InDoor>
+					<SessionComposer conversation={main} key={main} ref={composer} session={session} />
 				) : null}
 			</TranscriptDock>
 		</>
