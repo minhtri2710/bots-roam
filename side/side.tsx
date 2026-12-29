@@ -10,6 +10,7 @@ import {
 	useLocate,
 	useMessages,
 	usePageSlot,
+	useRegistry,
 	useThing,
 } from "@earendil-works/pi-roam/v1/web";
 import { TitleBarItem } from "@earendil-works/pi-roam/v1/web/chrome";
@@ -45,6 +46,7 @@ import { JobsPart } from "../view/jobs.tsx";
 import { useNeeds } from "../view/needs.tsx";
 import { type Unready, Waiting } from "../view/parts.tsx";
 import { WaitingSessions } from "../view/waiting.tsx";
+import { VoiceElsewhere } from "../voice/aside.ts";
 import { useSummary } from "../voice/summary.ts";
 import { VoicePart } from "../voice/voice.tsx";
 import { messages } from "./messages.ts";
@@ -275,7 +277,8 @@ export function ComposerVoice({ where: { session, conversation }, insert }: Comp
 	const [doorShown] = usePageSlot(DoorShown);
 	const inDoor = useContext(InDoor);
 	const { talk } = useTalk(session);
-	if (doorShown !== inDoor || session === undefined || talk === undefined) return null;
+	const elsewhere = useRegistry(VoiceElsewhere);
+	if (elsewhere !== "no" || doorShown !== inDoor || session === undefined || talk === undefined) return null;
 	return <MainVoice conversation={conversation} insert={insert} session={session} />;
 }
 

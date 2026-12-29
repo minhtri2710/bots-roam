@@ -159,12 +159,17 @@ export async function sessionsOf(bot: Bot, ctx: Call): Promise<Row[]> {
 	return rows.sort((a, b) => b.touchedAt - a.touchedAt);
 }
 
-export async function settingsAt(workspace: WorkspaceId, ctx: Call): Promise<Settings> {
+/** The settings thing that holds at `workspace`; undefined: none, or it is disabled there. */
+export async function settingsThingAt(workspace: WorkspaceId, ctx: Call) {
 	const { list } = await ctx.get(ThingsList, { workspace, kind: SettingsKind.name, from: "" });
 	const rows = await list.watch(ctx);
 	const row = rows.value.rows.findLast(({ hidden }) => !hidden);
 	await rows.stop();
-	const thing = row && idOf(SettingsKind, row);
+	return row && idOf(SettingsKind, row);
+}
+
+export async function settingsAt(workspace: WorkspaceId, ctx: Call): Promise<Settings> {
+	const thing = await settingsThingAt(workspace, ctx);
 	if (thing === undefined) return FIRST_SETTINGS;
 	const held = withTicks(await ctx.get(SettingsKind.contract, { workspace, thing }), "read");
 	return held?.settings.value ?? FIRST_SETTINGS;

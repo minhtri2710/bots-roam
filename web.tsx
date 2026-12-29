@@ -61,10 +61,12 @@ import {
 } from "./view/requests.tsx";
 import { MakeSettings, SETTINGS_READ, Settings } from "./view/settings.tsx";
 import { ofBots, StrayClicks } from "./view/stray.tsx";
+import { elsewhere, VoiceElsewhere } from "./voice/aside.ts";
 import { messages as voiceMessages } from "./voice/messages.ts";
 import { messages as waitsMessages } from "./waits/messages.ts";
 
-export default defineFacet((_host, self) => {
+export default defineFacet((host, self) => {
+	host.serve(VoiceElsewhere, { compose: elsewhere });
 	// A plugin adds its translations in one call.
 	const parts = [
 		...[messages, viewMessages, doorMessages, looksMessages, voiceMessages, sideMessages, railMessages],

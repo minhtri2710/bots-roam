@@ -25,6 +25,7 @@ import { type Settings, SettingsKind } from "../contract.ts";
 import { settingsAt } from "../dream/places.ts";
 import { botsPlugin } from "../plugin.ts";
 import { peopleOnly } from "../src/people.ts";
+import { serveVoiceSettings } from "./aside-server.ts";
 import { Voice } from "./contract.ts";
 import { serveLiveVoice } from "./live-server.ts";
 import { messages } from "./messages.ts";
@@ -50,6 +51,7 @@ const refused = (text: string, key: "voiceOff" | "askAdmin" | "adminOnly") =>
 
 export function serveVoice(host: FacetHost<PiRoamPrincipal>): void {
 	serveHearingStore(host);
+	serveVoiceSettings(host);
 	let made: Speech | undefined;
 	const speechIn = (cache: string) => {
 		made ??= new Speech(
