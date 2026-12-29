@@ -113,7 +113,9 @@ session then gets the coordinator's character and memory, and has `list` (projec
 
 **Pause** a bot, or every bot at a place in the settings: its agents are told to start nothing for other sessions, Dream
 Mode, the archiving and the looks leave it alone, and no new job is opened. What is at work goes on, jobs and subagents too;
-the same holds for a coordinator's pause. Turning looks off starts no new ones, and a run that a look woke goes on. A coordinator pauses or
+the same holds for a coordinator's pause. What the Schedule plugin sends meanwhile in a session of the project, or in the
+coordinator's, is skipped: no model is asked, then or later, and a line below the prompt says so. A session whose job is at work
+keeps its schedules. Turning looks off starts no new ones, and a run that a look woke goes on. A coordinator pauses or
 resumes a project's bot when you tell it to (`pause_bot`): only in a run your own message started, and if you are Editor there.
 
 **Take a project away** by telling a coordinator to. It archives the project in Pi, with its sessions, its bot and the projects in
@@ -322,7 +324,8 @@ can press or lift it. After one confirmation it pauses every coordinator and bot
 stop, its subagents too. The sheet shows the jobs that still end, and what it leaves alone: jobs it didn't stop, sessions where
 an agent still works, such as a coordinator's own, and sessions with a program in a terminal. **Go on** lifts these pauses and
 no other: a bot you had paused before stays paused, and a stopped job stays stopped. Until then nobody can resume a single bot.
-It holds after a restart. The daily brief still comes meanwhile, as no agent works for it. A job that was just being opened
+It holds after a restart. Schedules of the paused bots and coordinators are skipped as under **Pause**: after Go on nothing comes
+late, and a repeating one runs at its next time. The daily brief still comes meanwhile, as no agent works for it. A job that was just being opened
 isn't opened, and counts as stopped by whoever pressed the button, also where its bot was paused before. This part, a job's row,
 the request to open a job and the lines on failed dreams are also in Vietnamese, where the browser or Pi's settings ask for it.
 
@@ -551,6 +554,12 @@ Only a session's main agent can send. The receiver may answer each message once;
 
 ## Limits
 
+- A pause and "Stop all work" skip only what the Schedule plugin sends, and only where it alone started the run. A run already at
+  work goes on, and a schedule that comes in together with a person's message, or into a run at work, is answered with it. A
+  reminder that comes only once is lost when it is skipped, and a skipped time counts toward `maxIterations`. In a very full chat
+  Pi may ask a model to shorten it before the run is ended. What other plugins send isn't held, nor are schedules in sessions
+  without a bot or coordinator. If Pi ends in the moment a run is skipped, a message that waited behind it stays in the queue
+  until the next one comes.
 - A coordinator's session sees the names, bots, memories and sessions of every project below the coordinator's place, also
   for people in that session who can't open those projects; the looks' news and questions come there too. What is Private, or
   inside a Private place, never shows. Give a coordinator only to a session whose people may know this.
@@ -619,6 +628,8 @@ Only a session's main agent can send. The receiver may answer each message once;
   nobody is asked, and one that waited can be neither allowed nor declined there. It still waits when you return.
 - Back under 0.7.0 on the same data, waits and the reminder rest: nothing is checked, told or reminded there. Back in this version
   they count again, and a wait whose deadline passed meanwhile is told then.
+- Back in a version before schedules were skipped, they run also while work is paused. A skipped prompt stays hidden from the
+  model there, and the chat has an empty message from "Someone" in place of the line.
 - Back under 0.8.0, 0.8.1 or 0.9.0 on the same data, the calendar rests, and **its rule doesn't hold there**: a session that read
   it remembers and pauses without asking, what it passes on there carries no rule, also not later, and notices and reminders may
   name it. Back in this version the link and the rule of each session that had it are there again.

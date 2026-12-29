@@ -41,7 +41,9 @@ import { BotsRail } from "./rail/rail.tsx";
 import { messages as remindMessages } from "./remind/messages.ts";
 import { messages as sideMessages } from "./side/messages.ts";
 import { BotSide, BotSideView, ComposerVoice, HeaderButton, SideName, sideRoute, TitleButton } from "./side/side.tsx";
+import { SkippedEntry } from "./stopall/contract.ts";
 import { messages as stopMessages } from "./stopall/messages.ts";
+import { SkippedView } from "./stopall/skipped.tsx";
 import { BotsAppView, botsRoute } from "./view/app.tsx";
 import { BotSettings, CoordinatorSettings } from "./view/bot.tsx";
 import { BOT_READ, COORDINATOR_READ } from "./view/data.ts";
@@ -96,6 +98,7 @@ export default defineFacet((_host, self) => {
 	requestForm(self, CallRequest, ofBots(CallForm), { icon: SmartToyIcon, description: CallDescription });
 	entryRenderer(self, BriefEntry, ofBots(BriefEntryView));
 	entryRenderer(self, GreetingEntry, ofBots(GreetingView));
+	entryRenderer(self, SkippedEntry, ofBots(SkippedView));
 	for (const tool of REMEMBER_TOOLS) toolCard(self, tool, rememberCard);
 	pageHold(self, ofBots(Door));
 	pageHold(self, ofBots(NoticesHold));

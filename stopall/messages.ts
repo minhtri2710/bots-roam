@@ -25,6 +25,7 @@ const en = {
 	unknownTerminals: "Which terminals are open can't be told: a machine doesn't answer.",
 	background:
 		"Programs an agent left running in the background aren't known here. Look in the session or on the machine.",
+	skipped: "Skipped, because work was paused.",
 };
 const vi: typeof en = {
 	stopAll: "Dừng mọi việc",
@@ -47,6 +48,7 @@ const vi: typeof en = {
 	terminals: "Phiên có chương trình trong terminal",
 	unknownTerminals: "Không biết được terminal nào đang mở: có máy không trả lời.",
 	background: "Ở đây không biết được chương trình mà agent để chạy nền. Hãy xem trong phiên hoặc trên máy.",
+	skipped: "Đã bỏ qua vì công việc đang tạm dừng.",
 };
 
 export const messages = botsPlugin.messages<typeof en, "stop-all">({ en, vi }, "stop-all");

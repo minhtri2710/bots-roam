@@ -56,3 +56,9 @@ export const StopAll = botsPlugin.remote("stop-all", {
 		goOn: method(),
 	},
 });
+
+/**
+ * Below a prompt of the Schedule plugin that came while work was paused: takes it out of what the model reads, for good, and
+ * says so to people. Stored in conversations, which are never migrated: only optional fields may join.
+ */
+export const SkippedEntry = botsPlugin.entry<Record<string, never>>("skipped");

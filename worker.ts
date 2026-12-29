@@ -28,6 +28,7 @@ import {
 	defineTool,
 	getThingWith,
 	type HeldThing,
+	SessionHarness,
 	SessionSettings,
 	thingHarness,
 } from "@earendil-works/pi-roam/v1/worker/harness";
@@ -61,9 +62,12 @@ import { ROLE_PRESETS } from "./presets.ts";
 import { type Bot, botMemoryText, botText, coordinatorText, memoryText, rolesText } from "./src/prompt.ts";
 import { changeOf, editOf, Remember } from "./src/remember.ts";
 import { quotedAll } from "./src/words.ts";
+import { skipSchedules } from "./stopall/schedules.ts";
 import { waitForTool } from "./waits/worker.ts";
 
 type Held = HeldThing<typeof BotKind> | HeldThing<typeof CoordinatorKind>;
+/** A pause leaves such a job at work, and a run that is ended there would count as the job's Stop. */
+const AT_WORK: readonly string[] = ["opening", "running", "waiting"];
 
 export default defineFacet((host) => {
 	dreamWorker(host);
@@ -73,6 +77,7 @@ export default defineFacet((host) => {
 	greetWorker(host);
 	contribute(host, botsPlugin.id("agent"), (self) => {
 		const live = new Live(self);
+		const harness = self.registry(SessionHarness);
 		thingHarness(self, SettingsKind, (things) => {
 			live.settings = things.at(-1);
 			return {};
@@ -86,6 +91,12 @@ export default defineFacet((host) => {
 			const again = againWhen(work ? [work.ownJob] : [], (job) => job !== null);
 			return {
 				again,
+				hooks: [
+					skipSchedules(
+						() => harness.value,
+						() => bot()?.paused === true && !AT_WORK.includes(work?.ownJob.value?.state ?? ""),
+					),
+				],
 				description: "The project's bot: its memory, and which of the project's sessions has a standing role.",
 				tools: [
 					remember(BotKind, held, session),
@@ -135,7 +146,13 @@ export default defineFacet((host) => {
 					waitForTool(held),
 					...looksTools(held),
 				],
-				hooks: [aboutHook(held, (id) => live.isMain(id))],
+				hooks: [
+					skipSchedules(
+						() => harness.value,
+						() => bot()?.paused === true,
+					),
+					aboutHook(held, (id) => live.isMain(id)),
+				],
 				prompt: [
 					section("coordinator", () => {
 						const now = bot();
