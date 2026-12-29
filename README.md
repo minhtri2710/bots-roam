@@ -127,10 +127,22 @@ and it has the full idle time again.
 
 ### Safe
 
-A session that took a coordinator on, its subagents too, does by itself only what reads (files, docs, its earlier messages,
-places and things, what other sessions answered), what its coordinator's own tools do, and asking a person. `edit` and `write`
-are refused. Every other call, `bash`, a message to another session, a new subagent, any tool of another plugin and any that
-a plugin wraps among them, waits: a person sees the tool and everything it is called with, in the Inbox and with "Look at it"
+A session that took a coordinator on, its subagents too, does by itself in every run only what reads (files, docs, its earlier
+messages, places and things, what other sessions answered; boards, documents, widgets, terminals, review comments, models,
+plugins and their errors, skills, schedules, plans, swarms and Teamwork projects), what its coordinator's own tools do, and Pi's
+own question to a person. In a run that people's messages alone started, and in a session without the calendar's rule or the
+lighter one, its main agent also does without asking: ask by a decision card of Inbox; write, tick off, drop and finish a plan;
+plan a swarm, its tasks and notes, and finish it; propose, plan, assign and halt a Teamwork project; make and cancel a schedule;
+make, write and edit documents; make boards, draw on them and change what is there; comment and reply in a review; message and
+stop other sessions; start, message, change and stop subagents; make sessions and projects, unless the call says who can see
+them; rename, archive and restore. A message or a new session can so have another session work with that session's own rights,
+`bash` among them, and what a schedule sends later is a run that no person started. The answer to a decision card, the approval
+of a plan and a decision on a Teamwork project come as that person's message, so the run they start counts as started by a
+person, also where a person allowed the card in a run that nobody started. In a run that a job's report, a look, a schedule, a
+subagent's report or another session's agent started or wrote into, and in a subagent that an agent set to work, each of these
+waits. `edit` and `write` are refused. Every other call, `bash`, making or changing a widget, starting a swarm, typing into a terminal, moving, deleting
+and sharing, settings and plugins, any other tool of a plugin and any that a plugin wraps among them, waits: a person
+sees the tool and everything it is called with, in the Inbox and with "Look at it"
 under the call, and allows that one call there or declines it. The card under the call says what it does, or shows the start of
 what it is called with, and says when that is only a part, and that there is a warning where the whole call has one; of a session that has read the calendar, or words of one that has,
 it shows neither. For the calls a coordinator makes most, one sentence above that says in English or

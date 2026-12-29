@@ -1,6 +1,7 @@
 // The gate on the tool calls of a session that took a coordinator on, in every conversation of it, and look_at. What only
-// reads, the coordinator's own tools and a question to a person pass; each other call waits for a person's yes to it. It
-// stays installed whatever the session holds, and asks the server, so no list that comes late opens it.
+// reads, the coordinator's own tools and a question to a person pass, and in a run that people alone started some of other
+// plugins' tools; each other call waits for a person's yes to it. It stays installed whatever the session holds, and asks
+// the server, so no list that comes late opens it.
 import {
 	agentTool,
 	type Context,
@@ -98,6 +99,42 @@ const FREE: ReadonlyMap<string, readonly string[]> = new Map([
 		]),
 	],
 ]);
+/** What only reads in other plugins, in any run. */
+const READS: ReadonlyMap<string, readonly string[]> = new Map([
+	["pi.canvas.board", of("pi.canvas.board", ["read", "view"])],
+	["pi.markdown-documents.document", of("pi.markdown-documents.document", ["read"])],
+	["pi.html-widgets.widget", of("pi.html-widgets.widget", ["read", "state", "errors", "frames"])],
+	["pi.terminals.tools", of("pi.terminals.tools", ["list", "read", "capture"])],
+	["pi.vcs.tools", of("pi.vcs.tools", ["comments"])],
+	["pi.control.tools", of("pi.control.plugins", ["list", "errors", "sources"])],
+	["pi.model-tools.tools", of("pi.model-tools.tools", ["models"])],
+	["pi.providers.model-provider@providers", of("pi.providers.model-provider", ["models"])],
+	["beowulf.config.skills", of("beowulf.config.skills", ["search"])],
+	["beowulf.schedule.tools", of("beowulf.schedule.tools", ["list"])],
+	["beowulf.orchestrator.plan", of("beowulf.orchestrator.plan", ["read"])],
+	["beowulf.swarm.swarm", of("beowulf.swarm.swarm", ["read"])],
+	["beowulf.teamwork.project", of("beowulf.teamwork.project", ["read"])],
+]);
+/** What passes only in a run that people alone started, in a session without a calendar's mark. */
+const FOR_PEOPLE: ReadonlyMap<string, readonly string[]> = new Map([
+	["beowulf.inbox.tools", of("beowulf.inbox.tools", ["ask"])],
+	["beowulf.schedule.tools", of("beowulf.schedule.tools", ["create", "cancel"])],
+	["beowulf.orchestrator.plan", of("beowulf.orchestrator.plan", ["write", "done", "replan", "finish"])],
+	["beowulf.swarm.swarm", of("beowulf.swarm.swarm", ["plan", "tasks", "note", "finish"])],
+	["beowulf.teamwork.project", of("beowulf.teamwork.project", ["propose", "plan", "own", "halt"])],
+	["pi.markdown-documents.document", of("pi.markdown-documents.document", ["make", "write", "edit"])],
+	["pi.canvas.board", of("pi.canvas.board", ["make", "draw", "change"])],
+	["pi.vcs.tools", of("pi.vcs.tools", ["comment", "reply"])],
+	["pi.subagents.tools", of("pi.subagents.tools", ["spawn", "send", "update", "stop"])],
+	[MessagesKind.name, of(MessagesKind.name, ["send", "stop"])],
+	[SessionWorkspace.name, of(SessionWorkspace.name, ["make"])],
+	[Project.name, of(Project.name, ["make"])],
+	["pi.harness.places", of(Workspace.name, ["rename", "archive", "restore"])],
+]);
+/** The arguments of a `make` that say who can see what it makes. */
+const SEEN_BY = ["shared", "private"];
+const isForPeople = (call: { name: string; arguments: object }, from: string): boolean =>
+	FOR_PEOPLE.get(from)?.includes(call.name) === true && !SEEN_BY.some((key) => Object.hasOwn(call.arguments, key));
 /** The extensions of this plugin that hold a tool to the arguments a person was shown. */
 const checks = new WeakSet<Extension>();
 /** Called by any conversation but the main one, it changes that conversation alone, with the same arguments. */
@@ -125,7 +162,9 @@ async function originOf(
 	return from === undefined || isPlugins(from) ? undefined : from;
 }
 const isFree = (tool: string, from: string, api: HookApi): boolean =>
-	from === replyOf(api.conversationId) ? tool === "reply" : FREE.get(from)?.includes(tool) === true;
+	from === replyOf(api.conversationId)
+		? tool === "reply"
+		: [FREE, READS].some((passing) => passing.get(from)?.includes(tool) === true);
 const ASKED = "bots.asked";
 /** `from`: whose tool it was then; not there where nobody could tell. */
 type Asked = { request: RequestId; shown: string; from?: string };
@@ -285,6 +324,9 @@ const heldBy =
 		const afterEvents = mark === "full" || (mark === "light" && lasts);
 		if (isFreeNow && !afterEvents) return undefined;
 		const asked = await api.memo<Asked>(ASKED, context);
+		// What lasts among them needs no place in LASTS: under either mark all of them wait, as they did.
+		if (asked === undefined && mark === null && from !== undefined && isForPeople(call, from))
+			if ((await peopleAlone(api, context)).length > 0) return undefined;
 		const holds = await chord(async (ctx) => (await ctx.get(Gate, {})).holds({}, ctx), context);
 		// One that was asked about waits for its answer, also when the coordinator was let go since.
 		if (asked === undefined && !holds && !afterEvents) return undefined;

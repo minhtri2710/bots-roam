@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+- A coordinator's session no longer asks before every call of another plugin. What only reads passes in any run. Decision cards,
+  plans, schedules, documents, boards, review comments, messages, subagents, new sessions and projects, and rename, archive and
+  restore pass in a run that people's messages alone started. Under the calendar's rule or the lighter one those still ask. What
+  runs commands, deletes, shares or changes settings asks as before.
 - A failed job says why in its row, and each job how long ago it changed; the full date shows when the pointer rests on it.
 - A question under "Needs you", and one a job waits for, opens over the page, so you answer it without leaving the chat. The
   session that asks is one link away. After an answer the focus is at the list, not behind the sheet.
