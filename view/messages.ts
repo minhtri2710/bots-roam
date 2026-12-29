@@ -184,6 +184,7 @@ const en = {
 	lastDay: "Last day it counts",
 	lastDayLine:
 		"Empty: it stays. After that day it is no longer given to agents. It goes by the clock of the machine Pi runs on.",
+	dayPast: "This day is past: the entry would end at once.",
 	confirm: "Still true",
 	text: "Text",
 	addEntry: "Add an entry",
@@ -374,6 +375,7 @@ const vi: Partial<typeof en> = {
 	lastDay: "Ngày cuối còn hiệu lực",
 	lastDayLine:
 		"Để trống thì mục này ở lại. Sau ngày đó, nó không còn được đưa cho agent. Tính theo đồng hồ của máy chạy Pi.",
+	dayPast: "Ngày này đã qua: mục này sẽ hết hạn ngay.",
 	saving: "Đang lưu…",
 	notSaved: (text) => `Nội dung này chưa được lưu: "${text}"`,
 	maybeSaved: (text) =>

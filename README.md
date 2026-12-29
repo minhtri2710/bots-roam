@@ -93,9 +93,10 @@ An entry can have a last day ("Last day it counts" in the form), set by a person
 Through that day it counts; the day is that of the time zone of the machine Pi runs on. From the next day on the memory that
 agents and dreams are given leaves the entry out. A session that was given it before still has it in its earlier messages, which
 go to its model again, as with an entry a person removes; a dream that reads what was said there can remember it anew. The page
-lists it under "Ended", where people renew or remove it. Nothing is deleted by itself, so it still counts toward the size of the
-memory; when that is full, the refusal names what has ended as the first to remove. Dream Mode sets no last day, and keeps the
-one of an entry it rewords.
+lists it under "Ended", where people renew or remove it. For a day already past the form says that the entry would end at once,
+and saves it all the same; as long as no entry of that memory has a last day, it goes by the browser's time zone there. Nothing
+is deleted by itself, so it still counts toward the size of the memory; when that is full, the refusal names what has ended as
+the first to remove. Dream Mode sets no last day, and keeps the one of an entry it rewords.
 
 Under Changes, a text that no entry says any more has "Forget for good", for who may edit the memory. After one question it goes
 from every change kept, with the notes of those changes, and can't be undone. Undo still takes back the rest of such a change.

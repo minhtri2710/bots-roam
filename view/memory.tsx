@@ -370,6 +370,11 @@ function EntryForm({
 						value={until ?? ""}
 					/>
 				</ControlAndLabel>
+				{isEnded({ until }, Date.now(), held.data.memory.zone) ? (
+					<p aria-live="polite" className={styles.stale}>
+						{t("dayPast")}
+					</p>
+				) : null}
 				{draft?.save === "unknown" ? (
 					<ErrorLine text={t("maybeSaved", draft.sent?.text ?? draft.text)} />
 				) : (

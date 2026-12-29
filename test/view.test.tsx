@@ -1780,6 +1780,28 @@ it("takes a last day in the form, shows it, and takes it away again", async () =
 	);
 });
 
+it("says before Save that a last day is past already, and saves it all the same", async () => {
+	const at = await world({ expectErrors: "most texts here have no Vietnamese" });
+	await remember(bot(at.shop), { add: [FRESH] });
+	await opened(at, at.inShop);
+	await at.user.click(await button(at, "Edit entry"));
+	const day = await at.screen.findByLabelText("Last day it counts");
+	const PAST = "This day is past: the entry would end at once.";
+	assert.ok(at.screen.queryByText(PAST) === null, "without a day");
+	setDay(day, "1231-12-31");
+	await at.screen.findByText(PAST, {}, { timeout: 5_000 });
+	at.setLanguage("vi");
+	await at.screen.findByText("Ngày này đã qua: mục này sẽ hết hạn ngay.", {}, { timeout: 5_000 });
+	at.setLanguage("en");
+	setDay(day, TILL);
+	await waitFor(() => assert.ok(at.screen.queryByText(PAST) === null));
+	setDay(day, OVER);
+	await at.screen.findByText(PAST);
+	await at.user.click(await button(at, "Save"));
+	await closedSheet(at);
+	assert.equal((await memoryOf(bot(at.shop))).entries[0]!.until, OVER);
+});
+
 it("lists what has ended apart, to renew or remove, and lets nothing go by itself", async () => {
 	const at = await world();
 	await remember(bot(at.shop), {
