@@ -1744,6 +1744,12 @@ it("reads its piece of the address, and offers the rail's items where they apply
 
 const TILL = "2099-12-31";
 const OVER = "2020-01-01";
+/** Typed text doesn't reach a date field: its parts take keys one by one, in the machine's own order. */
+function setDay(field: HTMLElement, day: string) {
+	Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(field, day);
+	field.dispatchEvent(new Event("input", { bubbles: true }));
+	assert.equal((field as HTMLInputElement).value, day);
+}
 
 it("takes a last day in the form, shows it, and takes it away again", async () => {
 	const at = await world();
@@ -1752,7 +1758,7 @@ it("takes a last day in the form, shows it, and takes it away again", async () =
 	await opened(at, at.inShop);
 	await at.user.click(await button(at, "Edit entry"));
 	const day = () => at.screen.findByLabelText("Last day it counts");
-	await at.user.type(await day(), TILL);
+	setDay(await day(), TILL);
 	await at.user.click(await button(at, "Save"));
 	await closedSheet(at);
 	await at.screen.findByText(/Until .*2099/);
@@ -1762,7 +1768,7 @@ it("takes a last day in the form, shows it, and takes it away again", async () =
 	await at.loaded();
 	await at.user.click(await button(at, "Edit entry"));
 	assert.equal(((await day()) as HTMLInputElement).value, TILL);
-	await at.user.clear(await day());
+	setDay(await day(), "");
 	await at.user.click(await button(at, "Save"));
 	await closedSheet(at);
 	await waitFor(async () => assert.equal((await now()).until, undefined));
@@ -1790,9 +1796,7 @@ it("lists what has ended apart, to renew or remove, and lets nothing go by itsel
 	assert.ok(list.queryByText("Stays.") === null);
 	const entry = (text: string) => within(at.screen.getByText(text).closest("li") as HTMLElement);
 	await at.user.click(entry(OLD.text).getByRole("button", { name: "Renew" }));
-	const day = await at.screen.findByLabelText("Last day it counts");
-	await at.user.clear(day);
-	await at.user.type(day, TILL);
+	setDay(await at.screen.findByLabelText("Last day it counts"), TILL);
 	await at.user.click(await button(at, "Save"));
 	await closedSheet(at);
 	await waitFor(() => assert.ok(entry(OLD.text).queryByText(/Until .*2099/)));
