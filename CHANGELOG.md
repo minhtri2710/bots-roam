@@ -14,9 +14,11 @@
 - A coordinator's new chat begins with one line, "I'm Goat. What should I take care of?", also in Vietnamese. No model reads it.
 - The spoken language can also be changed beside the microphone, under the "i", by who may change it in the settings. It says for
   which place it changes, and that a change ends talking live.
-- A coordinator's session no longer asks before every call of another plugin. What only reads passes in any run. Decision cards,
-  plans, schedules, documents, boards, review comments, messages, subagents, new sessions and projects, and rename, archive and
-  restore pass in a run that people's messages alone started. Under the calendar's rule or the lighter one those still ask. What
+- A coordinator's session no longer asks before every call of another plugin. What only reads passes in any run, and
+  so do decision cards and plans. Schedules, documents, boards, review comments, messages, subagents, new sessions and projects,
+  and rename, archive and restore pass in a run that people's messages alone started. A person's answer to a card or approval of a
+  plan counts as such a start only where the card or plan came from one; a decision on a Teamwork project never does.
+  Under the calendar's rule or the lighter one those still ask. What
   runs commands, deletes, shares or changes settings asks as before.
 - "Forget for good" under a memory's Changes takes a removed text out of every change kept, after one question. The chat it came
   from still has it. A dream that began before is dropped with its answer; a later one that reads that chat can remember it again.
