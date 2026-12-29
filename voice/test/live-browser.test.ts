@@ -261,7 +261,7 @@ it("ends, with the microphone off and no helper left, whatever ends it", { skip:
 
 	await start();
 	await b.evaluate("for (const one of tracks) one.dispatchEvent(new Event('ended'))");
-	await over("Ended, as the microphone was taken away");
+	await over("Ended, as the microphone went away");
 
 	await start();
 	await (await p.server.client(p.as, context)).root(async (ctx) => {
