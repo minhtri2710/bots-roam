@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- What you are writing in a memory stays when you go to another session and come back, until you save or cancel it or load the page
+  again. A Save that is refused after you left says so where that memory is shown, with your text.
 - The key for the coordinator's sheet no longer drops a note you are writing under **Send back**: it is there when you press that
   again. Cancel still drops it.
 - A pause and "Stop all work" also hold schedules of the Schedule plugin, in a coordinator's session and in a project's. What falls

@@ -72,8 +72,8 @@ const NO_ANSWER: readonly string[] = ["unavailable", "released", "aborted"];
 const keyOf = (entry: Entry | undefined) => entry?.id ?? "";
 
 /**
- * What is written and neither saved nor cancelled, by session area and memory, then by entry: a change of width across 48rem
- * takes the view away with its form, also while it is saved. In this page only.
+ * What is written and neither saved nor cancelled, by memory, then by entry: a change of width across 48rem, or leaving the
+ * session, takes the view away with its form, also while it is saved. In this page only.
  */
 const Drafts = plugin(botsPlugin.name).pageSlot<Readonly<Record<string, Draft | undefined>>>("memory-draft", {
 	initial: {},
@@ -98,20 +98,20 @@ export function MemoryPart({
 	const [showsChanges, setShowsChanges] = useState(false);
 	const host = useHost();
 	const area = useSessionSide()?.area;
-	const part = `${area ?? ""}:${of}`;
-	const [drafts, setDrafts] = usePageSlot(Drafts, part);
-	const draftNow = (key: string) => slotOf(host, Drafts, part).read()[key];
+	const [drafts, setDrafts] = usePageSlot(Drafts, of);
+	const draftNow = (key: string) => slotOf(host, Drafts, of).read()[key];
 	const isOut = (entry?: Entry) => drafts[keyOf(entry)]?.save === "out";
 	const key = keyOf(picked);
 	const shown = useRef(key);
 	shown.current = key;
 	const isWriting = sheet.isOpen("entry");
-	const wasWriting = useRef(false);
-	// Closed by the person, also by Back: where the form goes with the whole view, this doesn't run.
+	/** The page's address while the form is open. */
+	const writingAt = useRef<string>(undefined);
+	// Closed by the person, also by Back, but not by going to another page: that closes the form before the view goes.
 	useEffect(() => {
-		if (wasWriting.current && !isWriting)
+		if (!isWriting && writingAt.current === location.pathname)
 			setDrafts((all) => (all[key]?.save === "out" ? all : { ...all, [key]: undefined }));
-		wasWriting.current = isWriting;
+		writingAt.current = isWriting ? location.pathname : undefined;
 	}, [isWriting, key, setDrafts]);
 	const { entries } = held.data.memory;
 	const change = held.can.edit?.changeMemory;
