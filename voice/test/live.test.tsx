@@ -444,7 +444,8 @@ it("reads the answer while it is being written, once", async () => {
 	await waitFor(() => assert.equal(all(), "The build is green. Two jobs are at work. Nothing else."), {
 		timeout: 8_000,
 	});
-	await inState("listening");
+	// Each of the three sentences takes four seconds.
+	await waitFor(() => assert.equal(state(), "listening"), { timeout: 15_000 });
 	await finished(on, 200);
 	assert.deepEqual([all().length, made("speak").length], [55, 0]);
 	await press(on, END);
@@ -818,6 +819,8 @@ for (const reduced of [false, true])
 		const shapes = new Set<string>();
 		const seen = async (name: string) => {
 			assert.equal(document.querySelector<HTMLElement>("[data-wave]")?.dataset.wave, name);
+			// Drawn just after the state is told.
+			await sleep(50);
 			const before = bars().join();
 			shapes.add(before);
 			await sleep(150);
