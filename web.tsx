@@ -9,7 +9,13 @@ import {
 	thingPage,
 } from "@earendil-works/pi-roam/v1/web";
 import { CodingRailActions, CodingRailSections } from "@earendil-works/pi-roam/v1/web/coding";
-import { composerPart, entryRenderer, SessionParts, sidePart } from "@earendil-works/pi-roam/v1/web/transcript";
+import {
+	composerPart,
+	entryRenderer,
+	SessionParts,
+	sidePart,
+	toolCard,
+} from "@earendil-works/pi-roam/v1/web/transcript";
 import { BriefEntry } from "./brief/contract.ts";
 import { BriefEntryView } from "./brief/view.tsx";
 import { messages as calendarMessages } from "./calendar/messages.ts";
@@ -25,6 +31,7 @@ import { messages as jobsMessages } from "./jobs/messages.ts";
 import { AskDescription, AskForm } from "./looks/ask.tsx";
 import { PersonRequest } from "./looks/contract.ts";
 import { messages as looksMessages } from "./looks/messages.ts";
+import { vietnamese as sharedVietnamese } from "./messages.ts";
 import { NoticesHold } from "./notices/hold.tsx";
 import { messages as noticesMessages } from "./notices/messages.ts";
 import { botsPlugin } from "./plugin.ts";
@@ -40,6 +47,8 @@ import { BotSettings, CoordinatorSettings } from "./view/bot.tsx";
 import { BOT_READ, COORDINATOR_READ } from "./view/data.ts";
 import { vietnamese, messages as viewMessages } from "./view/messages.ts";
 import { RAIL_ACTIONS } from "./view/rail.tsx";
+import { REMEMBER_TOOLS, rememberCard } from "./view/remembered.tsx";
+import { messages as rememberedMessages } from "./view/remembered-messages.ts";
 import {
 	CallDescription,
 	CallForm,
@@ -58,9 +67,14 @@ export default defineFacet((_host, self) => {
 	const parts = [
 		...[messages, viewMessages, doorMessages, looksMessages, voiceMessages, sideMessages, railMessages],
 		...[calendarMessages, noticesMessages, stopMessages, gateMessages, waitsMessages, remindMessages, chatMessages],
-		jobsMessages,
+		...[jobsMessages, rememberedMessages],
 	];
-	self.contribute(Translations, [...parts.flatMap(({ translations }) => translations), vietnamese, doorVietnamese]);
+	self.contribute(Translations, [
+		...parts.flatMap(({ translations }) => translations),
+		vietnamese,
+		doorVietnamese,
+		sharedVietnamese,
+	]);
 	appView(self, {
 		id: BotsApp,
 		title: viewMessages.message("bots"),
@@ -82,6 +96,7 @@ export default defineFacet((_host, self) => {
 	requestForm(self, CallRequest, ofBots(CallForm), { icon: SmartToyIcon, description: CallDescription });
 	entryRenderer(self, BriefEntry, ofBots(BriefEntryView));
 	entryRenderer(self, GreetingEntry, ofBots(GreetingView));
+	for (const tool of REMEMBER_TOOLS) toolCard(self, tool, rememberCard);
 	pageHold(self, ofBots(Door));
 	pageHold(self, ofBots(NoticesHold));
 	pageHold(self, StrayClicks);

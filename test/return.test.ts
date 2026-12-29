@@ -31,6 +31,7 @@ import { makeThing, makeWorkspace, OneThing, Things } from "@earendil-works/pi-r
 import { SignIns } from "@earendil-works/pi-roam/v1/server/sign-in";
 import { AgentConversation, SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import { owner as machineOwner, testServer, within } from "@earendil-works/pi-roam/v1/testing";
+import { AboutMe } from "../about/contract.ts";
 import { briefOf, coordinatorAt, giveBriefs } from "../brief/brief.ts";
 import { type Brief, BriefEntry } from "../brief/contract.ts";
 import { BriefStore, storedOf } from "../brief/store.ts";
@@ -50,6 +51,8 @@ type Call = Ctx<PiRoamPrincipal>;
 type Code = { contract: typeof now; jobs: typeof nowJobs; looks: typeof nowLooks };
 const HERE: Code = { contract: now, jobs: nowJobs, looks: nowLooks };
 const RELEASED = "01995fe";
+/** What ran before a text could be forgotten for good. */
+const LIVE = "7f0697b";
 const ROOT = fileURLToPath(new URL("../", import.meta.url));
 const DAY = 86_400_000;
 const LOOK = { color: "#e44f67", shape: "heart", expression: "happy", motion: "calm" } as const;
@@ -370,3 +373,101 @@ it("lets 0.6.0 go on after a return, and has its own again after that", { timeou
 	assert.deepEqual((await known(HERE)).bot.look, round);
 	assert.deepEqual(t.errors, []);
 });
+
+it(
+	"lets the version before open memories in which a text was forgotten for good, and undo there",
+	{ timeout: 110_000 },
+	async (test) => {
+		const folder = await mkdtemp(join(tmpdir(), "bots-forgot-"));
+		test.after(() => rm(folder, { recursive: true, force: true }));
+		const [before, plugin, tar] = [join(folder, "before"), join(folder, "bots-roam"), join(folder, "before.tar")];
+		await mkdir(before);
+		execFileSync("git", ["archive", "-o", tar, LIVE], { cwd: ROOT });
+		execFileSync("tar", ["-xf", tar, "-C", before]);
+		await symlink(join(ROOT, "node_modules"), join(before, "node_modules"));
+		const old = {
+			contract: (await import(join(before, "contract.ts"))) as typeof now,
+			AboutMe: ((await import(join(before, "about", "contract.ts"))) as { AboutMe: typeof AboutMe }).AboutMe,
+		};
+		const here = { contract: now, AboutMe };
+		const use = async (code: string) => {
+			await rm(plugin, { force: true });
+			await symlink(code, plugin);
+		};
+		await use(ROOT);
+		let t = await testServer({ plugins: [plugin] }, context);
+		test.after(() => t.close(context));
+		const owner = await machineOwner(t, context);
+		const asOwner = async <A>(act: (ctx: Call) => Promise<A>) => (await t.client(owner, context)).root(act, context);
+		const by = { kind: "person", person: owner.person } as const;
+		const goat = await t.host.root(async (ctx) => {
+			const things = await ctx.get(Things, {});
+			const pi = await things.pi({}, ctx);
+			const { thing } = await makeThing(
+				things,
+				now.CoordinatorKind,
+				{ workspace: pi, name: "Goat", input: {}, by },
+				ctx,
+			);
+			return { workspace: pi, thing };
+		}, context);
+		/** The coordinator's memory and the one about the person, as `code` has them. */
+		const memories = async ({ contract, AboutMe }: typeof here, ctx: Call) => [
+			withTicks(await ctx.get(contract.CoordinatorKind.contract, goat), "edit")!,
+			await ctx.get(AboutMe, {}),
+		];
+		const read = (code: typeof here) =>
+			asOwner(async (ctx) =>
+				Promise.all(
+					(await memories(code, ctx)).map(async (one) =>
+						plain({ memory: one.memory.value, changes: await one.memoryChanges({}, ctx) }),
+					),
+				),
+			);
+		const fact = (text: string) => ({ section: "facts", text, confidence: "high" }) as const;
+		const WORD = "Ann lives in Hue.";
+		await asOwner(async (ctx) => {
+			for (const one of await memories(here, ctx)) {
+				const { memory } = await one.changeMemory({ add: [fact(WORD), fact("Prices are in cents.")] }, ctx);
+				const remove = memory.entries.map(({ id, rev }) => ({ id, rev }));
+				const { change } = await one.changeMemory({ remove, note: WORD }, ctx);
+				await (one as { forgetText: (at: now.KeptText, ctx: Call) => Promise<null> }).forgetText(
+					{ change: change!, entry: remove[0]!.id, side: "removed" },
+					ctx,
+				);
+			}
+		});
+		const kept = await read(here);
+		assert.ok(!JSON.stringify(kept).includes(WORD));
+		assert.deepEqual(
+			kept.map(({ changes }) => changes.length),
+			[2, 2],
+		);
+
+		await use(before);
+		t = await t.restart(context);
+		// It shows the mark that a text was forgotten as one more change, an empty one that can't be undone.
+		const [marked, own] = await read(old);
+		const [mark, ...others] = marked!.changes;
+		assert.deepEqual([mark!.removed, mark!.added, mark!.note, mark!.undone], [[], [], "", true]);
+		assert.deepEqual([{ ...marked!, changes: others }, own], kept, "all else as it was");
+		await asOwner(async (ctx) => {
+			for (const one of await memories(old, ctx)) {
+				const last = (await one.memoryChanges({}, ctx)).find(({ undone }) => !undone);
+				await one.undoMemory({ change: last!.id }, ctx);
+				await one.changeMemory({ add: [fact("Written there.")] }, ctx);
+			}
+		});
+		const changed = await read(old);
+		for (const { memory } of changed)
+			assert.deepEqual(memory.entries.map(({ text }) => text).sort(), ["Prices are in cents.", "Written there."]);
+		assert.deepEqual(t.errors, []);
+
+		await use(ROOT);
+		t = await t.restart(context);
+		const again = changed.map((one) => ({ ...one, changes: one.changes.filter(({ id }) => id !== mark!.id) }));
+		assert.deepEqual(await read(here), again);
+		assert.ok(!JSON.stringify(changed).includes(WORD), "it never came back");
+		assert.deepEqual(t.errors, []);
+	},
+);

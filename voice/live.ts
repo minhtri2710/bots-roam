@@ -142,8 +142,18 @@ export function useLive(of: LiveOf) {
 
 	/** In a press: the browser lets the page sound only from there. */
 	const start = async (names: readonly string[]) => {
-		if (now.current !== undefined || plain === undefined || sender === undefined) return;
-		const sound = liveSound();
+		if (now.current !== undefined) return;
+		const fail = () => {
+			setEnded("failed");
+			setCan(false);
+		};
+		if (plain === undefined || sender === undefined) return fail();
+		let sound: LiveSound;
+		try {
+			sound = liveSound();
+		} catch {
+			return fail();
+		}
 		const mine: Running = { sound };
 		now.current = mine;
 		const isOver = () => now.current !== mine;

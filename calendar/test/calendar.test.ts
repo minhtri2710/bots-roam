@@ -944,6 +944,12 @@ const reached = async (is: () => boolean | Promise<boolean>, why: string) => {
 	}
 };
 
+/** What the calls of the session keep of a change they made to a memory: the chat has a line for each. */
+const linesOf = async (one: Boss) =>
+	[...(await transcript(one)).matchAll(/"subject":(\{[^}]*\})/g)]
+		.map(([, subject]) => JSON.parse(subject!) as Record<string, unknown>)
+		.filter(({ change }) => change !== undefined);
+
 it("asks a person before anything that lasts once the session read the calendar, whatever they wrote since", async () => {
 	const project = await projectWhere("ask");
 	const texts = (entries: readonly { text: string }[]) => entries.map(({ text }) => text);
@@ -968,9 +974,23 @@ it("asks a person before anything that lasts once the session read the calendar,
 			if (call.includes("remember")) assert.match(held!.shown, /Pay the [^a-z]*new[^a-z]* account\./);
 			await sleep(200);
 			assert.deepEqual(await now(one), before, `${held!.tool}: it waits`);
+			assert.deepEqual(await linesOf(one), [], "no line in the chat before a yes");
 			await settle(held!.request, yes);
 			await answered(one, 0, 1);
 			assert.deepEqual(await now(one), yes ? after : before, `${held!.tool}: as the person said`);
+			// The line's call says which change it was, and none of its words: those only the memory gives.
+			const lines = await linesOf(one);
+			assert.equal(
+				lines.length,
+				yes && call.includes("remember") ? 1 : 0,
+				`${held!.tool}: a line after a yes alone`,
+			);
+			for (const line of lines)
+				assert.deepEqual(
+					Object.keys(line).filter((key) => key !== "thing"),
+					["change"],
+					JSON.stringify(line),
+				);
 		}
 });
 

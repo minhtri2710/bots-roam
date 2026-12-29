@@ -222,6 +222,87 @@ it("keeps what the agent was told, shows it as a change of the agent's, and lets
 	assert.deepEqual(await textsOf(owner), [SECRET]);
 });
 
+it("forgets for good in a coordinator's memory and in the reader's own, and for nobody who may only read", async () => {
+	const { coordinator } = await boss([]);
+	const word = "Ann lives in Hue.";
+	const entry = { section: "facts", text: word, confidence: "high" } as const;
+	const vera = await person(t, { name: "Vera", in: [pi], role: "viewer" }, context);
+	const goatOf = (ctx: Call) => ctx.get(CoordinatorKind.contract, { workspace: pi, thing: coordinator });
+	type Forgets = { forgetText: (at: object, ctx: Call) => Promise<null> };
+	try {
+		const kept = await asOwner(async (ctx) => {
+			const made = [];
+			for (const one of [withTicks(await goatOf(ctx), "edit")!, await ctx.get(AboutMe, {})]) {
+				const { memory } = await one.changeMemory({ add: [entry] }, ctx);
+				const { id, rev } = memory.entries.find(({ text }) => text === word)!;
+				const { change } = await one.changeMemory({ remove: [{ id, rev }] }, ctx);
+				made.push({ change: change!, entry: id, side: "removed" as const });
+			}
+			return made;
+		});
+		const said = () =>
+			asOwner(async (ctx) => [
+				JSON.stringify(await withTicks(await goatOf(ctx), "read")!.memoryChanges({}, ctx)).includes(word),
+				JSON.stringify(await (await ctx.get(AboutMe, {})).memoryChanges({}, ctx)).includes(word),
+			]);
+		await asPerson(vera, async (ctx) => {
+			const goat = await goatOf(ctx);
+			assert.ok(withTicks(goat, "read") !== undefined, "she reads it");
+			assert.equal(withTicks(goat, "edit"), undefined);
+			await assert.rejects(async () => (goat as never as Forgets).forgetText(kept[0]!, ctx));
+			await assert.rejects(
+				(await ctx.get(AboutMe, {})).forgetText(kept[1]!, ctx),
+				/no longer kept/,
+				"hers has none",
+			);
+		});
+		assert.deepEqual(await said(), [true, true], "nothing went");
+		await asOwner(async (ctx) => {
+			await withTicks(await goatOf(ctx), "edit")!.forgetText(kept[0]!, ctx);
+			await (await ctx.get(AboutMe, {})).forgetText(kept[1]!, ctx);
+		});
+		assert.deepEqual(await said(), [false, false]);
+	} finally {
+		await asServer(async (ctx) => {
+			const share = withTicks(await ctx.get(Workspace, { workspace: pi }), "share")!;
+			await share.unsetRole({ party: { kind: "person", person: vera.person } } as never, ctx);
+		});
+	}
+});
+
+it("keeps with a settled script's call which change it made, by the id people know it by", async () => {
+	const own = ADD.replace("remember_person", "remember");
+	const nothing = "return await tools.beowulf__bots__coordinator__remember({})";
+	const one = await boss([code(own), code(ADD), code(nothing)]);
+	await go(one);
+	const said = await transcript(one);
+	const subjects = [...said.matchAll(/"subject":(\{[^}]*\})/g)].map(([, subject]) => JSON.parse(subject!));
+	const [mine, theirs] = await asOwner(async (ctx) => {
+		const held = await ctx.get(CoordinatorKind.contract, { workspace: pi, thing: one.coordinator });
+		const [change] = await withTicks(held, "read")!.memoryChanges({}, ctx);
+		const about = await ctx.get(AboutMe, {});
+		const [known] = await about.memoryChanges({}, ctx);
+		await about.undoMemory({ change: known!.id }, ctx);
+		return [change!, known!];
+	});
+	assert.deepEqual(subjects, [{ thing: one.coordinator, change: mine.id }, { change: theirs.id }, {}]);
+	assert.deepEqual(await textsOf(owner), [SECRET]);
+});
+
+it("keeps no secret about a person, neither from an agent nor from them", async () => {
+	const one = await boss([]);
+	await go(one);
+	const word = ["Tr0ub", "4dor"].join("");
+	const isRefused = (error: Error) => /looks like a password/.test(error.message) && !error.message.includes(word);
+	await assert.rejects(remember(one, `Mật khẩu wifi là ${word}`), isRefused);
+	const add = [{ section: "facts" as const, text: `My password: ${word}`, confidence: "high" as const }];
+	await assert.rejects(
+		asOwner(async (ctx) => (await ctx.get(AboutMe, {})).changeMemory({ add }, ctx)),
+		isRefused,
+	);
+	assert.deepEqual(await textsOf(owner), [SECRET]);
+});
+
 it("keeps nothing in a run the person didn't start", async () => {
 	const one = await boss([code(ADD)]);
 	const sent = await hears(one, { kind: "plugin", plugin: "beowulf.bots", name: "Bots" });

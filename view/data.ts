@@ -79,7 +79,7 @@ export function dreamsIdle(
 	rev: number,
 ): boolean {
 	const last = runs.slice(0, IDLE_DREAMS);
-	// Each change and each undo raises the memory's revision by one.
+	// Each change and each undo raises the memory's revision by one; so does forgetting a text, after which this says less.
 	const allKept = rev === changes.length + changes.filter(({ undone }) => undone).length;
 	const oldest = allKept ? 0 : (changes.at(-1)?.at ?? Number.POSITIVE_INFINITY);
 	return (

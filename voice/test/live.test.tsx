@@ -19,6 +19,7 @@ import {
 import { usePageSlot } from "@earendil-works/pi-roam/v1/web";
 import { waitFor } from "@testing-library/dom";
 import { useEffect } from "react";
+import { SettingsKind } from "../../contract.ts";
 import { newSession, setHex, setSettings } from "../../test/world.node.ts";
 import { ofBots } from "../../view/stray.tsx";
 import { Voice, type VoiceState } from "../contract.ts";
@@ -76,6 +77,8 @@ let refuses: string | undefined;
 let now: VoiceState;
 let can: boolean;
 let rights: ReturnType<typeof cell<{ kind: "live" }>> & { granted: ReadonlySet<string> };
+/** Whether the page still has `LiveVoice`. */
+let link: ReturnType<typeof cell<{ kind: "live" } | { kind: "failed"; cause: { kind: "broken"; error: Error } }>>;
 /** While set, the helper isn't ready. */
 let readying: Promise<null> | undefined;
 /** While set, the browser asks whether the page may listen. */
@@ -83,7 +86,7 @@ let asking: Promise<void> | undefined;
 
 const made = (method: string) => calls.filter((call) => call.method === method).map(({ args }) => args);
 
-function answered({ host }: ComponentPage) {
+function answered({ host }: ComponentPage, readable: boolean) {
 	const logged =
 		<A,>(method: string, answer: () => A) =>
 		async (args: Called["args"]) => {
@@ -94,7 +97,11 @@ function answered({ host }: ComponentPage) {
 	const nothing = (method: string) => logged(method, () => null);
 	const own: Readonly<Record<string, Readonly<Record<PropertyKey, unknown>>>> = {
 		[Voice.name]: { check: async () => now, speak: logged("speak", () => SPOKEN) },
+		...(readable ? {} : { [SettingsKind.contract.name]: { state: cell({ kind: "loading" }) } }),
 		[LiveVoice.name]: {
+			get state() {
+				return link;
+			},
 			get words() {
 				return words;
 			},
@@ -188,16 +195,18 @@ async function finished(on: Opened, answeredAt: number) {
 async function opened({
 	told = "live-macos",
 	allowed = true,
+	readable = true,
 	options = {} as ComponentPageOptions,
 } = {}): Promise<Opened> {
 	[calls, texts, refuses, readying, asking] = [[], [], undefined, undefined, undefined];
 	[words, ended, view] = [cell({ turn: 0, text: "" }), cell<string | null>(null), cell<unknown>(conversation())];
 	[now, can, talking] = [READY, true, cell(false)];
+	link = cell<typeof link.value>({ kind: "live" });
 	rights = Object.assign(cell({ kind: "live" as const }), { granted: new Set(["read", "send"]) });
 	const page = await componentPage(options);
 	await setSettings({ voice: { listen: true, speak: true, language: "en" } });
 	const on = { ...page, session: await newSession(page.team, "Goat") };
-	answered(page);
+	answered(page, readable);
 	microphone(allowed);
 	await finished(on, 100);
 	page.render(<Tell hears={told} />);
@@ -417,6 +426,119 @@ it("says why it ended, with the microphone off, and records where it can't talk 
 	await button(on, "Talking live failed. The button records now.");
 	assert.equal(open(), 0);
 	await button(on, "Talk");
+	const about = async () => {
+		await on.user.click(document.querySelector("[data-voice-about]")!);
+		await waitFor(() =>
+			assert.match(
+				document.querySelector("[data-voice-details]")?.textContent ?? "",
+				/the button records for now. Opening the chat again checks once more/,
+			),
+		);
+		await on.user.keyboard("{Escape}");
+		await waitFor(() => assert.equal(document.querySelector("[data-voice-details]"), null));
+	};
+	await about();
+	// Also after a recording, which clears the line beside the button.
+	await press(on, "Talk");
+	await press(on, "Discard");
+	await button(on, "Talk");
+	await about();
+});
+
+it("says that it failed when the page has lost its hold of the live mode, and records until it is back", async () => {
+	const on = await opened();
+	await button(on, "Talk live");
+	link.set({ kind: "failed", cause: { kind: "broken", error: new Error("broken on purpose") } });
+	await on.loaded();
+	await press(on, "Talk live");
+	await button(on, "Talking live failed. The button records now.");
+	await button(on, "Talk");
+	assert.deepEqual([state(), open(), made("begin")], [undefined, 0, []]);
+	link.set({ kind: "live" });
+	await button(on, "Talk live");
+	await button(on, "Talking live failed.");
+	assert.doesNotMatch(document.querySelector("[data-voice]")?.textContent ?? "", /records/);
+	await start(on);
+});
+
+it("doesn't say that the button records once it talks live again on the way back to the chat", async () => {
+	const on = await opened();
+	refuses = "begin";
+	await press(on, "Talk live");
+	await button(on, "Talking live failed. The button records now.");
+	refuses = undefined;
+	on.render(<p>Elsewhere</p>);
+	await on.loaded();
+	on.render(
+		<div style={{ marginTop: 300, position: "relative" }}>
+			<VoicePart onText={(text) => texts.push(text)} session={on.session} />
+		</div>,
+	);
+	await button(on, "Talk live");
+	await button(on, "Talking live failed.");
+	assert.doesNotMatch(document.querySelector("[data-voice]")?.textContent ?? "", /records/);
+	await start(on);
+});
+
+it("says that it failed when the browser gives no sound", async () => {
+	const on = await opened();
+	const { AudioContext } = globalThis;
+	globalThis.AudioContext = class {
+		constructor() {
+			throw new DOMException("No sound here", "NotSupportedError");
+		}
+	} as unknown as typeof AudioContext;
+	try {
+		await press(on, "Talk live");
+		await button(on, "Talking live failed. The button records now.");
+		await button(on, "Talk");
+		assert.deepEqual([state(), open(), made("begin")], [undefined, 0, []]);
+	} finally {
+		globalThis.AudioContext = AudioContext;
+	}
+});
+
+it("still says why it ended once its place is back on the page, for that session alone", async () => {
+	const on = await opened();
+	const other = await newSession(on.team, "Sheep");
+	const why = "Ended, as the settings, your rights or the view changed";
+	const part = (session: SessionId) => (
+		<div style={{ marginTop: 300, position: "relative" }}>
+			<VoicePart onText={(text) => texts.push(text)} session={session} />
+		</div>
+	);
+	await start(on);
+	on.render(<p>Elsewhere</p>);
+	await waitFor(() => assert.equal(open(), 0));
+	on.render(part(other));
+	await button(on, "Talk");
+	assert.equal(on.screen.queryByRole("button", { name: why }), null);
+	on.render(part(on.session));
+	await button(on, why);
+	await start(on);
+	await press(on, "End talking");
+	await button(on, "Talk live");
+	assert.equal(on.screen.queryByRole("button", { name: why }), null);
+});
+
+it("doesn't say again why it ended on the way back to the chat while listening and speaking are off", async () => {
+	const on = await opened();
+	await start(on);
+	now = { ...READY, listen: "off", speak: "off" };
+	await setSettings({ voice: { listen: false, speak: false } });
+	await on.screen.findByText("Ended, as the settings, your rights or the view changed");
+	on.render(<p>Elsewhere</p>);
+	await on.loaded();
+	on.render(<VoicePart onText={(text) => texts.push(text)} session={on.session} />);
+	await on.loaded();
+	assert.equal(document.querySelector("[data-voice]"), null);
+});
+
+it("warns of nothing when it is left before the settings are read", async () => {
+	const on = await opened({ readable: false });
+	await button(on, "Talk live");
+	on.render(<p>Elsewhere</p>);
+	await on.loaded();
 });
 
 const UNSEEN: Readonly<Record<string, (on: Opened) => Promise<void> | void>> = {

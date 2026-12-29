@@ -14,6 +14,15 @@
 - A coordinator's new chat begins with one line, "I'm Goat. What should I take care of?", also in Vietnamese. No model reads it.
 - The spoken language can also be changed beside the microphone, under the "i", by who may change it in the settings. It says for
   which place it changes, and that a change ends talking live.
+- "Forget for good" under a memory's Changes takes a removed text out of every change kept, after one question. The chat it came
+  from still has it. A dream that began before is dropped with its answer; a later one that reads that chat can remember it again.
+- A memory on the page says how sure an entry is only where that is medium or low, never calls a preference stale, and no longer
+  asks for a confidence. Editing an entry leaves its confidence as it was. Agents and Dream Mode still see both marks.
+- Where an agent changes a memory during a run, the chat shows one quiet line: what it remembered, changed or forgot, with Undo for
+  who may edit that memory. It says when the entry has changed since. What is known about a person shows to that person alone.
+- No memory takes a private key, an access key, a password, a PIN or one-time code, a card number or a link with a sign-in in it,
+  whether an agent, a dream or a person writes it. The refusal says of what kind it is and never repeats it. Dream Mode leaves out
+  the same.
 - A failed job says why in its row, and each job how long ago it changed; the full date shows when the pointer rests on it.
 - A question under "Needs you", and one a job waits for, opens over the page, so you answer it without leaving the chat. The
   session that asks is one link away. After an answer the focus is at the list, not behind the sheet.
@@ -69,6 +78,7 @@
 - Talk live with a coordinator: press the microphone once and speak. Your words appear while you speak, a pause sends them after
   a second to cancel, and the answer is read aloud while it is still being written. Press again to end. Speech stays on the Mac
   Pi runs on. A real room, Safari and an iPhone are untested.
+- A press on Talk live that can't begin says so, and why a talk ended is still shown when you come back to the chat.
 
 ## [0.9.0]
 

@@ -8,6 +8,7 @@ import type { EntryRecord } from "@earendil-works/pi-roam/v1/server";
 import { AgentConversation } from "@earendil-works/pi-roam/v1/sessions";
 import { isPersonal } from "../about/server.ts";
 import { PERSONAL } from "../contract.ts";
+import { isVoid } from "../src/memory.ts";
 import { openTo } from "../src/place.ts";
 import { DreamWork } from "./contract.ts";
 import { anywhere, type Bot, botsNow, type Call, heldBot, mainOn, type Row, sessionsOf, settingsAt } from "./places.ts";
@@ -24,6 +25,7 @@ const PAUSED = "the bot is paused";
 const LEFT = "a session it read was made private, moved, archived or personal meanwhile, so";
 const DROPPED = `${LEFT} its answer was dropped`;
 const UNASKED = `${LEFT} the model was not asked`;
+const FORGOTTEN = "a text was forgotten for good meanwhile, so its answer was dropped";
 
 const isFresh = (read: readonly Bookmark[], { session, touchedAt, summary }: Row) =>
 	(summary?.answeredAt ?? 0) > 0 && touchedAt > (read.find((one) => one.session === session)?.at ?? 0);
@@ -112,8 +114,10 @@ export async function dream(bot: Bot, run: OpenRun, bookmarks: readonly Bookmark
 	const held = await heldBot(bot, ctx);
 	const finish = (error: string, sessions: SessionId[] = [], tokens = 0, seen: Bookmark[] = []) =>
 		store.finish({ thing, id, sessions, tokens, error, read: seen }, ctx);
+	const hasForgotten = async () => isVoid(await held.memoryChanges({}, ctx), id);
 	let { answer, sessions } = run;
 	if (answer === null) {
+		if (await hasForgotten()) return void (await finish(FORGOTTEN));
 		if (await isPaused(bot, ctx)) return void (await finish(PAUSED));
 		const { dream: settings } = await settingsAt(bot.workspace, ctx);
 		const fresh: Row[] = [];
@@ -170,11 +174,14 @@ export async function dream(bot: Bot, run: OpenRun, bookmarks: readonly Bookmark
 		} catch (error) {
 			return void (await finish((error as Error).message, sessions, said.tokens));
 		}
+		// Not even stored then. What it read counts as read, or the next dream would learn the text from it again.
+		if (await hasForgotten()) return void (await finish(FORGOTTEN, sessions, said.tokens, seen));
 		await store.answered({ thing, id, answer }, ctx);
 	}
 	const { edit, tokens, read: seen } = answer;
 	const applied = (await held.memoryChanges({}, ctx)).some((change) => change.id === id);
 	if (!applied) {
+		if (await hasForgotten()) return void (await finish(FORGOTTEN, sessions, tokens, seen));
 		if (await isPaused(bot, ctx)) return void (await finish(PAUSED, sessions, tokens));
 		if (!(await stillOpen(bot, sessions, ctx))) return void (await finish(DROPPED, sessions, tokens));
 		await held.changeMemory({ ...stillFits(edit, held.memory.value.entries), id }, ctx);

@@ -1,5 +1,5 @@
 // How an agent writes a memory's change: entries by the ref its prompt shows.
-import { arr, obj, opt, type Static, str } from "@earendil-works/pi-roam/v1";
+import { arr, type JsonObject, obj, opt, type Static, str } from "@earendil-works/pi-roam/v1";
 import { ENTRY, EntryDraft, type MemoryEdit } from "../contract.ts";
 import { readRef } from "./prompt.ts";
 
@@ -20,6 +20,10 @@ export const Remember = obj({
 	remove: opt(arr(Ref, { max: 200 })),
 	note: opt(str({ max: 1_000 })),
 });
+
+/** Which change a call made, never its text: a settled script keeps this of its calls, for the line in the chat. */
+export const changeOf = (_args: object, outcome: { readonly details: unknown } | undefined): JsonObject =>
+	(outcome?.details ?? {}) as JsonObject;
 
 export const editOf = ({ update, remove, ...rest }: Static<typeof Remember>): MemoryEdit => ({
 	...rest,
