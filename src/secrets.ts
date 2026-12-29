@@ -68,7 +68,10 @@ const SHORT = new RegExp(
 );
 /** "120 tests pass 200000 rows". */
 const COUNTED =
-	/^\s(?:rows?|lines?|records?|items?|files?|tokens?|bytes|characters|requests?|users?|times|ms|m|km|cases|tests|events|đồng|vnd|triệu|usd|k|tr)(?!\p{L})/iu;
+	/^\s(?:rows?|lines?|records?|items?|files?|tokens?|bytes|characters|requests?|users?|times|ms|m|km|cases|tests|events|đồng(?!\s+ý)|vnd|triệu|usd|k|tr)(?!\p{L})/iu;
+/** Whether what ends at `to` is a number of something: not over a comma. */
+const isCounted = (text: string, to: number) =>
+	!/[,.;:!?]/.test(text[to - 1]!) && COUNTED.test(text.slice(to, to + 12));
 /** "mk 2026": of marketing, a year. */
 const YEAR_OF = /^20[23]\d$/;
 const FOR_WORDS = String.raw`(?:[*_]{0,2} (?:[^\s:=.;!?]|\.(?=[^\s.])){1,40})`;
@@ -88,7 +91,7 @@ const THEN =
 /** Who passes something, or what does: "tests pass on CI". */
 const PASSES =
 	/(?:(?<![\p{L}'’])(?!windows |previous )[\p{L}\d]{2,30}(?<!s)s|(?<!\p{L})(?:all|we|they|you|I|to|must|should|will|can|may|not|and|or|now|only|still|also)|n['’]t) $/iu;
-const RATE = /^ (?:rate|count|number|score|mark)(?!p{L})/i;
+const RATE = /^ (?:rate|count|number|score|mark)s?(?!\p{L})/iu;
 const DATE = /^20\d\d-\d\d-\d\d$/;
 
 const MANAGER = /\b(?:1password|bitwarden|vaultwarden|keepass\w*|lastpass|dashlane|keychain|nordpass|vault)\b/i;
@@ -330,7 +333,7 @@ function* passwords(text: string): Generator<Found> {
 		const digits = /^\d(?:-?\d)*$/.test(value) ? value.replaceAll("-", "").length : 0;
 		if (/^mk$/i.test(word!) && joint === "" && YEAR_OF.test(value)) continue;
 		if (digits > 0 ? digits < (isPlaced ? 4 : 6) : !isPlaced || value.length < 6 || isRound(index)) continue;
-		if (digits > 0 && COUNTED.test(text.slice(index + all.length, index + all.length + 12))) continue;
+		if (digits > 0 && isCounted(text, index + all.length)) continue;
 		yield { kind: "password", from: index + all.length - said!.length, to: index + all.length };
 	}
 	const end = ({ 0: word, 2: between, index }: RegExpExecArray, said: string) =>
@@ -340,7 +343,7 @@ function* passwords(text: string): Generator<Found> {
 		const value = trimmed(said!);
 		const to = end(one, said!);
 		if (isPlain(value) || !isOdd(value) || DATE.test(value) || /^[\d.,]+%$/.test(value)) continue;
-		if (/^\d+$/.test(value) && COUNTED.test(text.slice(to, to + 12))) continue;
+		if (/^\d+$/.test(value) && isCounted(text, to)) continue;
 		if (isRound(index) && !isMixed(value)) continue;
 		// `named` reads these, but not over a dot: "password for shop.acme.com: ...".
 		if (word!.length > 4 && (!between!.includes(".") || ABOUT.test(between!) || MANAGER.test(between!))) continue;
@@ -364,7 +367,7 @@ function* passwords(text: string): Generator<Found> {
 			ABOUT.test(between!) ||
 			THEN.test(between!) ||
 			MANAGER.test(between!) ||
-			COUNTED.test(text.slice(to, to + 12))
+			(/^[\d-]+$/.test(value) && isCounted(text, to))
 		)
 			continue;
 		yield { kind: "password", from: to - said!.length, to };

@@ -627,6 +627,19 @@ it("refuses what may be either", () => {
 	assert.deepEqual(passed, []);
 });
 
+it("finds a password before a word that only looks like what it counts", () => {
+	const missed = [
+		"mk két: 24681012 đồng ý nhé",
+		"mk két: 24681012, đồng ý",
+		"mk két 24681012 đồng ý",
+		"mk két Kestrel77x đồng",
+		"pass marketing: 4821",
+	].filter((text) => secretIn(text) === undefined);
+	assert.deepEqual(missed, []);
+	for (const text of ["mk quý 3: 50000000 đồng", "mk quý 3 50000000 đồng", "Pass rates in e2e: 1200"])
+		assert.equal(secretIn(text), undefined, text);
+});
+
 it("takes ordinary things for no secret, and leaves their text as it is", () => {
 	const wrong = ORDINARY.filter((text) => secretIn(text) !== undefined).map((text) => [secretIn(text), text]);
 	assert.deepEqual(wrong, []);
