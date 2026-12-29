@@ -131,7 +131,10 @@ type World = Awaited<ReturnType<typeof world>>;
 
 /** The side view with all in it opened. */
 async function openSide({ b }: World) {
-	await b.click("[data-open-bot-side]");
+	// Pi keeps the view open from the round before where it stands beside the chat: then it has no button.
+	await b.wait("document.querySelector('[data-open-bot-side], [data-bot-side]') !== null");
+	if (await b.evaluate<boolean>("document.querySelector('[data-bot-side]') === null"))
+		await b.click("[data-open-bot-side]");
 	await b.wait("document.querySelector('[data-bot-side]') !== null");
 	const shut = "[data-bot-side] [aria-expanded=false]:not([aria-haspopup])";
 	await b.wait(`document.querySelectorAll(${JSON.stringify(shut)}).length > 0`);
@@ -296,10 +299,18 @@ for (const language of ["en", "vi"] as const)
 				);
 				await fits();
 				await shot(`forget-${size}`);
+				const entry = await b.evaluate<string>("navigation.currentEntry.key");
 				await b.click("[data-press]");
 				await b.settled(GO);
 				await fits();
 				await shot(`forget-question-${size}`);
+				if (size === "1280") continue;
+				// Closed before the page gets another size and the next one opens: an open question has an entry of its own in
+				// the history, and Pi may still be going back from it then.
+				await b.escape();
+				await b.wait(
+					`document.querySelector("${GO}") === null && navigation.currentEntry.key === ${JSON.stringify(entry)}`,
+				);
 			}
 			await b.click(GO);
 			await b.wait(`document.querySelector("${GO}") === null`);
