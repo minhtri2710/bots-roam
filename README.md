@@ -397,7 +397,8 @@ still being written.
 
 Press the button again to end, whatever it is doing. That stops the reading and drops what you said and wasn't sent yet. It can't
 take back what was sent: about 1.7 seconds after your last word the message is gone, and the agent goes on with it. "Stop" in the
-message box stops the agent. An answer that was still coming when you ended isn't read aloud afterwards.
+message box stops the agent. An answer that was still coming when you ended isn't read aloud afterwards. A press within 0.6
+seconds of the one that ended it does nothing, so a double click doesn't open the microphone again.
 
 - The bars have a shape and a movement of their own while it gets ready, listens, is about to send, waits for the answer and
   reads; they follow how loud you or the reading are. With reduced motion they stand still, each state in its shape. The name of
