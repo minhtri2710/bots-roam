@@ -715,6 +715,30 @@ it("adds, confirms, removes and clears memory, and takes a change back", async (
 	assert.deepEqual((await now()).map(({ text }) => text).sort(), left.map(({ text }) => text).sort());
 });
 
+it("sends a memory's text again under the same id, and a changed one under a new id", async () => {
+	const at = await opened(await world());
+	await opened(at, at.inShop);
+	await at.user.click(await button(at, "Add an entry"));
+	await at.user.type(await at.screen.findByRole("textbox", { name: "Text" }), "Ship.");
+	const save = async (nth: number) => {
+		// Not as a double click.
+		await new Promise((done) => setTimeout(done, 700));
+		await at.user.click(await button(at, "Save"));
+		await waitFor(() => assert.equal(calls(at, "changeMemory").length, nth));
+		await at.loaded();
+	};
+	for (const nth of [1, 2]) {
+		at.calls.refuse(BotKind, "changeMemory", invalid("args", "bots: not now"));
+		await save(nth);
+	}
+	await at.user.type(await at.screen.findByRole("textbox", { name: "Text" }), " Soon.");
+	await save(3);
+	await closedSheet(at);
+	const [first, again, changed] = (calls(at, "changeMemory") as { id: string }[]).map(({ id }) => id);
+	assert.equal(again, first);
+	assert.notEqual(changed, first);
+});
+
 it("says after the undo of a clear how many entries stay out because they look like a secret, and why", async () => {
 	const at = await world();
 	const PIN = "Pin: 2600";

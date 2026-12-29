@@ -2821,6 +2821,23 @@ it("doesn't say so of a note that went out just before the server and then the j
 	assert.equal(count(await transcript(session!), "Just in time."), 1);
 	await closeOwn(boss, job, "dropped");
 });
+
+it("sends the note also when the job waits for a person by then", async () => {
+	const boss = await newCoordinator();
+	const project = await newProject([...reporting("First."), ...reporting("Second.")], ON);
+	const { job } = await openJob(boss, project);
+	const { changedAt, session } = await becomes(job, "reported");
+	await asServer(async (ctx) => {
+		const store = await ctx.get(JobStore, {});
+		await store.sendBack({ ...pressOf(job, changedAt, "Which cart?"), max: 1 }, ctx);
+		const waiting = await store.step({ id: job, from: ["running"], to: { state: "waiting" } }, ctx);
+		await goOnWith((await lastBack(job, ctx))!, waiting!, ctx);
+		assert.equal((await lastBack(job, ctx))!.sent, true);
+	});
+	await reportedAs(job, "Second.");
+	assert.equal(count(await transcript(session!), "Which cart?"), 1);
+	await closeOwn(boss, job, "dropped");
+});
 const followedOnce = (job: string) => asServer((ctx) => followJob(job, t.host, ctx));
 
 it("sends no job back whose session the coordinator can't see any more, and says why", async () => {
