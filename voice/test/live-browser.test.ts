@@ -343,6 +343,8 @@ it(
 		}
 		assert.equal(await b.evaluate(field), draft);
 		await b.evaluate(`${button}.click()`);
+		// Sooner it would be the second click of a double click.
+		await new Promise((resolve) => setTimeout(resolve, 700));
 
 		await start(0);
 		await speak();
