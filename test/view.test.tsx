@@ -1139,6 +1139,7 @@ it("lists a bot's jobs with what can be done, the closed ones folded, and the pr
 	await (await region(at, "Needs you")).findByText(/^Stopped/);
 	assert.deepEqual(calls(at, "stopJob"), [{ job: busy }]);
 	assert.ok(jobs.queryByText("Job old") === null);
+	await at.loaded();
 	await at.user.click(jobs.getByRole("button", { name: "2 closed jobs" }));
 	await jobs.findByText("Job old");
 	jobs.getByText("Job new");
