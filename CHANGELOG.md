@@ -12,8 +12,8 @@
 - The key for the coordinator's sheet no longer drops a note you are writing under **Send back**: it is there when you press that
   again. Cancel still drops it.
 - An entry of a memory, a bot's, a coordinator's or the one about you, can have a last day, set in the form or by an agent for what
-  is plainly temporary. After it no model gets the entry, Dream Mode's neither. The page lists it under "Ended", to renew or
-  remove; nothing is deleted by itself.
+  is plainly temporary. From the next day on it is no longer given to agents or to Dream Mode; a session that was given it before
+  still has it in its earlier messages. The page lists it under "Ended", to renew or remove; nothing is deleted by itself.
 - A pause and "Stop all work" also hold schedules of the Schedule plugin, in a coordinator's session and in a project's. What falls
   due meanwhile is skipped, not sent late, and the chat says so below the prompt, also in Vietnamese. A person's message is
   answered as before.

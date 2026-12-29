@@ -1784,7 +1784,7 @@ it("lists what has ended apart, to renew or remove, and lets nothing go by itsel
 	});
 	await opened(at, at.inShop);
 	const ended = async () =>
-		within((await at.screen.findByText("Ended: no agent gets these any more")).parentElement as HTMLElement);
+		within((await at.screen.findByText("Ended: no longer given to agents")).parentElement as HTMLElement);
 	const list = await ended();
 	assert.equal(list.getAllByText(/Ended after .*2020/).length, 2);
 	assert.ok(list.queryByText("Stays.") === null);
@@ -1797,7 +1797,7 @@ it("lists what has ended apart, to renew or remove, and lets nothing go by itsel
 	await closedSheet(at);
 	await waitFor(() => assert.ok(entry(OLD.text).queryByText(/Until .*2099/)));
 	await at.user.click(entry(FRESH.text).getByRole("button", { name: "Remove" }));
-	await waitFor(() => assert.ok(at.screen.queryByText("Ended: no agent gets these any more") === null));
+	await waitFor(() => assert.ok(at.screen.queryByText("Ended: no longer given to agents") === null));
 	assert.deepEqual((await memoryOf(bot(at.shop))).entries.map(({ text }) => text).sort(), [OLD.text, "Stays."].sort());
 });
 

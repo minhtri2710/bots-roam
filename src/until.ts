@@ -27,7 +27,7 @@ export function dayIn(now: number, zone: string | undefined): string {
 	return `${part.year}-${part.month}-${part.day}`;
 }
 
-/** Its last day is over: no model gets it any more, and people see it as ended. */
+/** Its last day is over: it is no longer given to a model, and people see it as ended. */
 export const isEnded = ({ until }: Pick<Entry, "until">, now: number, zone: string | undefined): boolean =>
 	until !== undefined && until < dayIn(now, zone);
 export const inForce = ({ entries, zone }: Pick<Memory, "entries" | "zone">, now: number): Entry[] =>

@@ -178,11 +178,12 @@ const en = {
 	confidenceLow: "Low confidence",
 	stale: "Stale: check it before relying on it",
 	until: (day: string) => `Until ${dayOf(day)}`,
-	ended: "Ended: no agent gets these any more",
+	ended: "Ended: no longer given to agents",
 	endedOn: (day: string) => `Ended after ${dayOf(day)}`,
 	renew: "Renew",
 	lastDay: "Last day it counts",
-	lastDayLine: "Empty: it stays. After that day no agent gets it. It goes by the clock of the machine Pi runs on.",
+	lastDayLine:
+		"Empty: it stays. After that day it is no longer given to agents. It goes by the clock of the machine Pi runs on.",
 	confirm: "Still true",
 	text: "Text",
 	addEntry: "Add an entry",
@@ -367,12 +368,12 @@ export const messages = botsPlugin.messages<typeof en, "view">({ en }, "view");
  */
 const vi: Partial<typeof en> = {
 	until: (day) => `Đến hết ${dayOf(day)}`,
-	ended: "Đã hết hạn: không agent nào nhận được nữa",
+	ended: "Đã hết hạn: không còn được đưa cho agent",
 	endedOn: (day) => `Hết hạn sau ${dayOf(day)}`,
 	renew: "Gia hạn",
 	lastDay: "Ngày cuối còn hiệu lực",
 	lastDayLine:
-		"Để trống thì mục này ở lại. Sau ngày đó không agent nào nhận được nó. Tính theo đồng hồ của máy chạy Pi.",
+		"Để trống thì mục này ở lại. Sau ngày đó, nó không còn được đưa cho agent. Tính theo đồng hồ của máy chạy Pi.",
 	saving: "Đang lưu…",
 	notSaved: (text) => `Nội dung này chưa được lưu: "${text}"`,
 	maybeSaved: (text) =>
