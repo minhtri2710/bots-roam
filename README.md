@@ -390,25 +390,35 @@ Off until an Admin turns it on in the settings, listening and speaking each by i
 **Talk** to a coordinator: hold the microphone while you speak, or tap it to start and tap again to stop. What you said is
 written into the message box, for you to correct and send. Voice never approves or answers a request; that takes its buttons.
 
-**Talk live**, where the Mac can do it: press the microphone once and speak freely. Your words appear while you speak. After a
-pause of 0.7 seconds "Sending" shows for a second: Cancel puts the text into the message box, and if you go on speaking,
-nothing is sent and your words join the same turn. Otherwise it is sent like typed text. The answer is read aloud sentence by
-sentence while it is still being written. Press the button again to end.
+**Talk live**, where the Mac can do it: press the microphone once and speak freely. The button turns into five moving bars, and
+nothing else shows. After a pause of 0.7 seconds the bars draw together for a second: if you go on speaking, nothing is sent and
+your words join the same turn. Otherwise it is sent like typed text. The answer is read aloud sentence by sentence while it is
+still being written.
 
-- At first it doesn't listen while it reads, and "Stop reading" lets you speak. It listens while it reads once it has read aloud
-  for about two seconds in one go in a quiet room and the microphone heard next to nothing of it. That can be after the first
-  sentences of an answer that is still being written. Where it hears itself, it stops listening while it reads until you end
-  the mode. The page says which of the two holds.
+Press the button again to end, whatever it is doing. That stops the reading and drops what you said and wasn't sent yet. It can't
+take back what was sent: about 1.7 seconds after your last word the message is gone, and the agent goes on with it. "Stop" in the
+message box stops the agent. An answer that was still coming when you ended isn't read aloud afterwards.
+
+- The bars have a shape and a movement of their own while it gets ready, listens, is about to send, waits for the answer and
+  reads; they follow how loud you or the reading are. With reduced motion they stand still, each state in its shape. The name of
+  the button and the text under the pointer say the state in words, and a screen reader is told each change.
+- Words show only where you must know something: that a message couldn't be sent, or why the mode ended by itself. They go after
+  8 seconds or at the next press.
+- At first it doesn't listen while it reads: the microphone stays open, but what it hears is dropped. It listens while it reads
+  once it has read aloud for about two seconds in one go in a quiet room and the microphone heard next to nothing of it. That can
+  be after the first sentences of an answer that is still being written. Where it hears itself, it stops listening while it reads
+  until you end the mode. The button's text says which of the two holds.
 - Words that may be its own voice are never sent. What is in doubt goes into the message box. While you talk live, your other
   pages of this Pi read nothing aloud. It doesn't know what another person's page, or another program, plays in the room.
-- The first start takes some seconds longer, as a small program is compiled then. Until the page says "Microphone on", it
-  doesn't hear you and says so.
-- The microphone is on only while the page says "Microphone on". It also ends when the page is hidden, the session changes, the
+- The first start takes some seconds longer, as a small program is compiled then. Until the five points turn into bars, it doesn't
+  hear you, and the button's text says so.
+- The microphone is on only while the button shows the bars. It also ends when the page is hidden, the session changes, the
   connection is lost, after two minutes of silence, or when you start it on another page: one at a time for each person. It ends
   too when listening is turned off, the language or speaking is changed, you may no longer send there, or nothing on the
-  page can show and end it, as in a hidden tab or behind a dialog. Where the message box is only scrolled away, cut off or
-  covered by the details, a bar at the top says "Microphone on" and has "End talking". What wasn't sent goes into the message box.
-- With Hex chosen, macOS writes the words while you speak, and Hex's text is sent if it comes within that second.
+  page can show and end it, as in a hidden tab or behind a dialog. Where the button is only scrolled away, cut off or covered by
+  the details, a bar at the top says "Microphone on" and has "End talking". Where it ends by itself, what wasn't sent goes into the
+  message box.
+- With Hex chosen, macOS hears the words while you speak, and Hex's text is sent if it comes within that second.
 - The sound goes from the page to the Mac Pi runs on. Bots keeps no sound of it, except for Hex: Hex reads each turn from a
   file that is then deleted.
 - Where it isn't possible, or once it failed, the button records as described above. Opening the chat again checks once more
@@ -416,8 +426,9 @@ sentence while it is still being written. Press the button again to end.
 
 The microphone is a button in the message box, beside Send: in the door's sheet and in a session a coordinator took on. Before
 the first recording on a device, and again when Hex is turned on or off, it says where the recording goes and records only after
-"Start talking". The "i" beside it shows that at any time, also while you talk live, and what went wrong. While the sheet is
-open, only the sheet has it.
+"Start talking". A right click on the button, or the up arrow while it has the focus, shows that at any time, also while you talk
+live, and why it ended while that is still told. While Talk live is off, a finger held on its button does the same. The Voice part of the settings says
+where the sound goes too. While the sheet is open, only the sheet has the button.
 
 Who may change Bots' settings for that chat also finds the spoken language there. It is the same choice as in the settings: it
 changes for everyone at the place named under it, and ends talking live.

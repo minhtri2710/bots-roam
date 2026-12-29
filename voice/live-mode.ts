@@ -3,7 +3,7 @@
 import { ready, whose } from "./live-text.ts";
 import type { Language } from "./text.ts";
 
-/** How long he is silent before his turn is over, and how long he can cancel or go on before it is sent. */
+/** How long he is silent before his turn is over, and how long he can go on or end it before it is sent. */
 export const PAUSE_MS = 700;
 export const CANCEL_MS = 1_000;
 
@@ -82,7 +82,7 @@ export class LiveMode {
 	/** The turn that is heard now: news of an earlier one come late. */
 	#hearing = 0;
 	#closing = false;
-	/** Pieces left to cancel; undefined while nothing is about to be sent. */
+	/** Pieces left until it is sent; undefined while nothing is about to be sent. */
 	#left: number | undefined;
 	#turn = 0;
 	#note: LiveNote | undefined;
@@ -206,10 +206,11 @@ export class LiveMode {
 		this.#ports.changed();
 	}
 
-	cancelSend(): void {
-		if (this.#over || this.#left === undefined) return;
-		this.#leave();
-		this.#ports.changed();
+	/** The reader ends it: what wasn't sent is dropped. */
+	drop(): void {
+		if (this.#over) return;
+		this.#over = true;
+		this.#hush();
 	}
 
 	/** What wasn't sent goes into the message box. */
@@ -253,8 +254,7 @@ export class LiveMode {
 		this.#words = failed || this.#latest.turn < this.#hearing ? "" : this.#latest.text;
 		const mine = text === "" ? "mine" : this.#whose(text);
 		if (mine === "echo") this.#hearsItself();
-		else if (!this.#cancelled(turn)) this.#kept = join(before, text);
-		else this.#ports.box(text);
+		else this.#kept = join(before, text);
 		if (mine === "unsure") {
 			this.#hearsItself();
 			this.#leave("unsure");
@@ -273,19 +273,11 @@ export class LiveMode {
 		this.#ports.changed();
 	}
 
-	#gone = 0;
-	#cancelled(turn: number): boolean {
-		return turn <= this.#gone;
-	}
-
 	/** This turn's text goes into the box instead. */
 	#leave(note?: LiveNote): void {
-		// Its last text isn't there yet: it follows into the box.
-		if (this.#closing) this.#gone = this.#turn;
 		const text = this.#kept;
 		[this.#kept, this.#left, this.#note] = ["", undefined, note];
 		this.#turn++;
-		if (this.#closing) this.#words = "";
 		if (text !== "") this.#ports.box(text);
 	}
 

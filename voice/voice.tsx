@@ -4,7 +4,6 @@ import { type SessionId, str, type WorkspaceId } from "@earendil-works/pi-roam/v
 import {
 	CloseIcon,
 	ErrorLine,
-	InfoIcon,
 	Popover,
 	type Popup,
 	plugin,
@@ -14,7 +13,17 @@ import {
 	usePageSlot,
 	usePopup,
 } from "@earendil-works/pi-roam/v1/web";
-import { type MouseEvent, type ReactNode, type RefObject, useCallback, useEffect, useRef, useState } from "react";
+import {
+	type KeyboardEvent,
+	type MouseEvent,
+	type PointerEvent,
+	type ReactNode,
+	type RefObject,
+	useCallback,
+	useEffect,
+	useRef,
+	useState,
+} from "react";
 import { messages as chatMessages } from "../chat/messages.ts";
 import { botsPlugin } from "../plugin.ts";
 import { useSettings } from "../view/data.ts";
@@ -24,11 +33,12 @@ import { useVoice, type VoiceHeld } from "./held.ts";
 import { SpokenLanguage } from "./language.tsx";
 import { type Live, type LiveEnd, useLive, useNames } from "./live.ts";
 import { liveMessages } from "./live-messages.ts";
-import { LivePanel } from "./live-panel.tsx";
+import { LivePanel, stateOf, TOLD_MS } from "./live-panel.tsx";
 import { messages } from "./messages.ts";
 import { hasMicrophone } from "./record.ts";
 import { useTalking } from "./talking.ts";
 import styles from "./voice.module.css";
+import { Wave } from "./wave.tsx";
 
 /** `onText`: puts a transcript into the composer's draft, which only the person sends. */
 export type VoiceProps = { readonly session: SessionId; readonly onText: (text: string) => void };
@@ -42,6 +52,24 @@ export const Told = plugin(botsPlugin.name).pageSlot<string>("voice-told", {
 
 /** Why talking live ended, by session: told also once voice is off altogether, or back on the page after it was gone. */
 const Ended = plugin(botsPlugin.name).pageSlot<LiveEnd | undefined>("voice-ended", { initial: undefined });
+
+/** Why it ended goes by itself, once the reader had it before him for a while. */
+function useGone(ended: LiveEnd | undefined, onEnded: (why: undefined) => void, isRead = false) {
+	useEffect(() => {
+		if (ended === undefined || isRead) return;
+		let timer: ReturnType<typeof setTimeout> | undefined;
+		const look = () => {
+			clearTimeout(timer);
+			if (document.visibilityState === "visible") timer = setTimeout(() => onEnded(undefined), TOLD_MS);
+		};
+		look();
+		document.addEventListener("visibilitychange", look);
+		return () => {
+			clearTimeout(timer);
+			document.removeEventListener("visibilitychange", look);
+		};
+	}, [ended, onEnded, isRead]);
+}
 
 export function VoicePart(props: VoiceProps) {
 	return <SessionVoice key={props.session} {...props} />;
@@ -75,6 +103,7 @@ function SessionVoice({ session, onText }: VoiceProps) {
 		return () => clearTimeout(timer);
 	}, [state, look]);
 	const isOff = state?.listen === "off" && state.speak === "off";
+	useGone(isOff ? ended : undefined, setEnded);
 	// Nothing there could clear it: it goes with the chat, and doesn't come back.
 	useEffect(() => (isOff ? () => setEnded(undefined) : undefined), [isOff, setEnded]);
 	if (held === undefined || state === undefined) return null;
@@ -124,6 +153,7 @@ function Shown({ held, state, session, ended, onEnded, onText, onChange }: Shown
 		[forget],
 	);
 	const popup = usePopup();
+	useGone(ended, onEnded, popup.open);
 	const row = useRef<HTMLElement>(null);
 	const open = () => popup.onOpenChange(true);
 	const line = (text: string) => <Line onOpen={open}>{text}</Line>;
@@ -144,7 +174,7 @@ function Shown({ held, state, session, ended, onEnded, onText, onChange }: Shown
 			{canTalk && live.isAvailable === undefined ? (
 				over
 			) : canTalk && live.isAvailable ? (
-				<TalkLive hex={hex} line={line} live={live} noVoice={noVoice} popup={popup} row={row} speaks={speaks} />
+				<TalkLive hex={hex} line={line} live={live} noVoice={noVoice} popup={popup} row={row} />
 			) : canTalk ? (
 				<Talk
 					held={held}
@@ -252,8 +282,7 @@ type TalkProps = Part &
 		readonly onTalking: (talking: boolean) => void;
 	};
 
-type TalkLiveProps = Drawn &
-	Place & { readonly live: Live; readonly hex: boolean; readonly speaks: boolean; readonly noVoice: ReactNode };
+type TalkLiveProps = Drawn & Place & { readonly live: Live; readonly hex: boolean; readonly noVoice: ReactNode };
 
 function Talk({ held, live, session, onText, onTalking, hex, line, noVoice, popup, row }: TalkProps) {
 	const { t } = useMessages(messages);
@@ -295,30 +324,22 @@ function Talk({ held, live, session, onText, onTalking, hex, line, noVoice, popu
 			) : words === undefined ? null : (
 				line(words)
 			)}
-			{phase === "recording" ? null : (
-				<IconButton
-					aria-haspopup="dialog"
-					aria-label={c("details")}
-					data-voice-about=""
-					hierarchy="tertiary"
-					onClick={openDetails}
-					title={c("details")}
-				>
-					<InfoIcon />
-				</IconButton>
-			)}
 			<IconButton
 				aria-label={name}
 				className={styles.talk}
 				data-talk={phase}
 				hierarchy={phase === "recording" ? "primary" : "tertiary"}
-				title={name}
+				aria-description={l("more")}
+				title={phase === "idle" ? `${name}\n${l("more")}` : name}
 				{...(isFirst ? { "aria-haspopup": "dialog", onClick: openDetails } : button)}
 				onContextMenu={(event) => {
 					event.preventDefault();
 					// A finger held on it talks.
 					if (phase === "idle") openDetails();
 				}}
+				onKeyDown={onUp(() => {
+					if (phase === "idle") openDetails();
+				})}
 				aria-busy={phase === "starting" || phase === "writing"}
 			>
 				{phase === "recording" ? <StopCircleIcon /> : <MicrophoneIcon />}
@@ -344,8 +365,8 @@ function Talk({ held, live, session, onText, onTalking, hex, line, noVoice, popu
 						{note === undefined ? null : <p>{t(note)}</p>}
 						{hexFailed && note !== undefined ? <p>{t("hexFailed")}</p> : null}
 						{failed.current ? <p>{l("recordsForNow")}</p> : null}
-						<p>{t("talkHint")}</p>
-						<p className={styles.quiet}>{t(hex ? "privacyHex" : "privacy")}</p>
+						<p>{l("recordHint")}</p>
+						<p className={styles.quiet}>{l(hex ? "recordPrivacyHex" : "recordPrivacy")}</p>
 					</>
 				)}
 				{noVoice}
@@ -354,8 +375,38 @@ function Talk({ held, live, session, onText, onTalking, hex, line, noVoice, popu
 	);
 }
 
+const onUp = (open: () => void) => (event: KeyboardEvent) => {
+	if (event.key !== "ArrowUp") return;
+	event.preventDefault();
+	open();
+};
+
+const HOLD_MS = 500;
+/** A finger held on a button calls `open`: Safari on a phone tells a page of no such press. */
+function useHold(open: (() => void) | undefined) {
+	const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+	const held = useRef(false);
+	const stop = useCallback(() => clearTimeout(timer.current), []);
+	useEffect(() => stop, [stop]);
+	return {
+		/** Whether the press that ends was such a one. */
+		isHeld: () => held.current,
+		onPointerDown: ({ pointerType }: PointerEvent) => {
+			stop();
+			held.current = false;
+			if (pointerType !== "touch" || open === undefined) return;
+			timer.current = setTimeout(() => {
+				held.current = true;
+				open();
+			}, HOLD_MS);
+		},
+		onPointerUp: stop,
+		onPointerCancel: stop,
+	};
+}
+
 /** One press talks freely until the next: what was said is sent after a pause, and the answer is read as it comes. */
-function TalkLive({ live, hex, speaks, line, noVoice, popup, row }: TalkLiveProps) {
+function TalkLive({ live, hex, line, noVoice, popup, row }: TalkLiveProps) {
 	const { t } = useMessages(liveMessages);
 	const { t: c } = useMessages(chatMessages);
 	const [told, setTold] = usePageSlot(Told);
@@ -367,8 +418,10 @@ function TalkLive({ live, hex, speaks, line, noVoice, popup, row }: TalkLiveProp
 	const began = useRef(hex);
 	if (!isOn) began.current = hex;
 	const privacy = t(hex && began.current ? "privacyHex" : "privacy");
-	const name = t(isOn ? "end" : "talk");
+	const name = live.shown === undefined ? t("talk") : `${t("end")}. ${t(stateOf(live.shown))}`;
 	const openDetails = () => popup.onOpenChange(true);
+	const { isHeld, ...hold } = useHold(isOn ? undefined : openDetails);
+	const press = isOn ? live.end : isFirst ? openDetails : () => void live.start(names);
 	return (
 		<>
 			{live.shown === undefined ? (
@@ -376,40 +429,30 @@ function TalkLive({ live, hex, speaks, line, noVoice, popup, row }: TalkLiveProp
 					line(t(live.ended))
 				)
 			) : (
-				<LivePanel
-					onCancel={live.cancelSend}
-					onEnd={live.end}
-					onInterrupt={live.interrupt}
-					onUnseen={live.unseen}
-					row={row}
-					shown={live.shown}
-					speaks={speaks}
-				/>
+				<LivePanel line={line} onEnd={live.end} onUnseen={live.unseen} row={row} shown={live.shown} />
 			)}
 			<IconButton
-				aria-haspopup="dialog"
-				aria-label={c("details")}
-				data-voice-about=""
-				hierarchy="tertiary"
-				onClick={openDetails}
-				title={c("details")}
-			>
-				<InfoIcon />
-			</IconButton>
-			<IconButton
 				aria-label={name}
+				aria-description={t("more")}
 				aria-pressed={isOn}
 				className={styles.talk}
 				data-talk={isOn ? "live" : "idle"}
-				hierarchy={isOn ? "primary" : "tertiary"}
-				onClick={isOn ? live.end : isFirst ? openDetails : () => void live.start(names)}
+				hierarchy="tertiary"
+				{...hold}
+				onClick={({ detail }) => {
+					// The finger that opened the details lets go; a key is no finger.
+					if (detail === 0 || !isHeld()) press();
+				}}
 				onContextMenu={(event) => {
 					event.preventDefault();
-					if (!isOn) openDetails();
+					// A finger held on it while it is on asks nothing.
+					const { pointerType } = event.nativeEvent as unknown as { pointerType?: string };
+					if (!isOn || pointerType !== "touch") openDetails();
 				}}
-				title={name}
+				onKeyDown={onUp(openDetails)}
+				title={`${name}\n${t("more")}`}
 			>
-				{isOn ? <StopCircleIcon /> : <MicrophoneIcon />}
+				{live.shown === undefined ? <MicrophoneIcon /> : <Wave live={live.shown.live} loudness={live.loudness} />}
 			</IconButton>
 			<Details popup={popup} row={row}>
 				{isFirst ? (
@@ -428,7 +471,8 @@ function TalkLive({ live, hex, speaks, line, noVoice, popup, row }: TalkLiveProp
 					</>
 				) : (
 					<>
-						{live.ended === undefined ? null : <p>{t(live.ended)}</p>}
+						{live.ended === undefined ? null : <p>{t(live.ended === "off" ? "offMore" : live.ended)}</p>}
+						{live.shown?.note === undefined ? null : <p>{t(live.shown.note)}</p>}
 						<p>{t("hint")}</p>
 						<p className={styles.quiet}>{privacy}</p>
 					</>

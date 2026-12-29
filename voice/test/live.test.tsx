@@ -228,22 +228,36 @@ const conversation = (done: readonly string[] = [], partial?: string) => {
 		docs: { "pi.live": partial === undefined ? {} : { run: {}, generation: { message: message(partial) } } },
 	};
 };
-const button = (on: ComponentPage, name: string) => on.screen.findByRole("button", { name });
-const press = async (on: ComponentPage, name: string) => on.user.click(await button(on, name));
+/** The button while it is on: its name also tells the state. */
+const END = /^End talking\./;
+const button = (on: ComponentPage, name: string | RegExp) => on.screen.findByRole("button", { name });
+const press = async (on: ComponentPage, name: string | RegExp) => on.user.click(await button(on, name));
 const state = () => document.querySelector<HTMLElement>("[data-live]")?.dataset.live;
 const inState = (name: string | undefined) => waitFor(() => assert.equal(state(), name), { timeout: 8_000 });
 const panel = () => document.querySelector("[data-live]")?.textContent ?? "";
+/** Nothing to read or press but the button; a screen reader is told the state. */
+const isBare = () => {
+	const part = document.querySelector("[data-voice]")!;
+	assert.deepEqual([part.textContent, part.querySelectorAll("button").length], [panel(), 1]);
+};
+const details = () => document.querySelector("[data-voice-details]")?.textContent ?? "";
+/** A right click on the button. */
+const about = async (on: ComponentPage) => on.user.click(document.querySelector("[data-talk]")!, "right");
 const open = () => given.filter(({ readyState }) => readyState === "live").length;
 const start = async (on: ComponentPage) => {
 	await press(on, "Talk live");
 	await inState("listening");
 	assert.equal(open(), 1);
 };
-/** He says `text`, and is silent again. */
-const says = async (text: string) => {
+/** He goes on speaking, and `text` was heard. */
+const speaks = async (text: string) => {
 	loud(true);
 	words.set({ turn: words.value.turn, text });
-	await waitFor(() => assert.equal(document.querySelector("[data-live-words]")?.textContent, text));
+	await sleep(300);
+};
+/** He says `text`, and is silent again. */
+const says = async (text: string) => {
+	await speaks(text);
 	loud(false);
 };
 
@@ -263,8 +277,8 @@ it("says first that a pause sends, and opens the microphone only after Start tal
 	await press(on, "Start talking");
 	await inState("listening");
 	assert.match(panel(), /Microphone on/);
-	assert.equal((await button(on, "End talking")).getAttribute("aria-pressed"), "true");
-	await press(on, "End talking");
+	assert.equal((await button(on, END)).getAttribute("aria-pressed"), "true");
+	await press(on, END);
 	await inState(undefined);
 	assert.deepEqual([open(), made("begin").length, made("end").length], [0, 1, 1]);
 	await start(on);
@@ -299,7 +313,7 @@ it("presses nothing of the page by the second click on Start talking or on End t
 	await press(on, "Talk live");
 	await twice(await button(on, "Start talking"));
 	await inState("listening");
-	document.querySelector<HTMLElement>("[data-live]")!.style.translate = "0 200vh";
+	document.querySelector<HTMLElement>("[data-voice]")!.style.translate = "0 200vh";
 	const bar = await waitFor(() => {
 		const found = document.querySelector("[data-live-bar] button");
 		assert.ok(found !== null);
@@ -316,20 +330,18 @@ it("says that the microphone is still off until the helper is ready, and can be 
 	readying = promise;
 	await press(on, "Talk live");
 	await inState("starting");
-	assert.match(panel(), /Getting ready.*The microphone is still off/);
-	assert.doesNotMatch(panel(), /^Microphone on/);
+	assert.equal(panel(), "Getting ready, the microphone is still off");
 	assert.equal(given.length, 0);
 	resolve(null);
 	await inState("listening");
-	assert.match(panel(), /^Microphone on/);
-	assert.doesNotMatch(panel(), /still off/);
-	await press(on, "End talking");
+	assert.equal(panel(), "Microphone on, listening");
+	await press(on, END);
 	await inState(undefined);
 	const late = Promise.withResolvers<null>();
 	readying = late.promise;
 	await press(on, "Talk live");
 	await inState("starting");
-	await press(on, "End talking");
+	await press(on, END);
 	await inState(undefined);
 	late.resolve(null);
 	await on.loaded();
@@ -346,77 +358,137 @@ it("doesn't say that the microphone is on while the browser still asks", async (
 	view.set(conversation([], "The build"));
 	await on.loaded();
 	assert.equal(state(), "starting");
-	assert.match(panel(), /The microphone is still off/);
+	assert.match(panel(), /the microphone is still off/);
 	resolve();
 	await waitFor(() => assert.match(panel(), /^Microphone on/));
 	assert.equal(open(), 1);
 });
 
-it("shows the words, sends them after a pause, and Cancel puts them into the message box", async () => {
+it("sends what was said after a pause and shows no words for it, but says what couldn't be sent", async () => {
 	const on = await opened();
 	await start(on);
-	await says("Check the shop");
-	await inState("sending");
-	await press(on, "Cancel");
-	await inState("listening");
-	assert.deepEqual([texts, made("submit")], [["Check the shop"], []]);
+	isBare();
 	await says("Check the build");
+	isBare();
 	await inState("sending");
+	isBare();
+	assert.match(
+		document.querySelector<HTMLElement>("[data-talk]")!.title,
+		/^End talking\. Microphone on, about to send\n/,
+	);
 	await inState("thinking");
+	isBare();
 	const [{ requestId, ...sent }] = made("submit") as [Record<string, unknown>];
 	assert.deepEqual(sent, { parts: ["Check the build"], whenBusy: "steer", to: "agent" });
 	assert.equal(typeof requestId, "string");
-	assert.deepEqual([texts.length, made("submit").length], [1, 1]);
+	assert.deepEqual(texts, []);
 	refuses = "submit";
-	view.set(conversation(["Fine."]));
-	await inState("speaking");
-	await press(on, "Stop reading");
-	// What was just read may still be heard.
-	await new Promise((resolve) => setTimeout(resolve, 1_500));
+	words.set({ turn: words.value.turn, text: "" });
 	await says("And the cart");
-	await on.screen.findByText("Not sent. The text is in the message box.", undefined, { timeout: 8_000 });
-	assert.deepEqual(texts, ["Check the shop", "And the cart"]);
+	await on.screen.findByRole("button", { name: "Not sent, it is in the message box" }, { timeout: 8_000 });
+	assert.deepEqual([texts, open()], [["And the cart"], 1]);
 });
 
-it("reads the answer while it is being written, once, until Stop reading", async () => {
+/** What brings it into each state, once it listens. */
+const STATES: Readonly<Record<string, (on: Opened) => Promise<void>>> = {
+	listening: async () => speaks("Check the shop"),
+	sending: async () => says("Check the shop"),
+	thinking: async () => says("Check the shop"),
+	speaking: async () => view.set(conversation([], "The build is green. Two jobs")),
+};
+for (const [name, comes] of Object.entries(STATES))
+	it(`ends by one press while it is ${name}, and drops what wasn't sent`, async () => {
+		const on = await opened();
+		await start(on);
+		await comes(on);
+		await inState(name);
+		await press(on, END);
+		await inState(undefined);
+		const [heard, sent] = [made("hear").length, made("submit").length];
+		await sleep(2_000);
+		assert.deepEqual([open(), texts, made("hear").length, made("submit").length], [0, [], heard, sent]);
+		assert.equal(sent, name === "thinking" ? 1 : 0, "what went out can't be taken back");
+		assert.equal(made("quiet").length, name === "speaking" ? 1 : 0);
+		assert.equal(document.querySelector("[data-voice]")!.textContent, "", "he ended it: nothing to say");
+	});
+
+it("doesn't read an answer aloud that still came when he ended it, but the next one", async () => {
+	const on = await opened();
+	await start(on);
+	view.set(conversation([], "The build is"));
+	await inState("thinking");
+	await press(on, END);
+	await inState(undefined);
+	await finished(on, 200);
+	await sleep(500);
+	assert.equal(made("speak").length, 0);
+	await finished(on, 300);
+	await waitFor(() => assert.equal(made("speak").length, 1));
+});
+
+it("reads the answer while it is being written, once", async () => {
 	const on = await opened();
 	await start(on);
 	view.set(conversation([], "The build is green. Two jobs"));
 	await inState("speaking");
 	assert.deepEqual(made("say"), [{ text: "The build is green." }]);
-	assert.match(panel(), /It doesn't listen while it reads/);
-	await press(on, "Stop reading");
-	await inState("thinking");
-	assert.equal(made("quiet").length, 1);
+	assert.equal(panel(), "Microphone on, reading the answer, not listening now");
+	assert.equal(open(), 1);
+	isBare();
 	view.set(conversation([], "The build is green. Two jobs are at work. Nothing else"));
 	view.set(conversation(["The build is green. Two jobs are at work. Nothing else."]));
+	const all = () =>
+		made("say")
+			.map(({ text }) => text)
+			.join(" ");
+	await waitFor(() => assert.equal(all(), "The build is green. Two jobs are at work. Nothing else."), {
+		timeout: 8_000,
+	});
 	await inState("listening");
 	await finished(on, 200);
-	assert.deepEqual([made("say").length, made("speak").length], [1, 0]);
-	await press(on, "End talking");
+	assert.deepEqual([all().length, made("speak").length], [55, 0]);
+	await press(on, END);
 	await inState(undefined);
 	await finished(on, 300);
 	await waitFor(() => assert.equal(made("speak").length, 1, "read as before once the mode is over"));
 });
 
-it("says that he can talk over it once a whole answer was read and nothing of it came back", async () => {
+it("tells that he can talk over it once a whole answer was read and nothing of it came back", async () => {
 	const on = await opened();
 	await start(on);
 	// It has to know how loud the room is.
 	await waitFor(() => assert.ok(made("hear").length > 0));
 	view.set(conversation(["The build is green."]));
 	await inState("speaking");
-	assert.match(panel(), /It doesn't listen while it reads/);
+	assert.match(panel(), /not listening now/);
 	await inState("listening");
-	assert.match(panel(), /You can talk over the answer/);
+	view.set(conversation(["The build is green.", "Two jobs are at work."]));
+	await inState("speaking");
+	assert.equal(panel(), "Microphone on, reading the answer, you can talk over it");
+});
+
+it("says why it ended for some seconds only, or until the next press", async () => {
+	const on = await opened();
+	const why = "Ended, as no sound arrived";
+	const said = () => on.screen.queryByRole("button", { name: why });
+	await start(on);
+	ended.set("lost");
+	await button(on, why);
+	ended.set(null);
+	await start(on);
+	assert.equal(said(), null);
+	ended.set("lost");
+	await button(on, why);
+	await sleep(5_000);
+	assert.notEqual(said(), null);
+	await waitFor(() => assert.equal(said(), null), { timeout: 6_000 });
+	await button(on, "Talk live");
 });
 
 it("says why it ended, with the microphone off, and records where it can't talk live", async () => {
 	const on = await opened();
 	await start(on);
-	loud(true);
-	words.set({ turn: 0, text: "Check the" });
-	await on.screen.findByText("Check the");
+	await speaks("Check the");
 	ended.set("lost");
 	await button(on, "Ended, as no sound arrived");
 	assert.deepEqual([open(), state(), texts, made("submit")], [0, undefined, ["Check the"], []]);
@@ -426,8 +498,8 @@ it("says why it ended, with the microphone off, and records where it can't talk 
 	await button(on, "Talking live failed. The button records now.");
 	assert.equal(open(), 0);
 	await button(on, "Talk");
-	const about = async () => {
-		await on.user.click(document.querySelector("[data-voice-about]")!);
+	const tells = async () => {
+		await about(on);
 		await waitFor(() =>
 			assert.match(
 				document.querySelector("[data-voice-details]")?.textContent ?? "",
@@ -437,12 +509,12 @@ it("says why it ended, with the microphone off, and records where it can't talk 
 		await on.user.keyboard("{Escape}");
 		await waitFor(() => assert.equal(document.querySelector("[data-voice-details]"), null));
 	};
-	await about();
+	await tells();
 	// Also after a recording, which clears the line beside the button.
 	await press(on, "Talk");
 	await press(on, "Discard");
 	await button(on, "Talk");
-	await about();
+	await tells();
 });
 
 it("says that it failed when the page has lost its hold of the live mode, and records until it is back", async () => {
@@ -501,7 +573,7 @@ it("says that it failed when the browser gives no sound", async () => {
 it("still says why it ended once its place is back on the page, for that session alone", async () => {
 	const on = await opened();
 	const other = await newSession(on.team, "Sheep");
-	const why = "Ended, as the settings, your rights or the view changed";
+	const why = "Ended, as something here changed";
 	const part = (session: SessionId) => (
 		<div style={{ marginTop: 300, position: "relative" }}>
 			<VoicePart onText={(text) => texts.push(text)} session={session} />
@@ -516,7 +588,7 @@ it("still says why it ended once its place is back on the page, for that session
 	on.render(part(on.session));
 	await button(on, why);
 	await start(on);
-	await press(on, "End talking");
+	await press(on, END);
 	await button(on, "Talk live");
 	assert.equal(on.screen.queryByRole("button", { name: why }), null);
 });
@@ -526,7 +598,7 @@ it("doesn't say again why it ended on the way back to the chat while listening a
 	await start(on);
 	now = { ...READY, listen: "off", speak: "off" };
 	await setSettings({ voice: { listen: false, speak: false } });
-	await on.screen.findByText("Ended, as the settings, your rights or the view changed");
+	await on.screen.findByText("Ended, as something here changed");
 	on.render(<p>Elsewhere</p>);
 	await on.loaded();
 	on.render(<VoicePart onText={(text) => texts.push(text)} session={on.session} />);
@@ -580,10 +652,7 @@ for (const [why, happens] of Object.entries(UNSEEN))
 		await waitFor(
 			() => {
 				assert.equal(state(), undefined);
-				assert.match(
-					document.querySelector("[data-voice]")?.textContent ?? "",
-					/Ended, as the settings, your rights or the view changed/,
-				);
+				assert.match(document.querySelector("[data-voice]")?.textContent ?? "", /Ended, as something here changed/);
 			},
 			{ timeout: 500 },
 		);
@@ -596,7 +665,7 @@ it("ends at once, unsent, when the reader changes the spoken language beside the
 	await start(on);
 	await says("Check the shop.");
 	await inState("sending");
-	await press(on, "About the microphone");
+	await about(on);
 	await on.screen.findByText("For everyone in Global. A change ends talking live.");
 	now = { ...READY, language: "vi" };
 	await press(on, "Vietnamese");
@@ -610,9 +679,7 @@ it("ends at once, unsent, when the reader changes the spoken language beside the
 it("puts the words into the message box when another page takes over, also those that come with the end", async () => {
 	const on = await opened();
 	await start(on);
-	loud(true);
-	words.set({ turn: 0, text: "Check the" });
-	await on.screen.findByText("Check the");
+	await speaks("Check the");
 	words.set({ turn: 0, text: "Check the shop" });
 	ended.set("taken");
 	await button(on, "Ended, as you started it elsewhere");
@@ -676,16 +743,14 @@ for (const [why, happens] of Object.entries(OUT_OF_VIEW))
 		await waitFor(() => assert.deepEqual([open(), state()], [0, undefined]));
 	});
 
-it("tells its details by a button also while it is on, and names Hex only for a talk that began with it", async () => {
+it("tells its details by a right click also while it is on, and names Hex only for a talk that began with it", async () => {
 	const on = await opened();
-	const details = () => document.querySelector("[data-voice-details]")?.textContent ?? "";
-	const about = () => on.user.click(document.querySelector("[data-voice-about]")!);
-	await about();
+	await about(on);
 	await waitFor(() => assert.match(details(), /Press to talk freely/));
 	await on.user.keyboard("{Escape}");
 	await waitFor(() => assert.equal(details(), ""));
 	await start(on);
-	await about();
+	await about(on);
 	await waitFor(() => assert.match(details(), /Press to talk freely.*It isn't kept/));
 	now = { ...READY, hex: true };
 	await setHex(true);
@@ -694,13 +759,95 @@ it("tells its details by a button also while it is on, and names Hex only for a 
 	assert.doesNotMatch(details(), /Hex|Start talking/);
 	await on.user.keyboard("{Escape}");
 	assert.deepEqual([open(), state()], [1, "listening"]);
-	await press(on, "End talking");
+	await press(on, END);
 	await waitFor(() => assert.deepEqual([open(), state()], [0, undefined]));
 	// The next one has it, and says so first.
-	await about();
+	await about(on);
 	await waitFor(() => assert.match(details(), /so does Hex.*Start talking/));
 	await setHex(false);
 });
+
+it("tells its details by the up arrow, and by a held finger only while it is off", async () => {
+	const on = await opened();
+	const closed = async () => {
+		await on.user.keyboard("{Escape}");
+		await waitFor(() => assert.equal(details(), ""));
+	};
+	const talk = () => document.querySelector<HTMLElement>("[data-talk]")!;
+	/** A finger on the button for `ms`, and the click a browser makes of it. */
+	const finger = async (ms: number) => {
+		const at = { bubbles: true, cancelable: true, button: 0, isPrimary: true, pointerType: "touch" };
+		talk().dispatchEvent(new PointerEvent("pointerdown", at));
+		await sleep(ms);
+		talk().dispatchEvent(new PointerEvent("pointerup", at));
+		talk().dispatchEvent(new PointerEvent("click", { ...at, detail: 1 }));
+	};
+	talk().focus();
+	await on.user.keyboard("{ArrowUp}");
+	await waitFor(() => assert.match(details(), /Press to talk freely/));
+	await closed();
+	await finger(700);
+	await waitFor(() => assert.match(details(), /Press to talk freely/));
+	await closed();
+	assert.deepEqual([given.length, state()], [0, undefined]);
+	// A key after it is a press like any other.
+	talk().focus();
+	await on.user.keyboard("{Enter}");
+	await inState("listening");
+	await finger(700);
+	await inState(undefined);
+	assert.deepEqual([open(), details()], [0, ""]);
+});
+
+for (const reduced of [false, true])
+	it(`${reduced ? "stands still where motion is reduced" : "moves with how loud the microphone is"}, in a shape of its own for each state`, async (test) => {
+		const media = window.matchMedia;
+		test.after(() => {
+			window.matchMedia = media;
+		});
+		window.matchMedia = (query) =>
+			query.includes("reduced-motion") ? ({ matches: reduced } as MediaQueryList) : media.call(window, query);
+		let ready = () => {};
+		const on = await opened();
+		readying = new Promise((go) => {
+			ready = () => go(null);
+		});
+		const bars = () =>
+			[...document.querySelectorAll<SVGLineElement>("[data-wave] line")].map((bar) => bar.style.transform);
+		const middle = () => Number(/scaleY\((.+)\)/.exec(bars()[2]!)![1]);
+		const shapes = new Set<string>();
+		const seen = async (name: string) => {
+			assert.equal(document.querySelector<HTMLElement>("[data-wave]")?.dataset.wave, name);
+			const before = bars().join();
+			shapes.add(before);
+			await sleep(150);
+			// What was read or sent may be over by then.
+			if (state() === name) assert.equal(bars().join() === before, reduced, name);
+		};
+		await press(on, "Talk live");
+		await inState("starting");
+		await seen("starting");
+		ready();
+		await inState("listening");
+		await seen("listening");
+		const low = middle();
+		loud(true);
+		if (reduced) await sleep(500);
+		else await waitFor(() => assert.ok(middle() > low + 0.2, `${low} ${middle()}`));
+		if (reduced) assert.equal(middle(), low);
+		loud(false);
+		if (!reduced) await waitFor(() => assert.ok(middle() < low + 0.15, `${low} ${middle()}`));
+		await says("Check the shop.");
+		await inState("sending");
+		await seen("sending");
+		await inState("thinking");
+		await seen("thinking");
+		view.set(conversation(["The build is green."]));
+		await inState("speaking");
+		await seen("speaking");
+		assert.equal(shapes.size, 5);
+		await press(on, END);
+	});
 
 it("ends when a dialog covers the page, so that nothing there could end it", async () => {
 	const on = await opened();
@@ -751,7 +898,12 @@ it("speaks Vietnamese", async () => {
 	});
 	await press(on, "Nói chuyện trực tiếp");
 	await inState("listening");
-	assert.match(panel(), /Micro đang bật.*Đang nghe.*Khi đang đọc thì không nghe/);
+	assert.equal(panel(), "Micro đang bật, đang nghe");
+	view.set(conversation(["Bản dựng ổn."]));
+	await inState("speaking");
+	assert.equal(panel(), "Micro đang bật, đang đọc câu trả lời, tạm không nghe");
+	await press(on, /^Kết thúc nói chuyện\. Micro đang bật/);
+	await inState(undefined);
 });
 
 it("makes even pieces of a tenth of a second of whatever the browser gives", () => {

@@ -153,7 +153,6 @@ it(
 			for (const type of ["mousePressed", "mouseReleased"])
 				await b.call("Input.dispatchMouseEvent", { type, ...at, button: "left", buttons: 1, clickCount: 1 });
 		};
-		const words = "document.querySelector('[data-live-words]')?.textContent ?? ''";
 		const field = "document.querySelector('[data-composer-field] [contenteditable=true]').innerText.trim()";
 		const named = (name: string) =>
 			`[...document.querySelectorAll("button")].find((one) => one.textContent === "${name}")`;
@@ -173,10 +172,8 @@ it(
 		await live("listening");
 		await shot("listening-1280");
 		assert.equal(helpers().length, 1);
-		await b.wait(`/check/i.test(${words})`);
-		assert.deepEqual(await answers(), [], "not sent while he speaks");
-		await shot("words-1280");
 		await live("sending");
+		assert.deepEqual(await answers(), [], "not sent before that second is over");
 		await shot("sending-1280");
 		await live("speaking");
 		await shot("speaking-1280");
@@ -191,19 +188,18 @@ it(
 		await b.wait("document.querySelector('[data-live]') === null");
 		await gone(() => helpers().length === 0);
 
-		// On a phone, cancelled in that second: the text is in the message box, unsent.
+		// On a phone, ended in that second: nothing is sent, and nothing is kept.
 		await b.size({ ...PHONE, width: 390 });
 		await b.wait(`${button}?.ariaLabel === "Talk live"`);
 		await press(button);
 		await live("listening");
-		await b.wait(`/check/i.test(${words})`);
-		await shot("words-390");
 		await live("sending");
 		await shot("sending-390");
-		await press(named("Cancel"));
-		// macOS also hears "at the shop".
-		await b.wait(`/check the build .*shop/i.test(${field})`);
-		await shot("cancelled-390");
+		await press(button);
+		await b.wait("document.querySelector('[data-live]') === null");
+		await new Promise((resolve) => setTimeout(resolve, 2_000));
+		assert.equal(await b.evaluate(field), "");
+		await shot("ended-390");
 		assert.equal((await answers()).length, 1);
 		assert.ok(await b.evaluate("document.documentElement.scrollWidth <= innerWidth"));
 		// Another page, and the microphone and the helper are gone.
@@ -328,29 +324,27 @@ it(
 		for (const turn of [1, 2]) {
 			await speak();
 			await live("speaking");
+			assert.match(await panel(), /not listening now/);
 			await live("listening");
 			// Longer than a pause and the second after it.
 			await b.evaluate("new Promise((resolve) => setTimeout(resolve, 4000))");
 			assert.equal(await count(), turn, "its own voice sent nothing");
-			assert.match(await panel(), /It doesn't listen while it reads/);
 		}
 		assert.equal(await b.evaluate(field), draft);
 		await b.evaluate(`${button}.click()`);
 
 		await start(0);
-		assert.match(await panel(), /It doesn't listen while it reads/, "not before it is shown");
 		await speak();
 		await live("speaking");
+		assert.match(await panel(), /not listening now/, "not before it is shown");
 		await live("listening");
-		assert.match(await panel(), /You can talk over the answer/);
 		await speak();
 		await live("speaking");
+		assert.match(await panel(), /you can talk over it/);
 		await b.screenshot(join(SHOTS, "live-over-1280.png"));
 		assert.equal(await count(), 4);
 		await speak();
-		await b.wait(
-			"/check/i.test(document.querySelector('[data-live=listening] [data-live-words]')?.textContent ?? '')",
-		);
+		await live("sending");
 		await live("speaking");
 		assert.equal(await count(), 5, "what he said over it was sent");
 		await b.evaluate(`${button}.click()`);
@@ -407,7 +401,6 @@ it("talks in the coordinator's sheet too, and ends with it", { skip: SKIP, timeo
 		const box = "document.querySelector('[data-voice-details] button')";
 		await b.wait(`document.querySelector('[data-live]') !== null || ${box} !== null`);
 		if (await b.evaluate(`${box} !== null`)) await b.click("[data-voice-details] button");
-		await b.wait(`/check/i.test(${sheet}.querySelector('[data-live-words]')?.textContent ?? '')`);
 		await b.wait(`${sheet}.querySelector('[data-live=speaking]') !== null`);
 		await b.screenshot(join(SHOTS, `live-sheet-${size}.png`));
 		assert.equal(await b.evaluate("document.querySelectorAll('[data-live]').length"), 1);
@@ -454,16 +447,14 @@ it("hears, answers and speaks Vietnamese", { skip: SKIP, timeout: 100_000 }, asy
 	await b.wait(`document.querySelector('[data-live]') !== null || ${box} !== null`);
 	if (await b.evaluate(`${box} !== null`)) await b.click("[data-voice-details] button");
 	await b.wait("document.querySelector('[data-live=listening]') !== null");
-	assert.match(await b.evaluate("document.querySelector('[data-live]').textContent"), /Micro đang bật.*Đang nghe/);
+	assert.match(await b.evaluate("document.querySelector('[data-live]').textContent"), /Micro đang bật, đang nghe/);
 	const before = (await answers()).length;
 	await b.evaluate(`speak("${(await readFile(said)).toString("base64")}")`);
 	await b.wait("document.querySelector('[data-live=sending]') !== null");
-	const words = await b.evaluate<string>("document.querySelector('[data-live-words]').textContent");
-	assert.match(words, /kiểm tra giúp mình/i);
 	await b.wait("document.querySelector('[data-live=speaking]') !== null");
 	await b.screenshot(join(SHOTS, "live-vi-1280.png"));
 	assert.equal((await answers()).length, before + 1);
-	assert.ok(await b.evaluate(`document.body.innerText.includes(${JSON.stringify(words)})`), "what was shown was sent");
+	assert.ok(await b.evaluate("/kiểm tra giúp mình/i.test(document.body.innerText)"), "what he said was sent");
 	await b.evaluate(`${button}.click()`);
 	await gone(() => helpers().length === 0);
 	// Pi reports each text that has no Vietnamese; nothing else may go wrong.
@@ -493,8 +484,11 @@ it(
 			if (await b.evaluate(`${box} !== null`)) await b.click("[data-voice-details] button");
 			await b.wait("document.querySelector('[data-live=listening]') !== null");
 			assert.equal(await b.evaluate("document.querySelector('[data-live-bar]')"), null);
-			// Its details may cover the panel: something that says it is on and ends it is still in reach.
-			await b.click("[data-voice-about]");
+			// Its details may cover the button: something that says it is on and ends it is still in reach.
+			await b.evaluate("document.querySelector('[data-talk]').focus()");
+			await b.evaluate(
+				"document.querySelector('[data-talk]').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true }))",
+			);
 			await b.wait("document.querySelector('[data-voice-details]') !== null");
 			await new Promise((resolve) => setTimeout(resolve, 1_000));
 			await b.screenshot(join(SHOTS, `live-details-${size}.png`));
@@ -506,9 +500,7 @@ it(
 					return one.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
 				};
 				const find = (what) => document.querySelector(what);
-				// The words themselves: what stands beside them is as wide as the row.
-				const on = [...document.querySelectorAll("[data-live] span")].findLast((one) => one.textContent === "Microphone on");
-				return isHit(find("[data-live-bar] button")) || (isHit(on) && isHit(find("[data-talk]")));
+				return isHit(find("[data-live-bar] button")) || isHit(find("[data-talk]"));
 			})()`),
 				size,
 			);
