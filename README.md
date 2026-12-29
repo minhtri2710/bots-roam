@@ -390,7 +390,8 @@ sentence while it is still being written. Press the button again to end.
 - With Hex chosen, macOS writes the words while you speak, and Hex's text is sent if it comes within that second.
 - The sound goes from the page to the Mac Pi runs on. Bots keeps no sound of it, except for Hex: Hex reads each turn from a
   file that is then deleted.
-- Where it isn't possible, or once it failed, the button records as described above.
+- Where it isn't possible, or once it failed, the button records as described above. Opening the chat again checks once more
+  whether you can talk live.
 
 The microphone is a button in the message box, beside Send: in the door's sheet and in a session a coordinator took on. Before
 the first recording on a device, and again when Hex is turned on or off, it says where the recording goes and records only after

@@ -32,7 +32,10 @@ const en = {
 	taken: "Ended, as you started it elsewhere",
 	lost: "Ended, as no sound arrived",
 	off: "Ended, as the settings, your rights or the view changed",
-	failed: "Talking live failed. The button records now.",
+	failed: "Talking live failed.",
+	records: "The button records now.",
+	recordsForNow:
+		"Talking live failed, so the button records for now. Opening the chat again checks once more whether you can talk live.",
 };
 const vi: CatalogShape<typeof en> = {
 	first: "Micro bật cho đến khi bạn bấm nút lần nữa. Khi bạn ngừng nói, lời bạn vừa nói sẽ được gửi; trước đó bạn có một giây để huỷ hoặc nói tiếp.",
@@ -64,7 +67,10 @@ const vi: CatalogShape<typeof en> = {
 	taken: "Đã kết thúc vì bạn bắt đầu ở nơi khác",
 	lost: "Đã kết thúc vì không nhận được âm thanh",
 	off: "Đã kết thúc vì cài đặt, quyền của bạn hoặc phần hiển thị đã thay đổi",
-	failed: "Không nói trực tiếp được. Giờ nút này sẽ ghi âm.",
+	failed: "Không nói trực tiếp được.",
+	records: "Giờ nút này sẽ ghi âm.",
+	recordsForNow:
+		"Không nói trực tiếp được nên tạm thời nút này sẽ ghi âm. Khi bạn mở lại cuộc trò chuyện, hệ thống sẽ kiểm tra lại xem có nói trực tiếp được không.",
 };
 
 export const liveMessages = botsPlugin.messages<typeof en, "live">({ en, vi }, "live");

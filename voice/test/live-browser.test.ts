@@ -201,7 +201,8 @@ it(
 		await live("sending");
 		await shot("sending-390");
 		await press(named("Cancel"));
-		await b.wait(`/build of the shop/i.test(${field})`);
+		// macOS also hears "at the shop".
+		await b.wait(`/check the build .*shop/i.test(${field})`);
 		await shot("cancelled-390");
 		assert.equal((await answers()).length, 1);
 		assert.ok(await b.evaluate("document.documentElement.scrollWidth <= innerWidth"));
@@ -272,6 +273,8 @@ it("ends, with the microphone off and no helper left, whatever ends it", { skip:
 	await gone(() => helpers().length === 0);
 	assert.equal(await b.evaluate(open), 0);
 	await b.evaluate("history.back()");
+	// The button is a new one by then: pressed at the same spot within 0.6 s, it's a double click that landed elsewhere.
+	await new Promise((resolve) => setTimeout(resolve, 1_000));
 
 	await start();
 	await b.evaluate("for (const one of sockets) one.close()");

@@ -39,6 +39,9 @@ export const Told = plugin(botsPlugin.name).pageSlot<string>("voice-told", {
 	stored: { version: 1, schema: str({ max: 20 }) },
 });
 
+/** Why talking live ended, by session: told also once voice is off altogether, or back on the page after it was gone. */
+const Ended = plugin(botsPlugin.name).pageSlot<LiveEnd | undefined>("voice-ended", { initial: undefined });
+
 export function VoicePart(props: VoiceProps) {
 	return <SessionVoice key={props.session} {...props} />;
 }
@@ -49,8 +52,7 @@ function SessionVoice({ session, onText }: VoiceProps) {
 	const { t } = useMessages(messages);
 	const { t: l } = useMessages(liveMessages);
 	const [state, setState] = useState<VoiceState>();
-	/** Why talking live ended: told also once voice is off altogether. */
-	const [ended, setEnded] = useState<LiveEnd>();
+	const [ended, setEnded] = usePageSlot(Ended, session);
 	const looks = useRef(0);
 	const look = useCallback(async () => {
 		const mine = ++looks.current;
@@ -59,7 +61,9 @@ function SessionVoice({ session, onText }: VoiceProps) {
 		if (result.kind === "done" && looks.current === mine) setState(result.value);
 	}, [held, overlap, session]);
 	const set = useSettings(session as unknown as WorkspaceId)?.voice;
-	const chosen = set && `${set.listen} ${set.speak} ${set.language} ${held?.data.hex}`;
+	// Read before the settings are there too: Pi warns of what a page holds and never reads.
+	const hex = held?.data.hex;
+	const chosen = set && `${set.listen} ${set.speak} ${set.language} ${hex}`;
 	// biome-ignore lint/correctness/useExhaustiveDependencies: other settings ask for another look
 	useEffect(() => {
 		if (held !== undefined) void look();
@@ -69,8 +73,11 @@ function SessionVoice({ session, onText }: VoiceProps) {
 		const timer = setTimeout(() => void look(), AGAIN_MS);
 		return () => clearTimeout(timer);
 	}, [state, look]);
+	const isOff = state?.listen === "off" && state.speak === "off";
+	// Nothing there could clear it: it goes with the chat, and doesn't come back.
+	useEffect(() => (isOff ? () => setEnded(undefined) : undefined), [isOff, setEnded]);
 	if (held === undefined || state === undefined) return null;
-	if (state.listen === "off" && state.speak === "off")
+	if (isOff)
 		return ended === undefined ? null : (
 			<section aria-label={t("voice")} className={styles.voice} data-voice="off">
 				<output className={styles.quiet}>{l(ended)}</output>
@@ -249,6 +256,9 @@ function Talk({ held, live, session, onText, onTalking, hex, line, noVoice, popu
 	const { t: l } = useMessages(liveMessages);
 	const { phase, seconds, note, hexFailed, error, button, discard } = useTalking({ held, session, onText, onTalking });
 	const [told, setTold] = usePageSlot(Told);
+	/** A recording clears the reason, but the button goes on recording. */
+	const failed = useRef(false);
+	if (live.ended === "failed") failed.current = true;
 	const hears = hex ? "hex" : "macos";
 	/**
 	 * Nothing is recorded before the reader was told where it goes, and again when another program hears them; a recording
@@ -260,6 +270,8 @@ function Talk({ held, live, session, onText, onTalking, hex, line, noVoice, popu
 	const said = () => {
 		if (phase === "starting" || phase === "writing") return t(phase);
 		if (error !== undefined) return c("failed");
+		// Only here does the button record: the reason is also shown beside one that talks live again.
+		if (note === undefined && live.ended === "failed") return `${l("failed")} ${l("records")}`;
 		if (note === undefined && live.ended !== undefined) return l(live.ended);
 		return note === undefined ? undefined : c(hexFailed ? "hexFailed" : note);
 	};
@@ -326,6 +338,7 @@ function Talk({ held, live, session, onText, onTalking, hex, line, noVoice, popu
 						{error === undefined || phase !== "idle" ? null : <ErrorLine text={error} />}
 						{note === undefined ? null : <p>{t(note)}</p>}
 						{hexFailed && note !== undefined ? <p>{t("hexFailed")}</p> : null}
+						{failed.current ? <p>{l("recordsForNow")}</p> : null}
 						<p>{t("talkHint")}</p>
 						<p className={styles.quiet}>{t(hex ? "privacyHex" : "privacy")}</p>
 					</>
