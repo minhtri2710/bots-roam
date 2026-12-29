@@ -148,6 +148,15 @@ async function openSide({ b }: World) {
 	await b.wait("document.querySelectorAll('[data-bot-changes] li').length > 0");
 }
 
+const LAST_DAY = "2099-12-31";
+const DAY = "[role=dialog] input[type=date]";
+/** Typed text doesn't reach a date field: its parts take keys one by one, in the machine's own order. */
+const setDay = (b: World["b"], day: string) =>
+	b.evaluate(
+		`(() => { const field = document.querySelector("${DAY}"); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(field, "${day}"); field.dispatchEvent(new Event("input", { bubbles: true })); })()`,
+	);
+const dayOf = (b: World["b"]) => b.evaluate<string>(`document.querySelector("${DAY}").value`);
+
 const TALKS = {
 	en: {
 		boss: [
@@ -604,6 +613,33 @@ it(
 			await b.wait(`document.querySelector("${TEXT}") === null`);
 			assert.equal(await open(), "", "a cancelled one");
 
+			const RENT = "The rent is 900.";
+			await b.type(TEXT, RENT);
+			await setDay(b, LAST_DAY);
+			await leaveAndReturn();
+			assert.equal(await open(), RENT);
+			assert.equal(await dayOf(b), LAST_DAY, "the last day stays with the text");
+			await b.evaluate("window.hold = true");
+			await b.evaluate(
+				`(() => { const save = document.querySelector("[role=dialog] button[type=submit]"); save.click(); setTimeout(() => save.click(), 100); })()`,
+			);
+			await b.wait("window.held.length === 1");
+			await sleep(300);
+			await leaveAndReturn(async () => {
+				await b.evaluate("window.held.pop()()");
+				await sleep(1_000);
+			});
+			assert.equal(await open(), "", "a saved one");
+			const { entries } = (await w.asOwner(async (ctx) => (await w.memories.coordinator(ctx)).changeMemory({}, ctx)))
+				.memory;
+			assert.deepEqual(
+				entries.map(({ text, until }) => [text, until]),
+				[
+					["Tea is green.", undefined],
+					[RENT, LAST_DAY],
+				],
+			);
+
 			await b.type(TEXT, SECRET);
 			await b.evaluate("window.hold = true");
 			await b.click("[role=dialog] button[type=submit]");
@@ -630,6 +666,7 @@ for (const [what, act] of [
 	["has the text back when the Save is refused", "refused"],
 	["has the text back when the connection is cut", "cut"],
 	["stores a text once that is saved again after a cut", "again"],
+	["stores a text with its last day once that is saved again after a cut", "dated"],
 	["keeps new words that are saved after a cut", "changed"],
 	["stores a text again that was removed after a cut", "removed"],
 ] as const)
@@ -672,7 +709,8 @@ for (const [what, act] of [
 			await openSide(w);
 			assert.equal(await open(), "");
 			await b.type(TEXT, WORDS);
-			const isDeaf = act === "again" || act === "changed" || act === "removed";
+			if (act === "dated") await setDay(b, LAST_DAY);
+			const isDeaf = act === "again" || act === "dated" || act === "changed" || act === "removed";
 			await b.evaluate(`window.mode = "${isDeaf ? "deaf" : "hold"}"`);
 			await save();
 			await b.wait("window.held.length === 1");
@@ -711,6 +749,7 @@ for (const [what, act] of [
 				assert.deepEqual(await texts(), ["Tea is green."]);
 				return;
 			}
+			if (act === "dated") assert.equal(await dayOf(b), LAST_DAY);
 			if (act === "changed") await b.type(TEXT, " Early.");
 			const written = await b.evaluate<string>(`document.querySelector("${TEXT}").value`);
 			await save();
@@ -719,6 +758,7 @@ for (const [what, act] of [
 				await texts(),
 				act === "changed" ? ["Tea is green.", WORDS, written.trim()] : ["Tea is green.", WORDS],
 			);
+			if (act === "dated") assert.equal((await entries()).find(({ text }) => text === WORDS)?.until, LAST_DAY);
 			assert.equal(await open(), "");
 		} finally {
 			await p.close(context);
