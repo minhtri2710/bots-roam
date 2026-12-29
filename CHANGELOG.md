@@ -6,6 +6,15 @@
   plans, schedules, documents, boards, review comments, messages, subagents, new sessions and projects, and rename, archive and
   restore pass in a run that people's messages alone started. Under the calendar's rule or the lighter one those still ask. What
   runs commands, deletes, shares or changes settings asks as before.
+- "Forget for good" under a memory's Changes takes a removed text out of every change kept, after one question. The chat it came
+  from still has it. A dream that began before is dropped with its answer; a later one that reads that chat can remember it again.
+- A memory on the page says how sure an entry is only where that is medium or low, never calls a preference stale, and no longer
+  asks for a confidence. Editing an entry leaves its confidence as it was. Agents and Dream Mode still see both marks.
+- Where an agent changes a memory during a run, the chat shows one quiet line: what it remembered, changed or forgot, with Undo for
+  who may edit that memory. It says when the entry has changed since. What is known about a person shows to that person alone.
+- No memory takes a private key, an access key, a password, a PIN or one-time code, a card number or a link with a sign-in in it,
+  whether an agent, a dream or a person writes it. The refusal says of what kind it is and never repeats it. Dream Mode leaves out
+  the same.
 - A failed job says why in its row, and each job how long ago it changed; the full date shows when the pointer rests on it.
 - A question under "Needs you", and one a job waits for, opens over the page, so you answer it without leaving the chat. The
   session that asks is one link away. After an answer the focus is at the list, not behind the sheet.

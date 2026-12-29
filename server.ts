@@ -51,6 +51,7 @@ import {
 	FIRST_SETTINGS,
 	JobRequest,
 	JobSettings,
+	type KeptText,
 	type Look,
 	Memory,
 	MemoryChange,
@@ -78,14 +79,14 @@ import { botsPlugin } from "./plugin.ts";
 import { isPreset } from "./presets.ts";
 import { serveRemind } from "./remind/server.ts";
 import { serveAsks } from "./src/asks.ts";
-import { changeMemory, type Kept, NO_MEMORY, undoMemory } from "./src/memory.ts";
+import { changeMemory, forgetText, isMark, type Kept, NO_MEMORY, undoMemory } from "./src/memory.ts";
 import { inspect, overview } from "./src/overview.ts";
 import { OwnPause } from "./src/pause.ts";
 import { standingNow } from "./src/place.ts";
 import { serveProjectBots } from "./src/projects.ts";
 import { attachRoles, attachTaken, opensArchived } from "./src/roles.ts";
 import { BotsStore, EVERY, serveStore } from "./src/store.ts";
-import { changeShown, entryShown, lastEdits, plain, refused, shortId, storedChange } from "./src/stored.ts";
+import { changeId, changeShown, entryShown, lastEdits, plain, refused, shortId, storedChange } from "./src/stored.ts";
 import { serveStopAll } from "./stopall/server.ts";
 import { StopStore } from "./stopall/store.ts";
 import { serveVoice } from "./voice/server.ts";
@@ -209,15 +210,23 @@ function shared(
 		changeMemory: (edit: MemoryEdit, ctx: Call) =>
 			change((now) => {
 				const made = { change: edit.id ?? uuidv7(), by, at: epochNow(), newId: shortId };
-				const { kept, change: answer } = changeMemory(now, edit, made);
-				return { kept, answer };
+				const { kept, change: id } = changeMemory(now, edit, made);
+				return { kept, answer: id === null || thing.caller.kind === "server" ? id : changeId({ id, by }) };
 			}, ctx),
 		memoryChanges: async () => {
 			const { changes } = stored.kept.value.value;
-			return thing.caller.kind === "server" ? changes : changes.map(changeShown);
+			return thing.caller.kind === "server" ? changes : changes.filter((one) => !isMark(one)).map(changeShown);
 		},
 		undoMemory: ({ change: id }: { change: string }, ctx: Call) =>
 			change((now) => ({ kept: undoMemory(now, storedChange(now.changes, id)), answer: id }), ctx),
+		forgetText: async (at: KeptText, ctx: Call) => {
+			await change((now) => {
+				const text = { ...at, change: storedChange(now.changes, at.change) };
+				const kept = forgetText(now, text, { id: uuidv7(), at: epochNow(), by });
+				return { kept, answer: null };
+			}, ctx);
+			return null;
+		},
 	};
 }
 

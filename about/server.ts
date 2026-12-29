@@ -48,6 +48,10 @@ export function serveAbout(host: FacetHost<PiRoamPrincipal>): void {
 				changeMemory: (edit, ctx) => store.change({ person, edit, by: caller }, ctx),
 				memoryChanges: async () => kept().changes,
 				undoMemory: ({ change }, ctx) => store.undo({ person, change }, ctx),
+				forgetText: async (at, ctx) => {
+					await store.forgetText({ person, at }, ctx);
+					return null;
+				},
 			};
 		},
 		peopleOnly,

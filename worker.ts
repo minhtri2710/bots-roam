@@ -8,6 +8,7 @@ import {
 	contribute,
 	defineFacet,
 	epochNow,
+	type JsonObject,
 	obj,
 	oneOf,
 	opt,
@@ -57,7 +58,7 @@ import { looksPrompt, looksTools } from "./looks/worker.ts";
 import { botsPlugin } from "./plugin.ts";
 import { ROLE_PRESETS } from "./presets.ts";
 import { type Bot, botMemoryText, botText, coordinatorText, memoryText, rolesText } from "./src/prompt.ts";
-import { editOf, Remember } from "./src/remember.ts";
+import { changeOf, editOf, Remember } from "./src/remember.ts";
 import { quotedAll } from "./src/words.ts";
 import { waitForTool } from "./waits/worker.ts";
 
@@ -183,17 +184,21 @@ function remember(Kind: typeof BotKind | typeof CoordinatorKind, { thing }: Held
 			"note: why. Answers the memory as it is now, with the new refs.",
 		parameters: Remember,
 		structuredOutputSchema: obj({ memory: str() }),
+		subject: changeOf,
 		execute: async (args, api, context) => {
 			// The call's own id, a task's being its session's: run again after a restart, it changes nothing twice.
 			const edit = { ...editOf(args), id: `${session}:${api.taskId}` };
-			const { memory } = await chord(
+			const { memory, change } = await chord(
 				async (ctx) =>
 					Kind === BotKind
 						? (await getThingWith(BotKind, thing as never, "work", ctx)).changeMemory(edit, ctx)
 						: (await getThingWith(CoordinatorKind, thing as never, "work", ctx)).changeMemory(edit, ctx),
 				context,
 			);
-			return answered({ memory: memoryText(memory, epochNow()) });
+			return {
+				...answered({ memory: memoryText(memory, epochNow()) }),
+				details: (change === null ? {} : { thing, change }) as JsonObject,
+			};
 		},
 	});
 }

@@ -1,4 +1,5 @@
-// A bot's memory: its entries by section, each with its date and confidence, and the changes made, to take back.
+// A bot's memory: its entries by section, each with its date and how sure it is where it isn't, and the changes made, to
+// take back.
 import { Button, ControlAndLabel, IconButton, TextArea } from "@earendil-works/elanor-react";
 import type { Context } from "@earendil-works/pi-roam/v1";
 import {
@@ -19,30 +20,32 @@ import {
 import { useEffect, useState } from "react";
 import {
 	type By,
-	CONFIDENCES,
 	ENTRY_MAX,
 	type Entry,
 	type EntryDraft,
 	isStale,
+	type KeptText,
 	MEMORY_MAX,
 	type MemoryChange,
 	type MemoryEdit,
 	SECTIONS,
 } from "../contract.ts";
 import { Few } from "../door/fold.tsx";
+import { heldBack } from "../src/memory.ts";
+import { bare } from "../src/words.ts";
 import type { AnyHeld } from "./data.ts";
 import { messages } from "./messages.ts";
 import { Part, SaveError } from "./parts.tsx";
 import styles from "./view.module.css";
 
-const CONFIDENCE = { high: "confidenceHigh", medium: "confidenceMedium", low: "confidenceLow" } as const;
+const CONFIDENCE = { medium: "confidenceMedium", low: "confidenceLow" } as const;
 
 /** A bot's, a coordinator's, or what is known of the reader. */
-type MemoryHeld = Pick<AnyHeld, keyof Owned> & {
+export type MemoryHeld = Pick<AnyHeld, keyof Owned> & {
 	readonly data: Pick<AnyHeld["data"], "memory">;
 	readonly can: {
 		readonly read?: Pick<NonNullable<AnyHeld["can"]["read"]>, "memoryChanges">;
-		readonly edit?: Pick<NonNullable<AnyHeld["can"]["edit"]>, "changeMemory" | "undoMemory">;
+		readonly edit?: Pick<NonNullable<AnyHeld["can"]["edit"]>, "changeMemory" | "undoMemory" | "forgetText">;
 	};
 };
 
@@ -88,14 +91,16 @@ export function MemoryPart({
 						<h4 className={styles.label}>{t(section)}</h4>
 						<Few>
 							{here.map((entry) => {
-								const stale = isStale(entry, now);
+								// Agents are told that an old preference is stale; to its reader it isn't.
+								const stale = entry.section !== "preferences" && isStale(entry, now);
 								const named = { id: entry.id, rev: entry.rev };
 								return (
 									<li className={styles.entry} data-bot-entry={entry.id} key={entry.id}>
 										<div className={styles.words}>
 											<p className={styles.text}>{entry.text}</p>
 											<p className={styles.quiet}>
-												{t("day", entry.at)} · {t(CONFIDENCE[entry.confidence])}
+												{t("day", entry.at)}
+												{entry.confidence === "high" ? null : ` · ${t(CONFIDENCE[entry.confidence])}`}
 												{stale ? <strong className={styles.stale}> · {t("stale")}</strong> : null}
 											</p>
 										</div>
@@ -163,7 +168,7 @@ export function MemoryPart({
 					onSave={async (draft, action) => {
 						const done = await write(
 							picked === undefined
-								? { add: [draft] }
+								? { add: [{ ...draft, confidence: "high" }] }
 								: { update: [{ id: picked.id, rev: picked.rev, ...draft }] },
 							action,
 						);
@@ -194,21 +199,20 @@ function EntryForm({
 	readonly held: MemoryHeld;
 	readonly entry: Entry | undefined;
 	readonly changed: boolean;
-	readonly onSave: (draft: EntryDraft, action: ReturnType<typeof useAction>) => void;
+	readonly onSave: (draft: Omit<EntryDraft, "confidence">, action: ReturnType<typeof useAction>) => void;
 	readonly onClose: () => void;
 }) {
 	const { t } = useMessages(messages);
 	const action = useAction(held);
 	const [text, setText] = useState(entry?.text ?? "");
 	const [section, setSection] = useState<EntryDraft["section"]>(entry?.section ?? "facts");
-	const [confidence, setConfidence] = useState<EntryDraft["confidence"]>(entry?.confidence ?? "high");
 	return (
 		<SheetFrame onClose={onClose} title={t(entry === undefined ? "addEntry" : "editEntry")}>
 			<form
 				className={styles.form}
 				onSubmit={(event) => {
 					event.preventDefault();
-					onSave({ text: text.trim(), section, confidence }, action);
+					onSave({ text: text.trim(), section }, action);
 				}}
 			>
 				<ControlAndLabel label={t("text")}>
@@ -221,13 +225,6 @@ function EntryForm({
 						options={SECTIONS.map((value) => ({ value, label: t(value) }))}
 						presentation="dropdown"
 						value={section}
-					/>
-					<PickRow
-						label={t("confidence")}
-						onPick={setConfidence}
-						options={CONFIDENCES.map((value) => ({ value, label: t(value) }))}
-						presentation="dropdown"
-						value={confidence}
 					/>
 				</RowList>
 				<SaveError changed={changed} error={action.error} />
@@ -267,12 +264,38 @@ export function useChanges(
 	return changes;
 }
 
+/** Every text of it was forgotten for good. */
+const isEmpty = ({ removed, added }: MemoryChange) => removed.length === 0 && added.length === 0;
+
 function Changes({ held }: { readonly held: MemoryHeld }) {
 	const { t } = useMessages(messages);
 	const me = useMe();
 	const action = useAction(held);
 	const changes = useChanges(held, action);
 	const undo = held.can.edit?.undoMemory;
+	const forget = held.can.edit?.forgetText;
+	const sheet = useSheet();
+	const [picked, setPicked] = useState<KeptText>();
+	/** How many entries each undo pressed here left out. */
+	const [out, setOut] = useState<Readonly<Record<string, number>>>({});
+	// Each text once, where it stands first, and none that an entry still says.
+	const offered = new Set(held.data.memory.entries.map(({ text }) => bare(text)));
+	const forgetButton = (at: KeptText, text: string) => {
+		if (forget === undefined || offered.has(bare(text))) return null;
+		offered.add(bare(text));
+		return (
+			<Button
+				hierarchy="tertiary"
+				onClick={() => {
+					setPicked(at);
+					sheet.open("forget");
+				}}
+				semantic="negative"
+			>
+				{t("forget")}
+			</Button>
+		);
+	};
 	const who = (by: By) =>
 		by.kind === "plugin"
 			? t("byDream")
@@ -293,25 +316,37 @@ function Changes({ held }: { readonly held: MemoryHeld }) {
 								{change.note === "" ? "" : ` · ${change.note}`}
 							</p>
 							{change.removed.map((entry) => (
-								<p className={styles.text} key={entry.id}>
-									<span className={styles.quiet}>{t("removed")}: </span>
-									<del>{entry.text}</del>
-								</p>
+								<div key={entry.id}>
+									<p className={styles.text}>
+										<span className={styles.quiet}>{t("removed")}: </span>
+										<del>{entry.text}</del>
+									</p>
+									{forgetButton({ change: change.id, entry: entry.id, side: "removed" }, entry.text)}
+								</div>
 							))}
 							{change.added.map((entry) => (
-								<p className={styles.text} key={entry.id}>
-									<span className={styles.quiet}>{t("added")}: </span>
-									{entry.text}
-								</p>
+								<div key={entry.id}>
+									<p className={styles.text}>
+										<span className={styles.quiet}>{t("added")}: </span>
+										{entry.text}
+									</p>
+									{forgetButton({ change: change.id, entry: entry.id, side: "added" }, entry.text)}
+								</div>
 							))}
+							{isEmpty(change) ? <p className={styles.quiet}>{t("forgotten")}</p> : null}
 						</div>
 						{change.undone ? (
-							<span className={styles.quiet}>{t("undone")}</span>
-						) : undo === undefined ? null : (
+							<span className={styles.quiet}>
+								{out[change.id] ? t("undoneSecret", out[change.id]!) : t("undone")}
+							</span>
+						) : undo === undefined || isEmpty(change) ? null : (
 							<Button
 								disabled={action.pending}
 								hierarchy="secondary"
-								onClick={() => void action.run((ctx) => undo({ change: change.id }, ctx))}
+								onClick={() => {
+									setOut({ ...out, [change.id]: heldBack(change, held.data.memory.entries).length });
+									void action.run((ctx) => undo({ change: change.id }, ctx));
+								}}
 							>
 								{t("undo")}
 							</Button>
@@ -319,6 +354,15 @@ function Changes({ held }: { readonly held: MemoryHeld }) {
 					</li>
 				))}
 			</ul>
+			{sheet.isOpen("forget") && picked !== undefined ? (
+				<ConfirmSheet
+					act={t("forget")}
+					onClose={sheet.close}
+					onConfirm={(ctx: Context) => forget!(picked, ctx)}
+					text={t("forgetText")}
+					title={t("forget")}
+				/>
+			) : null}
 		</div>
 	);
 }

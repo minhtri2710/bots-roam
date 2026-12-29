@@ -61,6 +61,7 @@ import {
 	pauseCoordinator,
 	propose,
 	remember,
+	rememberUnchecked,
 	type Shop,
 	sendBackAs,
 	sendBackToNobody,
@@ -323,6 +324,77 @@ it("adds, confirms, removes and clears memory, and takes a change back", async (
 	await waitFor(() => assert.ok(at.screen.queryByText("Nothing remembered yet.") === null));
 	assert.deepEqual(calls(at, "undoMemory"), [{ change: cleared!.id }]);
 	assert.deepEqual((await now()).map(({ text }) => text).sort(), left.map(({ text }) => text).sort());
+});
+
+it("says after the undo of a clear how many entries stay out because they look like a secret, and why", async () => {
+	const at = await world();
+	const PIN = "Pin: 2600";
+	const { memory } = await rememberUnchecked(bot(at.shop), { add: [OLD, { ...FRESH, text: PIN }, FRESH] }, PIN);
+	await remember(bot(at.shop), { remove: memory.entries.map(({ id, rev }) => ({ id, rev })) });
+	await opened(at, at.inShop);
+	await at.user.click(await button(at, "Changes"));
+	const undo = (await at.screen.findAllByRole("button", { name: "Undo" }))[0]!;
+	await at.loaded();
+	await at.user.click(undo);
+	await at.screen.findByText("Undone, except 1 that looks like a secret: a memory keeps none");
+	assert.deepEqual(
+		(await memoryOf(bot(at.shop))).entries.map(({ text }) => text).sort(),
+		[OLD.text, FRESH.text].sort(),
+	);
+});
+
+it("says how sure an entry is only when it isn't, never calls a preference stale, and keeps an entry's confidence", async () => {
+	const at = await world();
+	const guess: EntryDraft = { text: "Tests need a database.", section: "facts", confidence: "medium" };
+	const taste: EntryDraft = { text: "Short answers.", section: "preferences", confidence: "high" };
+	await remember(bot(at.shop), { add: [OLD, taste] }, 20 * DAY);
+	await remember(bot(at.shop), { add: [FRESH, guess] });
+	await opened(at, at.inShop);
+	const entry = async (text: string) => (await at.screen.findByText(text)).closest("li") as HTMLElement;
+	const says = async (text: string) => (await entry(text)).textContent!;
+	assert.match(await says(guess.text), /Medium confidence/);
+	assert.doesNotMatch(await says(FRESH.text), /confidence/i);
+	assert.match(await says(OLD.text), /Stale: check it/);
+	assert.doesNotMatch(await says(taste.text), /Stale/);
+	assert.ok(within(await entry(taste.text)).queryByRole("button", { name: "Still true" }) === null);
+	await at.user.click(within(await entry(guess.text)).getByRole("button", { name: "Edit entry" }));
+	const text = await at.screen.findByRole("textbox", { name: "Text" });
+	assert.ok(within(at.screen.getByRole("dialog")).queryByText("Confidence") === null);
+	await at.user.type(text, " Always.");
+	await at.user.click(await button(at, "Save"));
+	await closedSheet(at);
+	assert.match(await says("Tests need a database. Always."), /Medium confidence/);
+	const kept = (await memoryOf(bot(at.shop))).entries.find(({ text }) => text.endsWith("Always."));
+	assert.deepEqual([kept!.confidence, kept!.by.kind], ["medium", "person"]);
+});
+
+it("forgets a removed text for good once a person confirms, and offers it for nothing still remembered", async () => {
+	const at = await world();
+	const { memory } = await remember(bot(at.shop), { add: [OLD, FRESH], note: "Both." });
+	const { id, rev } = memory.entries.find(({ text }) => text === OLD.text)!;
+	const gone = await remember(bot(at.shop), { remove: [{ id, rev }], note: "Not the cart." });
+	await opened(at, at.inShop);
+	await at.user.click(await button(at, "Changes"));
+	await at.screen.findByText("Not the cart.", { exact: false });
+	await at.loaded();
+	const all = at.screen.getAllByRole("button", { name: "Forget for good" });
+	assert.equal(all.length, 1, "once, though it was added and removed");
+	const sheet = async () => {
+		await at.user.click(at.screen.getAllByRole("button", { name: "Forget for good" })[0]!);
+		const open = within(await at.screen.findByRole("dialog"));
+		open.getByText(/can't be undone\. The chat it came from still has it/);
+		return open;
+	};
+	await at.user.click((await sheet()).getByRole("button", { name: "Cancel" }));
+	await closedSheet(at);
+	assert.deepEqual(calls(at, "forgetText"), []);
+	await at.user.click((await sheet()).getByRole("button", { name: "Forget for good" }));
+	await closedSheet(at);
+	await waitFor(() => assert.ok(at.screen.queryByText(OLD.text) === null));
+	assert.deepEqual(calls(at, "forgetText"), [{ change: gone.change, entry: id, side: "removed" }]);
+	assert.ok(at.screen.queryByRole("button", { name: "Forget for good" }) === null);
+	assert.equal(at.screen.getAllByRole("button", { name: "Undo" }).length, 1, "none where nothing is left to undo");
+	assert.ok(!JSON.stringify(await memoryOf(bot(at.shop))).includes(OLD.text));
 });
 
 it("says why an undo is refused that would make the memory too large, and what to do", async () => {

@@ -78,8 +78,23 @@ decline it. If the bot changed meanwhile, nothing is written. A new proposal rep
 Editor in the project change its name, role, character ("soul") and look. Its sessions get all but the look in their prompt.
 
 **Memory** has Facts, Lessons and Preferences. Each entry has a date and a confidence; one nobody wrote or confirmed for 14
-days is marked stale. Agents change it with `beowulf__bots__bot__remember`; people read, edit, clear and undo. The prompt
-gives it as notes, below what a person says and what the code shows.
+days is marked stale. Agents and Dream Mode see both marks on every entry. The page shows the confidence only where it is medium
+or low, and never calls a preference stale. What a person adds is high; when they edit an entry, its confidence stays as it was. Agents change it with `beowulf__bots__bot__remember`; people read, edit, clear and undo. The prompt
+gives it as notes, below what a person says and what the code shows. A memory, also the one about you, takes no private keys,
+access keys, passwords, PINs and one-time codes, card numbers or links with a sign-in in them, whoever writes them: nothing is
+saved then, and the refusal says of what kind it is without repeating it. Entries from before that check stay as they are,
+but once removed, an undo doesn't bring one with a secret back: it brings back the others and says how many it left out. If there
+are no others, the undo is refused, also for a harmless entry that only looks like a secret, such as "Pin: 2600".
+
+Under Changes, a text that no entry says any more has "Forget for good", for who may edit the memory. After one question it goes
+from every change kept, with the notes of those changes, and can't be undone. Undo still takes back the rest of such a change.
+
+Where an agent changes a memory in a chat, one line there says what it remembered, changed or forgot; a press on it shows the
+rest and why. Who may edit the memory has Undo beside it. "Changed since" stands there instead once nothing of the change is as
+it was left; an undo leaves alone what changed since. The line reads the memory, so it shows only to people who may read that
+memory, and goes when the change is no longer kept or its text was forgotten for good. Where [the calendar's rule](#google-calendar)
+asks before a session remembers, the line comes only after the yes. A change made before this version has none, and a dream's stay on the bot's
+page.
 
 **Standing roles**: Reviewer, Lander, Deployer, Design Reviewer, Critic, or your own. A role has an instruction for the
 project's other sessions ("message Reviewer before you land") and a prompt for the session itself. People
@@ -424,7 +439,7 @@ What it needs, and the page says which is missing:
 Coordinators share one memory about you, over all projects: your preferences, lessons and facts about you. You alone see it
 here, in the door's sheet and beside a coordinator's chat; owners of this Pi don't. You edit, clear and undo it like a bot's
 memory. An agent adds to it with `beowulf__bots__coordinator__remember_person`, only in a run your own messages started, and
-each change shows with an Undo.
+each change shows with an Undo, there and as a line in the chat that only you see.
 
 An agent is told it only in a session that took a coordinator on, that you alone can open, and with nothing Private from it up
 to Pi. The server checks that before every request to the model, so it stops as soon as somebody else gets access, and with a
@@ -546,7 +561,12 @@ Only a session's main agent can send. The receiver may answer each message once;
   agent sends elsewhere, such as a job's text in a project's session.
 - `look_at` finds pull requests, runs and checks only for a repository on github.com, and `log`, `diff` and `show` don't go into
   submodules.
-- Clearing what it knows about you keeps the last changes, so that you can undo it; their text goes as newer ones push it out.
+- Removing or clearing entries keeps their text under Changes, so that you can undo it; it goes as newer changes push it out, or
+  at once with "Forget for good".
+- "Forget for good" takes a text out of the memory's changes only. The chat it came from, what other sessions' agents wrote after
+  reading it, and backups of Pi made before still have it, and an entry worded differently stays. The database may keep the bytes
+  on the disk until it writes over them. A dream that began before is dropped with its answer, but a later dream that reads the
+  chat for the first time can remember the text again.
 - `read` opens any file the session's machine lets it read, without asking.
 - When a memory or a role changes, the prompt of all the project's sessions changes: each one's next turn is not read from
   the provider's cache, so it costs more.
@@ -711,8 +731,34 @@ Only a session's main agent can send. The receiver may answer each message once;
   Without a pick it is the model of the session read first.
 - A dream or the check before archiving starts a session's worker. A model call cut off by a restart may be paid twice; its
   changes are made once.
-- Keys of well-known forms are left out of what a dream reads and writes. For other secrets there is only the instruction to
-  the model not to keep them.
+- What looks like a secret is left out of what a dream reads and writes, also of old entries and of the names of the bot and its
+  sessions. It goes by the same list as the check on what is written into a memory, and has the same gaps; beyond it there is only
+  the instruction to the model not to keep secrets.
+- That list is a net, not a guarantee: it knows forms and the words beside a value, in English and Vietnamese. In our tests it
+  missed: a password with no such word before it ("admin/...", "ann / ... is the login", `ann:...@h.com`), or in the next sentence;
+  one that is itself a word such sentences often have there ("the password is temporary", "the password is default"); after "pass"
+  alone, four or five digits or a word with digits ("pass 4821", "pass hunter22"), and digits before a word like "users" or "rows";
+  after every short word for a password, also with a colon, digits before a currency or another short counted word ("mk email:
+  24681012 đồng", "wifi pass 24681012 k", "pass laptop: 24681012 events"), and before "đồng ý" ("mk két: 24681012 đồng ý nhé");
+  a year from 2020 to 2039 right after "mk" ("mk 2026"), which is mostly marketing's; what a password is for and then the password without a colon, after "pass" ("pass for the tablet 24681012") and, for one of small
+  letters and digits, after "mk" or "mật khẩu" too ("mk két hunter22"); digits, or small letters and digits, after "pass", what it
+  is for and "=" ("pass laptop=24681012"); a plain word where the text says what it is for ("mk email: sunflower") or who has it
+  ("Password: sunflower has it"), and a password on the line after that ("Password: Lan has it", then the password);
+  a sign-in pair whose password is a plain word ("Login for staging: ann / sunshine") or stands after a dash or only a space;
+  one that looks like a path or a variable (`MY_PASS_2024`), stands in brackets with "my" or "your", has a bracket right behind it
+  ("password: ...("), or is said to be for a password manager; the word itself misspelt, spaced out, in tags or in another language
+  ("p4ssword", "Passwort"); a PIN in words, or with only a place or a device beside it ("Garage: 4821",
+  "phone unlock is 4821"); a key that begins with "SK-" in capitals or is spaced out, a license key, and a key of plain letters shorter than 24
+  ("Cookie secret: ..."); a card number with letters
+  right before it, or one whose check digit is wrong; an IBAN; a PuTTY key file; and a secret in the path of a link.
+- In doubt it refuses, since a refused text can be written again without the value. In our tests it also refused these harmless ones:
+  "Pin: 2600", "PIN 5432 is used", "The confirmation code for booking is ..." with a number, "Pass: node26", "Pass 200000 as the limit", "Pass this to the runner: node26",
+  "Pass threshold for e2e: 1200", settings and amounts in that form ("pw timeout: 30000", "pw tests: chrome130",
+  "mk ngân sách: 50000000"), "Wifi in the office: WPA2 / WPA3", "MK: Mekong2",
+  "Mã cổng 8080 là của web", "Kubernetes secret: shop-prod-tls-2026", "The password is Ann's job" and other sentences that go on
+  after "password is" with a word it doesn't know, "Sign in with GitHub and Google2FA", order and tracking numbers that are also valid
+  card numbers, links with `key=`, `auth=` or `token=` and a value, and "Bearer" or "key" before a long word with digits.
+- A secret that an agent tried to keep still stands in its session, as the call it made.
 - While a machine is off or can't be reached, no session is archived anywhere: its terminals can't be asked. The server log
   says so once.
 - The check for open terminals relies on names internal to Pi Roam's terminals plugin (as of 1.11.0), which an update may
@@ -739,5 +785,5 @@ Only a session's main agent can send. The receiver may answer each message once;
 `npm ci`, `npm run link`, then `npm run check` and `npm test`. The page tests need a Chromium (`CHROMIUM_BIN`, an installed
 Chrome or Chromium, or Playwright's) and fail without one. The tests of the whole app in a browser are run by themselves; the
 heads of `brief/test/browser.test.ts`, `door/test/browser.test.ts`, `notices/test/browser.test.ts`,
-`side/test/browser.test.ts`, `stopall/test/browser.test.ts`, `voice/test/browser.test.ts`,
+`side/test/browser.test.ts`, `stopall/test/browser.test.ts`, `view/test/memory-browser.test.ts`, `voice/test/browser.test.ts`,
 `voice/test/live-browser.test.ts` and `waits/test/browser.test.ts` say how.

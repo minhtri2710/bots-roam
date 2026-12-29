@@ -183,6 +183,20 @@ it("lets the agent add, correct and remove entries by their ref", async () => {
 	assert.match(both.text, /One\.[\s\S]*Two\.|Two\.[\s\S]*One\./);
 });
 
+it("keeps no secret an agent writes, says of what kind it is, and repeats it nowhere", async () => {
+	const word = ["Tr0ub", "4dor"].join("");
+	const add = [{ section: "facts", text: `The password for staging is ${word}`, confidence: "low" }];
+	const refused = await script(`return await ${B}remember(${JSON.stringify({ add })})`);
+	assert.match(refused.text, /looks like a password/);
+	assert.ok(!refused.text.includes(word));
+	const noted = await script(
+		`return await ${B}remember({ add: [{ section: "facts", text: "Fine.", confidence: "low" }], note: "${add[0]!.text}" })`,
+	);
+	assert.match(noted.text, /looks like a password/, "in the note");
+	const kept = await edit(async (one, ctx) => JSON.stringify([one.memory.value, await one.memoryChanges({}, ctx)]));
+	assert.ok(!kept.includes(word) && !kept.includes("Fine."), "all or nothing");
+});
+
 it("keeps a person's words and name on an entry its agent sends back as it read it", async () => {
 	const text = "Render <Cart> first.\nThen <Total>.";
 	const add = [{ section: "facts" as const, text, confidence: "high" as const }];

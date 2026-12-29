@@ -17,9 +17,9 @@ import {
 	str,
 	uuidv7,
 } from "@earendil-works/pi-roam/v1";
-import { By, Memory, MemoryAnswer, MemoryChange, MemoryEdit } from "../contract.ts";
+import { By, KeptText, Memory, MemoryAnswer, MemoryChange, MemoryEdit } from "../contract.ts";
 import { botsPlugin } from "../plugin.ts";
-import { changeMemory, type Kept, NO_MEMORY, undoMemory } from "../src/memory.ts";
+import { changeMemory, forgetText, type Kept, NO_MEMORY, undoMemory } from "../src/memory.ts";
 import { plain, refused, shortId } from "../src/stored.ts";
 
 const KeptAbout = obj({ memory: Memory, changes: arr(MemoryChange) });
@@ -39,6 +39,7 @@ export const AboutStore = botsPlugin.local("about-store", {
 		kept: queries(KeptAbout, { of: obj({ person: PersonId }) }),
 		change: method(obj({ person: PersonId, edit: MemoryEdit, by: By }), MemoryAnswer),
 		undo: method(obj({ person: PersonId, change: str() }), MemoryAnswer),
+		forgetText: method(obj({ person: PersonId, at: KeptText }), MemoryAnswer),
 		/** Notes for good that an agent of the session is told what is known about a person. */
 		tell: method(obj({ session: SessionId })),
 		wasTold: method(obj({ session: SessionId }), bool()),
@@ -80,6 +81,8 @@ export function serveAboutStore(host: FacetHost<PiRoamPrincipal>): void {
 				return write(person, (now) => changeMemory(now, edit, made), ctx);
 			},
 			undo: ({ person, change }, ctx) => write(person, (now) => ({ kept: undoMemory(now, change), change }), ctx),
+			forgetText: ({ person, at }, ctx) =>
+				write(person, (now) => ({ kept: forgetText(now, at), change: null }), ctx),
 			tell: ({ session }, ctx) =>
 				self.tx(async (tx) => {
 					if ((await tx.get(told, { session })) === undefined) tx.put(told, { session });

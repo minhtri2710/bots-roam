@@ -12,6 +12,13 @@ export const line = (text: string): string => quoted(text).replace(/\s*\n\s*/g, 
 /** What an agent wrote after reading `quoted` text, with the tags it stands for. */
 export const unquoted = (text: string): string => text.replaceAll("&lt;", "<");
 
+/** What `text` says, whoever wrote it: as a person did, as an agent reads it, on one line or on more. */
+export const bare = (text: string): string =>
+	unquoted(text)
+		.replace(LINE_END, "\n")
+		.replace(/\s+\/\s+|\s+/g, " ")
+		.trim();
+
 /** `text` that is nobody's word to the reader, with no line that could pass for one of ours. */
 export const block = (text: string, max = Number.POSITIVE_INFINITY): string => {
 	const all = quoted(text);

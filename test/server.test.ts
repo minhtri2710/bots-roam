@@ -127,6 +127,37 @@ it("keeps a memory people change and undo", () =>
 		assert.notEqual(change, last!.id);
 	}));
 
+it("forgets a removed text for good, for who may edit the memory alone", async () => {
+	const word = "Ann lives in Hue.";
+	const change = await asOwner(async (ctx) => {
+		const edit = withTicks(await botOf(ctx), "edit")!;
+		const add = [{ section: "facts", text: word, confidence: "high" }] as const;
+		const { memory } = await edit.changeMemory({ add: [...add], note: word }, ctx);
+		const { id, rev } = memory.entries.find(({ text }) => text === word)!;
+		const made = (await edit.memoryChanges({}, ctx))[0]!;
+		const kept = { change: made.id, entry: id, side: "added" } as const;
+		await assert.rejects(edit.forgetText(kept, ctx), /still in the memory/);
+		await edit.changeMemory({ remove: [{ id, rev }] }, ctx);
+		return kept;
+	});
+	const viewer = await person(t, { name: "Vera", in: [project], role: "viewer" }, context);
+	await (await t.client(viewer, context)).root(async (ctx) => {
+		const held = await botOf(ctx);
+		assert.equal(withTicks(held, "edit"), undefined);
+		await assert.rejects(async () =>
+			(held as never as { forgetText: (...args: unknown[]) => unknown }).forgetText(change, ctx),
+		);
+		assert.ok(JSON.stringify(await withTicks(held, "read")!.memoryChanges({}, ctx)).includes(word));
+	}, context);
+	await asOwner(async (ctx) => {
+		const edit = withTicks(await botOf(ctx), "edit")!;
+		await edit.forgetText(change, ctx);
+		const changes = await edit.memoryChanges({}, ctx);
+		assert.ok(!JSON.stringify(changes).includes(word));
+		assert.ok(changes.some(({ id }) => id === change.change));
+	});
+});
+
 it("tells a person in plain words why the memory didn't change", () =>
 	asOwner(async (ctx) => {
 		const edit = withTicks(await botOf(ctx), "edit")!;
@@ -138,17 +169,19 @@ it("tells a person in plain words why the memory didn't change", () =>
 			return error.details?.message?.key;
 		};
 		const { id, rev } = edit.memory.value.entries[0]!;
-		const [change] = await edit.memoryChanges({}, ctx);
+		const change = (await edit.memoryChanges({}, ctx)).find(({ undone }) => undone);
 		const long = { section: "facts", text: "x".repeat(2_000), confidence: "high" } as const;
+		const pin = { section: "facts", text: "The PIN is 4821.", confidence: "high" } as const;
 		assert.deepEqual(
 			[
 				await told(edit.changeMemory({ remove: [{ id: "none", rev: 1 }] }, ctx)),
 				await told(edit.changeMemory({ update: [{ id, rev: rev + 1 }] }, ctx)),
 				await told(edit.changeMemory({ add: Array.from({ length: 13 }, () => long) }, ctx)),
+				await told(edit.changeMemory({ add: [pin] }, ctx)),
 				await told(edit.undoMemory({ change: "none" }, ctx)),
 				await told(edit.undoMemory({ change: change!.id }, ctx)),
 			],
-			["entryGone", "entryChanged", "memoryFull", "changeGone", "changeUndone"],
+			["entryGone", "entryChanged", "memoryFull", "secretCode", "changeGone", "changeUndone"],
 		);
 	}));
 

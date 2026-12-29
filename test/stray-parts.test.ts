@@ -6,7 +6,7 @@ import { it } from "node:test";
 /** What web.tsx takes from a file with components and gives Pi as it is: it draws no button of its own. */
 const BARE = [
 	...["AskDescription", "CallDescription", "JobDescription", "ProfileDescription", "SideName", "StrayClicks"],
-	...["BotSide", "MoveDown", "MoveUp", "OpenDoor", "RAIL_ACTIONS", "SETTINGS_READ"],
+	...["BotSide", "MoveDown", "MoveUp", "OpenDoor", "RAIL_ACTIONS", "REMEMBER_TOOLS", "SETTINGS_READ"],
 ];
 
 it("marks every component of the plugin as a part of Bots", () => {
@@ -16,6 +16,9 @@ it("marks every component of the plugin as a part of Bots", () => {
 		.flatMap(([, list]) => list!.split(","))
 		.map((name) => name.trim().split(" as ").at(-1)!)
 		.filter((name) => /^[A-Z]/.test(name) && !BARE.includes(name));
+	// A tool's card is no component itself; its parts are marked where it is made.
+	const card = readFileSync(new URL("../view/remembered.tsx", import.meta.url), "utf8");
+	assert.match(card, /result: ofBots\(/);
 	assert.ok(names.length >= 15, `only ${names.length} found`);
 	for (const name of names) {
 		const uses = body.match(new RegExp(`\\b${name}\\b(?!:)`, "g"))!.length;
