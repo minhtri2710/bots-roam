@@ -101,7 +101,7 @@ export function CoordinatorMemory({
 	readonly workspace: WorkspaceId;
 }) {
 	const hold = useThing(CoordinatorKind, workspace, thing, MEMORY_READ);
-	return hold.kind === "ready" ? <MemoryPart held={hold.held} /> : null;
+	return hold.kind === "ready" ? <MemoryPart held={hold.held} of={thing} /> : null;
 }
 
 function CoordinatorJobs({ thing, workspace }: { readonly thing: CoordinatorId; readonly workspace: WorkspaceId }) {
@@ -199,7 +199,7 @@ function Page({
 					) : null}
 				</Part>
 				{children}
-				{short ? null : <MemoryPart held={held} />}
+				{short ? null : <MemoryPart held={held} of={id} />}
 				<DreamPart held={held} paused={paused || allPaused} workspace={workspace} />
 				{edit !== undefined && sheet.isOpen("edit") ? (
 					<EditBot edit={edit.editProfile} held={held} look={look} onClose={sheet.close} />

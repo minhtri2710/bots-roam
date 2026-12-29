@@ -85,6 +85,8 @@
   a second to cancel, and the answer is read aloud while it is still being written. Press again to end. Speech stays on the Mac
   Pi runs on. A real room, Safari and an iPhone are untested.
 - A press on Talk live that can't begin says so, and why a talk ended is still shown when you come back to the chat.
+- What you are writing in a memory's Add or Edit form beside a chat is still there when you turn the phone or resize the window and
+  open the form again. Saving or cancelling drops it. It stays in this page and is never stored.
 
 ## [0.9.0]
 

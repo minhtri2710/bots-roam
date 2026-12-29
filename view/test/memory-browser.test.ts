@@ -458,3 +458,92 @@ for (const whose of ["coordinator", "person"] as const)
 			}
 		},
 	);
+
+/** From above 48rem to below it or back, Pi draws the session anew: the form goes with the view it is in. */
+for (const [what, from, to] of [
+	["a phone is turned", { ...PHONE, width: 390, height: 844 }, { ...PHONE, width: 844, height: 390 }],
+	["a window gets narrow", { ...DESKTOP, width: 1280 }, { ...DESKTOP, width: 700 }],
+] as const)
+	it(`keeps what is being written in a memory when ${what}`, { skip, timeout: 110_000 }, async () => {
+		const w = await world();
+		const { p, b } = w;
+		const TEXT = "[role=dialog] textarea";
+		const memory = async () => {
+			const read = async (ctx: Call) => (await w.memories.coordinator(ctx)).changeMemory({}, ctx);
+			return (await w.asOwner(read)).memory.entries.map(({ text }) => text);
+		};
+		const press = async (within: string, name: string) => {
+			const found = `[...document.querySelectorAll(${JSON.stringify(`${within} button`)})].find((e) => e.textContent === "${name}" || e.ariaLabel === "${name}")`;
+			await b.wait(`${found} !== undefined`);
+			await b.evaluate(`${found}.click()`);
+		};
+		const form = async (name: string) => {
+			await press("[data-bot-side]", name);
+			await b.settled(TEXT);
+			return b.evaluate<string>(`document.querySelector("${TEXT}").value`);
+		};
+		const gone = () => b.wait(`document.querySelector("${TEXT}") === null`);
+		const turn = async (size: typeof from | typeof to) => {
+			await b.size(size);
+			await gone();
+			await openSide(w);
+		};
+		try {
+			await w.asOwner(async (ctx) =>
+				(await w.memories.coordinator(ctx)).changeMemory(
+					{ add: [{ section: "facts", text: "Tea is green.", confidence: "high" }] },
+					ctx,
+				),
+			);
+			await b.size(from);
+			await p.open(w.paths.boss);
+			await openSide(w);
+
+			assert.equal(await form("Add an entry"), "");
+			await b.type(TEXT, "Ship on Monday.");
+			await turn(to);
+			assert.equal(await form("Add an entry"), "Ship on Monday.", "an entry being added");
+			await press("[role=dialog]", "Cancel");
+			await gone();
+			assert.equal(await form("Add an entry"), "", "a cancelled one");
+			await b.escape();
+			await gone();
+
+			assert.equal(await form("Edit entry"), "Tea is green.");
+			await b.type(TEXT, "Really. ");
+			const written = await b.evaluate<string>(`document.querySelector("${TEXT}").value`);
+			assert.notEqual(written, "Tea is green.");
+			await turn(from);
+			assert.equal(await form("Add an entry"), "", "another form");
+			await b.escape();
+			await gone();
+			assert.equal(await form("Edit entry"), written, "an entry being changed");
+			assert.deepEqual(await memory(), ["Tea is green."], "nothing is saved by itself");
+			await press("[role=dialog]", "Save");
+			await gone();
+			assert.deepEqual(await memory(), [written.trim()]);
+			assert.equal(await form("Edit entry"), written.trim(), "a saved one");
+
+			await b.type(TEXT, "Mine. ");
+			const mine = await b.evaluate<string>(`document.querySelector("${TEXT}").value`);
+			await turn(to);
+			await w.asOwner(async (ctx) => {
+				const one = await w.memories.coordinator(ctx);
+				const { id, rev } = (await one.changeMemory({}, ctx)).memory.entries[0]!;
+				await one.changeMemory({ update: [{ id, rev, text: "Tea is black." }] }, ctx);
+			});
+			await b.wait("document.querySelector('[data-bot-side]').textContent.includes('Tea is black.')");
+			assert.equal(await form("Edit entry"), mine);
+			await press("[role=dialog]", "Save");
+			await b.wait("document.querySelector('[role=dialog] [role=alert]') !== null");
+			assert.deepEqual(await memory(), ["Tea is black."], "another's change is not overwritten");
+			await b.escape();
+			await gone();
+			assert.equal(await form("Edit entry"), "Tea is black.");
+			await b.escape();
+			await gone();
+			assert.deepEqual(b.errors, []);
+		} finally {
+			await p.close(context);
+		}
+	});

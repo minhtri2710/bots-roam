@@ -16,6 +16,7 @@ export function AboutPart() {
 		<MemoryPart
 			held={{ ...held, can: { read: held.plain, edit: held.plain } }}
 			line={t("aboutLine")}
+			of="reader"
 			title={t("about")}
 		/>
 	);

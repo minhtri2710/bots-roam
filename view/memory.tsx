@@ -10,14 +10,18 @@ import {
 	ErrorLine,
 	type Owned,
 	PickRow,
+	plugin,
 	RowList,
 	SheetFrame,
+	slotOf,
 	useAction,
+	useHost,
 	useMe,
 	useMessages,
 	useSheet,
 } from "@earendil-works/pi-roam/v1/web";
-import { useEffect, useState } from "react";
+import { useSessionSide } from "@earendil-works/pi-roam/v1/web/transcript";
+import { useEffect, useRef, useState } from "react";
 import {
 	type By,
 	ENTRY_MAX,
@@ -31,6 +35,7 @@ import {
 	SECTIONS,
 } from "../contract.ts";
 import { Few } from "../door/fold.tsx";
+import { botsPlugin } from "../plugin.ts";
 import { heldBack } from "../src/memory.ts";
 import { bare } from "../src/words.ts";
 import type { AnyHeld } from "./data.ts";
@@ -49,12 +54,24 @@ export type MemoryHeld = Pick<AnyHeld, keyof Owned> & {
 	};
 };
 
+/** `from`: the entry as it was when the writing began; none for a new one. */
+type Draft = Pick<EntryDraft, "text" | "section"> & { readonly from: Entry | undefined };
+
+/**
+ * What is written and neither saved nor cancelled, by session area, memory and entry: a change of width across 48rem takes the
+ * view away with its form. In this page only.
+ */
+const Drafts = plugin(botsPlugin.name).pageSlot<Draft | undefined>("memory-draft", { initial: undefined });
+
+/** `of`: whose memory it is, for what is being written in it. */
 export function MemoryPart({
 	held,
+	of,
 	title,
 	line,
 }: {
 	readonly held: MemoryHeld;
+	readonly of: string;
 	readonly title?: string;
 	readonly line?: string;
 }) {
@@ -63,12 +80,23 @@ export function MemoryPart({
 	const action = useAction(held);
 	const [picked, setPicked] = useState<Entry>();
 	const [showsChanges, setShowsChanges] = useState(false);
+	const host = useHost();
+	const area = useSessionSide()?.area;
+	const draftOf = (entry: Entry | undefined) => slotOf(host, Drafts, `${area ?? ""}:${of}:${entry?.id ?? ""}`);
+	const draft = draftOf(picked);
+	const isWriting = sheet.isOpen("entry");
+	const wasWriting = useRef(false);
+	// Closed by the person, also by Back: where the form goes with the whole view, this doesn't run.
+	useEffect(() => {
+		if (wasWriting.current && !isWriting) draft.set(undefined);
+		wasWriting.current = isWriting;
+	}, [isWriting, draft]);
 	const { entries } = held.data.memory;
 	const change = held.can.edit?.changeMemory;
 	const now = Date.now();
 	const write = (edit: MemoryEdit, by = action) => by.run((ctx) => change!(edit, ctx));
 	const edit = (entry: Entry | undefined) => {
-		setPicked(entry);
+		setPicked(draftOf(entry).read()?.from ?? entry);
 		sheet.open("entry");
 	};
 	return (
@@ -159,20 +187,27 @@ export function MemoryPart({
 				)}
 			</div>
 			{showsChanges ? <Changes held={held} /> : null}
-			{sheet.isOpen("entry") ? (
+			{isWriting ? (
 				<EntryForm
 					changed={entries.find(({ id }) => id === picked?.id)?.rev !== picked?.rev}
 					entry={picked}
 					onClose={sheet.close}
+					draft={draft.read()}
 					held={held}
-					onSave={async (draft, action) => {
+					onDraft={(written) => {
+						// Outside a session's area nothing says which page it belongs to.
+						if (area !== undefined) draft.set({ ...written, from: picked });
+					}}
+					onSave={async (written, action) => {
 						const done = await write(
 							picked === undefined
-								? { add: [{ ...draft, confidence: "high" }] }
-								: { update: [{ id: picked.id, rev: picked.rev, ...draft }] },
+								? { add: [{ ...written, confidence: "high" }] }
+								: { update: [{ id: picked.id, rev: picked.rev, ...written }] },
 							action,
 						);
-						if (done.kind === "done") sheet.close();
+						if (done.kind !== "done") return;
+						draft.set(undefined);
+						sheet.close();
 					}}
 				/>
 			) : null}
@@ -192,20 +227,24 @@ export function MemoryPart({
 function EntryForm({
 	held,
 	entry,
+	draft,
 	changed,
+	onDraft,
 	onSave,
 	onClose,
 }: {
 	readonly held: MemoryHeld;
 	readonly entry: Entry | undefined;
+	readonly draft: Draft | undefined;
 	readonly changed: boolean;
-	readonly onSave: (draft: Omit<EntryDraft, "confidence">, action: ReturnType<typeof useAction>) => void;
+	readonly onDraft: (written: Omit<EntryDraft, "confidence">) => void;
+	readonly onSave: (written: Omit<EntryDraft, "confidence">, action: ReturnType<typeof useAction>) => void;
 	readonly onClose: () => void;
 }) {
 	const { t } = useMessages(messages);
 	const action = useAction(held);
-	const [text, setText] = useState(entry?.text ?? "");
-	const [section, setSection] = useState<EntryDraft["section"]>(entry?.section ?? "facts");
+	const [text, setText] = useState(draft?.text ?? entry?.text ?? "");
+	const [section, setSection] = useState<EntryDraft["section"]>(draft?.section ?? entry?.section ?? "facts");
 	return (
 		<SheetFrame onClose={onClose} title={t(entry === undefined ? "addEntry" : "editEntry")}>
 			<form
@@ -216,12 +255,24 @@ function EntryForm({
 				}}
 			>
 				<ControlAndLabel label={t("text")}>
-					<TextArea maxLength={ENTRY_MAX} onValueChange={setText} required rows={4} value={text} />
+					<TextArea
+						maxLength={ENTRY_MAX}
+						onValueChange={(next) => {
+							setText(next);
+							onDraft({ text: next, section });
+						}}
+						required
+						rows={4}
+						value={text}
+					/>
 				</ControlAndLabel>
 				<RowList>
 					<PickRow
 						label={t("section")}
-						onPick={setSection}
+						onPick={(next) => {
+							setSection(next);
+							onDraft({ text, section: next });
+						}}
 						options={SECTIONS.map((value) => ({ value, label: t(value) }))}
 						presentation="dropdown"
 						value={section}
