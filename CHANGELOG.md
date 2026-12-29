@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- The key for the coordinator's sheet no longer drops a note you are writing under **Send back**: it is there when you press that
+  again. Cancel still drops it.
 - A pause and "Stop all work" also hold schedules of the Schedule plugin, in a coordinator's session and in a project's. What falls
   due meanwhile is skipped, not sent late, and the chat says so below the prompt, also in Vietnamese. A person's message is
   answered as before.

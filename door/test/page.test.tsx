@@ -297,6 +297,34 @@ it("keeps a note that is being written for a job another person sends back first
 	assert.ok(note.isConnected && note.value === "Too slow.");
 });
 
+it("keeps a note to send back when the key closes the coordinator's sheet, and drops it on Cancel", async () => {
+	const at = await doorPage();
+	const asker = await newSession(at.team, "Otto's");
+	const shop = await newProject(at.team, "Shop");
+	const by = { ...shop, asker, coordinatorName: "Otto", coordinator: await newCoordinator(at.team, "Otto", [asker]) };
+	const report = { outcome: "done", summary: "Fast.", evidence: "12 passed" } as const;
+	const session = await newSession(shop.project, "Done");
+	await newJob(by, "Job done", { state: "reported", report, session });
+	const form = async () => {
+		await apart();
+		await at.user.click(await (await part(at, "Needs you")).findByRole("button", { name: "Send back" }));
+		return within(await at.screen.findByRole("dialog", { name: 'Send "Job done" back?' }));
+	};
+	const noteIn = (sheet: Awaited<ReturnType<typeof form>>) =>
+		sheet.getByLabelText<HTMLTextAreaElement>("What is still missing?");
+	await opened(at, "Coordinator: 1 waiting for you");
+	await at.user.type(noteIn(await form()), "Too slow.");
+	await at.user.keyboard(KEY);
+	await gone(at);
+	await at.user.keyboard(KEY);
+	await at.screen.findByRole("dialog", { name: "Coordinator" });
+	const again = await form();
+	assert.equal(noteIn(again).value, "Too slow.");
+	await apart();
+	await at.user.click(again.getByRole("button", { name: "Cancel" }));
+	assert.equal(noteIn(await form()).value, "");
+});
+
 /** Whatever the reader decides or stops. */
 const decided = (at: ComponentPage) =>
 	at.calls.log

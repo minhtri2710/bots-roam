@@ -2,16 +2,26 @@
 // were sent back before.
 import { Button, ControlAndLabel, TextArea } from "@earendil-works/elanor-react";
 import type { EpochMs } from "@earendil-works/pi-roam/v1";
-import { ErrorLine, SheetFrame, useAction, useHeld, useMessages } from "@earendil-works/pi-roam/v1/web";
-import { useState } from "react";
+import {
+	ErrorLine,
+	plugin,
+	SheetFrame,
+	useAction,
+	useHeld,
+	useMessages,
+	usePageSlot,
+} from "@earendil-works/pi-roam/v1/web";
 import type { Job } from "../contract.ts";
 import { BACK_NOTE_MAX, isBackUnsent, JobBack } from "../jobs/contract.ts";
 import { messages } from "../jobs/messages.ts";
+import { botsPlugin } from "../plugin.ts";
 import { messages as viewMessages } from "./messages.ts";
 import styles from "./view.module.css";
 
 const NOTHING = [] as const;
 const EARLIER = ["earlier"] as const;
+/** A note neither sent nor cancelled, by job and report: the coordinator's key closes the sheet under it with the form. */
+const BackNotes = plugin(botsPlugin.name).pageSlot<string>("back-note", { initial: "" });
 
 /** Nothing for who may not send it back. `onBack` opens the form, see `useOver`. */
 export function SendBack({ job, onBack }: { readonly job: Job; readonly onBack: (job: Job) => void }) {
@@ -42,14 +52,19 @@ export function BackForm({
 	const hold = useHeld(JobBack, { job }, NOTHING);
 	const held = hold.kind === "ready" ? hold.held : undefined;
 	const action = useAction(held);
-	const [note, setNote] = useState("");
+	const [note, setNote] = usePageSlot(BackNotes, `${job}:${reportedAt}`);
+	const close = () => {
+		setNote("");
+		onClose();
+	};
 	const send = async () => {
 		if (held === undefined) return;
-		if ((await action.run((ctx) => held.plain.send({ reportedAt, note: note.trim() }, ctx))).kind === "done")
-			onSent();
+		if ((await action.run((ctx) => held.plain.send({ reportedAt, note: note.trim() }, ctx))).kind !== "done") return;
+		setNote("");
+		onSent();
 	};
 	return (
-		<SheetFrame onClose={onClose} title={title === undefined ? t("backTitleGone") : t("backTitle", title)}>
+		<SheetFrame onClose={close} title={title === undefined ? t("backTitleGone") : t("backTitle", title)}>
 			<form
 				className={styles.form}
 				onSubmit={(event) => {
@@ -64,7 +79,7 @@ export function BackForm({
 				{hold.kind === "failed" ? <ErrorLine text={hold.error} /> : null}
 				{action.error === undefined ? null : <ErrorLine text={action.error} />}
 				<div className={styles.ends}>
-					<Button hierarchy="secondary" onClick={onClose}>
+					<Button hierarchy="secondary" onClick={close}>
 						{t("cancel")}
 					</Button>
 					<Button
