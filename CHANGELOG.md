@@ -7,6 +7,8 @@
   made, with a button that opens it, and shows what someone else changed on it before Save replaces that. For the first 0.8
   seconds of that notice Save takes nothing, and a key held down doesn't count. If the coordinator is gone by then, the form says
   so, and the next Save makes a new one.
+- Where a new coordinator's chat was made but not given to it, and you change the name before the next Save, that chat gets the new
+  name too. One that somebody renamed meanwhile keeps its name.
 - Cancel while a new coordinator is being saved no longer closes the next form or moves you when that Save ends. The coordinator
   stays in the list.
 - The form for a new coordinator shows its name and look first; role, soul and the details of the look are folded. Editing shows

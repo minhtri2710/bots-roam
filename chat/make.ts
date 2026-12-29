@@ -6,6 +6,7 @@ import {
 	reportWarning,
 	sessionOf,
 	until,
+	Workspace,
 	type WorkspaceId,
 	withTicks,
 } from "@earendil-works/pi-roam/v1";
@@ -103,6 +104,8 @@ type Made = {
 	/** The one made before, which the last press found deleted or closed to the reader: the next one makes another. */
 	readonly gone?: Pick<There, "name"> | undefined;
 	readonly session?: WorkspaceId;
+	/** The names it gave that session, or sent for it: under any other one a person renamed it. */
+	readonly called?: readonly string[];
 	readonly isDone?: boolean;
 };
 
@@ -148,7 +151,10 @@ export function useMakeAt(at: WorkspaceId | undefined) {
 				.get(CoordinatorKind.contract, { workspace, thing: coordinator }, ctx)
 				.catch((error: unknown) => {
 					if (isChordError(error, "forbidden"))
-						setMade({ ...(now.session && { session: now.session }), gone: { name: now.known!.name } });
+						setMade({
+							...(now.session && { session: now.session, called: now.called }),
+							gone: { name: now.known!.name },
+						});
 					throw error;
 				});
 			try {
@@ -174,7 +180,20 @@ export function useMakeAt(at: WorkspaceId | undefined) {
 					if (now.session === undefined)
 						keep({
 							session: (await make({ kind: SessionWorkspace.name, name, input: {} }, ctx)).workspace,
+							called: [name.trim()],
 						});
+					if (now.called!.some((one) => one !== name.trim())) {
+						const chat = await host.get(Workspace, { workspace: now.session! }, ctx);
+						try {
+							const { name: there } = await until(chat.info, isRead, ctx);
+							if (there.trim() !== name.trim() && now.called!.includes(there.trim())) {
+								keep({ called: [...now.called!, name.trim()] });
+								await withTicks(chat, "rename")?.setName({ name }, ctx);
+							}
+						} finally {
+							chat.release();
+						}
+					}
 					await edit.takeOn({ session: sessionOf(now.session!) }, ctx);
 					void greet(host, coordinator, now.session!);
 				}

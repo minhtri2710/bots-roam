@@ -60,9 +60,11 @@ import {
 	newSession,
 	newWorktree,
 	pauseCoordinator,
+	placeName,
 	propose,
 	remember,
 	rememberUnchecked,
+	renamePlace,
 	type Shop,
 	sendBackAs,
 	sendBackToNobody,
@@ -342,6 +344,32 @@ async function halfway(at: At, why = "no room"): Promise<CoordinatorId> {
 	const link = await at.screen.findByRole("link", { name: /^Ann/, hidden: true });
 	return /\/t\/([0-9a-f-]{36})/.exec(hrefOf(link))![1] as CoordinatorId;
 }
+
+for (const renamed of [undefined, "Mine"])
+	it(
+		renamed
+			? "leaves the chat it made the name a person gave it"
+			: "gives the chat it made the name of the next Save",
+		async () => {
+			const at = await opened(await world());
+			at.calls.refuse(CoordinatorKind, "takeOn", invalid("args", "bots: not now"));
+			await at.user.click(await button(at, "New coordinator"));
+			await nameIt(at, "Ann");
+			await at.user.click(await button(at, "Save"));
+			await at.screen.findByText(/not now/);
+			const { session } = calls(at, "takeOn")[0] as { session: SessionId };
+			const chat = session as unknown as WorkspaceId;
+			assert.equal(await placeName(chat), "Ann");
+			if (renamed !== undefined) await renamePlace(chat, renamed);
+			await nameIt(at, "a");
+			await at.user.click(await button(at, "Save"));
+			await closedSheet(at);
+			await at.loaded();
+			assert.deepEqual(madeBy(at), [1, 1, 2]);
+			assert.ok(lastMove(at).includes(session), lastMove(at));
+			assert.equal(await placeName(chat), renamed ?? "Anna");
+		},
+	);
 
 it("goes on after the answer to a changed name was lost, also when the name is changed back", async () => {
 	const at = await opened(await world());

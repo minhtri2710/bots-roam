@@ -212,6 +212,10 @@ export async function renamePlace(workspace: WorkspaceId, name: string): Promise
 	});
 }
 
+export async function placeName(workspace: WorkspaceId): Promise<string> {
+	return asServer(async (ctx) => (await ctx.get(Workspace, { workspace })).info.value.name);
+}
+
 export async function archivePlace(parent: WorkspaceId, workspace: WorkspaceId): Promise<void> {
 	await asServer(async (ctx) => {
 		await withTicks(await ctx.get(Workspace, { workspace: parent }), "move")!.archiveWorkspace(
