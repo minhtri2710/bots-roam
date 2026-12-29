@@ -366,7 +366,7 @@ function EntryForm({
 							setUntil(day);
 							onDraft({ text, section, until: day });
 						}}
-						render={<input type="date" />}
+						render={<input max="9999-12-31" type="date" />}
 						value={until ?? ""}
 					/>
 				</ControlAndLabel>
