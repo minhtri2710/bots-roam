@@ -180,14 +180,16 @@ function Tell({ hears }: { readonly hears: string }) {
 	return null;
 }
 
-/** The session's last answer is of `answeredAt`, and the page knows. */
-async function finished(on: Opened, answeredAt: number) {
+/** The session's last answer is of `answeredAt` and its run is `run`, and the page knows. */
+async function finished(on: Opened, answeredAt: number, run: "idle" | "busy" | "stopped" | "failed" = "idle") {
 	const row = on.session as unknown as WorkspaceId;
-	const summary = { run: "idle", busy: 0, answeredAt: answeredAt as EpochMs, main: "1" };
+	const summary = { run, busy: run === "busy" ? 1 : 0, answeredAt: answeredAt as EpochMs, main: "1" };
 	await on.things.setFacts({ row, kind: SessionWorkspace.name, attention: "none", summary });
 	const { activity } = await on.host.get(Workspace, { workspace: row }, context);
-	const isIt = (now: { summary?: unknown } | undefined) =>
-		(now?.summary as typeof summary | null | undefined)?.answeredAt === answeredAt;
+	const isIt = (now: { summary?: unknown } | undefined) => {
+		const its = now?.summary as typeof summary | null | undefined;
+		return its?.answeredAt === answeredAt && its.run === run;
+	};
 	await until(activity as never, isIt as never, context);
 	await on.loaded();
 }
@@ -428,6 +430,41 @@ it("doesn't read an answer aloud that still came when he ended it, but the next 
 	assert.equal(made("speak").length, 0);
 	await finished(on, 300);
 	await waitFor(() => assert.equal(made("speak").length, 1));
+});
+
+for (const run of ["stopped", "failed"] as const)
+	it(`reads the next answer aloud where the one he ended it during never came, its run ${run}`, async () => {
+		const on = await opened();
+		await start(on);
+		await finished(on, 100, "busy");
+		view.set(conversation([], "The build is"));
+		await inState("thinking");
+		await press(on, END);
+		await inState(undefined);
+		await finished(on, 100, run);
+		await sleep(500);
+		assert.equal(made("speak").length, 0);
+		await finished(on, 100, "busy");
+		await finished(on, 200);
+		await waitFor(() => assert.equal(made("speak").length, 1));
+	});
+
+it("doesn't read the answer he ended it before, where the run before that one was stopped", async () => {
+	const on = await opened();
+	await finished(on, 100, "stopped");
+	// That run's own answer, from before the talk.
+	await waitFor(() => assert.equal(made("speak").length, 1));
+	await start(on);
+	await says("Check the shop.");
+	await inState("thinking");
+	await press(on, END);
+	await inState(undefined);
+	await finished(on, 100, "busy");
+	await finished(on, 200);
+	await sleep(500);
+	assert.equal(made("speak").length, 1);
+	await finished(on, 300);
+	await waitFor(() => assert.equal(made("speak").length, 2));
 });
 
 it("reads the answer while it is being written, once", async () => {

@@ -251,7 +251,8 @@ export function useLive(of: LiveOf) {
 	const { run, answeredAt } = summary ?? {};
 	// biome-ignore lint/correctness/useExhaustiveDependencies: also an answer that came without a run seen
 	useEffect(() => {
-		if (run === "idle") setIsHushed(false);
+		// Stopped or failed, that answer never comes.
+		if (run !== undefined && run !== "busy") setIsHushed(false);
 	}, [run, answeredAt]);
 	const latest = useRef(end);
 	latest.current = end;
