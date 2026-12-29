@@ -62,6 +62,12 @@
 	margin: 0;
 }
 
+/* The chosen language. The focus ring looks like its border, and the first button has the focus as the details open. */
+.details button[aria-pressed="true"] {
+	background: var(--semantic-color-background-fill-primary-information);
+	color: var(--semantic-color-text-on-primary-fill);
+}
+
 .quiet {
 	color: var(--semantic-color-text-secondary);
 	font: var(--semantic-typography-ui-secondary);

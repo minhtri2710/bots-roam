@@ -26,7 +26,8 @@
 - The "i" beside the microphone is gone. A right click on the microphone, the up arrow, or for Talk live while it is off a held
   finger, shows what it held; the Voice part of the settings also says where the sound goes.
 - The spoken language can also be changed beside the microphone, in those details, by who may change it in the settings. It says for
-  which place it changes, and that a change ends talking live.
+  which place it changes, and that a change ends talking live. The chosen one is filled, so that the focus on the other doesn't
+  look like a choice.
 - A coordinator's session no longer asks before every call of another plugin. What only reads passes in any run, and
   so do decision cards and plans. Schedules, documents, boards, review comments, messages, subagents, new sessions and projects,
   and rename, archive and restore pass in a run that people's messages alone started. A person's answer to a card or approval of a

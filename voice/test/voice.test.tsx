@@ -504,6 +504,24 @@ it("changes the spoken language beside the microphone, and says for whom", async
 	await waitFor(async () => assert.equal((await language(on, "Vietnamese")).ariaPressed, "true"));
 });
 
+it("fills the chosen language alone, also while the other one has the focus", async () => {
+	const on = await opened({}, { as: "owner" });
+	const fill = async (name: string) => getComputedStyle(await language(on, name)).backgroundColor;
+	const none = "rgba(0, 0, 0, 0)";
+	for (const [chosen, other, code] of [
+		["English", "Vietnamese", "en"],
+		["Vietnamese", "English", "vi"],
+	] as const) {
+		await setSettings({ voice: { listen: true, language: code } });
+		await on.loaded();
+		await aboutIt(on);
+		(await language(on, other)).focus();
+		assert.notEqual(await fill(chosen), none, chosen);
+		assert.equal(await fill(other), none, other);
+		await closeDetails(on);
+	}
+});
+
 it("offers the spoken language only to who may change the settings that count", async () => {
 	const on = await opened({}, { as: "admin" });
 	await setSettings({ voice: { listen: true } });
