@@ -452,19 +452,19 @@ for (const run of ["stopped", "failed"] as const)
 it("doesn't read the answer he ended it before, where the run before that one was stopped", async () => {
 	const on = await opened();
 	await finished(on, 100, "stopped");
-	// That run's own answer, from before the talk.
-	await waitFor(() => assert.equal(made("speak").length, 1));
 	await start(on);
 	await says("Check the shop.");
 	await inState("thinking");
+	// The answer from before the talk is read only where the page knew the session before it came.
+	const before = made("speak").length;
 	await press(on, END);
 	await inState(undefined);
 	await finished(on, 100, "busy");
 	await finished(on, 200);
 	await sleep(500);
-	assert.equal(made("speak").length, 1);
+	assert.equal(made("speak").length, before);
 	await finished(on, 300);
-	await waitFor(() => assert.equal(made("speak").length, 2));
+	await waitFor(() => assert.equal(made("speak").length, before + 1));
 });
 
 it("reads the answer while it is being written, once", async () => {
