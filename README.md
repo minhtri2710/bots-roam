@@ -431,10 +431,11 @@ the first recording on a device, and again when Hex is turned on or off, it says
 live, and why it ended while that is still told. While Talk live is off, a finger held on its button does the same. The Voice part of the settings says
 where the sound goes too. While the sheet is open, only the sheet has the button.
 
-A plugin named Voice, which isn't published yet, can take speech over. While it says so, or hasn't said yet whether it does, Bots
-draws no microphone and reads nothing aloud; what is being recorded or read at that moment ends. Without it, or once it is turned
-off, everything here is as described. Bots tells an Admin of this Pi, and nobody else, where which of its voice settings begin,
-Private places among them, so that Voice can start with the same. That changes nothing in Bots.
+A plugin named Voice, which isn't published yet, can take speech over. While it says so, Bots draws no microphone and reads
+nothing aloud; what is being recorded or read at that moment ends. Until it has said so on a page, Bots does speech there.
+Without it, or once it is turned off, everything here is as described. Bots tells an Admin of this Pi, and nobody else, where
+which of its voice settings begin, Private places among them, so that Voice can start with the same. That changes nothing in
+Bots.
 
 Who may change Bots' settings for that chat also finds the spoken language there. It is the same choice as in the settings: it
 changes for everyone at the place named under it, and ends talking live.

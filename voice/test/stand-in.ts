@@ -53,7 +53,6 @@ function Microphone({ where }) {
 }
 export default defineFacet((host, self) => {
 	host.serve(Drawn, { compose: (table) => table.at(-1)?.value ?? "no" });
-	self.contribute(VoiceElsewhere, "asking");
 	contribute(host, voicePlugin.id("tells"), (self) => {
 		const told = self.derive([self.get(Taken, {}).taken], ([taken]) => (taken ? "yes" : "no"));
 		self.contribute(VoiceElsewhere, told);

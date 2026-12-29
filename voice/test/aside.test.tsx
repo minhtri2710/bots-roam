@@ -134,21 +134,20 @@ it("turns the microphone off and writes nothing down when the other plugin takes
 	assert.equal(on.tracks.length, 1, "nothing records by itself");
 });
 
-for (const told of ["yes", "asking"] as const)
-	it(`stops the answer it reads, and reads none, while the other plugin says "${told}"`, async () => {
-		const on = await opened();
-		await on.user.click(document.body);
-		await answers(on, 200);
-		await waitFor(() => assert.deepEqual([spoken(on), on.played.at(-1)], [1, "play"]), SOON);
-		on.tell(told);
-		await waitFor(() => assert.deepEqual([voices(), on.played.at(-1)], [0, "pause"]), SOON);
-		await answers(on, 300);
-		await sleep(500);
-		assert.equal(spoken(on), 1, "not while the other has it");
-		on.tell("no");
-		await on.screen.findByRole("button", { name: "Talk" });
-		await sleep(500);
-		assert.equal(spoken(on), 1, "nor afterwards what came meanwhile");
-		await answers(on, 400);
-		await waitFor(() => assert.equal(spoken(on), 2), SOON);
-	});
+it("stops the answer it reads, and reads none, while the other plugin does speech", async () => {
+	const on = await opened();
+	await on.user.click(document.body);
+	await answers(on, 200);
+	await waitFor(() => assert.deepEqual([spoken(on), on.played.at(-1)], [1, "play"]), SOON);
+	on.tell("yes");
+	await waitFor(() => assert.deepEqual([voices(), on.played.at(-1)], [0, "pause"]), SOON);
+	await answers(on, 300);
+	await sleep(500);
+	assert.equal(spoken(on), 1, "not while the other has it");
+	on.tell("no");
+	await on.screen.findByRole("button", { name: "Talk" });
+	await sleep(500);
+	assert.equal(spoken(on), 1, "nor afterwards what came meanwhile");
+	await answers(on, 400);
+	await waitFor(() => assert.equal(spoken(on), 2), SOON);
+});
