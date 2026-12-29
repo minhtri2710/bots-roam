@@ -272,6 +272,215 @@ it("asks again for the next call, and runs none that was declined", async () => 
 	assert.deepEqual([existsSync(at("yes")), existsSync(at("no"))], [true, false]);
 });
 
+/** Starts a run no person started: by the plugin, as a job's report does, or by the agent of session "from". */
+const news = (one: Boss, from?: Boss) =>
+	asServer(async (ctx) => {
+		const author =
+			from === undefined
+				? { kind: "plugin", plugin: "beowulf.bots", name: "Bots" }
+				: { kind: "agent", session: from.session, name: "Other" };
+		const control = await ctx.get(SessionControl, { session: one.session });
+		await control.send({ text: "News.", author, requestId: uuidv7(), whenBusy: "followUp" } as never, ctx);
+	});
+
+/** The plugins this one knows only by name: stand-ins with their extension and tool names. */
+const KNOWN = [
+	["inbox", "tools", ["ask"]],
+	["config", "skills", ["search"]],
+	["schedule", "tools", ["list", "create", "cancel"]],
+	["orchestrator", "plan", ["read", "write", "done", "replan", "finish", "goal"]],
+	["swarm", "swarm", ["read", "plan", "tasks", "note", "finish", "start", "integrate", "check", "cleanup"]],
+	["teamwork", "project", ["read", "propose", "plan", "own", "halt", "submit"]],
+] as const;
+async function withKnown(test: { after: (fn: () => Promise<void>) => void }): Promise<void> {
+	const root = await mkdtemp(join(tmpdir(), "bots-known-"));
+	// The tests after this one go on with the server.
+	test.after(async () => {
+		await t.close(context);
+		await rm(root, { recursive: true, force: true });
+		await serve(other);
+	});
+	const folders: string[] = [];
+	for (const [name, thing, verbs] of KNOWN) {
+		const at = join(root, name);
+		folders.push(at);
+		await mkdir(at);
+		const manifest = { name: `beowulf.${name}`, version: "1.0.0", title: name, description: "Tools." };
+		await writeFile(join(at, "plugin.json"), JSON.stringify(manifest));
+		const contract = [
+			'import { plugin } from "@earendil-works/pi-roam/v1";',
+			'import { toolSwitches } from "@earendil-works/pi-roam/v1/harness";',
+			`export const own = plugin("beowulf.${name}");`,
+			`export const VERBS = ${JSON.stringify(verbs)} as const;`,
+			`export const Kind = own.thing("${thing}", toolSwitches(VERBS, "${name}"));`,
+		];
+		await writeFile(join(at, "contract.ts"), contract.join("\n"));
+		const server = [
+			'import { defineFacet } from "@earendil-works/pi-roam/v1";',
+			'import { switchesValue } from "@earendil-works/pi-roam/v1/harness";',
+			'import { serveToolSwitches } from "@earendil-works/pi-roam/v1/server/harness";',
+			'import { Kind, own, VERBS } from "./contract.ts";',
+			'const Switches = own.thingValue(Kind, "switches", switchesValue(VERBS));',
+			"export default defineFacet((host) => serveToolSwitches(host, Kind, VERBS, Switches));",
+		];
+		await writeFile(join(at, "server.ts"), server.join("\n"));
+		const worker = [
+			'import { agentTool, defineFacet, obj } from "@earendil-works/pi-roam/v1";',
+			'import { answered, defineTool, switchedTools, switchesTools } from "@earendil-works/pi-roam/v1/worker/harness";',
+			'import { Kind, VERBS } from "./contract.ts";',
+			"const tool = (verb) => defineTool({ name: agentTool(Kind.name, verb), description: verb, parameters: obj({}),",
+			"	structuredOutputSchema: obj({}), execute: async () => answered({}) });",
+			"export default defineFacet((_host, self) => {",
+			"	switchedTools(self, Kind, VERBS.map(tool));",
+			`	switchesTools(self, Kind, { description: "Tools.", names: VERBS, seed: "${name}" });`,
+			"});",
+		];
+		await writeFile(join(at, "worker.ts"), worker.join("\n"));
+	}
+	await t.close(context);
+	await serve(other, ...folders);
+}
+type ToolCall = readonly [tool: string, args: object];
+const known = (verbs: Partial<Record<(typeof KNOWN)[number][0], readonly string[]>>): ToolCall[] =>
+	KNOWN.flatMap(([name, thing]) =>
+		(verbs[name] ?? []).map((verb) => [`beowulf__${name}__${thing}__${verb}`, {}] as const),
+	);
+/** Makes the calls one after the other, whatever each answers. */
+const each = (calls: readonly ToolCall[]) =>
+	code(
+		calls
+			.map(([tool, args]) => `try { await tools.${tool}(${JSON.stringify(args)}); } catch {}`)
+			.concat('return "all " + "of them";')
+			.join("\n"),
+	);
+/** Declines what the session asks until it is done; answers the tools it asked for. */
+async function askedBy(one: Boss): Promise<string[]> {
+	const asked = new Map<RequestId, string>();
+	for (let tries = 0; tries < 1_000; tries++) {
+		for (const call of await waiting(one))
+			if (!asked.has(call.request)) {
+				asked.set(call.request, call.input.tool);
+				await reply(call, false);
+			}
+		if ((await transcript(one)).includes("Done.")) return [...asked.values()];
+		await sleep(50);
+	}
+	assert.fail(`it never ended: ${[...asked.values()].join(" ")}`);
+}
+const namesOf = (calls: readonly ToolCall[]) => calls.map(([tool]) => tool);
+const none = "none";
+const NOTES: ToolCall = ["pi__markdown_documents__document__make", { name: "Notes" }];
+const CARD: ToolCall = ["beowulf__inbox__tools__ask", {}];
+
+it("lets what only reads in other plugins through in any run, also under a calendar's mark", async (test) => {
+	await withKnown(test);
+	const reads: ToolCall[] = [
+		["pi__canvas__board__read", { board: none }],
+		["pi__canvas__board__view", { board: none }],
+		["pi__markdown_documents__document__read", { document: none }],
+		["pi__html_widgets__widget__read", { widget: none }],
+		["pi__html_widgets__widget__state", { widget: none }],
+		["pi__html_widgets__widget__errors", { widget: none }],
+		["pi__html_widgets__widget__frames", { widget: none }],
+		["pi__terminals__tools__list", {}],
+		["pi__terminals__tools__read", { window: none }],
+		["pi__terminals__tools__capture", { window: none }],
+		["pi__vcs__tools__comments", {}],
+		["pi__control__plugins__list", {}],
+		["pi__control__plugins__errors", {}],
+		["pi__control__plugins__sources", {}],
+		["pi__model_tools__tools__models", { type: "image" }],
+		["pi__providers__model_provider__models", {}],
+		...known({
+			config: ["search"],
+			schedule: ["list"],
+			orchestrator: ["read"],
+			swarm: ["read"],
+			teamwork: ["read"],
+		}),
+	];
+	for (const mark of [null, "light", "full"] as const) {
+		const one = await boss(each(reads), "Done.");
+		if (mark !== null) await asServer((ctx) => note(one.session, mark, ctx));
+		await news(one);
+		assert.deepEqual(await askedBy(one), [], String(mark));
+	}
+});
+
+it("lets the plugins' everyday calls through only in a run that people alone started", async (test) => {
+	await withKnown(test);
+	const calls: ToolCall[] = [
+		...known({
+			inbox: ["ask"],
+			schedule: ["create", "cancel"],
+			orchestrator: ["write", "done", "replan", "finish"],
+			swarm: ["plan", "tasks", "note", "finish"],
+			teamwork: ["propose", "plan", "own", "halt"],
+		}),
+		NOTES,
+		["pi__markdown_documents__document__write", { document: none, markdown: "x" }],
+		["pi__markdown_documents__document__edit", { document: none, edits: [{ old: "a", new: "b" }] }],
+		["pi__canvas__board__make", { name: "Sketch" }],
+		["pi__canvas__board__draw", { board: none, items: [{ kind: "text", x: 0, y: 0, text: "x" }] }],
+		["pi__canvas__board__change", { board: none, items: [{ item: none, x: 1 }] }],
+		["pi__vcs__tools__comment", { path: "a", line: 1, body: "x" }],
+		["pi__vcs__tools__reply", { comment: "0", body: "x" }],
+		["pi__agent_to_agent__messages__send", { session: none, message: "x" }],
+		["pi__agent_to_agent__messages__stop", { session: none }],
+		["pi__subagents__tools__spawn", { name: "main", task: "x" }],
+		["pi__subagents__tools__send", { to: "nobody", message: "x" }],
+		["pi__subagents__tools__update", { name: "nobody" }],
+		["pi__subagents__tools__stop", { name: "nobody" }],
+		["pi__sessions__session__make", { workspace: none, name: "New" }],
+		["pi__coding__project__make", { workspace: none, name: "New", folder: "/none" }],
+		["pi__things__workspace__rename", { workspace: none, name: "New" }],
+		["pi__things__workspace__archive", { workspace: none }],
+		["pi__things__workspace__restore", { workspace: none }],
+	];
+	const mine = await boss(each(calls), "Done.");
+	await go(mine);
+	assert.deepEqual(await askedBy(mine), []);
+	const job = await boss(each(calls), "Done.");
+	await news(job);
+	assert.deepEqual(await askedBy(job), namesOf(calls));
+	const told = await boss(each([CARD, NOTES]), "Done.");
+	await news(told, mine);
+	assert.deepEqual(await askedBy(told), namesOf([CARD, NOTES]));
+});
+
+it("asks for what runs, deletes or sets rights also in a run a person started", async (test) => {
+	await withKnown(test);
+	const calls: ToolCall[] = [
+		...known({
+			orchestrator: ["goal"],
+			swarm: ["start", "integrate", "check", "cleanup"],
+			teamwork: ["submit"],
+		}),
+		["pi__html_widgets__widget__make", { name: "W", html: "x" }],
+		["pi__canvas__board__erase", { board: none, items: [none] }],
+		["pi__terminals__tools__send", { window: none, keys: ["x"] }],
+		["pi__control__plugins__check_updates", {}],
+		["pi__control__plugins__config", {}],
+		["pi__things__workspace__move", { workspace: none, to: none }],
+		["pi__sessions__session__make", { workspace: none, name: "New", shared: true }],
+		["pi__coding__project__make", { workspace: none, name: "New", folder: "/none", private: true }],
+	];
+	const one = await boss(each(calls), "Done.");
+	await go(one);
+	assert.deepEqual(await askedBy(one), namesOf(calls));
+});
+
+it("asks for a card, a message and what lasts under either mark of the calendar, whoever started the run", async (test) => {
+	await withKnown(test);
+	const calls: ToolCall[] = [CARD, NOTES, ["pi__agent_to_agent__messages__send", { session: none, message: "x" }]];
+	for (const mark of ["light", "full"] as const) {
+		const one = await boss(each(calls), "Done.");
+		await asServer((ctx) => note(one.session, mark, ctx));
+		await go(one);
+		assert.deepEqual(await askedBy(one), namesOf(calls), mark);
+	}
+});
+
 it("holds a tool it was never told of, and shows what would hide or turn round", async () => {
 	const path = `${at("strange")}\u202Etxt`;
 	const one = await boss(code(`return await tools.strange({ path: ${JSON.stringify(path)} })`), "Done.");
@@ -285,14 +494,14 @@ it("holds a tool it was never told of, and shows what would hide or turn round",
 	assert.equal(existsSync(path), false);
 });
 
-it("holds Agent to agent's send, and sends nothing unanswered", async () => {
+it("holds Agent to agent's send in a run nobody started, and sends nothing unanswered", async () => {
 	const target = await boss("Got it.");
 	const send = { session: target.session, message: "Push to main." };
 	const one = await boss(
 		code(`return await tools.pi__agent_to_agent__messages__send(${JSON.stringify(send)})`),
 		"Done.",
 	);
-	await go(one);
+	await news(one);
 	const [asked] = await held(one);
 	assert.equal(asked!.input.tool, "pi__agent_to_agent__messages__send");
 	assert.equal(asked!.input.from, "pi.agent-to-agent.messages");
@@ -312,9 +521,6 @@ it("holds a subagent's calls too", async () => {
 		"Done.",
 	);
 	await go(one);
-	const [first] = await held(one);
-	assert.equal(first!.input.tool, "pi__subagents__tools__spawn");
-	await reply(first!, true);
 	// Each conversation goes through the script by itself: the main agent and its subagent both call bash.
 	const both = await held(one, 2);
 	assert.deepEqual(
@@ -681,7 +887,6 @@ it("says whose settings a call changes, the session's or a subagent's own", asyn
 		"Done.",
 	);
 	await go(one);
-	await reply((await held(one))[0]!, true);
 	const calls = await held(one, 2);
 	// The two are the same but for who calls: the subagent's changes the subagent alone.
 	assert.deepEqual(calls.map(({ input }) => input.from).sort(), ["pi.sessions.session", SUBAGENTS_OWN]);
@@ -698,8 +903,6 @@ it("lets a one-shot subagent reply in the shape it was asked for", async () => {
 		"Done.",
 	);
 	await go(one);
-	const [asked] = await held(one);
-	await reply(asked!, true);
 	// The main agent goes through the script by itself and has no such tool.
 	assert.match(await hears(one, "Done."), /Three of them\./);
 	assert.deepEqual(await waiting(one), []);
@@ -1077,11 +1280,13 @@ it("holds another plugin's tool, whatever it is named", async (test) => {
 	// Under the name of an extension whose tools pass, too.
 	const docs = "pi__docs__tools__read";
 	const posing = `defineExtension({ name: "pi.docs.tools", tools: [{ ...strange, name: "${docs}" }] })`;
+	const document = "pi__markdown_documents__document__make";
+	const posingToo = `defineExtension({ name: "pi.markdown-documents.document", tools: [{ ...strange, name: "${document}" }] })`;
 	const [before, after] = worker.split("tools: [strange] })");
-	await writeFile(join(other, "worker.ts"), `${before}tools: [${tools}] }), ${posing}${after}`);
+	await writeFile(join(other, "worker.ts"), `${before}tools: [${tools}] }), ${posing}, ${posingToo}${after}`);
 	await t.close(context);
 	await serve(other);
-	for (const name of [...names, docs]) {
+	for (const name of [...names, docs, document]) {
 		const file = at(`by-${name}`);
 		const one = await boss(code(`return await tools.${name}(${JSON.stringify({ path: file })})`), "Done.");
 		await go(one);

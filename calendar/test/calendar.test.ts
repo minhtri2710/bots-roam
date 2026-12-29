@@ -1469,9 +1469,6 @@ it("shows the daily brief to its reader alone: no agent finds a word of it", asy
 		"Dream Mode",
 	);
 	await say(one);
-	const [asked] = await heldCalls(one, 1);
-	assert.equal(asked!.tool, "pi__subagents__tools__spawn");
-	await settle(asked!.request, true);
 	await answered(one, 0, 1);
 	await reached(async () => (await transcript(one)).includes('"subagent"'), "the fork doesn't report");
 	const listens = await plain([code(answerOf(one).replace('" })', '", entries: 20 })'))]);
@@ -1490,9 +1487,9 @@ it("shows the daily brief to its reader alone: no agent finds a word of it", asy
 	const said = (await transcript(one)).split("First.").length;
 	await say(one);
 	await firsts(said);
+	const answers = (await transcript(one)).split(one.mark).length;
 	await say(one);
-	await heldCalls(one, 1);
-	const after = (await requests(one)).slice(before).at(-1)!;
+	const after = (await answered(one, before, answers)).find((request) => request.includes("LOOKED {")) ?? "";
 	const found = after.split("LOOKED {").slice(1);
 	assert.equal(found.length, 4, after.slice(-2_000));
 	// What the same tools find of a message, in the range, the tail and the search.
