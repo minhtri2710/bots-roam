@@ -325,7 +325,8 @@ stop, its subagents too. The sheet shows the jobs that still end, and what it le
 an agent still works, such as a coordinator's own, and sessions with a program in a terminal. **Go on** lifts these pauses and
 no other: a bot you had paused before stays paused, and a stopped job stays stopped. Until then nobody can resume a single bot.
 It holds after a restart. Schedules of the paused bots and coordinators are skipped as under **Pause**: after Go on nothing comes
-late, and a repeating one runs at its next time. The daily brief still comes meanwhile, as no agent works for it. A job that was just being opened
+late, and a repeating one runs at its next time. In the session of a job that it stops, schedules are held only once the job has
+really stopped. The daily brief still comes meanwhile, as no agent works for it. A job that was just being opened
 isn't opened, and counts as stopped by whoever pressed the button, also where its bot was paused before. This part, a job's row,
 the request to open a job and the lines on failed dreams are also in Vietnamese, where the browser or Pi's settings ask for it.
 
