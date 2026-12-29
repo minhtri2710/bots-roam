@@ -4,8 +4,10 @@ import assert from "node:assert/strict";
 import { it } from "node:test";
 import {
 	BACKGROUND_CONTEXT as context,
+	contribute,
 	defineFacet,
 	type EpochMs,
+	plugin,
 	type SessionId,
 	until,
 	Workspace,
@@ -51,11 +53,13 @@ type Opened = ComponentPage & {
 async function opened(): Promise<Opened> {
 	const [calls, played, tracks]: [string[], string[], MediaStreamTrack[]] = [[], [], []];
 	let tell: Opened["tell"] | undefined;
-	const facet = defineFacet((_host, self) => {
-		const now = self.writable<Elsewhere>("no");
-		self.contribute(VoiceElsewhere, now);
-		tell = (next) => now.set(next);
-	});
+	const facet = defineFacet((host) =>
+		contribute(host, plugin("beowulf.voice").id("tells"), (self) => {
+			const now = self.writable<Elsewhere>("no");
+			self.contribute(VoiceElsewhere, now);
+			tell = (next) => now.set(next);
+		}),
+	);
 	const page = await componentPage({ facets: [{ name: "beowulf.voice", facet }] });
 	const session = await newSession(page.team, "Goat");
 	await newCoordinator(page.team, "Goat", [session]);
@@ -87,12 +91,14 @@ async function opened(): Promise<Opened> {
 	});
 	put(HTMLMediaElement.prototype, "play", async () => void played.push("play"));
 	put(HTMLMediaElement.prototype, "pause", () => void played.push("pause"));
+	const on = { ...page, session, tell: tell!, calls, played, tracks };
+	// Before the page shows the session: one that comes later is read aloud.
+	await answers(on, 100);
 	page.render(<Tell />);
 	await page.loaded();
 	page.render(<SessionFrame session={session} />);
-	const on = { ...page, session, tell: tell!, calls, played, tracks };
 	await on.screen.findByRole("button", { name: "Talk" });
-	await answers(on, 100);
+	await page.loaded();
 	return on;
 }
 /** The session's last answer is of `answeredAt`, and the page knows. */
