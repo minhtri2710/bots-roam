@@ -3175,6 +3175,8 @@ it("names no branch of another repository than the project's, and runs nothing t
 		await startsIn(project, start);
 		assert.deepEqual(await seen(), [APART, APART], what);
 	}
+	await startsIn(project, own);
+	assert.deepEqual(await seen(), [APART, APART], "the project's own folder is that worktree");
 	await startsIn(project, folder);
 	assert.deepEqual(await seen(), [branch, branch]);
 	await assert.rejects(stat(ran), "nothing ran");

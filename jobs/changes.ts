@@ -41,9 +41,14 @@ export async function readChanges(env: ExecutionEnv, where: Where, ctx: Context)
 	const link = await env.joinPath([root, ".git"], ctx);
 	const made = link.ok ? await env.fileInfo(link.value, ctx) : link;
 	if (!made.ok || made.value.mtimeMs < since) return { kind: "apart" };
-	// The reader may not be allowed to read the project's folder: nothing of it is told but whether it is the same repository.
-	const isProjects = async () =>
-		project !== null && (await git(project, "rev-parse", "--path-format=absolute", "--git-common-dir")) === common;
+	// The reader may not be allowed to read the project's folder: nothing of it is told but whether it is the same repository's.
+	// Its own checkout may be such a worktree too, where anybody works.
+	const isProjects = async () => {
+		if (project === null) return false;
+		const its = await git(project, "rev-parse", "--path-format=absolute", "--git-common-dir", "--git-dir");
+		const [itsCommon, itsOwn] = its?.split("\n") ?? [];
+		return itsCommon === common && itsOwn !== own;
+	};
 	const isSame = await isProjects().catch(() => {
 		ctx.abortSignal?.throwIfAborted();
 		return false;

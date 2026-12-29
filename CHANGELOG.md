@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- A job's row names no branch where the project's own folder is itself the git worktree its session stands in.
 - The check for secrets in a memory finds a password before "đồng ý", before a comma and a counted word, and one of letters and
   digits before a currency.
 - What you are writing in a memory stays when you go to another session and come back, until you save or cancel it or load the page
