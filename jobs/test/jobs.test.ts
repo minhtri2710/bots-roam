@@ -1857,11 +1857,12 @@ it("gives a coordinator's agent the job tools, and a job's agent report but none
 		code(`const { jobs } = await ${C}jobs({}); return await ${C}close_job({ job: jobs[0].job, outcome: "dropped" })`),
 		"Closed.",
 	]);
-	await asServer(async (ctx) => {
-		// A person's message: a run nobody started asks first.
-		const author = { kind: "person", person: owner.person, name: "Me" } as const;
-		const control = await ctx.get(SessionControl, { session: boss.session });
-		await control.send({ text: "Go.", author, requestId: "go", whenBusy: "followUp" }, ctx);
+	await asOwner(async (ctx) => {
+		const { main } = await agentOf(boss.session, ctx);
+		const conversation = (await until(main, (key) => key !== null, within("the conversation", ctx)))!;
+		// Typed in the chat: what server code sends for a person is not their own start, and such a run asks first.
+		const feed = withTicks(await ctx.get(AgentConversation, { session: boss.session, conversation }), "send")!;
+		await feed.submit({ parts: ["Go."], whenBusy: "steer", requestId: "go" } as never, ctx);
 	});
 	let seen: Awaited<ReturnType<typeof seeJobs>> = [];
 	for (let tries = 0; tries < 300 && seen[0]?.state !== "closed"; tries++) {
