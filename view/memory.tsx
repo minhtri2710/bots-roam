@@ -1,6 +1,6 @@
 // A bot's memory: its entries by section, each with its date and how sure it is where it isn't, and the changes made, to
 // take back.
-import { Button, ControlAndLabel, IconButton, TextArea } from "@earendil-works/elanor-react";
+import { Button, ControlAndLabel, IconButton, Input, TextArea } from "@earendil-works/elanor-react";
 import { type Context, isChordError, uuidv7 } from "@earendil-works/pi-roam/v1";
 import {
 	CheckIcon,
@@ -38,6 +38,7 @@ import {
 import { Few } from "../door/fold.tsx";
 import { botsPlugin } from "../plugin.ts";
 import { heldBack } from "../src/memory.ts";
+import { isEnded } from "../src/until.ts";
 import { bare } from "../src/words.ts";
 import type { AnyHeld } from "./data.ts";
 import { messages } from "./messages.ts";
@@ -55,7 +56,7 @@ export type MemoryHeld = Pick<AnyHeld, keyof Owned> & {
 	};
 };
 
-type Written = Pick<EntryDraft, "text" | "section">;
+type Written = Pick<EntryDraft, "text" | "section"> & { readonly until: string | undefined };
 /**
  * `from`: the entry as it was when the writing began; none for a new one. `sent`: what its last Save sent, by the change's id.
  * `save`: how that one stands; `unknown`: it ended without an answer.
@@ -66,7 +67,8 @@ type Draft = Written & {
 	readonly save?: "out" | "refused" | "unknown";
 	readonly why?: string;
 };
-const isSame = (one: Written, other: Written) => one.text === other.text && one.section === other.section;
+const isSame = (one: Pick<EntryDraft, "text" | "section" | "until">, other: Written) =>
+	one.text === other.text && one.section === other.section && one.until === other.until;
 /** What a call ends with that may have reached the server; every other code is its refusal. */
 const NO_ANSWER: readonly string[] = ["unavailable", "released", "aborted"];
 const keyOf = (entry: Entry | undefined) => entry?.id ?? "";
@@ -113,7 +115,7 @@ export function MemoryPart({
 			setDrafts((all) => (all[key]?.save === "out" ? all : { ...all, [key]: undefined }));
 		wasWriting.current = isWriting;
 	}, [isWriting, key, setDrafts]);
-	const { entries } = held.data.memory;
+	const { entries, zone } = held.data.memory;
 	const change = held.can.edit?.changeMemory;
 	const now = Date.now();
 	const write = (edit: MemoryEdit) => action.run((ctx) => change!(edit, ctx));
@@ -132,10 +134,18 @@ export function MemoryPart({
 				...all,
 				[key]: { ...written, ...all[key], from: picked, sent: { ...written, id }, save: "out" },
 			}));
+			const { until, ...said } = written;
 			const edit: MemoryEdit =
 				picked === undefined
-					? { add: [{ ...written, confidence: "high" }] }
-					: { update: [{ id: picked.id, rev: picked.rev, ...written }] };
+					? { add: [{ ...said, confidence: "high", ...(until !== undefined && { until }) }] }
+					: {
+							update: [
+								{
+									...{ id: picked.id, rev: picked.rev, ...said },
+									...(until !== picked.until && { until: until ?? null }),
+								},
+							],
+						};
 			return (await change!({ id, ...edit }, ctx)).memory.entries.some(
 				(entry) => isSame(entry, written) && (picked === undefined || entry.id === picked.id),
 			);
@@ -180,15 +190,18 @@ export function MemoryPart({
 				) : null,
 			)}
 			{entries.length === 0 ? <p>{t("noMemory")}</p> : null}
-			{SECTIONS.map((section) => {
-				const here = entries.filter((entry) => entry.section === section);
+			{([...SECTIONS, "ended"] as const).map((section) => {
+				const here = entries.filter((entry) =>
+					isEnded(entry, now, zone) ? section === "ended" : entry.section === section,
+				);
 				return here.length === 0 ? null : (
 					<div key={section}>
 						<h4 className={styles.label}>{t(section)}</h4>
 						<Few>
 							{here.map((entry) => {
 								// Agents are told that an old preference is stale; to its reader it isn't.
-								const stale = entry.section !== "preferences" && isStale(entry, now);
+								const stale = section !== "ended" && section !== "preferences" && isStale(entry, now);
+								const editWord = section === "ended" ? "renew" : "editEntry";
 								const named = { id: entry.id, rev: entry.rev };
 								return (
 									<li className={styles.entry} data-bot-entry={entry.id} key={entry.id}>
@@ -197,6 +210,9 @@ export function MemoryPart({
 											<p className={styles.quiet}>
 												{t("day", entry.at)}
 												{entry.confidence === "high" ? null : ` · ${t(CONFIDENCE[entry.confidence])}`}
+												{entry.until === undefined
+													? null
+													: ` · ${t(section === "ended" ? "endedOn" : "until", entry.until)}`}
 												{stale ? <strong className={styles.stale}> · {t("stale")}</strong> : null}
 											</p>
 										</div>
@@ -213,10 +229,10 @@ export function MemoryPart({
 													</IconButton>
 												) : null}
 												<IconButton
-													aria-label={t(isOut(entry) ? "saving" : "editEntry")}
+													aria-label={t(isOut(entry) ? "saving" : editWord)}
 													disabled={isOut(entry)}
 													onClick={() => edit(entry)}
-													title={t(isOut(entry) ? "saving" : "editEntry")}
+													title={t(isOut(entry) ? "saving" : editWord)}
 												>
 													<EditIcon />
 												</IconButton>
@@ -300,21 +316,22 @@ function EntryForm({
 	readonly entry: Entry | undefined;
 	readonly draft: Draft | undefined;
 	readonly changed: boolean;
-	readonly onDraft: (written: Omit<EntryDraft, "confidence">) => void;
-	readonly onSave: (written: Omit<EntryDraft, "confidence">, action: ReturnType<typeof useAction>) => void;
+	readonly onDraft: (written: Written) => void;
+	readonly onSave: (written: Written, action: ReturnType<typeof useAction>) => void;
 	readonly onClose: () => void;
 }) {
 	const { t } = useMessages(messages);
 	const action = useAction(held);
 	const [text, setText] = useState(draft?.text ?? entry?.text ?? "");
 	const [section, setSection] = useState<EntryDraft["section"]>(draft?.section ?? entry?.section ?? "facts");
+	const [until, setUntil] = useState(draft === undefined ? entry?.until : draft.until);
 	return (
 		<SheetFrame onClose={onClose} title={t(entry === undefined ? "addEntry" : "editEntry")}>
 			<form
 				className={styles.form}
 				onSubmit={(event) => {
 					event.preventDefault();
-					onSave({ text: text.trim(), section }, action);
+					onSave({ text: text.trim(), section, until }, action);
 				}}
 			>
 				<ControlAndLabel label={t("text")}>
@@ -322,7 +339,7 @@ function EntryForm({
 						maxLength={ENTRY_MAX}
 						onValueChange={(next) => {
 							setText(next);
-							onDraft({ text: next, section });
+							onDraft({ text: next, section, until });
 						}}
 						required
 						rows={4}
@@ -334,13 +351,25 @@ function EntryForm({
 						label={t("section")}
 						onPick={(next) => {
 							setSection(next);
-							onDraft({ text, section: next });
+							onDraft({ text, section: next, until });
 						}}
 						options={SECTIONS.map((value) => ({ value, label: t(value) }))}
 						presentation="dropdown"
 						value={section}
 					/>
 				</RowList>
+				<ControlAndLabel description={t("lastDayLine")} label={t("lastDay")}>
+					{/* The design system's own input has no dates. */}
+					<Input
+						onValueChange={(next) => {
+							const day = next === "" ? undefined : next;
+							setUntil(day);
+							onDraft({ text, section, until: day });
+						}}
+						render={<input type="date" />}
+						value={until ?? ""}
+					/>
+				</ControlAndLabel>
 				{draft?.save === "unknown" ? (
 					<ErrorLine text={t("maybeSaved", draft.sent?.text ?? draft.text)} />
 				) : (
@@ -387,6 +416,12 @@ export function useChanges(
 
 /** Every text of it was forgotten for good. */
 const isEmpty = ({ removed, added }: MemoryChange) => removed.length === 0 && added.length === 0;
+
+/** A change may have moved the last day alone. */
+function UntilNote({ entry: { until } }: { readonly entry: Entry }) {
+	const { t } = useMessages(messages);
+	return until === undefined ? null : <span className={styles.quiet}> · {t("until", until)}</span>;
+}
 
 function Changes({ held }: { readonly held: MemoryHeld }) {
 	const { t } = useMessages(messages);
@@ -441,6 +476,7 @@ function Changes({ held }: { readonly held: MemoryHeld }) {
 									<p className={styles.text}>
 										<span className={styles.quiet}>{t("removed")}: </span>
 										<del>{entry.text}</del>
+										<UntilNote entry={entry} />
 									</p>
 									{forgetButton({ change: change.id, entry: entry.id, side: "removed" }, entry.text)}
 								</div>
@@ -450,6 +486,7 @@ function Changes({ held }: { readonly held: MemoryHeld }) {
 									<p className={styles.text}>
 										<span className={styles.quiet}>{t("added")}: </span>
 										{entry.text}
+										<UntilNote entry={entry} />
 									</p>
 									{forgetButton({ change: change.id, entry: entry.id, side: "added" }, entry.text)}
 								</div>

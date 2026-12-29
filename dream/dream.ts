@@ -7,9 +7,10 @@ import type { ConversationKey, ModelChoice } from "@earendil-works/pi-roam/v1/ha
 import type { EntryRecord } from "@earendil-works/pi-roam/v1/server";
 import { AgentConversation } from "@earendil-works/pi-roam/v1/sessions";
 import { isPersonal } from "../about/server.ts";
-import { PERSONAL } from "../contract.ts";
+import { type Entry, PERSONAL } from "../contract.ts";
 import { isVoid } from "../src/memory.ts";
 import { openTo } from "../src/place.ts";
+import { inForce, isEnded } from "../src/until.ts";
 import { DreamWork } from "./contract.ts";
 import { anywhere, type Bot, botsNow, type Call, heldBot, mainOn, type Row, sessionsOf, settingsAt } from "./places.ts";
 import { type Bookmark, type DreamRow, DreamStore, type OpenRun } from "./store.ts";
@@ -150,7 +151,9 @@ export async function dream(bot: Bot, run: OpenRun, bookmarks: readonly Bookmark
 				: await whereOn(model, [...told.map(({ row }) => row), ...all], bot, ctx);
 		if (on === undefined) return void (await finish(noSession(model!.model), sessions));
 		await store.reading({ thing, id, sessions }, ctx);
-		const { entries } = held.memory.value;
+		const asked = Date.now();
+		const entries = inForce(held.memory.value, asked);
+		const sizeOf = (all: readonly Entry[]) => all.reduce((sum, { text }) => sum + text.length, 0);
 		const work = await ctx.get(DreamWork, { session: on.session });
 		// Asked again, as what was read may be newer than the first look. Where that can't be told it throws, and nothing is sent.
 		if (!(await stillOpen(bot, sessions, ctx))) return void (await finish(UNASKED, sessions));
@@ -163,7 +166,8 @@ export async function dream(bot: Bot, run: OpenRun, bookmarks: readonly Bookmark
 					bot.name,
 					entries,
 					told.map((one) => one.told),
-					Date.now(),
+					asked,
+					sizeOf(held.memory.value.entries) - sizeOf(entries),
 				),
 			},
 			ctx,
@@ -184,7 +188,9 @@ export async function dream(bot: Bot, run: OpenRun, bookmarks: readonly Bookmark
 		if (await hasForgotten()) return void (await finish(FORGOTTEN, sessions, tokens, seen));
 		if (await isPaused(bot, ctx)) return void (await finish(PAUSED, sessions, tokens));
 		if (!(await stillOpen(bot, sessions, ctx))) return void (await finish(DROPPED, sessions, tokens));
-		await held.changeMemory({ ...stillFits(edit, held.memory.value.entries), id }, ctx);
+		const { entries, zone } = held.memory.value;
+		const fits = stillFits(edit, entries, (entry) => isEnded(entry, Date.now(), zone));
+		await held.changeMemory({ ...fits, id }, ctx);
 	}
 	await finish("", sessions, tokens, seen);
 }

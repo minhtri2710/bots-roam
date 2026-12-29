@@ -88,6 +88,12 @@ saved then, and the refusal says of what kind it is without repeating it. Entrie
 but once removed, an undo doesn't bring one with a secret back: it brings back the others and says how many it left out. If there
 are no others, the undo is refused, also for a harmless entry that only looks like a secret, such as "Pin: 2600".
 
+An entry can have a last day ("Last day it counts" in the form), set by a person, or by an agent for what is plainly temporary.
+Through that day it counts; the day is that of the time zone of the machine Pi runs on. After it no model gets the entry, neither
+in a prompt nor in a dream. The page lists it under "Ended", where people renew or remove it. Nothing is deleted by itself, so
+it still counts toward the size of the memory; when that is full, the refusal names what has ended as the first to remove. Dream
+Mode sets no last day, and keeps the one of an entry it rewords.
+
 Under Changes, a text that no entry says any more has "Forget for good", for who may edit the memory. After one question it goes
 from every change kept, with the notes of those changes, and can't be undone. Undo still takes back the rest of such a change.
 
@@ -599,6 +605,10 @@ Only a session's main agent can send. The receiver may answer each message once;
   reading it, and backups of Pi made before still have it, and an entry worded differently stays. The database may keep the bytes
   on the disk until it writes over them. A dream that began before is dropped with its answer, but a later dream that reads the
   chat for the first time can remember the text again.
+- A version before last days opens a memory that has them, but knows none: there an entry that has ended goes to its model again
+  and looks like any other. Its last day is kept, and counts again back in this version. If an undo there puts an old state of an
+  entry beside the one changed since, only the changed one is kept back in this version; the other's text stays under Changes for
+  as long as that change is kept.
 - `read` opens any file the session's machine lets it read, without asking.
 - When a memory or a role changes, the prompt of all the project's sessions changes: each one's next turn is not read from
   the provider's cache, so it costs more.

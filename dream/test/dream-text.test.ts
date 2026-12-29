@@ -153,6 +153,20 @@ it("shows the model which entries are stale or a person's, and what was left out
 	assert.match(prompt, /# Session "One"\n\n\[earlier messages left out\]\n\nUser: hi\n\nAgent: hello/);
 });
 
+it("neither shows nor touches what has ended, keeps a last day, and counts what has ended toward the limit", () => {
+	const day = entry("d", { until: "2026-01-31" });
+	assert.match(promptOf("Ada", [day], [], at), /1\. \[facts, medium, 2026-01-10, until 2026-01-31\] text d/);
+	assert.match(promptOf("Ada", [], [], at, 700), /# Memory \(700 of at most/);
+	const answer = editOf('{"update":[{"n":1,"text":"new words"}]}', [day]);
+	assert.ok(!("until" in answer.update![0]!), "left out, the day stays");
+	const over = entry("o", { until: "2026-01-01" });
+	const edit = { add: [], update: [{ id: "o", rev: 1, text: "new" }], remove: [{ id: "d", rev: 1 }] };
+	const isOver = ({ id }: Entry) => id === "o";
+	const fits = stillFits(edit, [day, over], isOver);
+	assert.deepEqual([fits.update, fits.remove], [[], [{ id: "d", rev: 1 }]]);
+	assert.deepEqual(stillFits({ ...edit, remove: [{ id: "o", rev: 1 }] }, [over], isOver).remove, []);
+});
+
 it("is due once the interval is over, and never while a run is open", () => {
 	const run = { id: "r", at, by: { kind: "plugin" as const }, sessions: [], tokens: 0, error: "" };
 	assert.equal(isDue({ open: null, runs: [] }, 24, at), true);

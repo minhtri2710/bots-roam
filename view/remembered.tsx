@@ -69,6 +69,7 @@ function OfReader({ change }: { readonly change: string }) {
 type Said = {
 	readonly id: string;
 	readonly text: string;
+	readonly until: string | undefined;
 	readonly how: "remembered" | "changed" | "confirmed" | "forgotten";
 };
 
@@ -76,13 +77,16 @@ function saidOf({ added, removed }: MemoryChange): Said[] {
 	const before = new Map(removed.map((entry) => [entry.id, entry]));
 	const after = new Set(added.map(({ id }) => id));
 	return [
-		...added.map(({ id, text, section, confidence }): Said => {
+		...added.map(({ id, text, section, confidence, until }): Said => {
 			const old = before.get(id);
-			if (old === undefined) return { id, text, how: "remembered" };
-			const isSame = old.text === text && old.section === section && old.confidence === confidence;
-			return { id, text, how: isSame ? "confirmed" : "changed" };
+			if (old === undefined) return { id, text, until, how: "remembered" };
+			const isSame =
+				old.text === text && old.section === section && old.confidence === confidence && old.until === until;
+			return { id, text, until, how: isSame ? "confirmed" : "changed" };
 		}),
-		...removed.filter(({ id }) => !after.has(id)).map(({ id, text }): Said => ({ id, text, how: "forgotten" })),
+		...removed
+			.filter(({ id }) => !after.has(id))
+			.map(({ id, text, until }): Said => ({ id, text, until, how: "forgotten" })),
 	];
 }
 
@@ -106,7 +110,8 @@ function Line({ held, id }: { readonly held: MemoryHeld; readonly id: string }) 
 	if (change === undefined) return null;
 	const [first, ...others] = saidOf(change);
 	if (first === undefined) return null;
-	const words = t(first.how, first.text);
+	const wordsOf = ({ how, text, until }: Said) => t(how, until === undefined ? text : t("until", text, until));
+	const words = wordsOf(first);
 	const undo = held.can.edit?.undoMemory;
 	const left = leftOf(change, held.data.memory.entries);
 	return (
@@ -116,7 +121,7 @@ function Line({ held, id }: { readonly held: MemoryHeld; readonly id: string }) 
 					<button aria-expanded={isOpen} className={styles.first} onClick={() => setOpen(!isOpen)} type="button">
 						{isOpen || others.length === 0 ? words : t("more", words, others.length)}
 					</button>
-					{isOpen ? others.map(({ id, how, text }) => <div key={id}>{t(how, text)}</div>) : null}
+					{isOpen ? others.map((one) => <div key={one.id}>{wordsOf(one)}</div>) : null}
 					{isOpen && change.note !== "" ? <div>{t("why", change.note)}</div> : null}
 				</div>
 				{change.undone ? (

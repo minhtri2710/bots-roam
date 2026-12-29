@@ -7,12 +7,13 @@ import {
 	type Entry,
 	type KeptText,
 	MEMORY_MAX,
-	type Memory,
 	type MemoryChange,
 	type MemoryEdit,
+	type MemoryKept,
 	messages,
 } from "../contract.ts";
 import { type SecretKind, secretIn } from "./secrets.ts";
+import { dayIn, isDay, isEnded, zoneHere } from "./until.ts";
 import { bare, line, unquoted } from "./words.ts";
 
 export class MemoryError extends Error {
@@ -25,7 +26,7 @@ export class MemoryError extends Error {
 }
 
 /** A bot's memory as stored: the entries and the last changes, the newest first. */
-export type Kept = { memory: Memory; changes: MemoryChange[] };
+export type Kept = { memory: MemoryKept; changes: MemoryChange[] };
 
 export const NO_MEMORY: Kept = { memory: { rev: 0, entries: [] }, changes: [] };
 
@@ -89,11 +90,53 @@ function meant<T extends { readonly text?: string }>(fields: T, by: By, old?: En
 	return { ...fields, text: fields.text.trim() === (old && line(old.text)) ? old!.text : unquoted(fields.text) };
 }
 
+/** When a change is made, and the zone its day counts in. */
+type When = { readonly at: number; readonly zone: string };
+const here = (): When => ({ at: Date.now(), zone: zoneHere() });
+
+/** `entry` with `until` as its last day: null takes it away, undefined leaves it. */
+function dated({ until: old, ...entry }: Entry, until: string | null | undefined, by: By, { at, zone }: When): Entry {
+	const last = until === undefined ? old : (until ?? undefined);
+	if (last === undefined) return entry;
+	if (last !== old && !isDay(last))
+		throw new MemoryError(`${last} is no day: write it as 2026-12-31`, messages.message("noDay"));
+	if (last !== old && by.kind === "agent" && isEnded({ until: last }, at, zone))
+		throw new MemoryError(
+			`${last} is over, today is ${dayIn(at, zone)}: no session would get this entry`,
+			messages.message("noDay"),
+		);
+	return { ...entry, until: last };
+}
+
+/** Refuses `after` where it is too large. An agent never sees the ended entries: it asks a person to look at them. */
+function refuseFull(
+	after: readonly Entry[],
+	before: readonly Entry[],
+	key: "memoryFull" | "undoFull",
+	when: When,
+): void {
+	const length = size(after);
+	if (length <= MEMORY_MAX || length <= size(before)) return;
+	const ended = after.filter((entry) => isEnded(entry, when.at, when.zone)).length;
+	const first =
+		ended === 0 ? "" : `. ${ended} of its entries ended and still count: ask a person to remove those first`;
+	throw new MemoryError(
+		`the memory would hold ${length} characters of at most ${MEMORY_MAX}: remove or shorten entries first${key === "undoFull" ? ", then undo" : ""}${first}`,
+		messages.message(key, MEMORY_MAX, ended),
+	);
+}
+
 /** `newId` makes the ids of new entries. */
 export function changeMemory(
 	kept: Kept,
 	edit: MemoryEdit,
-	{ change, by, at, newId }: { change: string; by: By; at: EpochMs; newId: () => string },
+	{
+		change,
+		by,
+		at,
+		newId,
+		zone = zoneHere(),
+	}: { change: string; by: By; at: EpochMs; newId: () => string; zone?: string },
 ): { kept: Kept; change: string | null } {
 	if (kept.changes.some(({ id }) => id === change)) return { kept, change };
 	if (by.kind === "plugin" && isVoid(kept.changes, change))
@@ -103,7 +146,8 @@ export function changeMemory(
 	const next = rev + 1;
 	const removed: Entry[] = [];
 	const updated = new Map<string, Entry>();
-	for (const { id, rev: read, ...given } of edit.update ?? []) {
+	const when = { at, zone };
+	for (const { id, rev: read, until, ...given } of edit.update ?? []) {
 		const old = current(entries, { id, rev: read });
 		const fields = meant(given, by, old);
 		// One stored already stays as it is, and can be confirmed.
@@ -112,7 +156,7 @@ export function changeMemory(
 		removed.push(old);
 		// Only new text makes a new author: a dream leaves a person's entries alone, also one an agent confirmed.
 		const author = fields.text === undefined || fields.text === old.text ? old.by : by;
-		updated.set(id, { ...old, ...fields, rev: next, at, by: author });
+		updated.set(id, dated({ ...old, ...fields, rev: next, at, by: author }, until, by, when));
 	}
 	const gone = new Set<string>();
 	for (const one of edit.remove ?? []) {
@@ -120,20 +164,15 @@ export function changeMemory(
 		removed.push(current(entries, one));
 		gone.add(one.id);
 	}
-	const fresh = (edit.add ?? []).map((draft): Entry => {
+	const fresh = (edit.add ?? []).map(({ until, ...draft }): Entry => {
 		const fields = meant(draft, by);
 		refuseSecret(fields.text);
-		return { ...fields, id: newId(), rev: next, at, by };
+		return dated({ ...fields, id: newId(), rev: next, at, by }, until, by, when);
 	});
 	const added = [...updated.values(), ...fresh];
 	if (added.length === 0 && removed.length === 0) return { kept, change: null };
 	const after = [...entries.filter(({ id }) => !gone.has(id)).map((one) => updated.get(one.id) ?? one), ...fresh];
-	const length = size(after);
-	if (length > MEMORY_MAX && length > size(entries))
-		throw new MemoryError(
-			`the memory would hold ${length} characters of at most ${MEMORY_MAX}: remove or shorten entries first`,
-			messages.message("memoryFull", MEMORY_MAX),
-		);
+	refuseFull(after, entries, "memoryFull", when);
 	const made: MemoryChange = { id: change, at, by, note: edit.note ?? "", removed, added, undone: false };
 	return {
 		kept: { memory: { rev: next, entries: after }, changes: newest([made, ...kept.changes]) },
@@ -154,7 +193,7 @@ export function heldBack({ added, removed }: MemoryChange, entries: readonly Ent
  * Takes a change back; an entry changed or removed since stays as it is, and one from before the check with a secret in it
  * stays out. Refused, also when only such ones would come back, it is kept to be undone later.
  */
-export function undoMemory(kept: Kept, id: string): Kept {
+export function undoMemory(kept: Kept, id: string, when: When = here()): Kept {
 	const change = kept.changes.find((one) => one.id === id);
 	if (change === undefined) throw new MemoryError("this change is no longer kept", messages.message("changeGone"));
 	if (change.undone) throw new MemoryError("this change was undone already", messages.message("changeUndone"));
@@ -175,12 +214,7 @@ export function undoMemory(kept: Kept, id: string): Kept {
 	for (const entry of before.values()) if (!added.has(entry.id) && !there.has(entry.id)) entries.push(entry);
 	const isSame = entries.length === now.size && entries.every((entry) => now.get(entry.id) === entry);
 	if (isSame && out.length > 0) refuseSecret(out[0]!.text);
-	const length = size(entries);
-	if (length > MEMORY_MAX && length > size(kept.memory.entries))
-		throw new MemoryError(
-			`the memory would hold ${length} characters of at most ${MEMORY_MAX}: remove or shorten entries first, then undo`,
-			messages.message("undoFull", MEMORY_MAX),
-		);
+	refuseFull(entries, kept.memory.entries, "undoFull", when);
 	return {
 		memory: { rev: next, entries },
 		changes: kept.changes.map((one) => (one.id === id ? { ...one, undone: true } : one)),

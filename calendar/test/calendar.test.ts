@@ -59,7 +59,7 @@ import { isPersonal } from "../../about/server.ts";
 import { briefOf, coordinatorAt } from "../../brief/brief.ts";
 import { BriefWork } from "../../brief/contract.ts";
 import { Greeter, GreetingEntry } from "../../chat/contract.ts";
-import { BotKind, type CoordinatorId, CoordinatorKind, type Job, ProfileRequest } from "../../contract.ts";
+import { BotKind, type CoordinatorId, CoordinatorKind, type Entry, type Job, ProfileRequest } from "../../contract.ts";
 import { lineOf } from "../../dream/text.ts";
 import { CallRequest, Gate } from "../../gate/contract.ts";
 import { JobBack, JobChanges } from "../../jobs/contract.ts";
@@ -68,6 +68,7 @@ import { attachJobs } from "../../jobs/server.ts";
 import { type JobRow, JobStore } from "../../jobs/store.ts";
 import { WITHHELD, wordsOf } from "../../jobs/words.ts";
 import { asksOf } from "../../src/asks.ts";
+import { refOf } from "../../src/prompt.ts";
 import { CalendarLink, CalendarReader } from "../contract.ts";
 import { SIZE_MAX } from "../fetch.ts";
 import { CalendarFile } from "../ical.ts";
@@ -1945,4 +1946,32 @@ it("says so where Node has no Temporal, and the rest goes on", async () => {
 		Object.defineProperty(globalThis, "Temporal", here);
 	}
 	assert.deepEqual(t.errors, []);
+});
+
+it("waits for a person's yes before it gives an entry a last day too, and shows them the day", async () => {
+	const project = await projectWhere("ask");
+	const entries = () => asOwner(async (ctx) => (await botIn(project, ctx)).memory.value.entries);
+	await asOwner(async (ctx) => {
+		const thing = idOf(BotKind, await botRow(project, ctx))!;
+		const edit = withTicks(await ctx.get(BotKind.contract, { workspace: project, thing }), "edit")!;
+		await edit.changeMemory({ add: [{ section: "facts", text: SAID, confidence: "high" }] }, ctx);
+	});
+	for (const yes of [false, true]) {
+		const [{ id, rev }] = (await entries()) as [Entry];
+		const update = JSON.stringify({ update: [{ ref: refOf({ id, rev }), until: "2099-12-31" }] });
+		const one = await boss([code(`await ${B}remember(${update});`)], {}, project);
+		await connect(one);
+		await read(one);
+		await say(one, "Thanks.");
+		const [held] = await heldCalls(one, 1);
+		assert.match(held!.shown, /2099-12-31/);
+		await sleep(200);
+		assert.equal((await entries())[0]!.until, undefined, "it waits");
+		assert.deepEqual(await linesOf(one), [], "no line in the chat before a yes");
+		await settle(held!.request, yes);
+		await answered(one, 0, 1);
+		const now = await entries();
+		assert.deepEqual([now.length, now[0]!.id, now[0]!.until], [1, id, yes ? "2099-12-31" : undefined]);
+		assert.equal((await linesOf(one)).length, yes ? 1 : 0);
+	}
 });
