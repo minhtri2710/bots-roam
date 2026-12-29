@@ -30,6 +30,8 @@ const READY: VoiceState = {
 	...{ language: "vi", listen: "ready", speak: "ready", detail: "", canDownload: false, hex: false },
 };
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+/** A wait on a page has no deadline of its own: with one, what isn't so is named by its case. */
+const SOON = { timeout: 5_000 };
 const voices = () => document.querySelectorAll("[data-voice]").length;
 
 /** The reader was told before who hears them. */
@@ -118,10 +120,13 @@ it("turns the microphone off and writes nothing down when the other plugin takes
 	const on = await opened();
 	await on.user.mouse.move(await on.screen.findByRole("button", { name: "Talk" }));
 	await Promise.all([on.user.mouse.down(), on.user.mouse.up()]);
-	await waitFor(() => assert.equal(document.querySelector<HTMLElement>("[data-talk]")?.dataset.talk, "recording"));
+	await waitFor(
+		() => assert.equal(document.querySelector<HTMLElement>("[data-talk]")?.dataset.talk, "recording"),
+		SOON,
+	);
 	on.tell("yes");
-	await waitFor(() => assert.equal(voices(), 0));
-	await waitFor(() => assert.deepEqual([on.tracks.length, on.tracks[0]?.readyState], [1, "ended"]));
+	await waitFor(() => assert.equal(voices(), 0), SOON);
+	await waitFor(() => assert.deepEqual([on.tracks.length, on.tracks[0]?.readyState], [1, "ended"]), SOON);
 	await sleep(500);
 	assert.ok(!on.calls.includes("transcribe"));
 	on.tell("no");
@@ -134,9 +139,9 @@ for (const told of ["yes", "asking"] as const)
 		const on = await opened();
 		await on.user.click(document.body);
 		await answers(on, 200);
-		await waitFor(() => assert.deepEqual([spoken(on), on.played.at(-1)], [1, "play"]));
+		await waitFor(() => assert.deepEqual([spoken(on), on.played.at(-1)], [1, "play"]), SOON);
 		on.tell(told);
-		await waitFor(() => assert.deepEqual([voices(), on.played.at(-1)], [0, "pause"]));
+		await waitFor(() => assert.deepEqual([voices(), on.played.at(-1)], [0, "pause"]), SOON);
 		await answers(on, 300);
 		await sleep(500);
 		assert.equal(spoken(on), 1, "not while the other has it");
@@ -145,5 +150,5 @@ for (const told of ["yes", "asking"] as const)
 		await sleep(500);
 		assert.equal(spoken(on), 1, "nor afterwards what came meanwhile");
 		await answers(on, 400);
-		await waitFor(() => assert.equal(spoken(on), 2));
+		await waitFor(() => assert.equal(spoken(on), 2), SOON);
 	});
