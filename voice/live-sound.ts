@@ -9,9 +9,14 @@ export type LiveSound = {
 	readonly play: (sound: Uint8Array) => Promise<void>;
 	/** How loud what plays is now, from 0 to 1. */
 	readonly playing: () => number;
+	/** How loud the microphone is now, from 0 to 1. */
+	readonly hearing: () => number;
 	readonly quiet: () => void;
 	readonly close: () => void;
 };
+
+const loudness = (sound: Float32Array) =>
+	Math.sqrt(sound.reduce((sum, sample) => sum + sample * sample, 0) / sound.length);
 
 /** Makes pieces of a tenth of a second at `RATE` of sound that comes at `rate`. */
 export function piecesOf(rate: number, onPiece: (sound: Float32Array) => void): (heard: Float32Array) => void {
@@ -45,6 +50,7 @@ export function liveSound(): LiveSound {
 	const samples = new Float32Array(meter.fftSize);
 	let stream: MediaStream | undefined;
 	let closed = false;
+	let heard = 0;
 	let now: { readonly source: AudioBufferSourceNode; readonly done: () => void } | undefined;
 	const quiet = () => {
 		const had = now;
@@ -73,7 +79,10 @@ export function liveSound(): LiveSound {
 			const node = context.createScriptProcessor(2_048, 1, 1);
 			const hear = piecesOf(context.sampleRate, onPiece);
 			node.onaudioprocess = ({ inputBuffer }) => {
-				if (!closed) hear(inputBuffer.getChannelData(0));
+				if (closed) return;
+				const sound = inputBuffer.getChannelData(0);
+				heard = loudness(sound);
+				hear(sound);
 			};
 			// It runs only on its way to the loudspeaker, and gives silence.
 			node.connect(context.destination);
@@ -98,8 +107,9 @@ export function liveSound(): LiveSound {
 		playing: () => {
 			if (now === undefined) return 0;
 			meter.getFloatTimeDomainData(samples);
-			return Math.sqrt(samples.reduce((sum, sample) => sum + sample * sample, 0) / samples.length);
+			return loudness(samples);
 		},
+		hearing: () => (closed ? 0 : heard),
 		quiet,
 		close,
 	};

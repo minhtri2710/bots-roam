@@ -2,6 +2,7 @@
 import { ErrorLine, PickRow, RowNote, useAction, useHeld, useMessages } from "@earendil-works/pi-roam/v1/web";
 import { useCallback, useEffect, useState } from "react";
 import { type HEX_HERE, Voice } from "./contract.ts";
+import { liveMessages } from "./live-messages.ts";
 import { messages } from "./messages.ts";
 
 const NOTHING = [] as const;
@@ -9,6 +10,7 @@ type Now = { readonly hex: boolean; readonly here: (typeof HEX_HERE)[number]; re
 
 export function HearingRow() {
 	const { t } = useMessages(messages);
+	const { t: l } = useMessages(liveMessages);
 	const hold = useHeld(Voice, {}, NOTHING);
 	const held = hold.kind === "ready" ? hold.held : undefined;
 	const action = useAction(held);
@@ -38,6 +40,8 @@ export function HearingRow() {
 			{now.hex && now.here !== "ready" ? (
 				<RowNote>{t(now.here === "missing" ? "hexMissing" : "hexBroken")}</RowNote>
 			) : null}
+			<RowNote>{l("whenRecording", l(now.hex ? "recordPrivacyHex" : "recordPrivacy"))}</RowNote>
+			<RowNote>{l("whenLive", l(now.hex && now.here === "ready" ? "privacyHex" : "privacy"))}</RowNote>
 			{action.error === undefined ? null : <ErrorLine text={action.error} />}
 		</>
 	);

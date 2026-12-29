@@ -6,7 +6,7 @@ import styles from "./stray.module.css";
 const PRESSED =
 	"a, button, input, label, summary, [role=button], [role=checkbox], [role=menuitem], [role=option], [role=radio], [role=switch], [role=tab]";
 /** Between the two presses. Near each other they are a double click also where the system doesn't count them. */
-const DOUBLE_MS = 600;
+export const DOUBLE_MS = 600;
 const NEAR = { mouse: 6, touch: 24 };
 
 /** The presses on a part of Bots. */

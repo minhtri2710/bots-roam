@@ -159,16 +159,47 @@ it("joins the turn also when macOS is late with the first part", async () => {
 	assert.deepEqual(sent, ["Check the build of the shop"]);
 });
 
-it("Cancel keeps the text in the message box and goes on listening", async () => {
+it("drops what wasn't sent when the reader ends it, also a last text that comes late", async () => {
 	await says("Check the build");
-	await quiet(PAUSE + 3);
-	mode.cancelSend();
-	assert.deepEqual([sent, box, mode.shown.live, mode.shown.words], [[], ["Check the build"], "listening", ""]);
+	await quiet(PAUSE + CANCEL - 1);
+	assert.equal(mode.shown.live, "sending");
+	mode.drop();
 	await quiet(40);
-	assert.deepEqual([sent, box], [[], ["Check the build"]]);
-	await says("Another thing");
+	assert.deepEqual([sent, box, ended], [[], [], []]);
+	mode = make();
+	await says("Half a sen");
+	mode.drop();
+	mode.end();
+	const { promise, resolve } = Promise.withResolvers<string>();
+	closes = [promise];
+	mode = make();
+	await says("And the shop");
+	await quiet(PAUSE + 1);
+	mode.drop();
+	resolve("And the shop");
+	await settle();
+	await quiet(40);
+	assert.deepEqual([sent, box, ended], [[], [], []]);
+});
+
+it("can't take back what was sent when the reader ends it", async () => {
+	await says("Check the build");
 	await quiet(PAUSE + CANCEL);
-	assert.deepEqual(sent, ["Another thing"]);
+	assert.deepEqual(sent, ["Check the build"]);
+	mode.drop();
+	assert.deepEqual([sent, box], [["Check the build"], []]);
+});
+
+it("stops the reading when the reader ends it, and reads no more", async () => {
+	mode.answer({ id: 1, partial: undefined, done: ANSWER, busy: false });
+	await quiet(1);
+	assert.equal(mode.shown.live, "speaking");
+	const before = spoken.length;
+	mode.drop();
+	await quiet(5);
+	mode.answer({ id: 2, partial: undefined, done: "One more.", busy: false });
+	await quiet(5);
+	assert.deepEqual([stopped, spoken.length], [1, before]);
 });
 
 it("puts the text into the box when it can't be sent, or the mode ends before it is", async () => {

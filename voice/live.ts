@@ -39,7 +39,7 @@ export type LiveOf = {
 	readonly canTalk: boolean;
 	readonly ended: LiveEnd | undefined;
 	readonly onEnded: (why: LiveEnd | undefined) => void;
-	/** Puts what wasn't sent into the message box. */
+	/** Puts what wasn't sent into the message box, unless the reader ended it. */
 	readonly onText: (text: string) => void;
 	readonly onLive: (on: boolean) => void;
 };
@@ -94,7 +94,8 @@ export function useLive(of: LiveOf) {
 	const held = hold.kind === "ready" ? hold.held : undefined;
 	const { overlap } = useAction(held);
 	const [can, setCan] = useState<boolean>();
-	const main = useSummary(session)?.main as ConversationKey | null | undefined;
+	const summary = useSummary(session);
+	const main = summary?.main as ConversationKey | null | undefined;
 	const feed = useHeld(
 		AgentConversation,
 		useMemo(() => (can && main ? { session, conversation: main } : undefined), [can, session, main]),
@@ -105,6 +106,8 @@ export function useLive(of: LiveOf) {
 	const connection = useRegistry(PageConnection);
 	const [shown, setShown] = useState<LiveShown>();
 	const now = useRef<Running>(undefined);
+	/** He ended it during an answer: that one isn't read aloud once it is there. */
+	const [isHushed, setIsHushed] = useState(false);
 	/** The conversation as it is, for a mode that begins. */
 	const told = useRef<Answer>(undefined);
 	const view = useWatch(shown === undefined ? undefined : reader?.view) as ConversationView | undefined;
@@ -129,7 +132,8 @@ export function useLive(of: LiveOf) {
 			if (had === undefined) return;
 			now.current = undefined;
 			had.sound.close();
-			had.mode?.end();
+			if (why === undefined) had.mode?.drop();
+			else had.mode?.end();
 			setShown(undefined);
 			setEnded(why);
 			// The old button takes over: this Mac can't do it now.
@@ -158,6 +162,7 @@ export function useLive(of: LiveOf) {
 		now.current = mine;
 		const isOver = () => now.current !== mine;
 		setEnded(undefined);
+		setIsHushed(false);
 		setShown({ live: "starting", words: "", over: false, note: undefined });
 		onLive(true);
 		const call = async <A>(act: Parameters<typeof overlap<A>>[0]): Promise<A> => {
@@ -243,6 +248,12 @@ export function useLive(of: LiveOf) {
 		document.addEventListener("visibilitychange", onHide);
 		return () => document.removeEventListener("visibilitychange", onHide);
 	}, [end]);
+	const { run, answeredAt } = summary ?? {};
+	// biome-ignore lint/correctness/useExhaustiveDependencies: also an answer that came without a run seen
+	useEffect(() => {
+		// Stopped or failed, that answer never comes.
+		if (run !== undefined && run !== "busy") setIsHushed(false);
+	}, [run, answeredAt]);
 	const latest = useRef(end);
 	latest.current = end;
 	// It began with these; also when the page lets go of it.
@@ -262,15 +273,21 @@ export function useLive(of: LiveOf) {
 	return {
 		isAvailable,
 		/** On any page of the reader's; without a connection this one can't know. */
-		talking: held?.data.talking === true || connection !== "connected",
+		talking: held?.data.talking === true || connection !== "connected" || isHushed,
 		shown,
 		ended,
 		start,
-		end: () => end(),
+		end: () => {
+			if (now.current !== undefined && (busy || shown?.live === "thinking")) setIsHushed(true);
+			end();
+		},
 		unseen: () => end("off"),
 		forget,
-		cancelSend: () => now.current?.mode?.cancelSend(),
-		interrupt: () => now.current?.mode?.interrupt(),
+		/** How loud it is now, from 0 to 1: what is read, else the microphone. */
+		loudness: () => {
+			const { sound, mode } = now.current ?? {};
+			return (mode?.shown.live === "speaking" ? sound?.playing() : sound?.hearing()) ?? 0;
+		},
 	};
 }
 export type Live = ReturnType<typeof useLive>;

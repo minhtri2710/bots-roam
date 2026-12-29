@@ -341,15 +341,12 @@ it("says where the recording goes before the first one, and records nothing when
 
 it("tells where a recording goes at any time, by mouse and by keyboard, and records nothing for that", async () => {
 	const on = await opened({ speak: "no-voice" as never });
-	const about = await on.screen.findByRole("button", { name: "About the microphone" });
 	const shows = () => waitFor(() => assert.match(details()?.textContent ?? "", /is then deleted.*model provider/));
-	await on.user.click(about);
+	await on.user.click(await talk(on), "right");
 	await shows();
 	await closeDetails(on);
 	(await talk(on)).focus();
-	await on.user.keyboard("{Shift>}{Tab}{/Shift}");
-	assert.equal(document.activeElement, about);
-	await on.user.keyboard("{Enter}");
+	await on.user.keyboard("{ArrowUp}");
 	await shows();
 	await closeDetails(on);
 	assert.deepEqual([tracks.opened, phase()], [0, "idle"]);
@@ -453,6 +450,8 @@ it("lets an Admin of this Pi choose Hex in the settings, and others only see it"
 	};
 	await drawn({ hex: false, here: "ready", mayChange: false });
 	await on.screen.findByText(/stays on that Mac with either.*Only an Admin/);
+	await on.screen.findByText(/^Talk: .*is turned into text there and is then deleted/);
+	await on.screen.findByText(/^Talk live: .*It isn't kept/);
 	assert.equal(on.screen.queryByRole("combobox") ?? on.screen.queryByRole("button"), null);
 	await drawn({ hex: false, here: "missing", mayChange: true });
 	assert.equal(on.screen.queryByText(/isn't in the Applications/), null);
@@ -468,13 +467,16 @@ it("lets an Admin of this Pi choose Hex in the settings, and others only see it"
 	await drawn({ hex: true, here: "broken", mayChange: true });
 	await on.screen.findByText(/is on the Mac Pi runs on but doesn't start/);
 	assert.equal(on.screen.queryByText(/isn't in the Applications/), null);
+	await on.screen.findByText(/^Talk live: .*It isn't kept/);
 	await drawn({ hex: true, here: "ready", mayChange: true });
+	await on.screen.findByText(/^Talk: .*by Hex, or by macOS if Hex can't/);
+	await on.screen.findByText(/^Talk live: .*so does Hex/);
 	assert.equal(on.screen.queryByText(/so macOS does it\.$/), null);
 });
 
 /** The details of the microphone, open. */
 const aboutIt = async (on: ComponentPage) => {
-	await on.user.click(await on.screen.findByRole("button", { name: "About the microphone" }));
+	await on.user.click(await talk(on), "right");
 	await waitFor(() => assert.notEqual(details(), null));
 	await on.loaded();
 };
@@ -500,6 +502,31 @@ it("changes the spoken language beside the microphone, and says for whom", async
 	await on.user.click(await talk(on));
 	await on.user.click(await language(on, "Vietnamese"));
 	await waitFor(async () => assert.equal((await language(on, "Vietnamese")).ariaPressed, "true"));
+});
+
+it("fills the chosen language alone, also while the other one has the focus", async () => {
+	const on = await opened({}, { as: "owner" });
+	const fill = async (name: string) => getComputedStyle(await language(on, name)).backgroundColor;
+	const none = "rgba(0, 0, 0, 0)";
+	for (const [chosen, other, code] of [
+		["English", "Vietnamese", "en"],
+		["Vietnamese", "English", "vi"],
+	] as const) {
+		await setSettings({ voice: { listen: true, language: code } });
+		await on.loaded();
+		await aboutIt(on);
+		(await language(on, other)).focus();
+		assert.notEqual(await fill(chosen), none, chosen);
+		assert.equal(await fill(other), none, other);
+		// By key, as a ring shows only then.
+		await on.user.keyboard(chosen === "English" ? "{Tab}" : "{Shift>}{Tab}{/Shift}");
+		const its = await language(on, chosen);
+		assert.equal(document.activeElement, its);
+		const { outlineStyle, outlineColor, borderColor } = getComputedStyle(its);
+		assert.equal(outlineStyle, "solid");
+		assert.notEqual(outlineColor, borderColor, "the focus shows on the chosen one too");
+		await closeDetails(on);
+	}
 });
 
 it("offers the spoken language only to who may change the settings that count", async () => {

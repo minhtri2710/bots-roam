@@ -91,6 +91,17 @@ function record(voice: string, text: string, file: string) {
 		}
 }
 
+/** Until the page says so, but no longer than the slowest start of a helper takes. */
+async function wait(what: string) {
+	const late = Promise.withResolvers<never>();
+	const timer = setTimeout(() => late.reject(new Error(`not within 40 s: ${what}`)), 40_000);
+	try {
+		await Promise.race([p.browser.wait(what), late.promise]);
+	} finally {
+		clearTimeout(timer);
+	}
+}
+
 /** A page of a new server with `plugin`, and a coordinator's session. */
 async function open(plugin: string) {
 	p = await openPage({ plugins: [plugin, TEST_MODEL_PROVIDER], as: owner, viewport: DESKTOP }, context);
@@ -144,7 +155,7 @@ it(
 	async () => {
 		const { browser: b } = p;
 		const shot = (name: string) => b.screenshot(join(SHOTS, `live-${name}.png`));
-		const live = (state: string) => b.wait(`document.querySelector('[data-live="${state}"]') !== null`);
+		const live = (state: string) => wait(`document.querySelector('[data-live="${state}"]') !== null`);
 		const button = "document.querySelector('[data-talk]')";
 		const press = async (what: string) => {
 			const at = await b.evaluate<{ x: number; y: number }>(
@@ -153,16 +164,15 @@ it(
 			for (const type of ["mousePressed", "mouseReleased"])
 				await b.call("Input.dispatchMouseEvent", { type, ...at, button: "left", buttons: 1, clickCount: 1 });
 		};
-		const words = "document.querySelector('[data-live-words]')?.textContent ?? ''";
 		const field = "document.querySelector('[data-composer-field] [contenteditable=true]').innerText.trim()";
 		const named = (name: string) =>
 			`[...document.querySelectorAll("button")].find((one) => one.textContent === "${name}")`;
 
 		await p.open(path);
-		await b.wait(`${button}?.ariaLabel === "Talk live"`);
+		await wait(`${button}?.ariaLabel === "Talk live"`);
 		assert.deepEqual(helpers(), [], "nothing runs before the press");
 		await press(button);
-		await b.wait("document.querySelector('[data-voice-details]') !== null");
+		await wait("document.querySelector('[data-voice-details]') !== null");
 		assert.match(
 			await b.evaluate("document.querySelector('[data-voice-details]').textContent"),
 			/When you pause.*is sent/,
@@ -173,14 +183,12 @@ it(
 		await live("listening");
 		await shot("listening-1280");
 		assert.equal(helpers().length, 1);
-		await b.wait(`/check/i.test(${words})`);
-		assert.deepEqual(await answers(), [], "not sent while he speaks");
-		await shot("words-1280");
 		await live("sending");
+		assert.deepEqual(await answers(), [], "not sent before that second is over");
 		await shot("sending-1280");
 		await live("speaking");
 		await shot("speaking-1280");
-		await b.wait("document.querySelector('[data-live=\"listening\"]') !== null");
+		await wait("document.querySelector('[data-live=\"listening\"]') !== null");
 		assert.deepEqual(
 			(await answers()).map(({ text }) => text),
 			[ANSWER],
@@ -188,22 +196,21 @@ it(
 		);
 		assert.equal(await b.evaluate(field), "");
 		await press(button);
-		await b.wait("document.querySelector('[data-live]') === null");
+		await wait("document.querySelector('[data-live]') === null");
 		await gone(() => helpers().length === 0);
 
-		// On a phone, cancelled in that second: the text is in the message box, unsent.
+		// On a phone, ended in that second: nothing is sent, and nothing is kept.
 		await b.size({ ...PHONE, width: 390 });
-		await b.wait(`${button}?.ariaLabel === "Talk live"`);
+		await wait(`${button}?.ariaLabel === "Talk live"`);
 		await press(button);
 		await live("listening");
-		await b.wait(`/check/i.test(${words})`);
-		await shot("words-390");
 		await live("sending");
 		await shot("sending-390");
-		await press(named("Cancel"));
-		// macOS also hears "at the shop".
-		await b.wait(`/check the build .*shop/i.test(${field})`);
-		await shot("cancelled-390");
+		await press(button);
+		await wait("document.querySelector('[data-live]') === null");
+		await new Promise((resolve) => setTimeout(resolve, 2_000));
+		assert.equal(await b.evaluate(field), "");
+		await shot("ended-390");
 		assert.equal((await answers()).length, 1);
 		assert.ok(await b.evaluate("document.documentElement.scrollWidth <= innerWidth"));
 		// Another page, and the microphone and the helper are gone.
@@ -226,19 +233,19 @@ it("ends, with the microphone off and no helper left, whatever ends it", { skip:
 	const before = (await answers()).length;
 	const open = "tracks.filter((one) => one.readyState === 'live').length";
 	const start = async () => {
-		await b.wait(`${button}?.ariaLabel === "Talk live"`);
+		await wait(`${button}?.ariaLabel === "Talk live"`);
 		await b.click("[data-talk]");
 		// The first press on this device tells of it first.
 		const box = "document.querySelector('[data-voice-details] button')";
-		await b.wait(`document.querySelector('[data-live]') !== null || ${box} !== null`);
+		await wait(`document.querySelector('[data-live]') !== null || ${box} !== null`);
 		if (await b.evaluate(`${box} !== null`)) await b.click("[data-voice-details] button");
-		await b.wait("document.querySelector('[data-live=listening]') !== null");
-		await b.wait(`${open} === 1`);
+		await wait("document.querySelector('[data-live=listening]') !== null");
+		await wait(`${open} === 1`);
 		assert.equal(helpers().length, 1);
 	};
 	const over = async (why: string) => {
-		await b.wait("document.querySelector('[data-live]') === null");
-		await b.wait(`document.querySelector('[data-voice]')?.textContent.includes(${JSON.stringify(why)})`);
+		await wait("document.querySelector('[data-live]') === null");
+		await wait(`document.querySelector('[data-voice]')?.textContent.includes(${JSON.stringify(why)})`);
 		assert.equal(await b.evaluate(open), 0, why);
 		await gone(() => helpers().length === 0);
 	};
@@ -254,13 +261,13 @@ it("ends, with the microphone off and no helper left, whatever ends it", { skip:
 
 	await start();
 	await b.evaluate("for (const one of tracks) one.dispatchEvent(new Event('ended'))");
-	await over("Ended, as the microphone was taken away");
+	await over("Ended, as the microphone went away");
 
 	await start();
 	await (await p.server.client(p.as, context)).root(async (ctx) => {
 		const elsewhere = await ctx.get(LiveVoice, { session, tab: "elsewhere" });
 		await elsewhere.begin({ names: [] }, ctx);
-		await b.wait("document.querySelector('[data-live]') === null");
+		await wait("document.querySelector('[data-live]') === null");
 		assert.equal(helpers().length, 1, "one for a person");
 		await elsewhere.end(ctx);
 	}, context);
@@ -269,7 +276,7 @@ it("ends, with the microphone off and no helper left, whatever ends it", { skip:
 	// To another session without loading the page again.
 	await start();
 	await b.evaluate(`document.querySelector('a[href*="${other.split("/").at(-1)}"]').click()`);
-	await b.wait("document.querySelector('[data-live]') === null");
+	await wait("document.querySelector('[data-live]') === null");
 	await gone(() => helpers().length === 0);
 	assert.equal(await b.evaluate(open), 0);
 	await b.evaluate("history.back()");
@@ -307,15 +314,15 @@ it(
 		const sound = (await readFile(process.env.SAID!)).toString("base64");
 		const speak = () => b.evaluate(`speak("${sound}")`);
 		const button = "document.querySelector('[data-talk]')";
-		const live = (state: string) => b.wait(`document.querySelector('[data-live="${state}"]') !== null`);
+		const live = (state: string) => wait(`document.querySelector('[data-live="${state}"]') !== null`);
 		const panel = () => b.evaluate<string>("document.querySelector('[data-live]').textContent");
 		const field = "document.querySelector('[data-composer-field] [contenteditable=true]').innerText.trim()";
 		const start = async (echo: number) => {
-			await b.wait(`${button}?.ariaLabel === "Talk live"`);
+			await wait(`${button}?.ariaLabel === "Talk live"`);
 			await b.evaluate(`echo = ${echo}`);
 			await b.click("[data-talk]");
 			const box = "document.querySelector('[data-voice-details] button')";
-			await b.wait(`document.querySelector('[data-live]') !== null || ${box} !== null`);
+			await wait(`document.querySelector('[data-live]') !== null || ${box} !== null`);
 			if (await b.evaluate(`${box} !== null`)) await b.click("[data-voice-details] button");
 			await live("listening");
 		};
@@ -328,29 +335,29 @@ it(
 		for (const turn of [1, 2]) {
 			await speak();
 			await live("speaking");
+			assert.match(await panel(), /not listening now/);
 			await live("listening");
 			// Longer than a pause and the second after it.
 			await b.evaluate("new Promise((resolve) => setTimeout(resolve, 4000))");
 			assert.equal(await count(), turn, "its own voice sent nothing");
-			assert.match(await panel(), /It doesn't listen while it reads/);
 		}
 		assert.equal(await b.evaluate(field), draft);
 		await b.evaluate(`${button}.click()`);
+		// Sooner it would be the second click of a double click.
+		await new Promise((resolve) => setTimeout(resolve, 700));
 
 		await start(0);
-		assert.match(await panel(), /It doesn't listen while it reads/, "not before it is shown");
 		await speak();
 		await live("speaking");
+		assert.match(await panel(), /not listening now/, "not before it is shown");
 		await live("listening");
-		assert.match(await panel(), /You can talk over the answer/);
 		await speak();
 		await live("speaking");
+		assert.match(await panel(), /you can talk over it/);
 		await b.screenshot(join(SHOTS, "live-over-1280.png"));
 		assert.equal(await count(), 4);
 		await speak();
-		await b.wait(
-			"/check/i.test(document.querySelector('[data-live=listening] [data-live-words]')?.textContent ?? '')",
-		);
+		await live("sending");
 		await live("speaking");
 		assert.equal(await count(), 5, "what he said over it was sent");
 		await b.evaluate(`${button}.click()`);
@@ -371,14 +378,14 @@ it(
 		const before = (await answers()).length;
 		const input = { question: "Shall it go live?" };
 		const request = await agentAsks(p.server.host, session, Question, { input, why: "It has to know." }, context);
-		await b.wait('document.body.innerText.includes("Shall it go live?")');
+		await wait('document.body.innerText.includes("Shall it go live?")');
 		const button = "document.querySelector('[data-talk]')";
-		await b.wait(`${button}?.ariaLabel === "Talk live"`);
+		await wait(`${button}?.ariaLabel === "Talk live"`);
 		await b.click("[data-talk]");
 		const box = "document.querySelector('[data-voice-details] button')";
-		await b.wait(`document.querySelector('[data-live]') !== null || ${box} !== null`);
+		await wait(`document.querySelector('[data-live]') !== null || ${box} !== null`);
 		if (await b.evaluate(`${box} !== null`)) await b.click("[data-voice-details] button");
-		await b.wait("document.querySelector('[data-live=speaking]') !== null");
+		await wait("document.querySelector('[data-live=speaking]') !== null");
 		await b.screenshot(join(SHOTS, "live-request-1280.png"));
 		assert.equal((await answers()).length, before + 1);
 		assert.equal(await b.evaluate('document.body.innerText.includes("Shall it go live?")'), true);
@@ -402,20 +409,19 @@ it("talks in the coordinator's sheet too, and ends with it", { skip: SKIP, timeo
 		await p.open("/");
 		const before = (await answers()).length;
 		await b.click("[data-door]");
-		await b.wait(`${talk}?.ariaLabel === "Talk live"`);
+		await wait(`${talk}?.ariaLabel === "Talk live"`);
 		await b.click("[data-door-sheet] [data-talk]");
 		const box = "document.querySelector('[data-voice-details] button')";
-		await b.wait(`document.querySelector('[data-live]') !== null || ${box} !== null`);
+		await wait(`document.querySelector('[data-live]') !== null || ${box} !== null`);
 		if (await b.evaluate(`${box} !== null`)) await b.click("[data-voice-details] button");
-		await b.wait(`/check/i.test(${sheet}.querySelector('[data-live-words]')?.textContent ?? '')`);
-		await b.wait(`${sheet}.querySelector('[data-live=speaking]') !== null`);
+		await wait(`${sheet}.querySelector('[data-live=speaking]') !== null`);
 		await b.screenshot(join(SHOTS, `live-sheet-${size}.png`));
 		assert.equal(await b.evaluate("document.querySelectorAll('[data-live]').length"), 1);
 		assert.equal(helpers().length, 1);
 		assert.equal((await answers()).length, before + 1);
 		assert.ok(await b.evaluate("document.documentElement.scrollWidth <= innerWidth"));
 		await b.escape();
-		await b.wait(`${sheet} === null`);
+		await wait(`${sheet} === null`);
 		await gone(() => helpers().length === 0);
 	}
 	assert.deepEqual(b.errors, []);
@@ -448,22 +454,20 @@ it("hears, answers and speaks Vietnamese", { skip: SKIP, timeout: 100_000 }, asy
 	await speaks("vi");
 	await p.open(path);
 	const button = "document.querySelector('[data-talk]')";
-	await b.wait(`${button}?.ariaLabel === "Nói chuyện trực tiếp"`);
+	await wait(`${button}?.ariaLabel === "Nói chuyện trực tiếp"`);
 	await b.click("[data-talk]");
 	const box = "document.querySelector('[data-voice-details] button')";
-	await b.wait(`document.querySelector('[data-live]') !== null || ${box} !== null`);
+	await wait(`document.querySelector('[data-live]') !== null || ${box} !== null`);
 	if (await b.evaluate(`${box} !== null`)) await b.click("[data-voice-details] button");
-	await b.wait("document.querySelector('[data-live=listening]') !== null");
-	assert.match(await b.evaluate("document.querySelector('[data-live]').textContent"), /Micro đang bật.*Đang nghe/);
+	await wait("document.querySelector('[data-live=listening]') !== null");
+	assert.match(await b.evaluate("document.querySelector('[data-live]').textContent"), /Micro đang bật, đang nghe/);
 	const before = (await answers()).length;
 	await b.evaluate(`speak("${(await readFile(said)).toString("base64")}")`);
-	await b.wait("document.querySelector('[data-live=sending]') !== null");
-	const words = await b.evaluate<string>("document.querySelector('[data-live-words]').textContent");
-	assert.match(words, /kiểm tra giúp mình/i);
-	await b.wait("document.querySelector('[data-live=speaking]') !== null");
+	await wait("document.querySelector('[data-live=sending]') !== null");
+	await wait("document.querySelector('[data-live=speaking]') !== null");
 	await b.screenshot(join(SHOTS, "live-vi-1280.png"));
 	assert.equal((await answers()).length, before + 1);
-	assert.ok(await b.evaluate(`document.body.innerText.includes(${JSON.stringify(words)})`), "what was shown was sent");
+	assert.ok(await b.evaluate("/kiểm tra giúp mình/i.test(document.body.innerText)"), "what he said was sent");
 	await b.evaluate(`${button}.click()`);
 	await gone(() => helpers().length === 0);
 	// Pi reports each text that has no Vietnamese; nothing else may go wrong.
@@ -486,16 +490,19 @@ it(
 		] as const) {
 			await b.size(viewport);
 			await p.open(path);
-			await b.wait("document.querySelector('[data-talk]')?.ariaLabel === 'Talk live'");
+			await wait("document.querySelector('[data-talk]')?.ariaLabel === 'Talk live'");
 			await b.click("[data-talk]");
 			const box = "document.querySelector('[data-voice-details] button')";
-			await b.wait(`document.querySelector('[data-live]') !== null || ${box} !== null`);
+			await wait(`document.querySelector('[data-live]') !== null || ${box} !== null`);
 			if (await b.evaluate(`${box} !== null`)) await b.click("[data-voice-details] button");
-			await b.wait("document.querySelector('[data-live=listening]') !== null");
+			await wait("document.querySelector('[data-live=listening]') !== null");
 			assert.equal(await b.evaluate("document.querySelector('[data-live-bar]')"), null);
-			// Its details may cover the panel: something that says it is on and ends it is still in reach.
-			await b.click("[data-voice-about]");
-			await b.wait("document.querySelector('[data-voice-details]') !== null");
+			// Its details may cover the button: something that says it is on and ends it is still in reach.
+			await b.evaluate("document.querySelector('[data-talk]').focus()");
+			await b.evaluate(
+				"document.querySelector('[data-talk]').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true }))",
+			);
+			await wait("document.querySelector('[data-voice-details]') !== null");
 			await new Promise((resolve) => setTimeout(resolve, 1_000));
 			await b.screenshot(join(SHOTS, `live-details-${size}.png`));
 			assert.ok(
@@ -506,18 +513,16 @@ it(
 					return one.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
 				};
 				const find = (what) => document.querySelector(what);
-				// The words themselves: what stands beside them is as wide as the row.
-				const on = [...document.querySelectorAll("[data-live] span")].findLast((one) => one.textContent === "Microphone on");
-				return isHit(find("[data-live-bar] button")) || (isHit(on) && isHit(find("[data-talk]")));
+				return isHit(find("[data-live-bar] button")) || isHit(find("[data-talk]"));
 			})()`),
 				size,
 			);
 			assert.equal(await b.evaluate("isOpen()"), true);
 			await b.escape();
-			await b.wait("document.querySelector('[data-voice-details]') === null");
-			await b.wait("document.querySelector('[data-live-bar]') === null");
+			await wait("document.querySelector('[data-voice-details]') === null");
+			await wait("document.querySelector('[data-live-bar]') === null");
 			await b.evaluate("void (document.querySelector('[data-live]').offsetParent.style.translate = '0 100vh')");
-			await b.wait("document.querySelector('[data-live-bar]')?.textContent.includes('Microphone on')");
+			await wait("document.querySelector('[data-live-bar]')?.textContent.includes('Microphone on')");
 			await b.screenshot(join(SHOTS, `live-bar-${size}.png`));
 			const at = await b.evaluate<{ left: number; top: number; right: number; bottom: number }>(
 				"document.querySelector('[data-live-bar]').getBoundingClientRect().toJSON()",
@@ -526,7 +531,7 @@ it(
 			assert.equal(await b.evaluate("isOpen()"), true);
 			assert.equal(helpers().length, 1);
 			await b.click("[data-live-bar] button");
-			await b.wait("document.querySelector('[data-live]') === null");
+			await wait("document.querySelector('[data-live]') === null");
 			assert.equal(await b.evaluate("isOpen()"), false);
 			await gone(() => helpers().length === 0);
 		}
@@ -545,14 +550,14 @@ it("ends by itself after a long silence", { skip: SKIP, timeout: 100_000 }, asyn
 	test.after(() => b.call("Page.removeScriptToEvaluateOnNewDocument", room as object));
 	await p.open(path);
 	const button = "document.querySelector('[data-talk]')";
-	await b.wait(`${button}?.ariaLabel === "Talk live"`);
+	await wait(`${button}?.ariaLabel === "Talk live"`);
 	await b.click("[data-talk]");
-	await b.wait("document.querySelector('[data-voice-details] button') !== null");
+	await wait("document.querySelector('[data-voice-details] button') !== null");
 	await b.click("[data-voice-details] button");
-	await b.wait("document.querySelector('[data-live=listening]') !== null");
+	await wait("document.querySelector('[data-live=listening]') !== null");
 	assert.equal(await b.evaluate("isOpen()"), true);
 	assert.equal(helpers().length, 1);
-	await b.wait("document.querySelector('[data-voice]')?.textContent.includes('Ended after a long silence')");
+	await wait("document.querySelector('[data-voice]')?.textContent.includes('Ended after a long silence')");
 	assert.equal(await b.evaluate("document.querySelector('[data-live]')"), null);
 	assert.equal(await b.evaluate("isOpen()"), false);
 	await gone(() => helpers().length === 0);

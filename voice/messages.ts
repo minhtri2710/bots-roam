@@ -14,7 +14,6 @@ const en = {
 	...macos,
 	voice: "Voice",
 	talk: "Talk",
-	talkHint: "Hold to talk, or tap to start and tap again to stop.",
 	stopTalking: "Stop and write it down",
 	starting: "Waiting for the microphone…",
 	recording: (seconds: number) => `Recording, ${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`,
@@ -26,10 +25,6 @@ const en = {
 	speaking: "Speaking the answer",
 	stopSpeaking: "Stop",
 	play: "Play the answer",
-	privacy:
-		"The recording goes to the Mac Pi runs on, is turned into text there and is then deleted. The text you send goes to the coordinator's model provider.",
-	privacyHex:
-		"The recording goes to the Mac Pi runs on, is turned into text there by Hex, or by macOS if Hex can't, and is then deleted. The text you send goes to the coordinator's model provider.",
 	hexFailed: "Hex couldn't do it this time, so macOS turned it into text.",
 	hearing: "Speech to text by",
 	hearingLine:
