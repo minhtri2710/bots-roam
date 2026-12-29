@@ -547,3 +547,107 @@ for (const [what, from, to] of [
 			await p.close(context);
 		}
 	});
+
+/**
+ * A Save that is still out, or never answered, while the form that began it is gone: `hold` keeps the page's next Save from the
+ * server, `deaf` lets the server have it and the page not hear of it; then the connection is closed.
+ */
+for (const [what, act] of [
+	["is off while it is saved, then opens empty", "slow"],
+	["has the text back when the Save is refused", "refused"],
+	["has the text back when the connection is cut", "cut"],
+	["stores a text once that is saved again after a cut", "again"],
+	["keeps new words that are saved after a cut", "changed"],
+	["stores a text again that was removed after a cut", "removed"],
+] as const)
+	it(`a memory's form ${what}`, { skip, timeout: 60_000 }, async () => {
+		const w = await world();
+		const { p, b } = w;
+		const TEXT = "[role=dialog] textarea";
+		const WORDS = act === "refused" ? "The wifi password is Kestrel77x" : "Ship on Monday.";
+		const ADD = "[...document.querySelectorAll('[data-bot-side] [data-memory-add]')][0]";
+		const change = (edit: object) =>
+			w.asOwner(async (ctx) => (await w.memories.coordinator(ctx)).changeMemory(edit as never, ctx));
+		const entries = async () => (await change({})).memory.entries;
+		const texts = async () => (await entries()).map(({ text }) => text);
+		const gone = () => b.wait(`document.querySelector("${TEXT}") === null`);
+		const says = async (words: string) => {
+			const isSaid = `document.querySelector("[data-bot-side]")?.innerText.includes(${JSON.stringify(words)}) === true`;
+			for (let left = 100; left > 0 && !(await b.evaluate(isSaid)); left--) await sleep(50);
+			assert.ok(await b.evaluate(isSaid), `it says: ${words}`);
+		};
+		const open = async () => {
+			await b.wait(`${ADD}?.disabled === false`);
+			await b.evaluate(`${ADD}.click()`);
+			await b.settled(TEXT);
+			return b.evaluate<string>(`document.querySelector("${TEXT}").value`);
+		};
+		const save = () => b.click("[role=dialog] button[type=submit]");
+		try {
+			await b.call("Page.addScriptToEvaluateOnNewDocument", {
+				source: `window.mode = ""; window.held = []; { const send = WebSocket.prototype.send; WebSocket.prototype.send = function (data) {
+					const text = typeof data === "string" ? data : new TextDecoder().decode(data);
+					if (window.mode === "" || !/"(add|update)":\\[/.test(text)) return send.call(this, data);
+					this.deaf = window.mode === "deaf"; window.mode = "";
+					if (this.deaf) send.call(this, data);
+					window.held.push({ socket: this, go: () => send.call(this, data) });
+				}; const listen = WebSocket.prototype.addEventListener; WebSocket.prototype.addEventListener = function (type, hear, ...of) { return listen.call(this, type, type === "message" ? (e) => { if (!this.deaf) hear.call(this, e); } : hear, ...of); }; }`,
+			});
+			await change({ add: [{ section: "facts", text: "Tea is green.", confidence: "high" }] });
+			await b.size({ ...PHONE, width: 390, height: 844 });
+			await p.open(w.paths.boss);
+			await openSide(w);
+			assert.equal(await open(), "");
+			await b.type(TEXT, WORDS);
+			const isDeaf = act === "again" || act === "changed" || act === "removed";
+			await b.evaluate(`window.mode = "${isDeaf ? "deaf" : "hold"}"`);
+			await save();
+			await b.wait("window.held.length === 1");
+			await b.size({ ...PHONE, width: 844, height: 390 });
+			await gone();
+			if (isDeaf) {
+				for (let left = 100; !(await texts()).includes(WORDS); left--) {
+					assert.ok(left > 0, "the server has it");
+					await sleep(50);
+				}
+				await b.evaluate("window.held[0].socket.close()");
+				await openSide(w);
+			} else {
+				await openSide(w);
+				const isOff = () => b.evaluate<boolean>(`${ADD}?.disabled === true`);
+				for (let left = 40; left > 0 && !(await isOff()); left--) await sleep(50);
+				assert.ok(await isOff(), "the button is off");
+				assert.match(await b.evaluate<string>(`${ADD}.textContent`), /Saving/);
+				const other = "document.querySelector('[data-bot-side] [aria-label=\"Edit entry\"]').disabled === false";
+				assert.ok(await b.evaluate(other), "another entry stays free");
+				await b.evaluate(`window.held[0].${act === "cut" ? "socket.close" : "go"}()`);
+			}
+			if (act === "slow") {
+				assert.equal(await open(), "");
+				assert.deepEqual(await texts(), ["Tea is green.", WORDS]);
+				assert.deepEqual(b.errors, []);
+				return;
+			}
+			await says(act === "refused" ? "wasn't saved" : "may not have been saved");
+			if (act === "removed") {
+				const { id, rev } = (await entries()).find(({ text }) => text === WORDS)!;
+				await change({ remove: [{ id, rev }] });
+			}
+			assert.equal(await open(), WORDS);
+			if (act === "refused") {
+				assert.deepEqual(await texts(), ["Tea is green."]);
+				return;
+			}
+			if (act === "changed") await b.type(TEXT, " Early.");
+			const written = await b.evaluate<string>(`document.querySelector("${TEXT}").value`);
+			await save();
+			await gone();
+			assert.deepEqual(
+				await texts(),
+				act === "changed" ? ["Tea is green.", WORDS, written.trim()] : ["Tea is green.", WORDS],
+			);
+			assert.equal(await open(), "");
+		} finally {
+			await p.close(context);
+		}
+	});

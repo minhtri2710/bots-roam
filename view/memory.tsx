@@ -1,7 +1,7 @@
 // A bot's memory: its entries by section, each with its date and how sure it is where it isn't, and the changes made, to
 // take back.
 import { Button, ControlAndLabel, IconButton, TextArea } from "@earendil-works/elanor-react";
-import type { Context } from "@earendil-works/pi-roam/v1";
+import { type Context, isChordError, uuidv7 } from "@earendil-works/pi-roam/v1";
 import {
 	CheckIcon,
 	ConfirmSheet,
@@ -18,6 +18,7 @@ import {
 	useHost,
 	useMe,
 	useMessages,
+	usePageSlot,
 	useSheet,
 } from "@earendil-works/pi-roam/v1/web";
 import { useSessionSide } from "@earendil-works/pi-roam/v1/web/transcript";
@@ -54,14 +55,29 @@ export type MemoryHeld = Pick<AnyHeld, keyof Owned> & {
 	};
 };
 
-/** `from`: the entry as it was when the writing began; none for a new one. */
-type Draft = Pick<EntryDraft, "text" | "section"> & { readonly from: Entry | undefined };
+type Written = Pick<EntryDraft, "text" | "section">;
+/**
+ * `from`: the entry as it was when the writing began; none for a new one. `sent`: what its last Save sent, by the change's id.
+ * `save`: how that one stands; `unknown`: it ended without an answer.
+ */
+type Draft = Written & {
+	readonly from: Entry | undefined;
+	readonly sent?: Written & { readonly id: string };
+	readonly save?: "out" | "refused" | "unknown";
+	readonly why?: string;
+};
+const isSame = (one: Written, other: Written) => one.text === other.text && one.section === other.section;
+/** What a call ends with that may have reached the server; every other code is its refusal. */
+const NO_ANSWER: readonly string[] = ["unavailable", "released", "aborted"];
+const keyOf = (entry: Entry | undefined) => entry?.id ?? "";
 
 /**
- * What is written and neither saved nor cancelled, by session area, memory and entry: a change of width across 48rem takes the
- * view away with its form. In this page only.
+ * What is written and neither saved nor cancelled, by session area and memory, then by entry: a change of width across 48rem
+ * takes the view away with its form, also while it is saved. In this page only.
  */
-const Drafts = plugin(botsPlugin.name).pageSlot<Draft | undefined>("memory-draft", { initial: undefined });
+const Drafts = plugin(botsPlugin.name).pageSlot<Readonly<Record<string, Draft | undefined>>>("memory-draft", {
+	initial: {},
+});
 
 /** `of`: whose memory it is, for what is being written in it. */
 export function MemoryPart({
@@ -82,35 +98,87 @@ export function MemoryPart({
 	const [showsChanges, setShowsChanges] = useState(false);
 	const host = useHost();
 	const area = useSessionSide()?.area;
-	const draftOf = (entry: Entry | undefined) => slotOf(host, Drafts, `${area ?? ""}:${of}:${entry?.id ?? ""}`);
-	const draft = draftOf(picked);
+	const part = `${area ?? ""}:${of}`;
+	const [drafts, setDrafts] = usePageSlot(Drafts, part);
+	const draftNow = (key: string) => slotOf(host, Drafts, part).read()[key];
+	const isOut = (entry?: Entry) => drafts[keyOf(entry)]?.save === "out";
+	const key = keyOf(picked);
+	const shown = useRef(key);
+	shown.current = key;
 	const isWriting = sheet.isOpen("entry");
 	const wasWriting = useRef(false);
 	// Closed by the person, also by Back: where the form goes with the whole view, this doesn't run.
 	useEffect(() => {
-		if (wasWriting.current && !isWriting) draft.set(undefined);
+		if (wasWriting.current && !isWriting)
+			setDrafts((all) => (all[key]?.save === "out" ? all : { ...all, [key]: undefined }));
 		wasWriting.current = isWriting;
-	}, [isWriting, draft]);
+	}, [isWriting, key, setDrafts]);
 	const { entries } = held.data.memory;
 	const change = held.can.edit?.changeMemory;
 	const now = Date.now();
-	const write = (edit: MemoryEdit, by = action) => by.run((ctx) => change!(edit, ctx));
+	const write = (edit: MemoryEdit) => action.run((ctx) => change!(edit, ctx));
 	const edit = (entry: Entry | undefined) => {
-		setPicked(draftOf(entry).read()?.from ?? entry);
+		setPicked(drafts[keyOf(entry)]?.from ?? entry);
 		sheet.open("entry");
+	};
+	/** Its end is kept with the draft: the form may be gone by then. */
+	const save = async (written: Written, by: typeof action) => {
+		const before = draftNow(key);
+		if (before?.save === "out") return;
+		const again = before?.sent !== undefined && isSame(before.sent, written) ? before.sent.id : undefined;
+		let isRefused = false;
+		const send = async (id: string, ctx: Context) => {
+			setDrafts((all) => ({
+				...all,
+				[key]: { ...written, ...all[key], from: picked, sent: { ...written, id }, save: "out" },
+			}));
+			const edit: MemoryEdit =
+				picked === undefined
+					? { add: [{ ...written, confidence: "high" }] }
+					: { update: [{ id: picked.id, rev: picked.rev, ...written }] };
+			return (await change!({ id, ...edit }, ctx)).memory.entries.some(
+				(entry) => isSame(entry, written) && (picked === undefined || entry.id === picked.id),
+			);
+		};
+		const done = await by.run(async (ctx) => {
+			try {
+				// A change made already is only answered, also where it was undone or its entry removed since.
+				if (!(await send(again ?? uuidv7(), ctx)) && again !== undefined) await send(uuidv7(), ctx);
+			} catch (error) {
+				isRefused = isChordError(error) && !NO_ANSWER.includes(error.code);
+				throw error;
+			}
+		});
+		if (done.kind === "busy") return;
+		const end =
+			done.kind === "done" ? undefined : ({ save: isRefused ? "refused" : "unknown", why: done.error } as const);
+		setDrafts((all) => ({ ...all, [key]: end && { ...written, from: picked, ...all[key], ...end } }));
+		if (end === undefined && shown.current === key && sheet.isOpen("entry")) sheet.close();
 	};
 	return (
 		<Part
 			actions={
 				change === undefined ? null : (
-					<Button hierarchy="secondary" onClick={() => edit(undefined)}>
-						{t("addEntry")}
+					<Button data-memory-add disabled={isOut()} hierarchy="secondary" onClick={() => edit(undefined)}>
+						{t(isOut() ? "saving" : "addEntry")}
 					</Button>
 				)
 			}
 			line={line ?? t("memoryLine")}
 			title={title ?? t("memory")}
 		>
+			{Object.entries(drafts).map(([entry, draft]) =>
+				draft?.save === "refused" || draft?.save === "unknown" ? (
+					<ErrorLine
+						key={entry}
+						text={
+							draft.save === "refused"
+								? t("notSaved", draft.text)
+								: t("maybeSaved", draft.sent?.text ?? draft.text)
+						}
+					/>
+				) : null,
+			)}
 			{entries.length === 0 ? <p>{t("noMemory")}</p> : null}
 			{SECTIONS.map((section) => {
 				const here = entries.filter((entry) => entry.section === section);
@@ -145,9 +213,10 @@ export function MemoryPart({
 													</IconButton>
 												) : null}
 												<IconButton
-													aria-label={t("editEntry")}
+													aria-label={t(isOut(entry) ? "saving" : "editEntry")}
+													disabled={isOut(entry)}
 													onClick={() => edit(entry)}
-													title={t("editEntry")}
+													title={t(isOut(entry) ? "saving" : "editEntry")}
 												>
 													<EditIcon />
 												</IconButton>
@@ -192,23 +261,17 @@ export function MemoryPart({
 					changed={entries.find(({ id }) => id === picked?.id)?.rev !== picked?.rev}
 					entry={picked}
 					onClose={sheet.close}
-					draft={draft.read()}
+					draft={drafts[key]}
 					held={held}
-					onDraft={(written) => {
-						// Outside a session's area nothing says which page it belongs to.
-						if (area !== undefined) draft.set({ ...written, from: picked });
-					}}
-					onSave={async (written, action) => {
-						const done = await write(
-							picked === undefined
-								? { add: [{ ...written, confidence: "high" }] }
-								: { update: [{ id: picked.id, rev: picked.rev, ...written }] },
-							action,
-						);
-						if (done.kind !== "done") return;
-						draft.set(undefined);
-						sheet.close();
-					}}
+					onDraft={(written) =>
+						setDrafts((all) =>
+							// Outside a session's area nothing says which page it belongs to: there only what a Save left is kept.
+							area === undefined && all[key] === undefined
+								? all
+								: { ...all, [key]: { ...all[key], ...written, from: picked } },
+						)
+					}
+					onSave={save}
 				/>
 			) : null}
 			{sheet.isOpen("clear") ? (
@@ -278,7 +341,14 @@ function EntryForm({
 						value={section}
 					/>
 				</RowList>
-				<SaveError changed={changed} error={action.error} />
+				{draft?.save === "unknown" ? (
+					<ErrorLine text={t("maybeSaved", draft.sent?.text ?? draft.text)} />
+				) : (
+					<SaveError
+						changed={changed}
+						error={action.error ?? (draft?.save === "refused" ? draft.why : undefined)}
+					/>
+				)}
 				<div className={styles.ends}>
 					<Button hierarchy="secondary" onClick={onClose}>
 						{t("cancel")}

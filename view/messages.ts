@@ -179,6 +179,10 @@ const en = {
 	text: "Text",
 	addEntry: "Add an entry",
 	editEntry: "Edit entry",
+	saving: "Saving…",
+	notSaved: (text: string) => `This wasn't saved: "${text}"`,
+	maybeSaved: (text: string) =>
+		`No answer came, so this may not have been saved: "${text}". Look at the list before you save it again.`,
 	clear: "Clear memory",
 	clearText: "Every entry goes. You can take it back under Changes.",
 	changes: "Changes",
@@ -354,6 +358,10 @@ export const messages = botsPlugin.messages<typeof en, "view">({ en }, "view");
  * is English alone.
  */
 const vi: Partial<typeof en> = {
+	saving: "Đang lưu…",
+	notSaved: (text) => `Nội dung này chưa được lưu: "${text}"`,
+	maybeSaved: (text) =>
+		`Không nhận được trả lời, nên có thể nội dung này chưa được lưu: "${text}". Hãy xem danh sách trước khi lưu lại.`,
 	undoneSecret: (out) => `Đã hoàn tác, trừ ${out} mục có vẻ là bí mật: bộ nhớ không giữ bí mật`,
 	forget: "Quên hẳn",
 	forgetText:

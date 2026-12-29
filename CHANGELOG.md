@@ -86,7 +86,9 @@
   Pi runs on. A real room, Safari and an iPhone are untested.
 - A press on Talk live that can't begin says so, and why a talk ended is still shown when you come back to the chat.
 - What you are writing in a memory's Add or Edit form beside a chat is still there when you turn the phone or resize the window and
-  open the form again. Saving or cancelling drops it. It stays in this page and is never stored.
+  open the form again. Cancelling drops it. While it is being saved its button is off. If the save is refused, or no answer comes, the
+  text is kept and a line says so; saving the same text again doesn't store it twice. It stays in this page and is never stored
+  unless you save it.
 
 ## [0.9.0]
 

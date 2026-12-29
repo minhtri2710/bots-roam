@@ -665,10 +665,12 @@ it("adds, confirms, removes and clears memory, and takes a change back", async (
 	await closedSheet(at);
 	await at.screen.findByText("Nothing remembered yet.");
 	const sent = calls(at, "changeMemory") as { remove?: { id: string }[] }[];
+	const { id } = sent[2] as { id?: string };
+	assert.match(id ?? "", /^[\da-f-]{36}$/, "a Save from the form has an id of its own");
 	assert.deepEqual(sent.slice(0, 3), [
 		{ update: [old] },
 		{ remove: [fresh] },
-		{ add: [{ text: "Ship on Monday.", section: "facts", confidence: "high" }] },
+		{ id, add: [{ text: "Ship on Monday.", section: "facts", confidence: "high" }] },
 	]);
 	const byId = (all: readonly { id: string }[]) => all.toSorted((a, b) => a.id.localeCompare(b.id));
 	assert.deepEqual(
