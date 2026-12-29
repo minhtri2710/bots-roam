@@ -426,13 +426,23 @@ it("says why it ended, with the microphone off, and records where it can't talk 
 	await button(on, "Talking live failed. The button records now.");
 	assert.equal(open(), 0);
 	await button(on, "Talk");
-	await on.user.click(document.querySelector("[data-voice-about]")!);
-	await waitFor(() =>
-		assert.match(
-			document.querySelector("[data-voice-details]")?.textContent ?? "",
-			/After a failed start the button records until you open the chat again/,
-		),
-	);
+	const about = async () => {
+		await on.user.click(document.querySelector("[data-voice-about]")!);
+		await waitFor(() =>
+			assert.match(
+				document.querySelector("[data-voice-details]")?.textContent ?? "",
+				/the button records for now. Opening the chat again checks once more/,
+			),
+		);
+		await on.user.keyboard("{Escape}");
+		await waitFor(() => assert.equal(document.querySelector("[data-voice-details]"), null));
+	};
+	await about();
+	// Also after a recording, which clears the line beside the button.
+	await press(on, "Talk");
+	await press(on, "Discard");
+	await button(on, "Talk");
+	await about();
 });
 
 it("says that it failed when the page has lost its hold of the live mode, and records until it is back", async () => {

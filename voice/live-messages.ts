@@ -34,7 +34,8 @@ const en = {
 	off: "Ended, as the settings, your rights or the view changed",
 	failed: "Talking live failed.",
 	records: "The button records now.",
-	recordsUntil: "After a failed start the button records until you open the chat again.",
+	recordsForNow:
+		"Talking live failed, so the button records for now. Opening the chat again checks once more whether you can talk live.",
 };
 const vi: CatalogShape<typeof en> = {
 	first: "Micro bật cho đến khi bạn bấm nút lần nữa. Khi bạn ngừng nói, lời bạn vừa nói sẽ được gửi; trước đó bạn có một giây để huỷ hoặc nói tiếp.",
@@ -68,7 +69,8 @@ const vi: CatalogShape<typeof en> = {
 	off: "Đã kết thúc vì cài đặt, quyền của bạn hoặc phần hiển thị đã thay đổi",
 	failed: "Không nói trực tiếp được.",
 	records: "Giờ nút này sẽ ghi âm.",
-	recordsUntil: "Sau khi không bắt đầu được, nút này sẽ ghi âm cho đến khi bạn mở lại cuộc trò chuyện.",
+	recordsForNow:
+		"Không nói trực tiếp được nên tạm thời nút này sẽ ghi âm. Khi bạn mở lại cuộc trò chuyện, hệ thống sẽ kiểm tra lại xem có nói trực tiếp được không.",
 };
 
 export const liveMessages = botsPlugin.messages<typeof en, "live">({ en, vi }, "live");

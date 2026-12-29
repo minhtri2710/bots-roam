@@ -256,6 +256,9 @@ function Talk({ held, live, session, onText, onTalking, hex, line, noVoice, popu
 	const { t: l } = useMessages(liveMessages);
 	const { phase, seconds, note, hexFailed, error, button, discard } = useTalking({ held, session, onText, onTalking });
 	const [told, setTold] = usePageSlot(Told);
+	/** A recording clears the reason, but the button goes on recording. */
+	const failed = useRef(false);
+	if (live.ended === "failed") failed.current = true;
 	const hears = hex ? "hex" : "macos";
 	/**
 	 * Nothing is recorded before the reader was told where it goes, and again when another program hears them; a recording
@@ -335,7 +338,7 @@ function Talk({ held, live, session, onText, onTalking, hex, line, noVoice, popu
 						{error === undefined || phase !== "idle" ? null : <ErrorLine text={error} />}
 						{note === undefined ? null : <p>{t(note)}</p>}
 						{hexFailed && note !== undefined ? <p>{t("hexFailed")}</p> : null}
-						{live.ended === "failed" ? <p>{l("recordsUntil")}</p> : null}
+						{failed.current ? <p>{l("recordsForNow")}</p> : null}
 						<p>{t("talkHint")}</p>
 						<p className={styles.quiet}>{t(hex ? "privacyHex" : "privacy")}</p>
 					</>
