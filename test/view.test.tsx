@@ -1765,7 +1765,7 @@ it("takes a last day in the form, shows it, and takes it away again", async () =
 	await at.screen.findByText(/Until .*2099/);
 	assert.deepEqual([(await now()).until, (await now()).text], [TILL, FRESH.text]);
 	await at.user.click(await button(at, "Changes"));
-	await at.screen.findByText(/^ · Until .*2099/);
+	await at.screen.findByText(/^· Until .*2099/);
 	await at.loaded();
 	await at.user.click(await button(at, "Edit entry"));
 	assert.equal(((await day()) as HTMLInputElement).value, TILL);
