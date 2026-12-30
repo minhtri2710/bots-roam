@@ -4,12 +4,13 @@ import assert from "node:assert/strict";
 import { it } from "node:test";
 import { Request, type SessionId, type WorkspaceId } from "@earendil-works/pi-roam/v1";
 import { type ComponentPage, componentPage } from "@earendil-works/pi-roam/v1/testing/component";
-import { componentOf, useThing } from "@earendil-works/pi-roam/v1/web";
+import { componentOf, slotOf, useThing } from "@earendil-works/pi-roam/v1/web";
 import { TitleBarItem } from "@earendil-works/pi-roam/v1/web/chrome";
 import { SessionFrame } from "@earendil-works/pi-roam/v1/web/coding";
 import { waitFor, within } from "@testing-library/dom";
 import type { ReactNode } from "react";
 import { BotKind } from "../contract.ts";
+import { Written } from "../looks/ask.tsx";
 import { BotsRail } from "../rail/rail.tsx";
 import { mark } from "../remind/test/page.node.ts";
 import { BotPage } from "../view/bot.tsx";
@@ -136,6 +137,82 @@ it("keeps what a person typed when the session is marked meanwhile, to copy and 
 	assert.deepEqual(
 		at.calls.log.filter(({ method }) => method === "answer" || method === "decline"),
 		[],
+	);
+});
+
+const cart = async (viewport = WIDE) => {
+	const { at, chat, shop, marked } = await world(viewport);
+	const request = await asksPerson(chat, "Which cart?");
+	at.render(<Needs />);
+	const needs = within(await at.screen.findByRole("region", { name: "Needs you" }));
+	const open = async (what = /Which cart/) => {
+		await at.loaded();
+		await at.user.click(await needs.findByRole("button", { name: what }));
+		const sheet = within(await at.screen.findByRole("dialog", { name: "Needs you" }));
+		return { sheet, field: await sheet.findByRole<HTMLTextAreaElement>("textbox") };
+	};
+	const close = async () => {
+		await at.user.keyboard("{Escape}");
+		await waitFor(() => assert.equal(at.screen.queryByRole("dialog"), null));
+	};
+	const kept = () => slotOf(at.host, Written, `${at.person}:${request}`).read();
+	return { at, chat, shop, marked, needs, open, close, kept };
+};
+
+for (const viewport of [WIDE, { ...NARROW, width: 380 }])
+	it(`goes on taking what is typed to a coordinator while another request arrives, at ${viewport.width}`, async () => {
+		const { at, shop, needs, open } = await cart(viewport);
+		const { sheet, field } = await open();
+		await at.user.type(field, "The red");
+		await ask(await newSession(shop.project, "Other"), "Something else?");
+		await needs.findByText("Something else?");
+		await at.loaded();
+		await at.user.keyboard(" one");
+		assert.equal((await sheet.findByRole<HTMLTextAreaElement>("textbox")).value, "The red one");
+	});
+
+it("has what was written to a coordinator there again when the sheet was closed, and in no other question", async () => {
+	const { at, marked, open, close } = await cart();
+	await at.user.type((await open()).field, "The red one");
+	await close();
+	await asksPerson(marked, "Which wheel?");
+	assert.equal((await open(/Which wheel/)).field.value, "");
+	await close();
+	assert.equal((await open()).field.value, "The red one");
+});
+
+it("keeps what was written to a coordinator when sending fails, and drops it once it went out", async () => {
+	const { at, needs, open, close, kept } = await cart();
+	await at.user.type((await open()).field, "The red one");
+	at.calls.refuse(Request, "answer", new Error("The link was lost."));
+	await at.user.click(at.screen.getByRole("button", { name: "Send" }));
+	await at.screen.findByText("Your answer wasn't saved. Try again.");
+	await close();
+	const { sheet, field } = await open();
+	assert.equal(field.value, "The red one");
+	await at.user.click(await sheet.findByRole("button", { name: "Send" }));
+	await waitFor(() => assert.equal(needs.queryByRole("button", { name: /Which cart/ }), null));
+	await waitFor(() => assert.equal(kept(), ""));
+});
+
+it("drops what was written to a coordinator once the question was dismissed", async () => {
+	const { at, needs, open, kept } = await cart();
+	const { sheet, field } = await open();
+	await at.user.type(field, "The red one");
+	await at.user.click(await sheet.findByRole("button", { name: "Dismiss" }));
+	await waitFor(() => assert.equal(needs.queryByRole("button", { name: /Which cart/ }), null));
+	await waitFor(() => assert.equal(kept(), ""));
+});
+
+it("shows it to copy, too, when it was written before the sheet was closed and the session is marked", async () => {
+	const { at, chat, open, close } = await cart();
+	await at.user.type((await open()).field, "The red one");
+	await close();
+	await open();
+	await mark(chat);
+	assert.equal(
+		(await at.screen.findByRole<HTMLTextAreaElement>("textbox", { name: "What you wrote" })).value,
+		"The red one",
 	);
 });
 
