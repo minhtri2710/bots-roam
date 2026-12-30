@@ -60,7 +60,7 @@ export const JobStopDoc = defineDoc<{ at: number; resumed: boolean }>({
 type Work = {
 	readonly id: ConversationId;
 	readonly working: boolean;
-	/** Its queued messages of the session's own agents and of this plugin. */
+	/** Its queued messages of the session's own agents, which Pi's Stop leaves in line; at a Drop all that it leaves there. */
 	readonly queued: readonly SubmissionId[];
 	/** The tasks that report on it or are about to set it to work. */
 	readonly carriers: readonly TaskId[];
@@ -104,7 +104,7 @@ async function wroteSince(tx: Tx, conversations: readonly ConversationRecord[], 
 }
 
 /** What the job still has at work in its session, stopped at `at`; a stop later than the stored one is stored. */
-async function workOf(open: OpenHarness, at: number, context: Context): Promise<Work[]> {
+async function workOf(open: OpenHarness, at: number, isDrop: boolean, context: Context): Promise<Work[]> {
 	const { tasks } = await open.durable.inspect(context);
 	return open.durable.commit(async (tx) => {
 		const conversations = await conversationsOf(tx);
@@ -112,7 +112,9 @@ async function workOf(open: OpenHarness, at: number, context: Context): Promise<
 		for (const { id, owner } of conversations) {
 			const { run } = await tx.doc(LiveDoc, id);
 			const { items } = await tx.doc(InboxDoc, id);
-			const queued = items.filter((item) => item.mode !== "write" && isOwn(item.entry)).map((item) => item.id);
+			const queued = items
+				.filter((item) => item.mode !== "write" && (isOwn(item.entry) || (isDrop && item.onAbort === "keep")))
+				.map((item) => item.id);
 			const carriers: TaskId[] = tasks
 				.filter(({ record }) => owner !== undefined && record.owner === owner.taskId && !record.abortRequested)
 				.map(({ record }) => record.id as TaskId);
@@ -151,6 +153,7 @@ async function endWork(
 	open: OpenHarness,
 	{ main }: Pick<KnownSettings, "main">,
 	at: number,
+	isDrop: boolean,
 	context: Context,
 ): Promise<ConversationId[]> {
 	const limit = AbortSignal.timeout(STOP_MS);
@@ -161,7 +164,7 @@ async function endWork(
 	try {
 		await open.ready(limited);
 		for (let round = 0, still = 0; round < ROUNDS_MAX; round++) {
-			const work = await workOf(open, at, limited);
+			const work = await workOf(open, at, isDrop, limited);
 			still = work.length === 0 ? still + 1 : 0;
 			if (still === STILL_LOOKS) return [];
 			for (const { id, carriers, queued } of work) {
@@ -178,7 +181,7 @@ async function endWork(
 	} catch (error) {
 		if (!limit.aborted) throw error;
 	}
-	return (await workOf(open, at, context)).map(({ id }) => id);
+	return (await workOf(open, at, isDrop, context)).map(({ id }) => id);
 }
 
 export function serveJobSession(host: FacetHost<PiRoamPrincipal>): void {
@@ -188,11 +191,11 @@ export function serveJobSession(host: FacetHost<PiRoamPrincipal>): void {
 			const harness = self.registry(SessionHarness);
 			const settings = self.registry(SessionSettings);
 			return {
-				stop: async ({ at }, ctx) => {
+				stop: async ({ at, isDrop }, ctx) => {
 					const open = (await until(harness, (one) => one !== undefined, ctx))!;
 					const now = await until(settings, (one) => one?.known === true, ctx);
 					const known = now as KnownSettings;
-					const left = await endWork(open, known, at, ctx);
+					const left = await endWork(open, known, at, isDrop, ctx);
 					return {
 						left: left.map((id) => {
 							const key = conversationKey(id);
@@ -244,9 +247,9 @@ export async function endLateRun(
 	if (open === undefined || settings?.known !== true) return;
 	const last = await open.durable.snapshot(JobStopDoc, context);
 	if (last === undefined || last.at === 0 || last.resumed) return;
-	if (!(await workOf(open, last.at, context)).some((work) => work.id === id && work.working)) return;
+	if (!(await workOf(open, last.at, false, context)).some((work) => work.id === id && work.working)) return;
 	// The stop cancels the wait for it, and the request with that.
-	const ending = endWork(open, settings, last.at, BACKGROUND_CONTEXT);
+	const ending = endWork(open, settings, last.at, false, BACKGROUND_CONTEXT);
 	ending.catch((error: unknown) => {
 		if (!open.closing) reportError("bots: ending a late run of a stopped job", error, BACKGROUND_CONTEXT);
 	});

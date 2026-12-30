@@ -390,10 +390,10 @@ export const stopStep = (stoppedBy: PersonId | null): Step => ({
 });
 
 /** What of the job, stopped at `at`, is still at work in its session; empty: nothing. */
-export async function endWork(session: SessionId, at: number, ctx: Call): Promise<string> {
+export async function endWork(session: SessionId, at: number, ctx: Call, isDrop = false): Promise<string> {
 	if ((await rowNow(session, ctx)) === undefined) return "";
 	try {
-		const { left } = await (await ctx.get(JobSession, { session })).stop({ at }, ctx);
+		const { left } = await (await ctx.get(JobSession, { session })).stop({ at, isDrop }, ctx);
 		return left.join(", ").slice(0, DETAIL_MAX);
 	} catch (error) {
 		ctx.abortSignal?.throwIfAborted();
@@ -403,9 +403,9 @@ export async function endWork(session: SessionId, at: number, ctx: Call): Promis
 }
 
 /** Goes on ending a stopped job. It counts as stopped, or dropped, only once nothing of it is at work. */
-export async function endStopped({ id, session, stopAt, left: before }: JobRow, ctx: Call): Promise<void> {
+export async function endStopped({ id, session, stopAt, closed, left: before }: JobRow, ctx: Call): Promise<void> {
 	const store = await ctx.get(JobStore, {});
-	const left = session === null ? "" : await endWork(session, stopAt!, ctx);
+	const left = session === null ? "" : await endWork(session, stopAt!, ctx, closed !== null);
 	if (left === "") await store.rested({ id, at: stopAt }, ctx);
 	else if (left !== before) await store.step({ id, from: ["stopping"], to: { left }, tell: before === "" }, ctx);
 }

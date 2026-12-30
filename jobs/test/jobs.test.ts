@@ -67,6 +67,7 @@ import {
 } from "../../contract.ts";
 import { Today } from "../../door/contract.ts";
 import { archiveIdle } from "../../dream/archive.ts";
+import { DreamWork } from "../../dream/contract.ts";
 import { rowNow, rowsOf } from "../../dream/places.ts";
 import { BotsStore } from "../../src/store.ts";
 import { StopAll, type StopShown } from "../../stopall/contract.ts";
@@ -1431,7 +1432,7 @@ it("ends a run that only the stopped job's own agents start later, before a mode
 	await closeOwn(boss, job, "dropped");
 });
 
-it("leaves a person's own later run in a stopped job's session alone, with the subagents it starts", async () => {
+it("leaves a person's own later run in a stopped job's session alone, with its subagents, until the job is dropped", async () => {
 	const boss = await newCoordinator();
 	const [theirs, held] = [beatFile(), beatFile()];
 	const own = await spawning("theirs", beating(theirs), "Theirs done.");
@@ -1461,9 +1462,7 @@ it("leaves a person's own later run in a stopped job's session alone, with the s
 	assert.ok((await sizeOf(theirs)) > after + 5, "also once the job is stopped");
 	await closeOwn(boss, job, "dropped");
 	await becomes(job, "closed");
-	const last = await sizeOf(theirs);
-	await sleep(2_000);
-	assert.ok((await sizeOf(theirs)) > last + 5, "and once its coordinator dropped it");
+	await endsAt(theirs);
 	await assert.rejects(closeOwn(boss, job, "dropped"), /closed already/);
 });
 
@@ -1502,6 +1501,161 @@ it("ends what a Stop in the session left at work once the job is dropped, also o
 	});
 	await becomes(before!.job, ({ state, todo }) => state === "closed" && todo === "none", "done with");
 	await isStill(before!.session, files[1]!);
+});
+
+const say = (session: SessionId, author: object, text = "Go on.") =>
+	asServer(async (ctx) => {
+		const message = { text, author, requestId: `say-${++made}`, whenBusy: "followUp" };
+		await (await ctx.get(SessionControl, { session })).send(message as never, ctx);
+	});
+const abortMain = (session: SessionId) =>
+	asOwner(async (ctx) => {
+		const conversation = (await asServer((root) => rowNow(session, root)))!.summary!.main;
+		await withTicks(await ctx.get(AgentConversation, { session, conversation }), "stop")!.abort(ctx);
+	});
+const ENDINGS = {
+	"stopped in its session": async (_project: App, _job: string, session: SessionId) => abortMain(session),
+	"stopped on the Bots page": async (project: App, job: string) => stopJob(project, job),
+	"stopped without a report": null,
+	failed: null,
+	"reported done": "done",
+	"reported blocked": "blocked",
+} as const;
+type Ending = keyof typeof ENDINGS;
+/** A job that ended as `how`, whose session's next answer runs a command. */
+async function endedAs(boss: Boss, how: Ending) {
+	const file = beatFile();
+	const end = ENDINGS[how];
+	const said =
+		typeof end === "function"
+			? [callAnswer("bash", { command: "sleep 60" })]
+			: end === null
+				? ["I think so.", "I think so."]
+				: [
+						code(`return await ${B}report({ outcome: "${end}", summary: "So.", evidence: "Ran it." })`),
+						"All done.",
+					];
+	const project = await newProject([...said, beating(file), "Late.", "Late."], ON);
+	const { job } = await openJob(boss, project);
+	const session = (await becomes(job, ({ session }) => session !== null, "opened")).session!;
+	if (typeof end === "function") {
+		await hears(session, "sleep 60");
+		await end(project, job, session);
+		await becomes(job, "stopped");
+	} else if (end === null) {
+		await becomes(job, "stopped");
+		if (how === "failed")
+			await asServer(async (ctx) => {
+				const to = { state: "failed", why: "run-failed" } as const;
+				await (await ctx.get(JobStore, {})).step({ id: job, from: ["stopped"], to }, ctx);
+			});
+	} else {
+		await becomes(job, "reported");
+		await hears(session, "All done.");
+	}
+	return { job, session, file, project };
+}
+const SCHEDULE = { kind: "plugin", plugin: "beowulf.schedule", name: "Schedule" };
+const STARTERS = {
+	"a person": (session: SessionId) => write(session, "Go on."),
+	"another session's agent": (session: SessionId, boss: Boss) =>
+		say(session, { kind: "agent", session: boss.session, name: "Goat" }),
+	"another plugin": (session: SessionId) => say(session, SCHEDULE),
+} as const;
+type Starter = keyof typeof STARTERS;
+/** Its command has ended and nothing starts any more, also where the session is archived by then. */
+async function endsAt(file: string): Promise<void> {
+	await sleep(500);
+	const size = await sizeOf(file);
+	await sleep(3_000);
+	assert.equal(await sizeOf(file), size, "its command goes on");
+}
+
+const DROPS: [Ending, Starter][] = [
+	...(Object.keys(STARTERS) as Starter[]).map((who): [Ending, Starter] => ["stopped in its session", who]),
+	...(Object.keys(ENDINGS) as Ending[]).slice(1).map((how): [Ending, Starter] => [how, "another session's agent"]),
+];
+for (const [how, who] of DROPS)
+	it(`Drop ends what ${who} started again in the session of a job that had ${how}`, async () => {
+		const boss = await newCoordinator();
+		const { job, session, file } = await endedAs(boss, how);
+		await STARTERS[who](session, boss);
+		await beats(file);
+		await closeOwn(boss, job, "dropped");
+		await becomes(job, "closed");
+		await endsAt(file);
+	});
+
+it("Drop ends what started again also when it comes while a Stop is still under way, and over a restart", async () => {
+	const boss = await newCoordinator();
+	const [held, theirs] = [beatFile(), beatFile()];
+	const spawn = await spawning("helper", beating(held, "stubborn"), "Helper done.");
+	const project = await newProject([code(spawn), "Waiting for it.", beating(theirs), "Late.", "Late."], ON);
+	const { job } = await openJob(boss, project);
+	const session = (await becomes(job, "running")).session!;
+	await beats(held);
+	await rests(session);
+	await stopJob(project, job);
+	await becomes(job, ({ left }) => left === "helper", "known to go on");
+	await STARTERS["another session's agent"](session, boss);
+	await beats(theirs);
+	await closeOwn(boss, job, "dropped");
+	// A try of the Stop may be under way, which takes up to 5 seconds.
+	await sleep(8_000);
+	await endsAt(theirs);
+	assert.equal((await rowOf(job))!.state, "stopping", "not all has ended");
+	t = await t.restart(context);
+	assert.equal((await rowOf(job))!.state, "stopping");
+	await writeFile(join(stubborn, "let-go"), "");
+	try {
+		await becomes(job, "closed");
+	} finally {
+		await rm(join(stubborn, "let-go"));
+	}
+	await endsAt(theirs);
+});
+
+it("Drop takes the messages of others out of the line, so that none starts or waits", async () => {
+	const boss = await newCoordinator();
+	const file = beatFile();
+	const project = await newProject([beating(file), "Late.", "Late."], ON);
+	const { job } = await openJob(boss, project);
+	const session = (await becomes(job, "running")).session!;
+	await beats(file);
+	await say(session, SCHEDULE, "A plugin's queued news.");
+	await say(session, { kind: "agent", session: boss.session, name: "Goat" }, "An agent's queued news.");
+	const idle = () => asServer(async (ctx) => (await ctx.get(DreamWork, { session })).idle({}, ctx));
+	assert.equal(await idle(), false);
+	await closeOwn(boss, job, "dropped");
+	await becomes(job, "closed");
+	await endsAt(file);
+	assert.equal((await isArchived(session)) || (await idle()), true, "nothing waits in line");
+});
+
+it("a Stop alone, also of all work, leaves another plugin's message in line for the next run", async () => {
+	const boss = await newCoordinator();
+	const at: { job: string; session: SessionId; project: App }[] = [];
+	for (let made = 0; made < 2; made++) {
+		const file = beatFile();
+		const project = await newProject([beating(file), "Next.", "Next.", "Next."], ON);
+		const { job } = await openJob(boss, project);
+		const session = (await becomes(job, "running")).session!;
+		await beats(file);
+		await say(session, SCHEDULE, "A reminder.");
+		at.push({ job, session, project });
+	}
+	await stopJob(at[0]!.project, at[0]!.job);
+	await becomes(at[0]!.job, "stopped");
+	await stopAll();
+	await allEnded();
+	await goOn();
+	await stopSeen((now) => now === null);
+	for (const { job, session } of at) {
+		await becomes(job, "stopped");
+		await write(session, "Hello again.");
+		await hears(session, "A reminder.");
+		await closeOwn(boss, job, "dropped");
+	}
 });
 
 it("ends the run of a retry when a person stopped the job just before its message went out", async () => {
