@@ -7,6 +7,11 @@ const DAY: Intl.DateTimeFormatOptions = { dateStyle: "medium" };
 export const dayOf = (day: string) => formatTime(`${day}T00:00:00Z`, { ...DAY, timeZone: "UTC" });
 const count = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
+/** Who closed a job, as its reader is told. */
+type Closer = "you" | "person" | "agent";
+const CLOSER = { you: "you", person: "a person", agent: "an agent" } as const;
+const CLOSER_VI = { you: "Bạn", person: "Một người", agent: "Một agent" } as const;
+
 const en = {
 	bots: "Bots",
 	bot: "Bot",
@@ -251,6 +256,8 @@ const en = {
 	jobStopping: "Stopping",
 	jobAccepted: "Accepted",
 	jobDropped: "Dropped",
+	jobAcceptedBy: (who: Closer) => `Accepted by ${CLOSER[who]}`,
+	jobDroppedBy: (who: Closer) => `Dropped by ${CLOSER[who]}`,
 	whyNoReport: "Its run ended without a report, so nothing proves the result.",
 	whyRunStopped: "Someone stopped its run.",
 	whyStillWorks: (left: string) => `Not ended yet: ${left}. It is tried again until it ends.`,
@@ -394,6 +401,8 @@ const vi: Partial<typeof en> = {
 	jobStopping: "Đang dừng",
 	jobAccepted: "Đã nhận",
 	jobDropped: "Đã bỏ",
+	jobAcceptedBy: (who) => `${CLOSER_VI[who]} đã nhận kết quả`,
+	jobDroppedBy: (who) => `${CLOSER_VI[who]} đã bỏ việc này`,
 	whyRunStopped: "Có người đã dừng nó.",
 	whyGone:
 		"Phiên hoặc dự án của nó đã được lưu trữ, xóa, chuyển đi hoặc đặt thành riêng tư. Các agent ở đó không bị dừng: nếu phiên vẫn còn, chúng có thể đang làm tiếp.",

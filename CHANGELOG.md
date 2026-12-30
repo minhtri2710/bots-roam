@@ -17,6 +17,8 @@
   its settings;** without that nobody does speech. It can still be pressed afterwards: Bots keeps what was set.
 - What a look, a wait or an answer to a question sends to a session deleted at that moment is given up within seconds, and so is
   reading a job's last answer there. Before, each held up the others for a minute.
+- A closed job says who accepted or dropped it: you, a person or an agent, also in Vietnamese. One that Bots closed by itself, or
+  whose session you can't open, only says that it was accepted or dropped.
 - A job's row names no branch where the project's own folder is itself the git worktree its session stands in.
 - The check for secrets in a memory finds a password before "đồng ý", before a comma and a counted word, and one of letters and
   digits before a currency.
