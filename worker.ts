@@ -426,7 +426,7 @@ function jobTools({ thing }: HeldThing<typeof CoordinatorKind>) {
 			name: agentTool(CoordinatorKind.name, "close_job"),
 			scope: "main",
 			description:
-				"Closes a job. accepted: you checked that it is what was asked for; its session is archived. dropped: it isn't wanted any more; all agents in its session are stopped, subagents too, also what somebody started there after a Stop, and its session stays.",
+				"Closes a job. accepted: you checked that it is what was asked for; its session is archived. dropped: it isn't wanted any more; all agents in its session are stopped, subagents too, also what somebody started there after a Stop, and its session is archived once they have ended, unless a person wrote there after the job had ended.",
 			parameters: obj({ job: JobId, outcome: oneOf(...JOB_OUTCOMES), note: opt(str({ max: 1_000 })) }),
 			structuredOutputSchema: obj({}),
 			execute: async (args, _api, context) => {

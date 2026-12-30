@@ -592,7 +592,7 @@ const BotKindV2 = BotKindV1.evolve(
 					setJobs: method(JobSettings),
 					/** Stops its session's agents, `running` with why `run-stopped` until all have ended. Refused before it is opened: drop it instead. */
 					stopJob: method(obj({ job: JobId })),
-					/** `accepted` archives its session once that is idle; `dropped` stops all agents there; the session stays. */
+					/** `accepted` archives its session once that is idle; `dropped` stops all agents there first. */
 					closeJob: method(JobClose),
 					/** For the agents of a job's session. */
 					report: method(obj({ outcome: oneOf("done", "blocked"), summary: str(), evidence: str() })),

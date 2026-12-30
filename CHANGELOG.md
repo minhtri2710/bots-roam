@@ -5,6 +5,8 @@
 - Drop ends everything at work in the job's session when it is pressed, also where the job had been stopped before and somebody,
   you too, had started its session again. Before, such a run went on though the job said that it was dropped. A dropped job says
   that a program left running in the background or in a terminal may go on. Stop alone still leaves what you start after it.
+- A dropped job's session is archived once all its agents have ended and no terminal is open, as after Accept. It stays where a
+  person wrote or answered after the job had ended, or where something is still open there after a day. Nothing is deleted.
 - Bots does no speech any more: the microphone, Talk live, reading answers aloud and their settings are gone from it. The plugin
   Voice (https://github.com/minhtri2710/voice-roam) does them. **Before you update, install Voice and press "Take over from Bots" in
   its settings;** without that nobody does speech. It can still be pressed afterwards: Bots keeps what was set.

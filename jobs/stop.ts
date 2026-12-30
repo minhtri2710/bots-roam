@@ -48,8 +48,11 @@ const STILL_LOOKS = 3;
 const ROUNDS_MAX = 30;
 const PAGE = 100;
 
-/** The session's last stop. `resumed`: somebody has written there since, so what starts now is theirs. */
-export const JobStopDoc = defineDoc<{ at: number; resumed: boolean }>({
+/**
+ * The session's last stop. `resumed`: somebody has written there since, so what starts now is theirs. `returned`: the last
+ * stop that found a person's message or answer in line: Pi's Stop gives the message back to them.
+ */
+export const JobStopDoc = defineDoc<{ at: number; resumed: boolean; returned?: number }>({
 	kind: botsPlugin.id("job-stop"),
 	version: 1,
 	scope: "session",
@@ -86,8 +89,23 @@ async function conversationsOf(tx: Tx): Promise<ConversationRecord[]> {
 	return all;
 }
 
-/** Whether somebody else wrote in one of the conversations after `at`; a person's answer to a request counts. */
-async function wroteSince(tx: Tx, conversations: readonly ConversationRecord[], at: number): Promise<boolean> {
+/** How a request ended, as Pi stores it without an author. Unless it says that nobody answered, a person did. */
+function isAnswer(entry: Pick<EntryRecord, "kind" | "data"> | undefined): boolean {
+	if (entry?.kind !== "pi.things.reply" && entry?.kind !== "pi.things.request-status") return false;
+	const status = (entry.data as { status?: unknown } | undefined)?.status;
+	return status !== "expired" && status !== "closed";
+}
+const isPersons = (entry: EntryRecord | Parameters<typeof inputAuthor>[0]) =>
+	inputAuthor(entry)?.kind === "person" || isAnswer(entry as Pick<EntryRecord, "kind" | "data"> | undefined);
+const isOthers = (entry: EntryRecord) => inputAuthor(entry) !== undefined && !isOwn(entry);
+
+/** Whether one of the conversations has an entry from after `at` that `fits`. */
+async function wroteSince(
+	tx: Tx,
+	conversations: readonly ConversationRecord[],
+	at: number,
+	fits: (entry: EntryRecord) => boolean,
+): Promise<boolean> {
 	for (const { id } of conversations) {
 		let cursor: Parameters<Tx["scanEntries"]>[2];
 		scan: do {
@@ -95,7 +113,7 @@ async function wroteSince(tx: Tx, conversations: readonly ConversationRecord[], 
 			for (const entry of page.items) {
 				const time = timeOf(entry);
 				if (time !== 0 && time <= at) break scan;
-				if (time !== 0 && (UserEntry.is(entry) || (inputAuthor(entry) !== undefined && !isOwn(entry)))) return true;
+				if (time !== 0 && (UserEntry.is(entry) || fits(entry))) return true;
 			}
 			cursor = page.next;
 		} while (cursor !== undefined);
@@ -109,12 +127,14 @@ async function workOf(open: OpenHarness, at: number, isDrop: boolean, context: C
 	return open.durable.commit(async (tx) => {
 		const conversations = await conversationsOf(tx);
 		const found = [];
+		let hasPersons = false;
 		for (const { id, owner } of conversations) {
 			const { run } = await tx.doc(LiveDoc, id);
 			const { items } = await tx.doc(InboxDoc, id);
 			const queued = items
 				.filter((item) => item.mode !== "write" && (isOwn(item.entry) || (isDrop && item.onAbort === "keep")))
 				.map((item) => item.id);
+			hasPersons ||= items.some((item) => item.mode !== "write" && isPersons(item.entry));
 			const carriers: TaskId[] = tasks
 				.filter(({ record }) => owner !== undefined && record.owner === owner.taskId && !record.abortRequested)
 				.map(({ record }) => record.id as TaskId);
@@ -125,10 +145,11 @@ async function workOf(open: OpenHarness, at: number, isDrop: boolean, context: C
 			const first = run?.first === undefined ? undefined : await tx.entry(run.first);
 			found.push({ id, working: run !== undefined, since: timeOf(first), queued, carriers });
 		}
-		const wrote = await wroteSince(tx, conversations, at);
+		const wrote = await wroteSince(tx, conversations, at, isOthers);
 		const stop = await tx.doc(JobStopDoc);
 		if (at > stop.at) Object.assign(stop, { at, resumed: false });
 		if (wrote && !stop.resumed) stop.resumed = true;
+		if (hasPersons) stop.returned = at;
 		const { resumed } = stop;
 		return found.filter(({ working, since, queued, carriers }) =>
 			working ? since <= at || !resumed : !resumed && queued.length + carriers.length > 0,
@@ -204,6 +225,14 @@ export function serveJobSession(host: FacetHost<PiRoamPrincipal>): void {
 								: (known.conversations.get(key)?.name ?? "a subagent");
 						}),
 					};
+				},
+				wrote: async ({ at }, ctx) => {
+					const open = (await until(harness, (one) => one !== undefined, ctx))!;
+					await open.ready(ctx);
+					return open.durable.commit(async (tx) => {
+						if (((await tx.doc(JobStopDoc)).returned ?? 0) >= at) return true;
+						return wroteSince(tx, await conversationsOf(tx), at, isPersons);
+					}, ctx);
 				},
 				hasGot: async ({ person, requestId }, ctx) => {
 					const open = (await until(harness, (one) => one !== undefined, ctx))!;

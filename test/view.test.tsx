@@ -1198,10 +1198,10 @@ it("says of a dropped job that was at work what a Drop can't end, also in Vietna
 	await opened(at, at.inShop);
 	const jobs = await region(at, "Jobs");
 	await at.user.click(await jobs.findByRole("button", { name: /closed/i }));
-	const line = await jobs.findByText(/^A program its agents left running, .* Bots can't end it\.$/);
+	const line = await jobs.findByText(/^A program its agents left running in the background .* Bots can't end it\.$/);
 	assert.match(line.closest("li")!.textContent!, /^Job at work/);
 	at.setLanguage("vi");
-	await jobs.findByText(/^Chương trình mà các agent để lại, .* Bots không dừng được\.$/);
+	await jobs.findByText(/^Chương trình mà các agent để lại chạy nền .* Bots không dừng được\.$/);
 });
 
 it("says once why a job failed and once that its note was not sent", async () => {

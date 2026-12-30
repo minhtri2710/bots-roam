@@ -166,7 +166,7 @@ export type Back = Static<typeof Back>;
 const Gone = union([obj({ workspace: WorkspaceId }), obj({ bot: BotId }), obj({ coordinator: CoordinatorId })]);
 
 export const JobStore = botsPlugin.local("job-store", {
-	version: 6,
+	version: 7,
 	params: {},
 	members: {
 		jobs: queries(JobRow, {
@@ -216,8 +216,13 @@ export const JobStore = botsPlugin.local("job-store", {
 			obj({ id: JobId, from: arr(State), to: Step, tell: opt(bool()), back: opt(TimeOrNull) }),
 			union([JobRow, nul()]),
 		),
-		/** From `stopping` to stopped, or closed when it was dropped; null where it was stopped anew since `at`. */
+		/**
+		 * From `stopping` to stopped, or closed when it was dropped, with its session still to be archived; null where it was
+		 * stopped anew since `at`.
+		 */
 		rested: method(obj({ id: JobId, at: TimeOrNull }), union([JobRow, nul()])),
+		/** When a dropped job whose session is still to be archived had stopped before that, or was dropped; null: it isn't one. */
+		endedAt: method(obj({ id: JobId }), TimeOrNull),
 		told: method(obj({ id: JobId, tell: int() })),
 		/** A retry's message is sent, or not wanted any more. */
 		sent: method(obj({ id: JobId })),
@@ -297,6 +302,12 @@ const Archived = botsPlugin.table("jobs-archived", {
 	columns: { id: str(), archivedAt: EpochMs },
 	key: ["id"],
 });
+/** Apart from the row as well: the jobs dropped here whose session is still to be archived. */
+const Dropped = botsPlugin.table("jobs-dropped", {
+	version: 1,
+	columns: { id: str(), endedAt: EpochMs },
+	key: ["id"],
+});
 /** Apart from the row too: the older versions keep it unread. */
 const Backs = botsPlugin.table("jobs-back", {
 	version: 1,
@@ -346,6 +357,7 @@ export function serveJobStore(host: FacetHost<PiRoamPrincipal>): void {
 		const jobs = self.table(Jobs);
 		const proposals = self.table(Proposals);
 		const archived = self.table(Archived);
+		const droppedJobs = self.table(Dropped);
 		const backs = self.table(Backs);
 		const stops = self.table(Stops);
 		const put = (tx: Tx, row: JobRow) => {
@@ -367,6 +379,11 @@ export function serveJobStore(host: FacetHost<PiRoamPrincipal>): void {
 			// A report sent back is known by its time: the next one's is later, also within a millisecond or on a clock set back.
 			const last = (to.state ?? now.state) === "reported" ? await lastOf(tx, id) : null;
 			const changedAt = Math.max(epochNow(), (last ?? 0) + 1) as EpochMs;
+			if (to.state === "stopping" && to.closed && now.closed === null) {
+				const hadEnded = !isGoing(now) && now.state !== "asked";
+				const endedAt = (hadEnded ? (now.stopAt ?? now.changedAt) : to.stopAt) ?? changedAt;
+				tx.put(droppedJobs, { id, endedAt });
+			}
 			return put(tx, { ...now, ...to, rev, tell: news, changedAt });
 		};
 		const patch = async (tx: Tx, id: string, act: (row: JobRow) => JobRow) => {
@@ -521,10 +538,13 @@ export function serveJobStore(host: FacetHost<PiRoamPrincipal>): void {
 					const now = (await tx.get(jobs, { id }))?.row;
 					if (now?.stopAt !== at) return null;
 					const isDropped = now.closed !== null;
-					const to = { state: isDropped ? "closed" : "stopped", left: "" } as const;
+					// One that an older version dropped stays as that one left it.
+					const todo = isDropped && (await tx.get(droppedJobs, { id })) !== undefined ? "archive" : "none";
+					const to = { state: isDropped ? "closed" : "stopped", left: "", todo } as const;
 					// Of a drop the coordinator hears only when it was told before that something went on.
 					return change(tx, id, ["stopping"], to, !isDropped || now.left !== "");
 				}, ctx),
+			endedAt: ({ id }, ctx) => self.tx(async (tx) => (await tx.get(droppedJobs, { id }))?.endedAt ?? null, ctx),
 			told: ({ id, tell }, ctx) =>
 				self.tx((tx) => patch(tx, id, (row) => (row.tell === tell ? { ...row, tell: 0 } : row)), ctx),
 			sent: ({ id }, ctx) => self.tx((tx) => patch(tx, id, (row) => ({ ...row, retrying: false })), ctx),
@@ -536,6 +556,7 @@ export function serveJobStore(host: FacetHost<PiRoamPrincipal>): void {
 			done: ({ id, archivedAt }, ctx) =>
 				self.tx((tx) => {
 					keep(tx, id, archivedAt);
+					tx.delete(droppedJobs, { id });
 					return patch(tx, id, (row) => ({ ...row, todo: "none" }));
 				}, ctx),
 			archivedAt: ({ id }, ctx) => self.tx(async (tx) => (await tx.get(archived, { id }))?.archivedAt ?? null, ctx),
@@ -572,6 +593,7 @@ export function serveJobStore(host: FacetHost<PiRoamPrincipal>): void {
 					for (const id of ids) {
 						tx.delete(jobs, { id });
 						tx.delete(archived, { id });
+						tx.delete(droppedJobs, { id });
 						for await (const { reportedAt } of tx.rows(backs, backsOf({ id })))
 							tx.delete(backs, { id, reportedAt });
 					}
