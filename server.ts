@@ -70,7 +70,7 @@ import { dreamGone, dreamMembers, serveDreams } from "./dream/server.ts";
 import { CallRequest } from "./gate/contract.ts";
 import { AllNamed, serveLookalikes } from "./gate/lookalikes.ts";
 import { removeMembers } from "./gate/remove.ts";
-import { gateMembers, serveApprover, serveGate } from "./gate/server.ts";
+import { gateMembers, serveApprover, serveBringer, serveGate } from "./gate/server.ts";
 import { botMembers, coordinatorMembers, jobsGone, serveJobs } from "./jobs/server.ts";
 import { PersonRequest } from "./looks/contract.ts";
 import { looksGone, looksMembers, serveLooks } from "./looks/server.ts";
@@ -282,6 +282,7 @@ export default defineFacet((host, self) => {
 	serveJobs(host);
 	serveGate(host);
 	serveApprover(host);
+	serveBringer(host);
 	serveLookalikes(host);
 	// A plugin adds its request types in one call.
 	serveRequestTypes(self, [JobRequest, ProfileRequest, CallRequest, PersonRequest]);

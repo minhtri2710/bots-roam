@@ -69,6 +69,15 @@ export const Approver = botsPlugin.remote("approver", {
 	methods: { of: method(obj({ request: str() }), union([PersonId, nul()])) },
 });
 
+/** For a session's worker alone: whether each folder's plugin, as the workers run it, is the one declared as `plugin`. */
+export const Bringer = botsPlugin.remote("bringer", {
+	version: 1,
+	params: {},
+	hostAddress: () => Server(),
+	admission: obj({}),
+	methods: { is: method(obj({ plugin: str(), folders: arr(str()) }), bool()) },
+});
+
 const Alike = obj({
 	id: str(),
 	name: str(),

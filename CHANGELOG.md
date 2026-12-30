@@ -45,6 +45,11 @@
   plan counts as such a start only where the card or plan came from one; a decision on a Teamwork project never does.
   Under the calendar's rule or the lighter one those still ask. What
   runs commands, deletes, shares or changes settings asks as before.
+- A coordinator's session also reads without asking which tools are switched off at a place, what a new
+  session starts with and whether a session's inbox is open. In a run that people's messages alone started, and without the
+  calendar's rule or the lighter one, it also resolves a review thread or opens it again.
+- A tool that a plugin gives under the name of another plugin's kind no longer passes in a coordinator's session as if it were
+  that kind's own: it asks. The gate goes by the id each plugin declares.
 - "Forget for good" under a memory's Changes takes a removed text out of every change kept, after one question. The chat it came
   from still has it. A dream that began before is dropped with its answer; a later one that reads that chat can remember it again.
 - A memory on the page says how sure an entry is only where that is medium or low, never calls a preference stale, and no longer
