@@ -23,7 +23,7 @@ import { type Device, MyNotices } from "./contract.ts";
 import { messages } from "./messages.ts";
 import styles from "./section.module.css";
 
-const READ = ["devices", "details"] as const;
+const READ = ["devices", "details", "every"] as const;
 type Mine = Held<typeof MyNotices, typeof READ>;
 /** This browser, once it was looked at: whether it can, and its subscription's mark if it has one. */
 type Here = { readonly can: Support; readonly mark: string | undefined };
@@ -38,9 +38,7 @@ export function NoticeSettings({ looks }: { readonly looks: Settings["looks"] })
 		<section aria-label={t("notices")} data-notices="">
 			<RowHeading>{t("notices")}</RowHeading>
 			<RowNote>{t("what")}</RowNote>
-			<RowNote>
-				{t("limits", wakesPerDay, quietFrom === quietTo ? "" : `${hour(quietFrom)} to ${hour(quietTo)}`)}
-			</RowNote>
+			<RowNote>{t("limits", wakesPerDay, hour(quietFrom), hour(quietTo))}</RowNote>
 			{hold.kind === "ready" ? <Loaded mine={hold.held} /> : null}
 			{hold.kind === "failed" ? <ErrorLine text={hold.error} /> : null}
 			{hold.kind === "unavailable" ? <NotAvailable /> : null}
@@ -64,12 +62,20 @@ function Loaded({ mine }: { readonly mine: Mine }) {
 		return () => window.removeEventListener("focus", again);
 	}, [look]);
 	const details = useAction(mine);
+	const every = useAction(mine);
 	const { devices } = mine.data;
 	const own = here?.mark === undefined ? undefined : devices.find(({ mark }) => mark === here.mark);
 	return (
 		<>
 			<ThisDevice here={here} look={look} mine={mine} own={own} />
 			<RowList>
+				<SwitchRow
+					checked={mine.data.every}
+					description={t("everyLine")}
+					disabled={every.pending}
+					label={t("every")}
+					onChange={(on) => void every.run((ctx) => mine.plain.tellEvery({ every: on }, ctx))}
+				/>
 				<SwitchRow
 					checked={mine.data.details}
 					description={t("detailsLine")}
@@ -78,7 +84,7 @@ function Loaded({ mine }: { readonly mine: Mine }) {
 					onChange={(on) => void details.run((ctx) => mine.plain.showDetails({ details: on }, ctx))}
 				/>
 			</RowList>
-			<ErrorLine text={details.error} />
+			<ErrorLine text={every.error ?? details.error} />
 			<Devices look={look} mine={mine} own={own} />
 		</>
 	);

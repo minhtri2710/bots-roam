@@ -51,6 +51,8 @@ export const requestKey = (request: RequestId) => `request:${request}`;
 /** By the time of its last step: failed again, or reported again, it is news again. */
 export const jobKey = ({ id, changedAt }: { readonly id: string; readonly changedAt: number }) =>
 	`job:${id}:${changedAt}`;
+/** Beside the key of an ordinary session's request that a notice went out for: those are counted apart. */
+export const OTHERS = "others:";
 export const answerKey = (session: SessionId, answeredAt: number) => `answer:${session}:${answeredAt}`;
 
 /** The signed-in person's own: whose they are comes from the sign-in alone. */
@@ -59,8 +61,8 @@ export const MyNotices = botsPlugin.remote("notices", {
 	params: {},
 	hostAddress: () => Server(),
 	admission: obj({ person: PersonId }),
-	/** `details`: whether a notice says what waits, not only that something does. */
-	state: { devices: arr(Device), details: bool() },
+	/** `details`: whether a notice says what waits, not only that something does. `every`: whether any session's question brings one. */
+	state: { devices: arr(Device), details: bool(), every: bool() },
 	methods: {
 		/** The server's public key, which a browser subscribes with. */
 		key: method(obj({}), str()),
@@ -70,6 +72,7 @@ export const MyNotices = botsPlugin.remote("notices", {
 		remove: method(obj({ device: DeviceId })),
 		test: method(obj({ device: DeviceId }), PushResult),
 		showDetails: method(obj({ details: bool() })),
+		tellEvery: method(obj({ every: bool() })),
 		/** What the person has just seen on a page. */
 		saw: method(obj({ keys: arr(str({ min: 1, max: 200 }), { max: 200 }) })),
 	},

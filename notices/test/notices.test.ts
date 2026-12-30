@@ -299,7 +299,7 @@ it("tells nothing of a job while it is stopping, nor who pressed Stop of the sto
 	const stopping = { state: "stopping", why: "run-stopped", stopAt: Date.now() as EpochMs } as const;
 	const jobOf = async (title: string, to: Step) => (await newJob(talk, title, to, true))!;
 	const mineId = await jobOf("Stopped by me", { ...stopping, stoppedBy: owner.person });
-	await jobOf("Still stopping", { ...stopping, stoppedBy: other.person, left: "helper" });
+	const going = await jobOf("Still stopping", { ...stopping, stoppedBy: other.person, left: "helper" });
 	await step(Date.now() + HOUR);
 	assert.deepEqual(count(), [0, 0], "while they are stopping");
 
@@ -320,6 +320,8 @@ it("tells nothing of a job while it is stopping, nor who pressed Stop of the sto
 	await rested(byNobody);
 	await step(Date.now() + 2 * HOUR);
 	assert.equal(count()[0], 2, "whose stop it was isn't known");
+	// Else it ends by itself a minute later, and brings a later test its notice.
+	assert.equal((await rested(going))?.state, "stopped");
 });
 
 it("tells nothing of a session without a coordinator, of what waited before, was answered, or was seen", async () => {
@@ -1341,9 +1343,12 @@ it("tells once however many steps come at once", async () => {
 it("tells of a job only once it has stopped, not while it is stopping", async () => {
 	const phone = await device(owner);
 	const talk = await newTalk();
-	assert.ok(await newJob(talk, "Fix the cart", { state: "stopping", why: "run-stopped" }, true));
+	const id = (await newJob(talk, "Fix the cart", { state: "stopping", why: "run-stopped" }, true))!;
 	await step(Date.now() + HOUR);
 	assert.equal(phone.notices().length, 0);
+	// Else it ends by itself a little later, and brings a later test its notice.
+	const ended = await asServer(async (ctx) => (await ctx.get(JobStore, {})).rested({ id, at: null }, ctx));
+	assert.equal(ended?.state, "stopped");
 });
 
 it("gives an agent nobody's devices", async () => {
@@ -1523,4 +1528,159 @@ it("gives others their notice on a real server while one person's step fails", a
 		storeOf(async (store, ctx) => (await store.told.of.page({ person }, 1, ctx)).items.length);
 	assert.deepEqual([await told(other.person), await told(owner.person)], [0, 1], "hers failed");
 	assert.deepEqual([hers.notices().length, phone.notices().length], [1, 1]);
+});
+
+const everyQuestion = (who: Who, every: boolean) => mine(who, (held, ctx) => held.tellEvery({ every }, ctx));
+const setPrivate = (session: SessionId) =>
+	as(owner, async (ctx) => {
+		const place = await ctx.get(Workspace, { workspace: session as unknown as WorkspaceId });
+		await withTicks(place, "share")!.setPrivate({ private: true }, ctx);
+	});
+
+it("tells of a question in any session only while that is on, once, and of none from before", async () => {
+	const phone = await device(owner);
+	assert.equal(await mine(owner, async (held) => held.every.value), false, "off at first");
+	await ask(await newSession());
+	await step(Date.now() + MINUTE);
+	assert.deepEqual(phone.notices(), [], "off");
+	await passing();
+	await everyQuestion(owner, true);
+	await step(Date.now() + MINUTE);
+	assert.deepEqual(phone.notices(), [], "it waited before");
+	await passing();
+	const session = await newSession();
+	await ask(session);
+	await everyQuestion(owner, true);
+	await step(Date.now());
+	assert.deepEqual(phone.notices(), [], "half a minute to see it first");
+	for (const later of [MINUTE, HOUR, 3 * DAY]) await step(Date.now() + later);
+	assert.deepEqual(
+		phone.notices().map(({ path }) => path),
+		[`/at/w/${session}?app=${CodingApp}`],
+	);
+	await everyQuestion(owner, false);
+	await ask(await newSession());
+	await step(Date.now() + 4 * DAY);
+	assert.equal(phone.notices().length, 1, "off again");
+});
+
+it("never says what a session without a coordinator asks, Private, marked or neither, also where details are on", async () => {
+	const phone = await device(owner);
+	await mine(owner, (held, ctx) => held.showDetails({ details: true }, ctx));
+	await everyQuestion(owner, true);
+	const cases: [string, (session: SessionId) => Promise<unknown>][] = [
+		["neither", async () => {}],
+		["Private", setPrivate],
+		["a light mark", (session) => asServer((ctx) => note(session, "light", ctx))],
+		["a full mark", (session) => asServer((ctx) => note(session, "full", ctx))],
+	];
+	for (const [what, makes] of cases) {
+		await passing();
+		const before = phone.notices().length;
+		const session = await newSession();
+		await asServer(async (ctx) => {
+			const place = await ctx.get(Workspace, { workspace: session as unknown as WorkspaceId });
+			await withTicks(place, "rename")!.setName({ name: "Dentist at nine" }, ctx);
+		});
+		await makes(session);
+		await ask(session, "Dentist at nine?");
+		await step(Date.now() + MINUTE);
+		const [notice, ...more] = phone.notices().slice(before);
+		assert.deepEqual(more, [], what);
+		assert.deepEqual([notice!.title, notice!.body], ["Bots", "Something waits for you."], what);
+		assert.doesNotMatch(JSON.stringify(notice), /Dentist/, what);
+	}
+	await ask(await newSession(), "Dentist at nine?");
+	await ask((await newTalk()).session, "Dentist at ten?");
+	await step(Date.now() + MINUTE);
+	assert.deepEqual([phone.notices().at(-1)!.title, phone.notices().at(-1)!.body], ["Bots", "2 things wait for you."]);
+});
+
+it("tells nobody of a question in a session they can't open, also once they no longer can", async () => {
+	const guest = await guestOf("Gro", shop.project, "editor");
+	const theirs = await device(guest);
+	await everyQuestion(guest, true);
+	await passing();
+	await ask(await newSession());
+	const closed = await newSession(shop.project);
+	await setPrivate(closed);
+	await ask(closed);
+	await step(Date.now() + MINUTE);
+	assert.deepEqual(theirs.notices(), []);
+	await ask(await newSession(shop.project));
+	await step(Date.now() + 2 * MINUTE);
+	assert.equal(theirs.notices().length, 1, "one they can open");
+	await ask(await newSession(shop.project));
+	await as(owner, async (ctx) => {
+		const share = withTicks(await ctx.get(Workspace, { workspace: shop.project }), "share")!;
+		await share.setRole({ party: { kind: "person", person: guest.person }, role: "none" }, ctx);
+	});
+	await step(Date.now() + 3 * MINUTE);
+	assert.equal(theirs.notices().length, 1, "the access ended before the notice");
+});
+
+it("counts questions of any session apart, so a coordinator's still comes when theirs are used up", async () => {
+	await setLooks({ wakesPerDay: 2 });
+	const phone = await device(owner);
+	const count = () => phone.notices().length;
+	await everyQuestion(owner, true);
+	await passing();
+	const now = Date.now();
+	for (let one = 1; one <= 3; one++) {
+		await ask(await newSession());
+		await step(now + one * MINUTE);
+		assert.equal(count(), Math.min(one, 2));
+	}
+	for (let one = 1; one <= 3; one++) {
+		await ask((await newTalk()).session);
+		await step(now + (3 + one) * MINUTE);
+		assert.equal(count(), 2 + Math.min(one, 2), "the coordinators' own");
+	}
+	await step(now + DAY + HOUR);
+	assert.equal(count(), 5, "both that were held back, in one");
+	assert.equal(phone.notices().at(-1)!.path, `/?app=${BotsApp}`);
+});
+
+it("tells nothing of a question in any session that was answered, seen or on screen before the notice", async () => {
+	const phone = await device(owner);
+	await everyQuestion(owner, true);
+	await passing();
+	await answer(owner, await ask(await newSession()));
+	const listed = await ask(await newSession());
+	await mine(owner, (held, ctx) => held.saw({ keys: [requestKey(listed)] }, ctx));
+	const open = await newSession();
+	await ask(open);
+	await as(owner, async (ctx) => {
+		await ctx.get(OnScreen, { workspace: open as unknown as WorkspaceId, inbox: false });
+		await new Promise((resolve) => setTimeout(resolve, 200));
+	});
+	for (const later of [MINUTE, HOUR]) await step(Date.now() + later);
+	assert.deepEqual(phone.notices(), []);
+	await ask(await newSession());
+	await step(Date.now() + HOUR);
+	assert.equal(phone.notices().length, 1, "one that still waits");
+});
+
+it("holds a question of any session back in the quiet hours, and ends with the sign-in and the person", async () => {
+	const at = (hour: number) => new Date().setHours(24 + hour, 0, 0, 0);
+	await setLooks({ quietFrom: 22, quietTo: 7 });
+	const eve = await guestOf("Evi", pi, "editor");
+	const again = await signedIn(eve);
+	const phone = await device(again);
+	await everyQuestion(eve, true);
+	await passing();
+	await ask(await newSession());
+	await step(at(23));
+	assert.deepEqual(phone.notices(), []);
+	await step(at(24 + 8));
+	assert.equal(phone.notices().length, 1);
+	await asServer(async (ctx) =>
+		(await ctx.get(SignIns, {})).revoke({ person: eve.person, signIn: again.signIn as SignInId }, ctx),
+	);
+	await ask(await newSession());
+	await step(at(24 + 9));
+	assert.equal(phone.notices().length, 1, "signed out");
+	assert.equal(await mine(eve, async (held) => held.every.value), true);
+	await storeOf((store, ctx) => store.forget({ persons: [eve.person] }, ctx));
+	assert.equal(await mine(eve, async (held) => held.every.value), false);
 });

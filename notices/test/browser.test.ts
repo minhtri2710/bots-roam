@@ -8,6 +8,7 @@
 import assert from "node:assert/strict";
 import { join } from "node:path";
 import { it } from "node:test";
+import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import {
 	type Ctx,
@@ -25,6 +26,7 @@ import { makeThing, makeWorkspace, OneThing, Things } from "@earendil-works/pi-r
 import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import { agentAsks, DESKTOP, openPage, owner, PHONE, within } from "@earendil-works/pi-roam/v1/testing";
 import { CoordinatorKind, SettingsKind } from "../../contract.ts";
+import { NoticeStore } from "../store.ts";
 import { NoticeWork } from "../work.ts";
 import { OPEN_MESSAGE, WORKER_PATH, WORKER_SCOPE } from "../worker-file.ts";
 import { STAND_IN, testBrowser } from "./stand-in.ts";
@@ -263,6 +265,104 @@ for (const [size, viewport, scheme] of [
 				await page.open(settingsPath);
 				await b.wait('document.querySelector("[data-notices-why=iphone]") !== null');
 				await shot("iphone");
+			} finally {
+				await page.close(context);
+			}
+		},
+	);
+
+for (const [size, viewport] of [
+	["1280", { ...DESKTOP, width: 1280 }],
+	["380", { ...PHONE, width: 380 }],
+] as const)
+	it(
+		`turns every question on and off with one press or touch each (${size})`,
+		{ skip, timeout: 110_000 },
+		async () => {
+			const page = await openPage({ plugins: [ROOT, STAND_IN], as: owner, viewport }, context);
+			const { server, browser: b } = page;
+			try {
+				const settings = await server.host.root(async (ctx) => {
+					const pi = await (await ctx.get(Things, {})).pi({}, ctx);
+					const { thing } = await ctx.get(OneThing, { kind: SettingsKind.name });
+					return `/at/w/${pi}/t/${await until(thing, (id) => id !== "", within("the settings", ctx))}`;
+				}, context);
+				await page.open(settings);
+				const all = '[...document.querySelectorAll("[data-notices] [role=switch]")]';
+				await b.wait(`${all}.length === 2`);
+				await b.evaluate(
+					`${all}[0].setAttribute("data-every", ""), ${all}[0].scrollIntoView({ block: "center" }), 0`,
+				);
+				const isOn = 'document.querySelector("[data-every]").ariaChecked === "true"';
+				const turned = (on: boolean) =>
+					b.wait(
+						`${isOn} === ${on} && !document.querySelector("[data-every]").matches(":disabled, [aria-disabled=true]")`,
+					);
+				await turned(false);
+				await b.click("[data-every]");
+				await turned(true);
+				await page.open(settings);
+				await b.wait(`${all}.length === 2`);
+				await b.evaluate(
+					`${all}[0].setAttribute("data-every", ""), ${all}[0].scrollIntoView({ block: "center" }), 0`,
+				);
+				await turned(true);
+				await b.evaluate(
+					`window.pressed = [], addEventListener("click", ({ target }) => pressed.push(target.closest("[data-every], label")?.textContent ?? "other"), true), 0`,
+				);
+				const { x, y, width, height } = await b.box("[data-every]");
+				const at = { x: x + width / 2, y: y + height / 2 };
+				const store = () =>
+					server.host.root(
+						async (ctx) =>
+							(await (await ctx.get(NoticeStore, {})).everySince.of.page({ person: page.as.person }, 1, ctx))
+								.items.length,
+						context,
+					);
+				for (const clickCount of [1, 2])
+					for (const type of ["mousePressed", "mouseReleased"])
+						await b.call("Input.dispatchMouseEvent", { type, ...at, button: "left", clickCount });
+				await sleep(700);
+				// The second one falls on the same switch: it is off while the first is saved, or turns it back.
+				const on = await b.evaluate<boolean>(isOn);
+				assert.equal(await store(), on ? 1 : 0, "the page and the server agree");
+				assert.ok(!(await b.evaluate<string[]>("pressed")).includes("other"), "nothing beside it was pressed");
+				if (size === "380") {
+					let now = on;
+					for (const held of [50, 100, 200]) {
+						await b.call("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [at] });
+						await sleep(held);
+						await b.call("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+						now = !now;
+						await turned(now);
+						assert.equal(await store(), now ? 1 : 0, `held ${held} ms`);
+						await sleep(700);
+					}
+				}
+				assert.ok(await b.evaluate("document.documentElement.scrollWidth <= innerWidth"));
+				await b.screenshot(join(SHOTS, `notices-every-${size}.png`));
+				assert.deepEqual(b.errors, []);
+				// What the part says of its limits holds for the choice on and off, in both languages.
+				const says = async (words: RegExp[]) => {
+					const text = await b.text("[data-notices]");
+					for (const word of words) assert.match(text, word);
+				};
+				await says([
+					/is on, also when a question waits in any other session/,
+					/at most \d+ in 24 hours, and as many again/,
+				]);
+				await b.call("Page.addScriptToEvaluateOnNewDocument", {
+					source: 'Object.defineProperty(navigator, "languages", { get: () => ["vi"] });',
+				});
+				await page.open(settings);
+				await b.wait(`${all}.length === 2`);
+				await says([
+					/đang bật, cả khi có câu hỏi đang chờ ở phiên khác/,
+					/nhiều nhất \d+ thông báo trong 24 giờ, và thêm chừng ấy/,
+				]);
+				assert.ok(await b.evaluate("document.documentElement.scrollWidth <= innerWidth"));
+				await b.evaluate('document.querySelector("[data-notices]").scrollIntoView(), 0');
+				await b.screenshot(join(SHOTS, `notices-every-${size}-vi.png`));
 			} finally {
 				await page.close(context);
 			}

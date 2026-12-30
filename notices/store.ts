@@ -57,6 +57,8 @@ export const NoticeStore = botsPlugin.local("notice-store", {
 	members: {
 		devices: queries(StoredDevice, { of: obj({ person: PersonId }), all: obj({}) }),
 		details: queries(bool(), { of: obj({ person: PersonId }) }),
+		/** Since when a person wants a notice of every question; no row: they don't. */
+		everySince: queries(EpochMs, { of: obj({ person: PersonId }) }),
 		/** The last first. */
 		told: queries(obj(TOLD), { of: obj({ person: PersonId }), since: obj({ person: PersonId, at: EpochMs }) }),
 		add: method(obj(GIVEN)),
@@ -64,6 +66,7 @@ export const NoticeStore = botsPlugin.local("notice-store", {
 		remove: method(obj({ person: PersonId, device: str() })),
 		tried: method(obj({ device: str(), problem: str() })),
 		showDetails: method(obj({ person: PersonId, details: bool() })),
+		tellEvery: method(obj({ person: PersonId, every: bool() })),
 		/** Of `keys` the first counts as the notice `sent`. One told before stays as it is. */
 		tell: method(obj({ person: PersonId, keys: arr(str()), at: EpochMs, sent: bool() })),
 		forget: method(obj({ persons: arr(PersonId) })),
@@ -82,6 +85,12 @@ const Devices = botsPlugin.table("notice-devices", {
 const Choices = botsPlugin.table("notice-choices", {
 	version: 1,
 	columns: { person: PersonId, details: bool() },
+	key: ["person"],
+});
+/** Apart from the choices: a version before this one refuses a table that was raised, and leaves one it doesn't know. */
+const Every = botsPlugin.table("notice-every", {
+	version: 1,
+	columns: { person: PersonId, since: EpochMs },
 	key: ["person"],
 });
 const Told = botsPlugin.table("notice-told", {
@@ -104,6 +113,7 @@ export function serveNoticeStore(host: FacetHost<PiRoamPrincipal>): void {
 	host.serve(NoticeStore, (_params, self) => {
 		const devices = self.table(Devices);
 		const choices = self.table(Choices);
+		const every = self.table(Every);
 		const told = self.table(Told);
 		const keys = self.table(Keys);
 		return {
@@ -116,6 +126,11 @@ export function serveNoticeStore(host: FacetHost<PiRoamPrincipal>): void {
 				choices,
 				{ map: ({ details }) => details, reads: ["details"] },
 				{ of: ({ person }: Whose) => query(Choices).where((row) => eq(row.person, person)) },
+			),
+			everySince: self.queries(
+				every,
+				{ map: ({ since }) => since, reads: ["since"] },
+				{ of: ({ person }: Whose) => query(Every).where((row) => eq(row.person, person)) },
 			),
 			told: self.queries(
 				told,
@@ -174,6 +189,12 @@ export function serveNoticeStore(host: FacetHost<PiRoamPrincipal>): void {
 					tx.put(choices, row);
 					return null;
 				}, ctx),
+			tellEvery: ({ person, every: isOn }, ctx) =>
+				self.tx(async (tx) => {
+					if (!isOn) tx.delete(every, { person });
+					else if ((await tx.get(every, { person })) === undefined) tx.put(every, { person, since: epochNow() });
+					return null;
+				}, ctx),
 			tell: ({ person, keys, at, sent }, ctx) =>
 				self.tx(async (tx) => {
 					let counts = sent;
@@ -189,6 +210,7 @@ export function serveNoticeStore(host: FacetHost<PiRoamPrincipal>): void {
 				self.tx(async (tx) => {
 					tx.deleteWhere(devices, (row) => inArray(row.person, persons));
 					tx.deleteWhere(choices, (row) => inArray(row.person, persons));
+					tx.deleteWhere(every, (row) => inArray(row.person, persons));
 					tx.deleteWhere(told, (row) => inArray(row.person, persons));
 					return null;
 				}, ctx),

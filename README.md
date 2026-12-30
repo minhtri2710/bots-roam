@@ -272,13 +272,19 @@ wrote is plain text: titles in quotes, the name of the project or session after 
 ### Notices on your devices
 
 Off until you press **Notify this device** in the settings of Bots, on each device by itself. Then a notice comes, also
-with Pi's page closed, for two things only:
+with Pi's page closed, for two things:
 
 - **Something new waits for you**: a request of Bots, a request of a coordinator's session or of a job's, half a minute after
   it came; or a job that is reported, failed or stopped and still not closed after 10 minutes, which its coordinator has to
   look at it first. A job that is still stopping brings none, and one you stopped yourself on the Bots page none to you. A
   run stopped in its session doesn't say by whom, so that one does.
 - **A coordinator finished an answer nobody has seen**, half a minute after.
+
+**Every question that waits for me**, off at first and yours alone, adds the requests of all other sessions you can open: a
+question, a decision card or a plan to approve that came after you turned it on, half a minute after it came. Such a notice says
+only that something waits, also with **Show details** on, for the session may be Private, have read a calendar, or name
+one that is or did. At most as many of these come a day as the wakes a day allow, counted apart: they never use up those of Bots,
+its coordinators and jobs. One notice for both kinds counts as one of the latter.
 
 One notice for each matter, and several that are due together make one. None on a device for what waited before you turned
 it on, and none for what was answered, or for what you had on screen: its session, the Inbox, or a list of Bots that shows
@@ -693,6 +699,8 @@ Only a session's main agent can send. The receiver may answer each message once;
 - Safari on a page opened at localhost sends Apple no address to reach you at, which Apple may refuse; open Pi at its https
   address there.
 - An answer counts as seen by anyone who opened its session since, also in the coordinator's sheet.
+- Back in the version before "Every question that waits for me", the notices of other sessions already sent count toward the
+  most a day of Bots and its coordinators, for up to 24 hours.
 
 **Dream Mode and archiving**
 

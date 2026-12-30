@@ -22,7 +22,15 @@ import { Project } from "@earendil-works/pi-roam/v1/coding";
 import { ThisDevice } from "@earendil-works/pi-roam/v1/environments";
 import { makeThing, makeWorkspace, OneThing, Things } from "@earendil-works/pi-roam/v1/server";
 import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
-import { agentAsks, DESKTOP, openPage, owner, PHONE } from "@earendil-works/pi-roam/v1/testing";
+import {
+	agentAsks,
+	DESKTOP,
+	openPage,
+	owner,
+	PHONE,
+	TEST_MODEL_PROVIDER,
+	testModelProvider,
+} from "@earendil-works/pi-roam/v1/testing";
 import { BotsApp, CoordinatorKind, SettingsKind } from "../../contract.ts";
 import { remindAll } from "../../remind/remind.ts";
 import { WaitStore } from "../store.ts";
@@ -62,7 +70,7 @@ it(
 	{ skip, timeout: 170_000 },
 	async () => {
 		await mkdir(SHOTS, { recursive: true });
-		const p = await openPage({ plugins: [ROOT], as: owner, viewport: VIEWPORTS[0][1] }, context);
+		const p = await openPage({ plugins: [ROOT, TEST_MODEL_PROVIDER], as: owner, viewport: VIEWPORTS[0][1] }, context);
 		const { browser: b } = p;
 		const asServer = <A>(act: (ctx: Ctx<PiRoamPrincipal>) => Promise<A>) => p.server.host.root(act, context);
 		try {
@@ -113,6 +121,8 @@ it(
 				);
 				return { pi, goat, session };
 			});
+			// Without one Pi's Home opens "Pick a model provider" by itself, over the door and under a press.
+			await testModelProvider(p.server, { workspace: pi, by: p.as, script: [] }, context);
 			const errors: unknown[] = [];
 			const fits = async () => assert.ok(await b.evaluate("document.documentElement.scrollWidth <= innerWidth"));
 			const shot = async (name: string) => {

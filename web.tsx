@@ -27,7 +27,7 @@ import { PersonRequest } from "./looks/contract.ts";
 import { messages as looksMessages } from "./looks/messages.ts";
 import { vietnamese as sharedVietnamese } from "./messages.ts";
 import { NoticesHold } from "./notices/hold.tsx";
-import { messages as noticesMessages } from "./notices/messages.ts";
+import { messages as noticesMessages, vietnamese as noticesVietnamese } from "./notices/messages.ts";
 import { botsPlugin } from "./plugin.ts";
 import { MoveDown, MoveUp } from "./rail/arranging.tsx";
 import { messages as railMessages } from "./rail/messages.ts";
@@ -71,6 +71,7 @@ export default defineFacet((host, self) => {
 		...parts.flatMap(({ translations }) => translations),
 		vietnamese,
 		doorVietnamese,
+		noticesVietnamese,
 		sharedVietnamese,
 	]);
 	appView(self, {

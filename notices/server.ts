@@ -45,6 +45,7 @@ export function serveNotices(host: FacetHost<PiRoamPrincipal>): void {
 			const work = self.get(NoticeWork, {});
 			const devices = self.liveQuery(store.devices.of, { person }, { first: DEVICES_MAX });
 			const details = self.liveQuery(store.details.of, { person }, { first: 1 });
+			const every = self.liveQuery(store.everySince.of, { person }, { first: 1 });
 			return {
 				devices: self.derive([devices], ([{ rows }]) =>
 					rows.map(({ device, name, endpoint, addedAt, problem }) => ({
@@ -53,6 +54,7 @@ export function serveNotices(host: FacetHost<PiRoamPrincipal>): void {
 					})),
 				),
 				details: self.derive([details], ([{ rows }]) => rows[0] ?? false),
+				every: self.derive([every], ([{ rows }]) => rows.length > 0),
 				key: (_args, ctx) => work.publicKey({}, ctx),
 				add: ({ endpoint, p256dh, auth, name }, ctx) => {
 					if (pushAddress(endpoint) === undefined)
@@ -66,6 +68,7 @@ export function serveNotices(host: FacetHost<PiRoamPrincipal>): void {
 				remove: ({ device }, ctx) => store.remove({ person, device }, ctx),
 				test: ({ device }, ctx) => work.test({ person, device }, ctx),
 				showDetails: ({ details }, ctx) => store.showDetails({ person, details }, ctx),
+				tellEvery: ({ every }, ctx) => store.tellEvery({ person, every }, ctx),
 				saw: async ({ keys }, ctx) => {
 					// Nobody is told anything without a device, so nothing need be kept.
 					if (devices.value.rows.length === 0) return null;

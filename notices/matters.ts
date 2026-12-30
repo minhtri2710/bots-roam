@@ -59,6 +59,8 @@ export type Matter = {
 	readonly inInbox: boolean;
 	/** Whose words or name `title` and `body` may hold: see `mayTell`. */
 	readonly from: From;
+	/** An ordinary session's, for who wants every question: counted apart, and never told by what it is. */
+	readonly isOther?: boolean;
 	path: string;
 	title: string;
 	body: string;
@@ -174,8 +176,17 @@ const isStoppedBy = (person: PersonId, { id, state, why }: Job, host: Server, ct
 		ctx,
 	);
 
-/** What waits for `person`: requests of Bots and of the sessions `talks`, and jobs that ended. */
-export async function waitingFor(person: PersonId, talks: readonly Row[], host: Server, ctx: Call): Promise<Matter[]> {
+/**
+ * What waits for `person`: requests of Bots and of the sessions `talks`, and jobs that ended. `everySince`: also every other
+ * request that came after it.
+ */
+export async function waitingFor(
+	person: PersonId,
+	talks: readonly Row[],
+	host: Server,
+	ctx: Call,
+	everySince = Number.POSITIVE_INFINITY,
+): Promise<Matter[]> {
 	const inboxOf = async (own: Call) => {
 		const inbox = await own.get(RequestInbox, {});
 		return allOf(async ({ after }) => {
@@ -220,7 +231,10 @@ export async function waitingFor(person: PersonId, talks: readonly Row[], host: 
 	const asked = new Set<string>();
 	for (const one of requests) {
 		const { type, conversation, workspace, input } = one;
-		if (!OURS.includes(type) && !asking.has(conversation?.session ?? (workspace as unknown as SessionId))) continue;
+		if (!OURS.includes(type) && !asking.has(conversation?.session ?? (workspace as unknown as SessionId))) {
+			if (one.raisedAt > everySince) matters.push({ ...ofRequest(one), isOther: true });
+			continue;
+		}
 		const matter = ofRequest(one);
 		// A coordinator that asks about a job which ended: a matter of its own, whose notice does for the job too, but not
 		// for one that ended again since.
@@ -235,14 +249,16 @@ export async function waitingFor(person: PersonId, talks: readonly Row[], host: 
 
 /**
  * Whether a notice may say what `matter` is. Not where a session with a calendar's mark has to do with it, or with a job it
- * is about: words of an event would leave Pi and stand on a lock screen. In doubt it may not.
+ * is about: words of an event would leave Pi and stand on a lock screen. In doubt it may not. Nor of an ordinary session, which
+ * may be Private, or name one that is.
  */
-export const mayTell = (
-	{ from }: Pick<Matter, "from">,
+export const mayTell = async (
+	{ from, isOther }: Pick<Matter, "from" | "isOther">,
 	host: Server,
 	ctx: Call,
 	inside?: SessionId | null,
 ): Promise<boolean> =>
+	isOther !== true &&
 	orElse(
 		() =>
 			inTime(

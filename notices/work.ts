@@ -27,7 +27,7 @@ import { allOf } from "../jobs/store.ts";
 import { DAY_MS, isQuiet } from "../looks/look.ts";
 import { botsPlugin } from "../plugin.ts";
 import { PushTransport } from "./contract.server.ts";
-import { OnScreen, PushResult } from "./contract.ts";
+import { OnScreen, OTHERS, PushResult } from "./contract.ts";
 import {
 	answersOf,
 	coordinatorSessions,
@@ -226,18 +226,26 @@ export function serveNoticeWork(host: FacetHost<PiRoamPrincipal>): void {
 				await know(keys);
 				return false;
 			};
-			const lately = rows.filter(({ sent, at }) => sent && at > now - DAY_MS).length;
+			const lately = rows.filter(({ sent, at }) => sent && at > now - DAY_MS);
+			const others = lately.filter(({ key }) => key.startsWith(OTHERS)).length;
+			const spent = ({ isOther }: Matter) => (isOther ? others : lately.length - others);
 			const due: Due[] = [];
+			/** The looks' settings by place, read once a step: what is held back may be many. */
+			const looksAt = new Map<WorkspaceId, Settings["looks"]>();
 			const take = async (matter: Matter, isNew: boolean, isWanted = async () => true) => {
 				if (!isNew && (isOnScreen(person, matter) || !live.some((device) => lacks(device, matter)))) return;
 				if (matter.due > now) return;
-				const { looks } = await inTime(shared.host, (own) => settingsAt(matter.place, own), ctx);
-				if (isQuiet(now, looks) || (isNew && lately >= looks.wakesPerDay) || !(await isWanted())) return;
+				const looks =
+					looksAt.get(matter.place) ??
+					(await inTime(shared.host, (own) => settingsAt(matter.place, own), ctx)).looks;
+				looksAt.set(matter.place, looks);
+				if (isQuiet(now, looks) || (isNew && spent(matter) >= looks.wakesPerDay) || !(await isWanted())) return;
 				due.push({ matter, isNew, keep: keepFor(now, looks) });
 			};
 			/** By session, the news of what it asks. */
 			const asking = new Map<WorkspaceId, Matter>();
-			for (const matter of await waitingFor(person, shared.talks, shared.host, ctx))
+			const [everySince] = (await store.everySince.of.page({ person }, 1, ctx)).items;
+			for (const matter of await waitingFor(person, shared.talks, shared.host, ctx, everySince))
 				await orElse(
 					async () => {
 						const isNew = await isNews(matter);
@@ -325,6 +333,8 @@ export function serveNoticeWork(host: FacetHost<PiRoamPrincipal>): void {
 			}
 			if (nowTold.length === 0) return;
 			const keys = nowTold.flatMap(({ matter }) => [...keysOf(matter), ...(answers.get(matter) ?? [])]);
+			// With one of Bots' own among them the notice would have gone anyway, and is one of those.
+			if (nowTold.every(({ matter }) => matter.isOther)) keys.unshift(`${OTHERS}${keys[0]}`);
 			await store.tell({ person, keys, at: now as EpochMs, sent: true }, ctx);
 		}
 
