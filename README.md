@@ -20,7 +20,8 @@ changing a bot needs Editor.
 with a link to the session that asks (of one that read [a calendar](#google-calendar) only that link), and the jobs that wait for you: waiting, failed, stopped, or reported and not accepted yet.
 Accept or drop them there, or open their session. A job's report is its agent's word; one whose run ended without a report
 shows its last answer, marked as without evidence. It shows five, the rest with a press. All jobs of a bot or a coordinator are
-on its page, the closed ones folded; beside "Needs you" the page only counts those that stand there.
+on its page, the closed ones folded, each with who accepted or dropped it: you, a person or an agent. It says no more than
+accepted or dropped where Bots closed it by itself or you can't open its session. Beside "Needs you" the page only counts those that stand there.
 
 **Jobs** are how a coordinator hands out work. Its agent opens one in a project with a title, a goal and how to tell that it
 is done (`beowulf__bots__coordinator__open_job`). A person with Editor in the project approves it in Pi's Inbox, declines it,

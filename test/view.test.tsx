@@ -1516,6 +1516,49 @@ it("says in a failed job's row why it failed and how long ago, with the full dat
 	theirs.getByText("Its run failed.");
 });
 
+for (const [language, said] of [
+	["en", ["Accepted by an agent", "Accepted by you", "Dropped by a person", "Dropped by you", "Dropped", "Accepted"]],
+	[
+		"vi",
+		[
+			"Một agent đã nhận kết quả",
+			"Bạn đã nhận kết quả",
+			"Một người đã bỏ việc này",
+			"Bạn đã bỏ việc này",
+			"Đã bỏ",
+			"Đã nhận",
+		],
+	],
+] as const)
+	it(`says who accepted or dropped a job, but not of one it closed itself or whose session is hidden, in ${language}`, async () => {
+		const at = await world(language === "vi" ? { language, expectErrors: "most texts here have no Vietnamese" } : {});
+		const was = {
+			...(await jobNow(await newJob(await at.otto(), "Job", dropped("dropped")))),
+			state: "closed" as const,
+		};
+		const you = { kind: "person", person: at.person } as const;
+		const closedBy = (outcome: "accepted" | "dropped", by: object, hidden = false) => ({
+			...{ ...was, id: `${was.id}${outcome}${JSON.stringify(by)}${hidden}`, canAct: true, hidden },
+			closed: { outcome, by: by as never, note: "" },
+		});
+		const jobs = [
+			closedBy("accepted", { kind: "agent", session: "" }),
+			closedBy("accepted", you),
+			closedBy("dropped", { kind: "person", person: "another" as PersonId }),
+			closedBy("dropped", you),
+			closedBy("dropped", { kind: "plugin" }),
+			closedBy("accepted", you, true),
+		];
+		at.render(<JobsPart hold={{ kind: "ready", held: { data: { jobs } } }} names="coordinator" />);
+		await at.user.click(await button(at, /^6 /));
+		await waitFor(() =>
+			assert.deepEqual(
+				at.screen.getAllByText(/ · Otto ·/).map((one: HTMLElement) => one.textContent!.split(" · ")[0]),
+				said,
+			),
+		);
+	});
+
 it("says of a job closed because its session was taken away that nothing was stopped there", async () => {
 	const at = await world();
 	const session = await at.session("Landing");

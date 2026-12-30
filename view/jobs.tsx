@@ -1,6 +1,6 @@
 // Jobs coordinators opened: each with its state, its agent's report and what a person may do, and a project's rule for them.
 import { Button } from "@earendil-works/elanor-react";
-import type { RequestId } from "@earendil-works/pi-roam/v1";
+import type { PersonId, RequestId } from "@earendil-works/pi-roam/v1";
 import { CodingApp } from "@earendil-works/pi-roam/v1/coding";
 import {
 	ConfirmSheet,
@@ -9,6 +9,7 @@ import {
 	RowList,
 	useAction,
 	useLinks,
+	useMe,
 	useMessages,
 	useNarrowViewport,
 	useSheet,
@@ -52,10 +53,18 @@ const WHY = {
 	"not-made": "whyNotMade",
 } as const;
 
-function stateOfJob(job: Job, t: Words): string {
+/** `me`: the reader, undefined until known. */
+function stateOfJob(job: Job, t: Words, me: PersonId | undefined): string {
 	const { state, report, closed } = job;
 	if (isStopping(job)) return t("jobStopping");
-	if (state === "closed") return t(closed?.outcome === "accepted" ? "jobAccepted" : "jobDropped");
+	if (state === "closed") {
+		const isAccepted = closed?.outcome === "accepted";
+		// Who closed one whose session the reader can't open isn't for them; the plugin's own closing is nobody's.
+		if (closed === null || job.hidden || closed.by.kind === "plugin" || me === undefined)
+			return t(isAccepted ? "jobAccepted" : "jobDropped");
+		const who = closed.by.kind === "agent" ? "agent" : closed.by.person === me ? "you" : "person";
+		return t(isAccepted ? "jobAcceptedBy" : "jobDroppedBy", who);
+	}
 	if (state === "reported") return t(report?.outcome === "blocked" ? "jobBlocked" : "jobReported");
 	return t(STATE[state]);
 }
@@ -181,6 +190,7 @@ export function JobRow({
 	onBack: (job: Job) => void;
 }) {
 	const { t } = useMessages(messages);
+	const me = useMe();
 	const links = useLinks();
 	const sheet = useSheet();
 	const [open, setOpen] = useState(false);
@@ -219,7 +229,7 @@ export function JobRow({
 		<li className={styles.job} data-bot-job={job.id}>
 			<p className={styles.text}>{linked ? <a href={toSession ?? toBot}>{job.title}</a> : job.title}</p>
 			<p className={styles.quiet}>
-				{`${stateOfJob(job, t)} · ${name} · `}
+				{`${stateOfJob(job, t, me?.kind === "person" ? me.person : undefined)} · ${name} · `}
 				<span title={changed}>
 					<TimeAgo aria-hidden="true" at={job.changedAt} />
 					<span className={styles.unseen}>{changed}</span>
