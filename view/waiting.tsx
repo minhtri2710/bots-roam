@@ -28,6 +28,11 @@ export const questionOf = ({ state, session: its }: Job, all: readonly Ask[]): A
 		: undefined;
 /** Whether the Inbox couldn't be read. */
 export const useInboxUnread = (): boolean => (useContext(Waiting) ?? NONE).unread;
+/** Whether it wasn't read yet, nor refused. */
+export const useInboxPending = (): boolean => {
+	const { marks, unread } = useContext(Waiting) ?? NONE;
+	return marks === undefined && !unread;
+};
 /** Whether a request of `session` may not be named outside its chat: then the session isn't either. */
 export const isUnnamed = (session: string, all: readonly Ask[]): boolean =>
 	all.some((one) => (one.session ?? one.workspace) === session && !one.named);

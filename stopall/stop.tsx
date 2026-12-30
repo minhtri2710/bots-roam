@@ -47,8 +47,8 @@ export function StoppedPart() {
 	);
 }
 
-/** Not there while all work is stopped. */
-export function StopButton() {
+/** Not there while all work is stopped. `keepsRoom`: its room stays then, so that it never comes back under a press. */
+export function StopButton({ keepsRoom = false }: { readonly keepsRoom?: boolean }) {
 	const { t } = useMessages(messages);
 	const hold = useHeld(StopAll, {}, NOW);
 	const held = hold.kind === "ready" ? hold.held : undefined;
@@ -60,6 +60,12 @@ export function StopButton() {
 			{now === null || now.lifted ? (
 				<span className={door.stop} data-stop-all="">
 					<Button density="compact" hierarchy="tertiary" onClick={() => sheet.open("stop")}>
+						{t("stopAll")}
+					</Button>
+				</span>
+			) : keepsRoom ? (
+				<span className={`${door.stop} ${door.room}`}>
+					<Button density="compact" disabled hierarchy="tertiary">
 						{t("stopAll")}
 					</Button>
 				</span>

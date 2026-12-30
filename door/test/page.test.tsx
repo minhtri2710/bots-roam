@@ -61,14 +61,23 @@ const doorPage = (options: ComponentPageOptions = {}) =>
 		components: [componentOf(TitleBarItem, ({ children }: { children: ReactNode }) => children)],
 		...options,
 	});
+/** The one line that a phone has for the lists. */
+const LISTS = /needs? you(,|$)|(cần bạn|chờ)(,|$)/;
 /** The door is there by itself, as on every page. */
-const opened = async (at: ComponentPage, name: string) => {
+const opened = async (at: ComponentPage, name: string, unfolds = true) => {
 	at.render(null);
 	const door = await button(at, name);
 	await at.loaded();
 	await at.user.click(door);
 	await at.screen.findByRole("dialog", { name: "Coordinator" });
 	await at.loaded();
+	if (unfolds) await unfold(at);
+	await at.loaded();
+};
+/** On a phone the lists are folded at first. */
+const unfold = async (at: ComponentPage) => {
+	const line = at.screen.queryByRole("button", { name: LISTS, expanded: false });
+	if (line !== null) await at.user.click(line);
 };
 const button = (at: ComponentPage, name: string | RegExp) => at.screen.findByRole("button", { name });
 const gone = (at: ComponentPage) => waitFor(() => assert.ok(at.screen.queryByRole("dialog") === null));
@@ -999,8 +1008,11 @@ for (const viewport of [
 			await at.screen.findByRole("dialog", { name: "Coordinator" });
 			await new Promise((resolve) => setTimeout(resolve, 300));
 			assert.ok(at.frames.held().length > 0);
+			await unfold(at);
 			const early = tops();
 			at.frames.release();
+			if (viewport.phone) await at.screen.findByRole("button", { name: LISTS });
+			await unfold(at);
 			await waitFor(() => assert.ok(tops().every((top) => top !== undefined)));
 			await talksTo(at, "Otto");
 			await at.loaded();
@@ -1008,7 +1020,9 @@ for (const viewport of [
 			for (const [i, top] of early.entries())
 				assert.ok(top === undefined || top === late[i], `${early} then ${late}`);
 			const first = document.querySelector("[data-door-sheet]")!.firstElementChild!.firstElementChild!;
-			assert.equal(first.getAttribute("aria-label"), isStopped ? "Stop all work" : "Needs you", "no gap stays");
+			// On a phone the line comes first, so that what waits stands out.
+			const isFirst = isStopped && !viewport.phone ? "Stop all work" : "Needs you";
+			assert.equal(first.getAttribute("aria-label"), isFirst, "no gap stays");
 			assert.equal(at.screen.queryByRole("button", { name: "Go on" }) !== null, isStopped === true);
 			for (const one of [today, talks, stop]) one?.release();
 		});
@@ -1031,6 +1045,8 @@ for (const viewport of [
 			await at.screen.findByRole("dialog", { name: "Coordinator" });
 			await new Promise((resolve) => setTimeout(resolve, 300));
 			assert.equal(topOf("Reminder"), undefined, "not at once");
+			if (viewport.phone) await at.screen.findByRole("button", { name: LISTS }, { timeout: 5000 });
+			await unfold(at);
 			const lists = ["Running", "Done today", "Reminder"];
 			await waitFor(
 				() =>
@@ -1201,3 +1217,312 @@ it("has no Stop all work for a person who doesn't own this Pi", async () => {
 	assert.ok(sheet.querySelector("[data-stop-all], [role=alert]") === null);
 	assert.doesNotMatch(sheet.textContent!, /Stop all work|owner/);
 });
+
+const PHONE = { width: 380, height: 844, phone: true };
+const lists = (at: ComponentPage, name: string | RegExp = LISTS) => at.screen.findByRole("button", { name });
+const saws = (at: ComponentPage) =>
+	at.calls.log
+		.filter(({ method }) => method === "saw")
+		.flatMap(({ args }) => (args[0] as { keys: string[] }).keys)
+		.join();
+const at380 = (language = "en") =>
+	doorPage({
+		...{ as: "owner", viewport: PHONE, language },
+		...(language === "vi" ? { expectErrors: "most texts here have no Vietnamese" } : {}),
+	});
+
+it("folds the lists into one line on a phone, and has seen nothing until they are unfolded", async () => {
+	const at = await at380();
+	await asked(at, "Speed up the cart");
+	await opened(at, "Coordinator: 1 waiting for you", false);
+	const line = await lists(at, "1 needs you, 1 running");
+	assert.equal(line.getAttribute("aria-expanded"), "false");
+	for (const name of ["Running", "Done today"]) assert.equal(at.screen.queryByRole("region", { name }), null, name);
+	for (const name of ["Which cart?", "Looks at projects", "What it knows about you"])
+		assert.equal(at.screen.queryByRole("button", { name }), null, name);
+	const badge = getComputedStyle(line.querySelector("[data-needs]")!).backgroundColor;
+	assert.notEqual(badge, "rgba(0, 0, 0, 0)", "what waits stands out");
+	const sheet = document.querySelector("[data-door-sheet]")!;
+	const talk = (await at.screen.findByRole("region", { name: "Conversation with Otto" })).getBoundingClientRect();
+	assert.ok(talk.height >= sheet.clientHeight * 0.75, `${talk.height} of ${sheet.clientHeight}`);
+	assert.ok(sheet.scrollWidth <= sheet.clientWidth);
+	assert.equal(saws(at), "", "nothing was seen");
+	await at.user.click(line);
+	assert.equal(line.getAttribute("aria-expanded"), "true");
+	await button(at, "Which cart?");
+	await (await part(at, "Running")).findByText("Speed up the cart");
+	await waitFor(() => assert.match(saws(at), /request:/));
+	// News neither folds the lists nor takes the line's place.
+	const session = await newSession(at.team, "Other");
+	await ask(session, "Which price?");
+	await button(at, "Which price?");
+	assert.ok((await lists(at, "2 need you, 1 running")) === line);
+	assert.equal(line.getAttribute("aria-expanded"), "true");
+	await at.user.click(line);
+	assert.equal(at.screen.queryByRole("button", { name: "Which price?" }), null);
+});
+
+it("turns the lists of a phone by keyboard, and says so when nothing waits", async () => {
+	const at = await at380();
+	await newCoordinator(at.team, "Otto", [await newSession(at.team, "Otto's")]);
+	await opened(at, "Coordinator", false);
+	const line = await lists(at, "Nothing needs you");
+	line.focus();
+	await at.user.keyboard("{Enter}");
+	assert.equal(line.getAttribute("aria-expanded"), "true");
+	await at.screen.findByRole("region", { name: "Running" });
+	assert.ok(document.activeElement === line);
+	await at.user.keyboard("[Space]");
+	assert.equal(line.getAttribute("aria-expanded"), "false");
+});
+
+it("never says on the phone's line that nothing waits when the Inbox couldn't be read", async () => {
+	const at = await doorPage({ viewport: PHONE });
+	at.calls.refuseHolds(RequestInbox, "No Inbox here.");
+	await opened(at, "Coordinator: what waits for you couldn't be read", false);
+	await lists(at, "? need you");
+	(await part(at, "Needs you")).getByText(/^The Inbox couldn't be read/);
+});
+
+for (const [language, stop, title] of [
+	["en", "Stop all work", "Stop all work?"],
+	["vi", "Dừng mọi việc", "Dừng mọi việc?"],
+] as const)
+	for (const ms of [50, 100, 200])
+		it(`takes a press held ${ms} ms on the phone's line and on Stop all work while a question comes, in ${language}`, async () => {
+			const at = await at380(language);
+			await asked(at, "Speed up the cart");
+			await opened(at, "Coordinator: 1 waiting for you", false);
+			const line = await lists(at);
+			const stops = await button(at, stop);
+			const session = await newSession(at.team, "Many");
+			let count = 1;
+			const box = (one: Element) => {
+				const { x, y, width, height } = one.getBoundingClientRect();
+				return [x, y, width, height];
+			};
+			const hold = async (one: HTMLElement) => {
+				const rest = [line, stops].map(box);
+				await at.user.mouse.move(one);
+				await at.user.mouse.down();
+				await ask(session, `Question ${++count}?`);
+				await waitFor(() => assert.match(line.textContent!, new RegExp(`^${count} `)));
+				await new Promise((done) => setTimeout(done, ms));
+				await at.user.mouse.up();
+				await new Promise((done) => setTimeout(done, 700));
+				assert.deepEqual([line, stops].map(box), rest, "both stay where they were");
+			};
+			for (const { height } of [line, stops].map((one) => one.getBoundingClientRect())) assert.ok(height >= 43.5);
+			assert.ok(line.scrollWidth <= line.clientWidth, "no word is cut off");
+			await hold(line);
+			assert.equal(line.getAttribute("aria-expanded"), "true");
+			await hold(line);
+			assert.equal(line.getAttribute("aria-expanded"), "false");
+			await hold(stops);
+			await at.screen.findByRole("dialog", { name: title });
+			assert.equal(await stopNowIs(), false, "not before it is confirmed");
+		});
+
+it("presses nothing else by a double click on the phone's line", async () => {
+	const at = await at380();
+	await asked(at, "Speed up the cart");
+	await opened(at, "Coordinator: 1 waiting for you", false);
+	const line = await lists(at);
+	await at.user.dblClick(line);
+	await at.loaded();
+	assert.equal(line.getAttribute("aria-expanded"), "false", "opened and folded again");
+	assert.equal(document.querySelectorAll("[role=dialog]").length, 1);
+	assert.deepEqual(
+		at.calls.log.map(({ method }) => method).filter((one) => ["stop", "stopJob", "answer", "decline"].includes(one)),
+		[],
+	);
+});
+
+it("has no line for the lists on a wide page", async () => {
+	const at = await doorPage({ as: "owner", viewport: { width: 1280, height: 900, phone: false } });
+	await asked(at, "Speed up the cart");
+	await opened(at, "Coordinator: 1 waiting for you", false);
+	assert.equal(at.screen.queryByRole("button", { name: LISTS }), null);
+	await button(at, "1 running");
+	await button(at, "Which cart?");
+	(await part(at, "Running")).getByText("Speed up the cart");
+});
+
+/** Whether all words and the arrow stand inside the line, and the line beside Stop all work inside the sheet. */
+const fitsLine = (line: HTMLElement, stops: HTMLElement) => {
+	const box = line.getBoundingClientRect();
+	const words = document.createRange();
+	words.selectNodeContents(line);
+	const all = [...words.getClientRects(), line.querySelector("svg")!.getBoundingClientRect()];
+	const sheet = document.querySelector("[data-door-sheet]")!;
+	return (
+		all.every(
+			({ left, right, top, bottom }) =>
+				left >= box.left && right <= box.right + 0.5 && top >= box.top - 0.5 && bottom <= box.bottom + 0.5,
+		) &&
+		box.right <= stops.getBoundingClientRect().left &&
+		sheet.scrollWidth <= sheet.clientWidth
+	);
+};
+for (const language of ["en", "vi"])
+	it(`shows every word and the arrow of the phone's line from 320 px on, in one place, in ${language}`, async () => {
+		const at = await at380(language);
+		const asker = await newSession(at.team, "Otto's");
+		const shop = await newProject(at.team, "Shop");
+		// One has 6 open jobs at most.
+		const all = [await newCoordinator(at.team, "Otto"), await newCoordinator(at.team, "Pia")];
+		const runs = (n: number) =>
+			newJob({ ...shop, coordinator: all[n % 2]!, coordinatorName: "Otto", asker }, `Run ${n}`, {
+				state: "running",
+			});
+		await opened(at, "Coordinator", false);
+		const line = await lists(at);
+		const stops = await button(at, language === "vi" ? "Dừng mọi việc" : "Stop all work");
+		const cut: string[] = [];
+		const places = new Map<number, Set<string>>();
+		const look = async (words: RegExp) => {
+			await waitFor(() => assert.match(line.textContent!, words));
+			for (const width of [320, 360, 380, 390]) {
+				await at.setViewport({ ...PHONE, width });
+				await waitFor(() => assert.equal(innerWidth, width));
+				if (!fitsLine(line, stops)) cut.push(`${width}: ${line.textContent}`);
+				const place = [line, stops].map((one) => JSON.stringify(one.getBoundingClientRect())).join();
+				places.set(width, (places.get(width) ?? new Set()).add(place));
+			}
+		};
+		await look(/^\D+$/);
+		await runs(1);
+		await look(/, 1 /);
+		const session = await newSession(at.team, "Many");
+		let [asked, ran] = [0, 1];
+		for (const [needs, running] of [
+			[1, 1],
+			[8, 6],
+			[12, 12],
+		] as const) {
+			while (asked < needs) await ask(session, `Question ${++asked}?`);
+			while (ran < running) await runs(++ran);
+			await look(new RegExp(`^${needs} .*, ${running} `));
+		}
+		assert.deepEqual(cut, []);
+		for (const [width, its] of places) assert.deepEqual([...its].slice(1), [], `it moved at ${width}`);
+	});
+
+it("says on the phone's line that the running jobs couldn't be read, and why", async () => {
+	const at = await at380();
+	await asked(at, "Speed up the cart");
+	at.calls.refuseHolds(Today, "Today can't be read.");
+	await opened(at, "Coordinator: 1 waiting for you", false);
+	await lists(at, "1 needs you, ? running");
+	const why = () =>
+		at.screen.getAllByText("Today can't be read.").filter((one: HTMLElement) => one.checkVisibility()).length;
+	assert.equal(why(), 1);
+	assert.equal(saws(at), "", "nothing was seen");
+	await unfold(at);
+	await (await part(at, "Running")).findByText("Today can't be read.");
+	assert.equal(why(), 1, "once, also unfolded");
+});
+
+it("keeps the phone's line in view, with Go on, while all work is stopped", async () => {
+	const at = await at380();
+	await asked(at, "Speed up the cart");
+	const all = await at.host.get(StopAll, {}, context);
+	await all.stop(context);
+	all.release();
+	await opened(at, "Coordinator: 1 waiting for you", false);
+	const line = await lists(at);
+	const goOn = await button(at, "Go on");
+	const inView = () => {
+		const { top, bottom } = line.closest("[data-waited], [data-door-sheet] > *")!.getBoundingClientRect();
+		return [line, goOn].map((one) => {
+			const box = one.getBoundingClientRect();
+			return box.height > 0 && box.top >= top && box.bottom <= bottom;
+		});
+	};
+	assert.deepEqual(inView(), [true, true]);
+	await unfold(at);
+	await button(at, "Which cart?");
+	assert.deepEqual(inView(), [true, true], "unfolded too");
+});
+
+it("keeps the lists unfolded when the phone is turned and back, until the sheet is closed", async () => {
+	const at = await at380();
+	await asked(at, "Speed up the cart");
+	await opened(at, "Coordinator: 1 waiting for you");
+	await button(at, "Which cart?");
+	await at.setViewport({ width: 844, height: 380, phone: true });
+	await waitFor(() => assert.equal(at.screen.queryByRole("button", { name: LISTS }), null));
+	await at.setViewport(PHONE);
+	assert.equal((await lists(at)).getAttribute("aria-expanded"), "true");
+	await at.user.click(await button(at, "Close"));
+	await gone(at);
+	await opened(at, "Coordinator: 1 waiting for you", false);
+	assert.equal((await lists(at)).getAttribute("aria-expanded"), "false");
+});
+
+for (const Unread of [AsksForMe, JobsForMe])
+	it(`doesn't say on the phone's line that nothing waits before ${Unread.name} is read`, async () => {
+		const at = await at380();
+		await asked(at, "Speed up the cart");
+		at.frames.gate(Unread.name);
+		at.render(null);
+		await button(at, /^Coordinator/);
+		await at.user.keyboard(KEY);
+		await at.screen.findByRole("dialog", { name: "Coordinator" });
+		const line = await waitFor(() => {
+			const one = document.querySelector<HTMLElement>("[data-door-sheet] h3 > button");
+			assert.ok(one?.checkVisibility({ visibilityProperty: true }));
+			return one;
+		});
+		await new Promise((done) => setTimeout(done, 300));
+		assert.ok(at.frames.held().length > 0);
+		assert.doesNotMatch(line!.textContent!, /Nothing/);
+		at.frames.release();
+		await lists(at, "1 needs you, 1 running");
+	});
+
+it("keeps the room of Stop all work beside the phone's line while all work is stopped", async () => {
+	const at = await at380();
+	await asked(at, "Speed up the cart");
+	await at.setViewport({ ...PHONE, width: 320 });
+	await opened(at, "Coordinator: 1 waiting for you", false);
+	const line = await lists(at);
+	const box = () => JSON.stringify(line.getBoundingClientRect());
+	const before = box();
+	const all = await at.host.get(StopAll, {}, context);
+	await all.stop(context);
+	await button(at, "Go on");
+	assert.equal(at.screen.queryByRole("button", { name: "Stop all work" }), null);
+	assert.equal(box(), before);
+	await all.goOn(context);
+	await button(at, "Stop all work");
+	assert.equal(box(), before);
+	all.release();
+});
+
+for (const gap of [80, 450])
+	it(`starts no chat by a second press ${gap} ms after Go on, where Start a chat moves under it`, async () => {
+		const at = await at380();
+		await asked(at, "Speed up the cart");
+		await at.setViewport({ width: 320, height: 568, phone: true });
+		const all = await at.host.get(StopAll, {}, context);
+		await all.stop(context);
+		all.release();
+		await opened(at, "Coordinator: 1 waiting for you", false);
+		const { x, y, width, height } = (await button(at, "Go on")).getBoundingClientRect();
+		const place = { x: x + width / 2, y: y + height / 2 };
+		await at.user.mouse.move(place);
+		await at.user.mouse.down();
+		await at.user.mouse.up();
+		await new Promise((done) => setTimeout(done, gap));
+		const under = document.elementFromPoint(place.x, place.y)?.closest("button");
+		assert.equal(under?.textContent, "Start a chat");
+		await at.user.mouse.down();
+		await at.user.mouse.up();
+		await new Promise((done) => setTimeout(done, 1500));
+		assert.equal(await isLifted(), true);
+		const talks = await at.host.get(Talks, {}, context);
+		await waitFor(() => assert.equal(talks.talks.value.length, 1));
+		assert.equal(talks.talks.value[0]!.session, null, "no chat was made");
+		talks.release();
+	});

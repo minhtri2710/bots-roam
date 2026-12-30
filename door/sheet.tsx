@@ -5,6 +5,8 @@ import { MyPreferences } from "@earendil-works/pi-roam/v1/preferences";
 import { AgentConversation } from "@earendil-works/pi-roam/v1/sessions";
 import {
 	ErrorLine,
+	ExpandLessIcon,
+	ExpandMoreIcon,
 	NotAvailable,
 	PickRow,
 	RowList,
@@ -12,6 +14,7 @@ import {
 	useHeld,
 	useLinks,
 	useMessages,
+	useNarrowViewport,
 	useWorkspace,
 } from "@earendil-works/pi-roam/v1/web";
 import { MainConversationOf, type MainConversationTold, NOT_TOLD } from "@earendil-works/pi-roam/v1/web/sessions";
@@ -54,9 +57,13 @@ const SLOW_MS = 10_000;
 const WAITED_MS = 3000;
 
 export function DoorSheet({
+	isUnfolded,
+	onUnfold,
 	picked,
 	pick,
 }: {
+	readonly isUnfolded: boolean;
+	readonly onUnfold: (isUnfolded: boolean) => void;
 	readonly picked: string;
 	readonly pick: (key: string, ctx: Context) => Promise<void>;
 }) {
@@ -73,6 +80,8 @@ export function DoorSheet({
 		const timer = setTimeout(() => setWaited(true), WAITED_MS);
 		return () => clearTimeout(timer);
 	}, []);
+	/** On a phone the conversation comes first: the lists are one line until the person unfolds them. */
+	const isPhone = useNarrowViewport();
 	const action = useAction();
 	const isLoading = told.kind === "loading" || (told.kind === "ready" && !isPickRead && mine.kind === "loading");
 	const talks = told.kind === "ready" && isPickRead ? told.held.data.talks : [];
@@ -89,8 +98,8 @@ export function DoorSheet({
 	return (
 		<div className={styles.door} data-door-sheet="">
 			<div className={styles.now} data-waited={hasWaited || undefined}>
-				<StoppedPart />
-				<Now />
+				{isPhone ? null : <StoppedPart />}
+				<Now {...(isPhone && { line: { isOpen: isUnfolded, onTurn: () => onUnfold(!isUnfolded) } })} />
 				{talk !== undefined ? <LooksPart key={talk.coordinator} talk={talk} /> : isLoading ? <Late /> : null}
 				<ReminderPart />
 				<Fold title={t("about")}>
@@ -170,8 +179,11 @@ function talkFor(talks: readonly Talk[], picked: string, had: Talk | undefined):
 	return found ?? (had === undefined && picked === "" ? firstOf(talks) : undefined);
 }
 
+/** The line that stands for the lists on a phone: whether they are unfolded, and its press. */
+type Line = { readonly isOpen: boolean; readonly onTurn: () => void };
+
 /** What needs the reader, what runs and what was done today; the last two of `coordinator` alone where one is given. */
-export function Now({ coordinator }: { readonly coordinator?: CoordinatorId }) {
+export function Now({ coordinator, line }: { readonly coordinator?: CoordinatorId; readonly line?: Line }) {
 	const { t } = useMessages(messages);
 	const { t: v } = useMessages(viewMessages);
 	const today = useHeld(Today, {}, TODAY);
@@ -184,6 +196,7 @@ export function Now({ coordinator }: { readonly coordinator?: CoordinatorId }) {
 	const its = (job: Job) => coordinator === undefined || job.coordinator === coordinator;
 	const running = lists?.running.filter((job) => its(job) && !own.has(job.id));
 	const done = lists && doneToday.filter(its);
+	const isTodayUnread = today.kind === "failed" || today.kind === "unavailable";
 	const over = useOver<HTMLElement>([...needs.jobs, ...(running ?? []), ...(done ?? [])]);
 	const hasNeeds = needs.error !== undefined || needs.jobs.length + needs.requests.length > 0;
 	return (
@@ -192,7 +205,7 @@ export function Now({ coordinator }: { readonly coordinator?: CoordinatorId }) {
 				action={
 					// Up here, as what needs the reader may be long.
 					<>
-						{hasNeeds && running !== undefined && running.length > 0 ? (
+						{line === undefined && hasNeeds && running !== undefined && running.length > 0 ? (
 							<Button
 								density="compact"
 								hierarchy="tertiary"
@@ -204,14 +217,37 @@ export function Now({ coordinator }: { readonly coordinator?: CoordinatorId }) {
 								{t("runs", running.length)}
 							</Button>
 						) : null}
-						<StopButton />
+						<StopButton keepsRoom={line !== undefined} />
 					</>
 				}
 				at={over.at}
-				inline={!hasNeeds}
+				inline={!hasNeeds && line === undefined}
+				isFolded={line?.isOpen === false}
+				line={
+					line === undefined ? undefined : (
+						<ListsButton
+							{...line}
+							isPending={needs.isPending}
+							isUnread={needs.error !== undefined}
+							needs={needs.jobs.length + needs.requests.length}
+							running={isTodayUnread ? "?" : (running?.length ?? 0)}
+						/>
+					)
+				}
 				title={v("needsYou")}
 			>
-				<NeedsList {...needs} none={t("nothingNeeds")} onAnswer={over.open} onBack={over.back} />
+				{line === undefined ? null : (
+					<>
+						{line.isOpen || !isTodayUnread ? null : <Waiting hold={today as Unready} />}
+						<StoppedPart />
+					</>
+				)}
+				{line === undefined || (line.isOpen && hasNeeds) ? (
+					<NeedsList {...needs} none={t("nothingNeeds")} onAnswer={over.open} onBack={over.back} />
+				) : needs.error === undefined ? null : (
+					// The list isn't there: what it shows counts as seen.
+					<ErrorLine text={needs.error} />
+				)}
 			</Block>
 			<Block at={runs} inline={running?.length === 0} title={t("running")}>
 				{today.kind === "loading" ? (
@@ -234,15 +270,65 @@ export function Now({ coordinator }: { readonly coordinator?: CoordinatorId }) {
 	);
 }
 
+function ListsButton({
+	isOpen,
+	onTurn,
+	needs,
+	isPending,
+	isUnread,
+	running,
+}: Line & {
+	readonly needs: number;
+	readonly isPending: boolean;
+	readonly isUnread: boolean;
+	readonly running: number | "?";
+}) {
+	const { t } = useMessages(messages);
+	return (
+		<Button
+			aria-expanded={isOpen}
+			density="compact"
+			hierarchy="tertiary"
+			iconEnd={isOpen ? <ExpandLessIcon /> : <ExpandMoreIcon />}
+			onClick={onTurn}
+		>
+			<span className={styles.words}>
+				<span>
+					{needs === 0 && !isUnread ? (
+						t(isPending ? "readsNeeds" : "noneNeeds")
+					) : (
+						<>
+							<span className={styles.badge} data-needs="">
+								{needs === 0 ? "" : needs}
+								{isUnread ? "?" : ""}
+							</span>{" "}
+							{t("needYou", needs)}
+						</>
+					)}
+					{running === 0 ? "" : ","}
+				</span>
+				{running === 0 ? null : (
+					<>
+						{" "}
+						<span>{t("atWork", running)}</span>
+					</>
+				)}
+			</span>
+		</Button>
+	);
+}
+
 /** The session's name goes along when the coordinator's own would stand there twice. */
 const nameOf = ({ name, sessionName, coordinator }: Talk, all: readonly Talk[]): string =>
 	sessionName === "" || all.filter((one) => one.name === name || one.coordinator === coordinator).length === 1
 		? name
 		: `${name} · ${sessionName}`;
 
-/** `inline`: it has one line to say, beside its title. */
+/** `inline`: it has one line to say, beside its title. `line`: in the title's place; `isFolded`: what comes after it is hidden. */
 function Block({
 	title,
+	line,
+	isFolded = false,
 	inline = false,
 	action,
 	at,
@@ -252,6 +338,8 @@ function Block({
 	readonly at?: RefObject<HTMLElement | null>;
 	readonly action?: ReactNode;
 	readonly title: string;
+	readonly line?: ReactNode;
+	readonly isFolded?: boolean;
 	readonly inline?: boolean;
 	readonly children: ReactNode;
 }) {
@@ -259,11 +347,16 @@ function Block({
 		<section
 			aria-label={title}
 			className={inline ? styles.line : styles.block}
+			data-folded={isFolded || undefined}
 			ref={at}
 			tabIndex={at === undefined ? undefined : -1}
 		>
 			<div className={styles.head}>
-				<h3 className={view.sideTitle}>{title}</h3>
+				{line === undefined ? (
+					<h3 className={view.sideTitle}>{title}</h3>
+				) : (
+					<h3 className={styles.lists}>{line}</h3>
+				)}
 				{inline ? children : null}
 				{action}
 			</div>

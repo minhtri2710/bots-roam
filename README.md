@@ -320,13 +320,15 @@ when it wakes.
 ### The door
 
 **Coordinator** is a sheet that Cmd+Shift+J (Ctrl+Shift+J elsewhere) opens on every page; you can change that in Pi's keys.
-Where the coding rail doesn't show a coordinator, as on a phone, on other apps' pages or with the rail collapsed, a small button
-in the title bar opens it too. The number of what needs you stands once: at your coordinator in the rail, else at that button,
-or at the coordinator's face while you are in its chat. On a phone the sheet fills the screen. It shows over all projects you
-may see what needs you, the jobs at work, and those closed in the last 24 hours. Below is the coordinator's own session: what
-you write there is your message, as in the session itself, and a call that waits for a yes can be allowed or declined there.
-With several coordinators it begins with the first that has a chat; you pick one, and Pi remembers it on all your devices; when
-it is gone, the sheet asks whom to talk to. "Looks at projects" has the last and the next look, what failed, how often the
+Where the coding rail doesn't show a coordinator, as on a phone, on other apps' pages or with the rail collapsed, a small
+button in the title bar opens it too. The number of what needs you stands once: at your coordinator in the rail, else at that
+button, or at the coordinator's face while you are in its chat. On a phone the sheet fills the screen, and its lists are one
+line until you press it, such as "8 need you, 6 running", so that the conversation comes first; "Stop all work" stays beside
+it, and what is folded there hasn't been seen: its notice still comes. The sheet shows over all projects you may see what
+needs you, the jobs at work, and those closed in the last 24 hours. Below is the coordinator's own session: what you write
+there is your message, as in the session itself, and a call that waits for a yes can be allowed or declined there. With
+several coordinators it begins with the first that has a chat; you pick one, and Pi remembers it on all your devices; when it
+is gone, the sheet asks whom to talk to. "Looks at projects" has the last and the next look, what failed, how often the
 coordinator was woken, and Mute for a project; under it are "Reminder" and "What it knows about you".
 
 **Reminder** is each person's own and off at first. Pick how long a request may wait for you, 1 hour to 3 days. After that a

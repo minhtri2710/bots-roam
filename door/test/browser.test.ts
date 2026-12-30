@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
-import { chmod, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { chmod, cp, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { it } from "node:test";
@@ -40,6 +40,7 @@ import { BotKind, CoordinatorKind, SettingsKind } from "../../contract.ts";
 import { rowNow } from "../../dream/places.ts";
 import { allOf, JobStore, type Step } from "../../jobs/store.ts";
 import { look } from "../../looks/look.ts";
+import { StopAll } from "../../stopall/contract.ts";
 
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
 const SHOTS = process.env.PI_ROAM_SHOTS ?? "/tmp/pi-roam-shots/";
@@ -48,6 +49,7 @@ const skip =
 		? false
 		: "needs PI_ROAM_BROWSER_TESTS=1 and CHROMIUM_BIN";
 const SHEET = "[data-door-sheet]";
+const LINE = `${SHEET} h3 > button`;
 const FIELD = `${SHEET} [data-composer-field] [contenteditable=true], ${SHEET} [data-composer-field] textarea`;
 
 const VIEWPORTS = [
@@ -56,15 +58,15 @@ const VIEWPORTS = [
 ] as const;
 
 /** A page with a coordinator, its session on a model that answers `script` in turn, and a job of each state. */
-async function world(script: string[], plugin = ROOT) {
-	const p = await openPage({ plugins: [plugin, TEST_MODEL_PROVIDER], as: owner, viewport: VIEWPORTS[0][1] }, context);
+async function world(script: string[], model = TEST_MODEL_PROVIDER, provide = testModelProvider) {
+	const p = await openPage({ plugins: [ROOT, model], as: owner, viewport: VIEWPORTS[0][1] }, context);
 	const asServer = <A>(act: (ctx: Ctx<PiRoamPrincipal>) => Promise<A>) => p.server.host.root(act, context);
 	try {
 		const by = { kind: "person", person: p.as.person } as const;
 		const folder = join(p.server.home, "shop");
 		await mkdir(folder);
 		const pi = await asServer(async (ctx) => (await ctx.get(Things, {})).pi({}, ctx));
-		const provider = await testModelProvider(p.server, { workspace: pi, by: p.as, script }, context);
+		const provider = await provide(p.server, { workspace: pi, by: p.as, script }, context);
 		const { session, project } = await asServer(async (ctx) => {
 			const things = await ctx.get(Things, {});
 			const machine = await until(
@@ -109,6 +111,12 @@ async function world(script: string[], plugin = ROOT) {
 			await b.wait(`/\\d/.test(document.querySelector('${SHEET} section[aria-label="Done today"]')?.textContent)`);
 			await b.settled("[data-sheet-frame]");
 		};
+		/** On a phone the lists are folded at first. */
+		const unfold = async () => {
+			if ((await b.evaluate<number>("innerWidth")) >= 768) return;
+			await b.click(`${LINE}[aria-expanded=false]`);
+			await b.wait(`document.querySelector("${LINE}").ariaExpanded === "true"`);
+		};
 		const closed = () => b.wait(`document.querySelector("${SHEET}") === null`);
 		const shot = (name: string) => b.screenshot(join(SHOTS, `door-${name}.png`));
 
@@ -139,7 +147,7 @@ async function world(script: string[], plugin = ROOT) {
 				const held = await ctx.get(CoordinatorKind.contract, { workspace: pi, thing });
 				await withTicks(held, "edit")!.takeOn({ session }, ctx);
 			});
-		return { p, b, asServer, pi, project, key, shown, closed, shot, sent, fits, another };
+		return { p, b, asServer, pi, project, session, key, shown, unfold, closed, shot, sent, fits, another };
 	} catch (error) {
 		await p.close(context);
 		throw error;
@@ -147,7 +155,7 @@ async function world(script: string[], plugin = ROOT) {
 }
 
 it("opens from two pages by button and key, and sends what the person writes", { skip, timeout: 110_000 }, async () => {
-	const { p, b, pi, project, key, shown, closed, shot, sent, fits } = await world([
+	const { p, b, pi, project, key, shown, unfold, closed, shot, sent, fits } = await world([
 		"Good morning. The cart is being fixed.",
 	]);
 	try {
@@ -203,6 +211,7 @@ it("opens from two pages by button and key, and sends what the person writes", {
 			}
 		await b.click("[data-door]");
 		await shown();
+		await unfold();
 		await b.click(`${SHEET} section[aria-label="Running"] a`);
 		await closed();
 		assert.deepEqual(b.errors, []);
@@ -298,7 +307,7 @@ for (const [size, viewport] of VIEWPORTS)
 			const question = "CI failed on main. Shall I have it fixed?";
 			const ask = { matter: RUN, what: question, why: "The release waits.", choices: ["Yes, fix it", "Leave it"] };
 			const touch = (name: string) => callAnswer("bash", { command: `touch ${join(bin, name)}` });
-			const { p, b, asServer, pi, shown, shot, sent, fits } = await world([
+			const { p, b, asServer, pi, shown, unfold, shot, sent, fits } = await world([
 				callAnswer("codemode", {
 					code: `return await tools.beowulf__bots__coordinator__ask_person(${JSON.stringify(ask)})`,
 				}),
@@ -363,6 +372,7 @@ for (const [size, viewport] of VIEWPORTS)
 					await p.open("/");
 					await b.click("[data-door]");
 					await shown();
+					await unfold();
 				};
 				const picture = async (name: string) => {
 					await still();
@@ -490,7 +500,7 @@ it(
 	"gives the conversation most of the room when much was done and nothing runs",
 	{ skip, timeout: 110_000 },
 	async () => {
-		const { p, b, asServer, shown, closed, shot, fits } = await world([MARKED]);
+		const { p, b, asServer, shown, unfold, closed, shot, fits } = await world([MARKED]);
 		try {
 			await asServer(async (ctx) => {
 				const store = await ctx.get(JobStore, {});
@@ -527,12 +537,162 @@ it(
 					const { width } = await b.box(`${SHEET} section[aria-label^="Conversation"]`);
 					assert.ok(width >= 750 && height >= 600, `the conversation is ${width} by ${height} px`);
 				}
+				await unfold();
 				await b.click(`${SHEET} section[aria-label="Done today"] button`);
 				await shot(`crowded-${size}-done`);
 				await fits();
 				await b.escape();
 				await closed();
 			}
+		} finally {
+			await p.close(context);
+		}
+	},
+);
+
+/** Pi's test model writing as slowly as a real one, in `folder`. Its own name is reserved for Pi's plugins. */
+async function slowModel(folder: string) {
+	const model = join(folder, "model");
+	await cp(TEST_MODEL_PROVIDER, model, { recursive: true });
+	await symlink(join(ROOT, "node_modules"), join(folder, "node_modules"));
+	for (const [name, from, to] of [
+		["plugin.json", '"pi.test-model-provider"', '"beowulf.slow-model", "version": "0.0.0"'],
+		["contract.ts", 'plugin("pi.test-model-provider")', 'plugin("beowulf.slow-model")'],
+		[
+			"worker.ts",
+			"fauxProvider({ provider: FAUX_PROVIDER })",
+			"fauxProvider({ provider: FAUX_PROVIDER, tokensPerSecond: 18 })",
+		],
+	] as const) {
+		const text = await readFile(join(model, name), "utf8");
+		assert.equal(text.split(from).length, 2, name);
+		await writeFile(join(model, name), text.replace(from, to));
+	}
+	const { FauxModelProvider } = await import(join(model, "contract.ts"));
+	const provide: typeof testModelProvider = (server, { workspace, by, script }, ctx) =>
+		server.host.root(async (own) => {
+			const input = { script: [...script!] };
+			const args = { workspace, name: "Slow", input, by: { kind: "person", person: by.person } } as const;
+			return (await makeThing(await own.get(Things, {}), FauxModelProvider, args, own)).thing as never;
+		}, ctx);
+	return { model, provide };
+}
+
+it(
+	"takes the first touch on the phone's line and on Stop all work, however long, while an answer is written",
+	{ skip, timeout: 110_000 },
+	async () => {
+		const folder = await mkdtemp(join(tmpdir(), "bots-slow-"));
+		const { model, provide } = await slowModel(folder);
+		const { p, b, asServer, session, shown, shot, fits } = await world(
+			[Array.from({ length: 900 }, (_, n) => `Word ${n}.`).join(" ")],
+			model,
+			provide,
+		);
+		try {
+			await b.size({ ...PHONE, width: 380 });
+			await p.open("/");
+			await b.click("[data-door]");
+			await shown();
+			await shot("line-380");
+			assert.equal(
+				await b.evaluate(`document.querySelector("${LINE}").textContent.trim()`),
+				"1 needs you, 1 running",
+			);
+			const talk = `${SHEET} section[aria-label^="Conversation"]`;
+			const written = () => b.evaluate<number>(`document.querySelector('${talk}').textContent.length`);
+			const writes = async () => {
+				const before = await written();
+				await eventually(written, (now) => now > before);
+			};
+			const touch = async (selector: string, held: number) => {
+				const { x, y, width, height } = await b.box(selector);
+				const at = { x: x + width / 2, y: y + height / 2 };
+				await b.call("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [at] });
+				await sleep(held);
+				await b.call("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+			};
+			const STOP = `${SHEET} [data-stop-all] button`;
+			const isOpen = (open: boolean) => b.wait(`document.querySelector("${LINE}").ariaExpanded === "${open}"`);
+			const sheets = (count: number) => b.wait(`document.querySelectorAll("[role=dialog]").length === ${count}`);
+			for (const isWriting of [false, true]) {
+				if (isWriting) {
+					await b.type(FIELD, "Tell me all.");
+					await b.click(`${SHEET} [data-composer-send]`);
+					await b.wait(`document.querySelector('${talk}').textContent.includes("Word 3.")`);
+				}
+				for (const held of [50, 100, 200]) {
+					if (isWriting) await writes();
+					await touch(LINE, held);
+					await isOpen(true);
+					await sleep(700);
+					await touch(LINE, held);
+					await isOpen(false);
+					await sleep(700);
+					await touch(STOP, held);
+					await sheets(2);
+					// Until it stands: each written word begins a movement of its own, so none are waited for.
+					await sleep(700);
+					await b.escape();
+					await sheets(1);
+					await sleep(700);
+					if (isWriting) await writes();
+				}
+				await fits();
+				// Twice in one place: it opens and folds again, and nothing else is pressed.
+				await touch(LINE, 0);
+				await sleep(120);
+				await touch(LINE, 0);
+				await sleep(700);
+				await isOpen(false);
+				await sheets(1);
+			}
+			await shot("line-380-writing");
+			const waits = await asServer(async (ctx) => {
+				const { jobs } = await ctx.get(JobStore, {});
+				return (await allOf((options) => jobs.open.page({}, 100, ctx, options))).map(({ state }) => state).sort();
+			});
+			assert.deepEqual(waits, ["failed", "running"], "no job was stopped");
+			assert.equal((await asServer((ctx) => rowNow(session, ctx)))!.summary!.run !== "idle", true, "still writing");
+			assert.deepEqual(b.errors, []);
+		} finally {
+			await p.close(context);
+			await rm(folder, { recursive: true, force: true });
+		}
+	},
+);
+
+it(
+	"opens no Stop all work by a touch on the phone's line while the stop is lifted elsewhere",
+	{ skip, timeout: 110_000 },
+	async () => {
+		const { p, b, shown } = await world([]);
+		try {
+			const all = (act: "stop" | "goOn") =>
+				p.server.host.root(async (ctx) => (await ctx.get(StopAll, {}))[act](ctx), context, {
+					principal: { kind: "person", person: p.as.person },
+				} as never);
+			await b.size({ ...PHONE, width: 320 });
+			await p.open("/");
+			await b.click("[data-door]");
+			await shown();
+			const expanded = () => b.evaluate<string>(`document.querySelector("${LINE}").ariaExpanded`);
+			for (const held of [50, 100, 200]) {
+				await all("stop");
+				await b.wait('document.querySelector("[data-stopped]") !== null');
+				const was = await expanded();
+				const { x, y, width, height } = await b.box(LINE);
+				const at = { x: x + width - 12, y: y + height / 2 };
+				await b.call("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [at] });
+				await all("goOn");
+				await b.wait(`document.querySelector("${SHEET} [data-stop-all] button") !== null`);
+				await sleep(held);
+				await b.call("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+				await sleep(700);
+				assert.equal(await b.evaluate('document.querySelectorAll("[role=dialog]").length'), 1, `held ${held} ms`);
+				assert.notEqual(await expanded(), was, "the line took it");
+			}
+			assert.deepEqual(b.errors, []);
 		} finally {
 			await p.close(context);
 		}

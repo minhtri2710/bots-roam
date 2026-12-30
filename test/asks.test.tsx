@@ -84,6 +84,12 @@ for (const viewport of [WIDE, NARROW])
 		const door = await at.screen.findByRole("button", { name: "Coordinator: 4 waiting for you" });
 		await at.loaded();
 		await at.user.click(door);
+		// On a phone the lists are folded at first.
+		if (viewport.phone) {
+			const line = await at.screen.findByRole("button", { name: /^4 need you/ });
+			tellsNothing();
+			await at.user.click(line);
+		}
 		const needs = within(await at.screen.findByRole("region", { name: "Needs you" }));
 		await needs.findByRole("button", { name: "Which cart?" });
 		await waits(needs, 3);

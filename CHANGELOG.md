@@ -5,6 +5,8 @@
 - Notices on your devices can tell of every question that waits for you, not only those of coordinators and jobs: **Every question
   that waits for me** in the settings, off at first. Such a notice never says what is asked, and these have a daily limit of their
   own.
+- On a phone the coordinator's sheet begins with the conversation: its lists are one line, such as "8 need you, 6 running", also in
+  Vietnamese, and a press unfolds them. "Stop all work" stays beside that line. A question folded there doesn't count as seen.
 - Bots does no speech any more: the microphone, Talk live, reading answers aloud and their settings are gone from it. The plugin
   Voice (https://github.com/minhtri2710/voice-roam) does them. **Before you update, install Voice and press "Take over from Bots" in
   its settings;** without that nobody does speech. It can still be pressed afterwards: Bots keeps what was set.

@@ -183,6 +183,10 @@ it(
 				await b.wait(`document.querySelector("${PART} button, ${STOPPED} button") !== null`);
 				await b.settled("[data-sheet-frame]");
 			};
+			/** On a phone the lists are folded at first. */
+			const unfold = async (name: string) => {
+				if (name.startsWith("390")) await b.click(`${SHEET} h3 > button[aria-expanded=false]`);
+			};
 			const fits = async () => {
 				assert.ok(await b.evaluate("document.documentElement.scrollWidth <= innerWidth"));
 				const sheet = `document.querySelector("${SHEET}")`;
@@ -226,6 +230,7 @@ it(
 				await b.wait("document.getAnimations().length === 0");
 				await shot(`confirm-${name}`);
 				await opened();
+				await unfold(name);
 				await b.click(`${SHEET} [data-ask]`);
 				await b.wait(`document.body.textContent.includes("${words.allows}")`);
 				// It lies over the coordinator's sheet.
@@ -258,6 +263,7 @@ it(
 				await b.wait(`document.querySelectorAll('${STOPPED} section li').length === 3`);
 				await shot(`ending-${name}`);
 				assert.ok(await inView(words.goOn), `Go on is cut off: ${name}`);
+				await unfold(name);
 				await b.evaluate(`document.querySelector('[data-bot-job="${job}"]').scrollIntoView({ block: "center" })`);
 				assert.match(await b.text(`[data-bot-job="${job}"]`), new RegExp(words.stopping));
 				await shot(`stopping-${name}`);

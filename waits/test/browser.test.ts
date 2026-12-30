@@ -178,6 +178,8 @@ it(
 				await b.wait("document.querySelector('[data-door-badge]') !== null");
 				assert.equal(await b.evaluate("document.querySelector('[data-bot-reminder]')"), null);
 				await b.click("[data-door]");
+				// On a phone the lists are folded at first.
+				if (name.startsWith("390")) await b.click("[data-door-sheet] h3 > button[aria-expanded=false]");
 				const part = `[data-door-sheet] section[aria-label="${words.reminder}"]`;
 				await b.wait(`document.querySelector('${part} button') !== null`);
 				// Stop all work and each request move what is below them as they come, also from under a click.

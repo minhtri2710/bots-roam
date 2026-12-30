@@ -15,6 +15,10 @@ const en = {
 	nothingNeeds: "Nothing waits for you.",
 	running: "Running",
 	runs: (n: number) => `${n} running`,
+	needYou: (n: number) => (n === 1 ? "needs you" : "need you"),
+	noneNeeds: "Nothing needs you",
+	atWork: (n: number | "?") => `${n} running`,
+	readsNeeds: "Loading…",
 	nothingRuns: "No job is running.",
 	done: "Done today",
 	nothingDone: "No job was closed in the last 24 hours.",
@@ -49,6 +53,12 @@ const en = {
 };
 
 export const messages = botsPlugin.messages<typeof en, "door">({ en }, "door");
-/** The one text of the door that is in Vietnamese too; the others stay English. */
-const vi = { slow: "Việc này lâu hơn bình thường. Hãy tải lại trang để thử lại." };
+/** The texts of the door that are in Vietnamese too; the others stay English. */
+const vi = {
+	slow: "Việc này lâu hơn bình thường. Hãy tải lại trang để thử lại.",
+	needYou: () => "cần bạn",
+	noneNeeds: "Chưa có gì chờ",
+	atWork: (n: number | "?") => `${n} đang chạy`,
+	readsNeeds: "Đang tải…",
+};
 export const vietnamese = { namespace: messages.namespace, locale: "vi", messages: vi };

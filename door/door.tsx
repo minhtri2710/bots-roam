@@ -12,6 +12,7 @@ import {
 } from "@earendil-works/pi-roam/v1/web";
 import { TitleBarItem } from "@earendil-works/pi-roam/v1/web/chrome";
 import { usePreference } from "@earendil-works/pi-roam/v1/web/preferences";
+import { useEffect, useState } from "react";
 import { FaceCounts, RailShown } from "../chat/shown.ts";
 import { botsPlugin } from "../plugin.ts";
 import { ReminderNotice } from "../remind/remind.tsx";
@@ -47,6 +48,11 @@ function DoorButton() {
 	// Read for the page's life, so that the sheet never opens on another coordinator first.
 	const [picked, pick] = usePreference(Picked);
 	const isOpen = sheet.isOpen("door");
+	/** Whether the lists of a phone are unfolded. Here, as turning it makes the sheet anew. */
+	const [isUnfolded, setUnfolded] = useState(false);
+	useEffect(() => {
+		if (!isOpen) setUnfolded(false);
+	}, [isOpen]);
 	useCommand(OpenDoor, () => (isOpen ? sheet.close() : sheet.open("door")));
 	const count = jobs.length + requests.length;
 	const isUnread = error !== undefined;
@@ -76,7 +82,7 @@ function DoorButton() {
 			)}
 			{isOpen ? (
 				<SheetFrame onClose={sheet.close} title={t("coordinator")}>
-					<DoorSheet pick={pick} picked={picked} />
+					<DoorSheet isUnfolded={isUnfolded} onUnfold={setUnfolded} pick={pick} picked={picked} />
 				</SheetFrame>
 			) : (
 				<ReminderNotice />

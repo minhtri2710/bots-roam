@@ -13,7 +13,7 @@ import { messages } from "./messages.ts";
 import { useOver } from "./over.tsx";
 import { UnnamedLink } from "./parts.tsx";
 import styles from "./view.module.css";
-import { questionOf, useInboxUnread, useRequests } from "./waiting.tsx";
+import { questionOf, useInboxPending, useInboxUnread, useRequests } from "./waiting.tsx";
 
 const JOBS = ["jobs"] as const;
 const FEW = 5;
@@ -22,6 +22,7 @@ const FEW = 5;
 export function useNeeds() {
 	const { t } = useMessages(messages);
 	const unread = useInboxUnread();
+	const isPending = useInboxPending();
 	const hold = useHeld(JobsForMe, {}, JOBS);
 	const jobs = hold.kind === "ready" ? hold.held.data.jobs : [];
 	const all = useRequests();
@@ -32,6 +33,8 @@ export function useNeeds() {
 	const errors = [...(hold.kind === "failed" ? [hold.error] : []), ...(unread ? [t("inboxUnread")] : [])];
 	return {
 		error: errors.length === 0 ? undefined : errors.join(" "),
+		/** There may be some that aren't read yet. */
+		isPending: isPending || hold.kind === "loading",
 		jobs,
 		requests,
 		questions,
