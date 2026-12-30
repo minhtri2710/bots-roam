@@ -18,7 +18,7 @@ import { TimeAgo } from "@earendil-works/pi-roam/v1/web/sessions";
 import { useContext, useState } from "react";
 import { type Ask, BotKind, BotsApp, JOB_MODES, JOBS_MAX, type Job } from "../contract.ts";
 import { Few } from "../door/fold.tsx";
-import { BACK_UNSENT, isBackUnsent, ONLY_THERE } from "../jobs/contract.ts";
+import { BACK_UNSENT, isBackUnsent, MAY_RUN, ONLY_THERE } from "../jobs/contract.ts";
 import { Changed } from "./changed.tsx";
 import { type BotHeld, isStopping } from "./data.ts";
 import { ListedJobs } from "./listed.ts";
@@ -192,7 +192,7 @@ export function JobRow({
 	const edit = held?.can.edit;
 	const stopping = isStopping(job);
 	// The row says that one by itself.
-	const detail = job.detail.replace(BACK_UNSENT, "").replace(ONLY_THERE, t("onlyThere")).trim();
+	const detail = job.detail.replace(MAY_RUN, "").replace(BACK_UNSENT, "").replace(ONLY_THERE, t("onlyThere")).trim();
 	const why = stopping
 		? detail === ""
 			? undefined
@@ -231,6 +231,7 @@ export function JobRow({
 					{reason === "" ? null : <span className={styles.text}> {reason}</span>}
 				</p>
 			)}
+			{job.detail.includes(MAY_RUN) ? <p className={styles.quiet}>{t("mayRun")}</p> : null}
 			{job.hidden ? <p className={styles.quiet}>{t("jobHidden")}</p> : null}
 			<Changed job={job} />
 			<BackUnsent job={job} />

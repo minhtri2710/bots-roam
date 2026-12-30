@@ -34,10 +34,15 @@ have to do. It ends with a report: done with evidence, or blocked. The coordinat
 reported, failed, stopped or declined, at once: the looks' quiet hours and wakes a day don't hold these messages back. It
 looks at it (`jobs`) and closes it (`close_job`). Reported is not accepted.
 Accepting, by the coordinator or a person, archives the session once it is idle with no terminal open, its subagents too;
-it stops nothing. Stop and Drop end the job's agents, its subagents and theirs among them, and the session stays. Until all
+it stops nothing. Stop and Drop end the job's agents, its subagents and theirs among them. After a Stop the session stays. Drop ends
+all agents at work in the session when it is pressed, also what you or somebody else started there after a Stop or a report,
+and then archives the session under the same conditions as Accept, whatever "Archive idle sessions" says. It stays where a person
+wrote or answered a question after the job had stopped, failed or reported. An open question or terminal keeps it waiting, for a day at
+most; then it stays too. Until all
 have ended the job shows as "Stopping" with the names of those still at work, and its session in the project list as "Stopping"
 too; the coordinator is told so, and again once they have ended. It is tried again until then, also after a restart of Pi. What you start yourself in the session after a
-Stop goes on. On a project's bot page people with Editor say whether coordinators may open jobs (ask first, on, off)
+Stop goes on, until the job is dropped; what you start after the Drop goes on too, but an
+answer to an open question doesn't start the agent again. On a project's bot page people with Editor say whether coordinators may open jobs (ask first, on, off)
 and how many at once (1 to 3; ask first and 1 at the start), and stop or close a job.
 
 **Send back** on a reported job is for when it isn't right yet: write what is missing, and the job goes on in the same session.
@@ -640,7 +645,11 @@ Only a session's main agent can send. The receiver may answer each message once;
   when the session's process died right after the Stop and somebody started a run before the job was looked at.
 - Pi's own Stop in the job's session reaches the main agent alone: its subagents go on, and the report of one starts the main
   agent again. To end them all, press Stop on the Bots page instead, or Drop where the job shows as stopped already.
-- Stop and Drop end agents and the commands they wait for, not a terminal or a program left running in the background. One
+- Stop and Drop end agents and the commands they wait for, not a terminal or a program left running in the background. Pi tells
+  no plugin of such a program, so every dropped job that was at work says that one may still run. A Drop also takes
+  out of the line there what a plugin sent, such as a schedule's reminder; after a Stop that waits for the next run. An
+  answer to a question that still waited there is taken out too: it stays on the question's card, but the agent doesn't get it.
+  Write it again if you go on there. A schedule that comes later starts the session again, until it is archived. One
   try takes up to 5 seconds, and other jobs wait for it; after a minute it is tried once a minute.
 - "Stop all work" can't see programs an agent left running in the background, and says so. It looks for terminals only in the
   sessions of jobs and coordinators, and only on machines that answer. A bot or coordinator made after it was pressed isn't
@@ -650,6 +659,12 @@ Only a session's main agent can send. The receiver may answer each message once;
   after the press is stopped too, also one opened under an older version.
 - A job closed because its session was made Private or moved is not stopped: its agents go on there, and the job says so. Whoever
   took the session away can stop them in it. "Stop all work" names such a session while an agent works there.
+- The session of a dropped job is archived although a program in the background may still run there, since Bots can't see one.
+  A job that an older version dropped keeps its session.
+- What a person did in a job's session after the job had ended is not seen, and a Drop archives it, when it was only a review
+  comment in Changes, the approval of a single call, or a message that Pi's own Stop gave back to them unsent.
+- Go back to a version that doesn't archive dropped jobs' sessions yet while such a session still waits for it, and that
+  version archives it once it rests, also where a person wrote.
 - A page shows all open and at most 20 closed jobs.
 - Coordinators can't give jobs to coordinators, a job's session opens none, and no job goes to a session that is there already.
 - The reason given for a proposal is shown to the project's people, also when its agent wrote it in a Private session.

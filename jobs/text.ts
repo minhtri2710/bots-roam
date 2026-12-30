@@ -2,6 +2,7 @@
 import { agentTool } from "@earendil-works/pi-roam/v1";
 import { BotKind, CoordinatorKind } from "../contract.ts";
 import { block, line } from "../src/words.ts";
+import { MAY_RUN } from "./contract.ts";
 import type { JobRow } from "./store.ts";
 
 /** How much of a report wakes the coordinator; the whole one is in its jobs. */
@@ -67,7 +68,7 @@ export function newsText(job: JobRow, wasBack = false): string {
 			"It is tried again until all has ended, and you are told then. Until then don't count on it being stopped, and give its work to no other job.",
 		].join("\n\n");
 	if (state === "closed" && closed?.outcome === "dropped" && why !== "declined")
-		return `${head} is dropped, and none of its agents is at work any more.`;
+		return `${head} is dropped, and none of its agents is at work any more. ${MAY_RUN}`;
 	if (state === "closed")
 		return [
 			`${head}: a person declined it. Don't ask for the same again unless a person tells you to.`,

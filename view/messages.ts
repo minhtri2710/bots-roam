@@ -254,6 +254,8 @@ const en = {
 	whyNoReport: "Its run ended without a report, so nothing proves the result.",
 	whyRunStopped: "Someone stopped its run.",
 	whyStillWorks: (left: string) => `Not ended yet: ${left}. It is tried again until it ends.`,
+	mayRun:
+		"A program its agents left running in the background may go on, and one in an open terminal does until the session is archived: Bots can't end it.",
 	whyRunFailed: "Its run failed.",
 	whyDeclined: "A person declined it.",
 	whyExpired: "Nobody answered in time.",
@@ -298,7 +300,7 @@ const en = {
 	lessDetails: "Fewer details",
 	dropTitle: (title: string) => `Drop "${title}"?`,
 	dropText:
-		"The job is closed and its agents are stopped, subagents too. What someone started there after a Stop goes on. The session stays.",
+		"The job is closed and all agents at work in its session are stopped, subagents too, also what you or someone else started there yourselves. A program in an open terminal goes on. Once the agents have ended and no terminal is open, the session is archived, also while a program left in the background still runs, which Bots can't see or end. It stays where a person wrote or answered after the job had ended.",
 	dropUnopened: "The job is closed and no session is opened.",
 
 	aCoordinator: "A coordinator",
@@ -397,6 +399,12 @@ const vi: Partial<typeof en> = {
 		"Phiên hoặc dự án của nó đã được lưu trữ, xóa, chuyển đi hoặc đặt thành riêng tư. Các agent ở đó không bị dừng: nếu phiên vẫn còn, chúng có thể đang làm tiếp.",
 	whyStillWorks: (left) =>
 		`Chưa kết thúc: ${left.replace("the main agent", "agent chính")}. Bots thử dừng lại cho đến khi kết thúc.`,
+	mayRun:
+		"Chương trình mà các agent để lại chạy nền có thể vẫn đang chạy, còn chương trình trong terminal đang mở chạy tiếp cho đến khi phiên được lưu trữ: Bots không dừng được.",
+	dropTitle: (title) => `Bỏ "${title}"?`,
+	dropText:
+		"Việc được đóng và mọi agent đang làm trong phiên của nó bị dừng, kể cả agent phụ và những gì chính bạn hoặc người khác đã cho chạy ở đó. Chương trình trong terminal đang mở vẫn chạy tiếp. Khi các agent đã kết thúc và không còn terminal nào mở, phiên được lưu trữ, kể cả khi còn chương trình chạy nền mà Bots không thấy và không dừng được. Phiên được giữ lại nếu có người đã viết hoặc trả lời ở đó sau khi việc kết thúc.",
+	dropUnopened: "Việc được đóng và không mở phiên nào.",
 	answerRequest: "Trả lời",
 	accept: "Nhận",
 	acceptArchive: "Nhận và lưu trữ phiên",

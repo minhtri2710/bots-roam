@@ -1188,6 +1188,22 @@ it("shows a job that was stopped or dropped as stopping, with the agents still a
 	);
 });
 
+it("says of a dropped job that was at work what a Drop can't end, also in Vietnamese", async () => {
+	const at = await world({ expectErrors: "most texts here have no Vietnamese" });
+	const otto = await at.otto();
+	const session = await at.session("Dropped");
+	const openedAt = Date.now() as EpochMs;
+	await newJob(otto, "Job at work", { ...dropped("dropped"), session, openedAt });
+	await newJob(otto, "Job unopened", dropped("dropped"));
+	await opened(at, at.inShop);
+	const jobs = await region(at, "Jobs");
+	await at.user.click(await jobs.findByRole("button", { name: /closed/i }));
+	const line = await jobs.findByText(/^A program its agents left running in the background .* Bots can't end it\.$/);
+	assert.match(line.closest("li")!.textContent!, /^Job at work/);
+	at.setLanguage("vi");
+	await jobs.findByText(/^Chương trình mà các agent để lại chạy nền .* Bots không dừng được\.$/);
+});
+
 it("says once why a job failed and once that its note was not sent", async () => {
 	const at = await world();
 	const row = await jobNow(await newJob(await at.otto(), "Job failed", { state: "running" }));

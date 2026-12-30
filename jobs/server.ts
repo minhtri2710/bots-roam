@@ -8,6 +8,7 @@ import {
 	constant,
 	contribute,
 	deny,
+	type EpochMs,
 	epochNow,
 	type FacetHost,
 	type Host,
@@ -62,6 +63,7 @@ import {
 	JobBack,
 	JobChanges,
 	JobRun,
+	MAY_RUN,
 	STOPPED_IN_SESSION,
 } from "./contract.ts";
 import {
@@ -106,9 +108,18 @@ const ring = () => {
 
 const refused = (text: string) => invalid("args", `bots: ${text}`);
 
-/** One still being stopped is `running` for others, with why `run-stopped` and in `detail` what hasn't ended yet. */
-const shownOf = ({ state, why, detail, left }: JobRow) =>
-	state === "stopping" ? ({ state: "running", why: "run-stopped", detail: left } as const) : { state, why, detail };
+/**
+ * One still being stopped is `running` for others, with why `run-stopped` and in `detail` what hasn't ended yet. The
+ * `detail` of a dropped one begins with what a Drop can't end.
+ */
+const shownOf = (job: JobRow) => {
+	const { state, why, detail, left } = job;
+	if (state === "stopping") return { state: "running", why: "run-stopped", detail: left } as const;
+	return { state, why, detail: wasEnded(job) ? [MAY_RUN, detail].filter(Boolean).join("\n") : detail };
+};
+/** Whether a Drop ended what was at work in its session. */
+const wasEnded = ({ state, why, closed, openedAt }: JobRow) =>
+	state === "closed" && closed?.outcome === "dropped" && openedAt !== null && why !== "gone";
 
 type Seeing = { host: Runtime["value"]["host"]; caller: Caller; held: Holds; server: Server; live: Context };
 /** Whether the caller can't open the job's session. */
@@ -251,7 +262,7 @@ async function close(
 	by: NonNullable<Job["closed"]>["by"],
 	store: Pick<JobStoreRef, "step">,
 	ctx: Call,
-	{ id, state, session, stopAt, closed: before }: JobRow,
+	{ id, session, stopAt, closed: before }: JobRow,
 ): Promise<null> {
 	if (before !== null) throw refused("the job is closed already");
 	// One being opened can't be closed yet: its session would get the goal, or be left behind.
@@ -260,14 +271,14 @@ async function close(
 			? ["reported", "failed", "stopped"]
 			: ["asked", "running", "waiting", "stopping", "reported", "failed", "stopped"];
 	const closed = { outcome, by, note };
-	// Of a stopped job only its own work ends: a person may have gone on in its session since.
-	const since = state === "stopped" || state === "stopping" ? stopAt : null;
+	// All that is at work there by now ends, also what somebody started since an earlier stop, which counts as older.
+	const now = Math.max(epochNow(), (stopAt ?? 0) + 1) as EpochMs;
 	const to =
 		outcome === "accepted"
 			? ({ state: "closed", closed, todo: "archive" } as const)
 			: session === null
 				? ({ state: "closed", closed } as const)
-				: ({ state: "stopping", closed, stopAt: since ?? epochNow() } as const);
+				: ({ state: "stopping", closed, stopAt: now } as const);
 	if ((await store.step({ id, from, to }, ctx)) === null)
 		throw refused(
 			outcome === "accepted"

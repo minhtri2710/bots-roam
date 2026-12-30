@@ -67,13 +67,14 @@ import {
 } from "../../contract.ts";
 import { Today } from "../../door/contract.ts";
 import { archiveIdle } from "../../dream/archive.ts";
+import { DreamWork } from "../../dream/contract.ts";
 import { rowNow, rowsOf } from "../../dream/places.ts";
 import { BotsStore } from "../../src/store.ts";
 import { StopAll, type StopShown } from "../../stopall/contract.ts";
 import { StopStore } from "../../stopall/store.ts";
 import { takenNames } from "../../test/taken.ts";
 import { readChanges } from "../changes.ts";
-import { BACK_UNSENT, type Changes, JobBack, JobChanges } from "../contract.ts";
+import { BACK_UNSENT, type Changes, JobBack, JobChanges, MAY_RUN } from "../contract.ts";
 import {
 	followJob,
 	followProposal,
@@ -262,6 +263,12 @@ const setPrivate = (workspace: WorkspaceId, on: boolean) =>
 		withTicks(await ctx.get(Workspace, { workspace }), "share")!.setPrivate({ private: on }, ctx),
 	);
 const isArchived = async (session: SessionId) => (await asServer((ctx) => rowNow(session, ctx))) === undefined;
+const isDone = ({ state, todo }: JobRow) => state === "closed" && todo === "none";
+const restore = ({ app }: App, session: SessionId) =>
+	asOwner(async (ctx) => {
+		const above = withTicks(await ctx.get(Workspace, { workspace: app }), "move")!;
+		await above.archiveWorkspace({ workspace: place(session), archived: false }, ctx);
+	});
 const editBoss = (
 	{ coordinator }: Boss,
 	act: (one: Awaited<ReturnType<typeof editOfBoss>>, ctx: Call) => Promise<unknown>,
@@ -347,6 +354,10 @@ it("archives no idle session with an open job, but does once the job is closed",
 	const { job } = await openJob(boss, project);
 	const session = (await becomes(job, "stopped")).session!;
 	const run = async () => (await asServer((ctx) => rowNow(session, ctx)))?.summary?.run;
+	// Else the Drop archives it by itself.
+	await write(session, "Thanks.");
+	await hears(session, "Thanks.");
+	await rests(session);
 	assert.equal(await run(), "idle", "its run ended by itself: only the job keeps it");
 	await asServer(async (ctx) => {
 		const things = await ctx.get(Things, {});
@@ -369,7 +380,7 @@ it("archives no idle session with an open job, but does once the job is closed",
 	await sweep();
 	assert.equal(await isArchived(session), false);
 	await closeOwn(boss, job, "dropped");
-	await becomes(job, "closed");
+	await becomes(job, isDone, "done with");
 	assert.equal(await run(), "idle");
 	await sweep();
 	assert.equal(await isArchived(session), true, "nothing else kept it");
@@ -964,7 +975,7 @@ it("lets only people with Editor change the setting, stop or close a job", async
 	await editBot(project, (bot, ctx) => bot.closeJob({ job, outcome: "dropped", note: "Enough." }, ctx));
 	const closed = await becomes(job, (one) => one.state === "closed" && one.todo === "none", "closed");
 	assert.deepEqual(closed.closed, { outcome: "dropped", by: by(), note: "Enough." });
-	assert.equal(await isArchived(row.session!), false, "a dropped job's session stays");
+	assert.equal(await isArchived(row.session!), true, "a dropped job's session is archived");
 	assert.deepEqual((await seeJobs(boss))[0]!.closed, { outcome: "dropped", byPerson: true, note: "Enough." });
 });
 
@@ -974,12 +985,9 @@ it("stops the session of a job that is dropped while it runs", async () => {
 	const { job } = await openJob(boss, project);
 	const { session } = await becomes(job, "running");
 	await closeOwn(boss, job, "dropped");
-	for (let tries = 0; tries < 100; tries++) {
-		if ((await asServer((ctx) => rowNow(session!, ctx)))?.summary?.run === "stopped") break;
-		await sleep(50);
-	}
-	const now = await asServer((ctx) => rowNow(session!, ctx));
-	assert.equal(now?.summary?.run, "stopped");
+	await becomes(job, isDone, "archived");
+	await restore(project, session!);
+	assert.equal((await busyIn(session!)).run, "stopped");
 });
 
 it("opens nothing when the project was made Private, the coordinator let go or a bot paused before the approval", async () => {
@@ -1153,6 +1161,8 @@ it("never tries a job again that a person stopped, on the page or in its session
 	assert.equal((await rowOf(first.id))!.stoppedBy, owner.person);
 	assert.match(await hears(boss.session, "A person stopped it."), /unless a person asks for it/);
 	await sleep(5_000);
+	await becomes(third.id, isDone, "archived");
+	await restore(dropped, third.session!);
 	for (const { id, session } of [first, second, third]) {
 		const row = (await rowOf(id))!;
 		assert.deepEqual([row.retries, row.retrying], [0, false]);
@@ -1265,9 +1275,10 @@ it("Stop ends a job's subagent, its command too, while the main agent only waits
 
 it("Drop ends a job's subagent, its command too, while the main agent only waits for it", async () => {
 	const boss = await newCoordinator();
-	const { job, session, file } = await helped(boss);
+	const { job, session, file, project } = await helped(boss);
 	await closeOwn(boss, job, "dropped");
-	await becomes(job, "closed");
+	await becomes(job, isDone, "archived");
+	await restore(project, session);
 	await isStill(session, file);
 	assert.equal(count(await transcript(session), "Late."), 0);
 });
@@ -1405,7 +1416,7 @@ it("says what still runs when a Stop or a Drop doesn't end it, and goes on with 
 		await becomes(stopped.job, "stopped");
 		await becomes(dropped.job, "closed");
 		await isStill(stopped.session, files[0]!);
-		await isStill(dropped.session, files[1]!);
+		await endsAt(files[1]!);
 	} finally {
 		await rm(join(stubborn, "let-go"));
 	}
@@ -1431,7 +1442,7 @@ it("ends a run that only the stopped job's own agents start later, before a mode
 	await closeOwn(boss, job, "dropped");
 });
 
-it("leaves a person's own later run in a stopped job's session alone, with the subagents it starts", async () => {
+it("leaves a person's own later run in a stopped job's session alone, with its subagents, until the job is dropped", async () => {
 	const boss = await newCoordinator();
 	const [theirs, held] = [beatFile(), beatFile()];
 	const own = await spawning("theirs", beating(theirs), "Theirs done.");
@@ -1461,9 +1472,7 @@ it("leaves a person's own later run in a stopped job's session alone, with the s
 	assert.ok((await sizeOf(theirs)) > after + 5, "also once the job is stopped");
 	await closeOwn(boss, job, "dropped");
 	await becomes(job, "closed");
-	const last = await sizeOf(theirs);
-	await sleep(2_000);
-	assert.ok((await sizeOf(theirs)) > last + 5, "and once its coordinator dropped it");
+	await endsAt(theirs);
 	await assert.rejects(closeOwn(boss, job, "dropped"), /closed already/);
 });
 
@@ -1493,7 +1502,7 @@ it("ends what a Stop in the session left at work once the job is dropped, also o
 	assert.ok((await sizeOf(files[0]!)) > size, "Pi's Stop leaves the subagent at work, as the job says");
 	await closeOwn(boss, inSession!.job, "dropped");
 	await becomes(inSession!.job, "closed");
-	await isStill(inSession!.session, files[0]!);
+	await endsAt(files[0]!);
 
 	await asServer(async (ctx) => {
 		const closed = { outcome: "dropped", by: { kind: "plugin" }, note: "" } as const;
@@ -1502,6 +1511,402 @@ it("ends what a Stop in the session left at work once the job is dropped, also o
 	});
 	await becomes(before!.job, ({ state, todo }) => state === "closed" && todo === "none", "done with");
 	await isStill(before!.session, files[1]!);
+});
+
+const say = (session: SessionId, author: object, text = "Go on.") =>
+	asServer(async (ctx) => {
+		const message = { text, author, requestId: `say-${++made}`, whenBusy: "followUp" };
+		await (await ctx.get(SessionControl, { session })).send(message as never, ctx);
+	});
+const abortMain = (session: SessionId) =>
+	asOwner(async (ctx) => {
+		const conversation = (await asServer((root) => rowNow(session, root)))!.summary!.main;
+		await withTicks(await ctx.get(AgentConversation, { session, conversation }), "stop")!.abort(ctx);
+	});
+const ENDINGS = {
+	"stopped in its session": async (_project: App, _job: string, session: SessionId) => abortMain(session),
+	"stopped on the Bots page": async (project: App, job: string) => stopJob(project, job),
+	"stopped without a report": null,
+	failed: null,
+	"reported done": "done",
+	"reported blocked": "blocked",
+} as const;
+type Ending = keyof typeof ENDINGS;
+/** A job that ended as `how`, whose session's next answer runs a command. */
+async function endedAs(boss: Boss, how: Ending) {
+	const file = beatFile();
+	const end = ENDINGS[how];
+	const said =
+		typeof end === "function"
+			? [callAnswer("bash", { command: "sleep 60" })]
+			: end === null
+				? ["I think so.", "I think so."]
+				: [
+						code(`return await ${B}report({ outcome: "${end}", summary: "So.", evidence: "Ran it." })`),
+						"All done.",
+					];
+	const project = await newProject([...said, beating(file), "Late.", "Late."], ON);
+	const { job } = await openJob(boss, project);
+	const session = (await becomes(job, ({ session }) => session !== null, "opened")).session!;
+	if (typeof end === "function") {
+		await hears(session, "sleep 60");
+		await end(project, job, session);
+		await becomes(job, "stopped");
+	} else if (end === null) {
+		await becomes(job, "stopped");
+		if (how === "failed")
+			await asServer(async (ctx) => {
+				const to = { state: "failed", why: "run-failed" } as const;
+				await (await ctx.get(JobStore, {})).step({ id: job, from: ["stopped"], to }, ctx);
+			});
+	} else {
+		await becomes(job, "reported");
+		await hears(session, "All done.");
+	}
+	return { job, session, file, project };
+}
+const SCHEDULE = { kind: "plugin", plugin: "beowulf.schedule", name: "Schedule" };
+const STARTERS = {
+	"a person": (session: SessionId) => write(session, "Go on."),
+	"another session's agent": (session: SessionId, boss: Boss) =>
+		say(session, { kind: "agent", session: boss.session, name: "Goat" }),
+	"another plugin": (session: SessionId) => say(session, SCHEDULE),
+} as const;
+type Starter = keyof typeof STARTERS;
+/** Its command has ended and nothing starts any more, also where the session is archived by then. */
+async function endsAt(file: string): Promise<void> {
+	await sleep(500);
+	const size = await sizeOf(file);
+	await sleep(3_000);
+	assert.equal(await sizeOf(file), size, "its command goes on");
+}
+
+const DROPS: [Ending, Starter][] = [
+	...(Object.keys(STARTERS) as Starter[]).map((who): [Ending, Starter] => ["stopped in its session", who]),
+	...(Object.keys(ENDINGS) as Ending[]).slice(1).map((how): [Ending, Starter] => [how, "another session's agent"]),
+];
+for (const [how, who] of DROPS)
+	it(`Drop ends what ${who} started again in the session of a job that had ${how}`, async () => {
+		const boss = await newCoordinator();
+		const { job, session, file } = await endedAs(boss, how);
+		await STARTERS[who](session, boss);
+		await beats(file);
+		await closeOwn(boss, job, "dropped");
+		await becomes(job, "closed");
+		await endsAt(file);
+	});
+
+it("Drop ends what started again also when it comes while a Stop is still under way, and over a restart", async () => {
+	const boss = await newCoordinator();
+	const [held, theirs] = [beatFile(), beatFile()];
+	const spawn = await spawning("helper", beating(held, "stubborn"), "Helper done.");
+	const project = await newProject([code(spawn), "Waiting for it.", beating(theirs), "Late.", "Late."], ON);
+	const { job } = await openJob(boss, project);
+	const session = (await becomes(job, "running")).session!;
+	await beats(held);
+	await rests(session);
+	await stopJob(project, job);
+	await becomes(job, ({ left }) => left === "helper", "known to go on");
+	await STARTERS["another session's agent"](session, boss);
+	await beats(theirs);
+	await closeOwn(boss, job, "dropped");
+	// A try of the Stop may be under way, which takes up to 5 seconds.
+	await sleep(8_000);
+	await endsAt(theirs);
+	assert.equal((await rowOf(job))!.state, "stopping", "not all has ended");
+	t = await t.restart(context);
+	assert.equal((await rowOf(job))!.state, "stopping");
+	await writeFile(join(stubborn, "let-go"), "");
+	try {
+		await becomes(job, "closed");
+	} finally {
+		await rm(join(stubborn, "let-go"));
+	}
+	await endsAt(theirs);
+});
+
+it("Drop takes the messages of others out of the line, so that none starts or waits", async () => {
+	const boss = await newCoordinator();
+	const file = beatFile();
+	const project = await newProject([beating(file), "Late.", "Late."], ON);
+	const { job } = await openJob(boss, project);
+	const session = (await becomes(job, "running")).session!;
+	await beats(file);
+	await say(session, SCHEDULE, "A plugin's queued news.");
+	await say(session, { kind: "agent", session: boss.session, name: "Goat" }, "An agent's queued news.");
+	const idle = () => asServer(async (ctx) => (await ctx.get(DreamWork, { session })).idle({}, ctx));
+	assert.equal(await idle(), false);
+	await closeOwn(boss, job, "dropped");
+	await becomes(job, "closed");
+	await endsAt(file);
+	assert.equal((await isArchived(session)) || (await idle()), true, "nothing waits in line");
+});
+
+const isIdle = (session: SessionId) => asServer(async (ctx) => (await ctx.get(DreamWork, { session })).idle({}, ctx));
+
+it("a Stop alone, also of all work, leaves another plugin's message in line for the next run", async () => {
+	const boss = await newCoordinator();
+	const at: { job: string; session: SessionId; project: App }[] = [];
+	for (let made = 0; made < 2; made++) {
+		const file = beatFile();
+		const project = await newProject([beating(file), "Next.", "Next.", "Next."], ON);
+		const { job } = await openJob(boss, project);
+		const session = (await becomes(job, "running")).session!;
+		await beats(file);
+		await say(session, SCHEDULE, "A reminder.");
+		at.push({ job, session, project });
+	}
+	await stopJob(at[0]!.project, at[0]!.job);
+	await becomes(at[0]!.job, "stopped");
+	await stopAll();
+	await allEnded();
+	await goOn();
+	await stopSeen((now) => now === null);
+	for (const { job, session } of at) {
+		await becomes(job, "stopped");
+		await write(session, "Hello again.");
+		await hears(session, "A reminder.");
+		await closeOwn(boss, job, "dropped");
+	}
+});
+
+/** How many messages wait in the main agent's line. */
+const inLine = (session: SessionId) =>
+	asOwner(async (ctx) => {
+		const conversation = (await asServer((root) => rowNow(session, root)))!.summary!.main;
+		const held = withTicks(await ctx.get(AgentConversation, { session, conversation }), "read")!;
+		const view = await until(held.view, (now) => now !== null, within("the conversation", ctx));
+		return (view as { docs: Record<string, { items: unknown[] } | undefined> }).docs["pi.inbox"]?.items.length ?? 0;
+	});
+const ASKS = code('return await tools.pi__things__workspace__ask({ question: "Which colour?" })');
+const answerIn = async (session: SessionId) => {
+	const request = await asOwner(async (ctx) => {
+		const { rows } = await (await ctx.get(RequestInbox, {})).actionablePage({ limit: 100 }, ctx);
+		return rows.find(({ conversation }) => conversation?.session === session)!.request;
+	});
+	await asOwner(async (ctx) =>
+		withTicks(await ctx.get(Request, { request }), "respond")!.answer({ answer: { text: "Red" } }, ctx),
+	);
+};
+
+it("Drop takes a person's answer out of the line, and keeps the session", async () => {
+	const boss = await newCoordinator();
+	const file = beatFile();
+	const project = await newProject([ASKS, beating(file), "Late.", "Late."], ON);
+	const { job } = await openJob(boss, project);
+	const session = (await becomes(job, ({ session }) => session !== null, "opened")).session!;
+	await beats(file);
+	await answerIn(session);
+	for (let tries = 0; tries < 100 && (await inLine(session)) === 0; tries++) await sleep(50);
+	assert.equal(await inLine(session), 1);
+	await closeOwn(boss, job, "dropped");
+	await becomes(job, isDone, "done with");
+	await endsAt(file);
+	assert.equal(await isArchived(session), false);
+	assert.equal(await isIdle(session), true, "nothing waits in line");
+	assert.equal(count(await transcript(session), "Late."), 0);
+});
+
+it("keeps a dropped job's session where a person answered a question after the job had reported", async () => {
+	const boss = await newCoordinator();
+	const report = code(`return await ${B}report({ outcome: "done", summary: "So.", evidence: "Ran it." })`);
+	const project = await newProject([ASKS, report, "All done.", "Red it is.", "Late."], ON);
+	const { job } = await openJob(boss, project);
+	const session = (await becomes(job, "reported")).session!;
+	await hears(session, "All done.");
+	await answerIn(session);
+	await hears(session, "Red it is.");
+	await rests(session);
+	await closeOwn(boss, job, "dropped");
+	await becomes(job, isDone, "done with");
+	assert.equal(await isArchived(session), false);
+});
+
+it("waits with a dropped job's session for an open question, and keeps it once a person answered", async () => {
+	const boss = await newCoordinator();
+	const project = await newProject([ASKS, "Asked.", "Late.", "Late."], ON);
+	const { job } = await openJob(boss, project);
+	const session = (await becomes(job, "waiting")).session!;
+	await closeOwn(boss, job, "dropped");
+	await becomes(job, "closed");
+	await sleep(4_000);
+	assert.deepEqual([(await rowOf(job))!.todo, await isArchived(session)], ["archive", false]);
+	await answerIn(session);
+	await becomes(job, isDone, "done with");
+	assert.equal(await isArchived(session), false);
+});
+
+/** Dropped without the loop of the jobs being told: only `followJob` takes it further. */
+const droppedApart = (job: string, left = "") =>
+	asServer(async (ctx) => {
+		const store = await ctx.get(JobStore, {});
+		const at = epochNow();
+		const closed = { outcome: "dropped", by: { kind: "plugin" }, note: "" } as const;
+		await store.step({ id: job, from: ["reported"], to: { state: "stopping", stopAt: at, closed, left } }, ctx);
+		await store.rested({ id: job, at }, ctx);
+	});
+
+it("doesn't cut a person off who writes just before a dropped job's session is archived", async () => {
+	const boss = await newCoordinator();
+	const { job, session, file } = await endedAs(boss, "reported done");
+	await rests(session);
+	await becomes(job, ({ tell }) => tell === 0, "told");
+	let looked = false;
+	let wrote = false;
+	await asServer(async (ctx) => {
+		const late = new Proxy(ctx, {
+			get(target, name) {
+				const value = Reflect.get(target, name, target);
+				if (name !== "get") return typeof value === "function" ? value.bind(target) : value;
+				return async (contract: unknown, params: object) => {
+					if (contract === DreamWork) looked = true;
+					if (looked && !wrote && contract === Workspace) {
+						wrote = true;
+						await write(session, "One more thing.");
+						await beats(file);
+					}
+					return (value as (a: unknown, b: unknown) => Promise<unknown>).call(target, contract, params);
+				};
+			},
+		});
+		await droppedApart(job);
+		await followJob(job, t.host, late as never);
+	});
+	assert.equal(wrote, true);
+	assert.equal(await isArchived(session), false);
+	const size = await sizeOf(file);
+	await sleep(1_000);
+	assert.ok((await sizeOf(file)) > size, "the person's run goes on");
+	await abortMain(session);
+});
+
+it("archives a dropped job's session only once its coordinator was told what it still had to hear", async () => {
+	const boss = await newCoordinator();
+	const { job, session } = await endedAs(boss, "reported done");
+	await rests(session);
+	await becomes(job, ({ tell }) => tell === 0, "told");
+	await editBoss(boss, (one, ctx) => one.pause({ paused: true }, ctx));
+	await droppedApart(job, "helper");
+	await asServer((ctx) => followJob(job, t.host, ctx));
+	const row = (await rowOf(job))!;
+	assert.deepEqual([row.state, row.todo, row.tell > 0, await isArchived(session)], ["closed", "archive", true, false]);
+	await editBoss(boss, (one, ctx) => one.pause({ paused: false }, ctx));
+	await hears(boss.session, "none of its agents is at work any more");
+	await becomes(job, isDone, "archived");
+	assert.equal(await isArchived(session), true);
+});
+
+it("keeps the session of a job that an older version had dropped and was still stopping", async () => {
+	const boss = await newCoordinator();
+	const { job, session } = await endedAs(boss, "reported done");
+	await rests(session);
+	await asServer(async (ctx) => {
+		const store = await ctx.get(JobStore, {});
+		const closed = { outcome: "dropped", by: { kind: "plugin" }, note: "" } as const;
+		// In two steps, as that version kept nothing beside the row.
+		await store.step({ id: job, from: ["reported"], to: { closed } }, ctx);
+		await store.step({ id: job, from: ["reported"], to: { state: "stopping", stopAt: epochNow() } }, ctx);
+		await followJob(job, t.host, ctx);
+	});
+	await becomes(job, isDone, "done with");
+	await sleep(2_000);
+	assert.equal(await isArchived(session), false);
+});
+
+const dropsOf = (job: string) => asServer(async (ctx) => (await ctx.get(JobStore, {})).endedAt({ id: job }, ctx));
+
+it("archives a dropped job's session once all has ended, and its coordinator still reads the report", async () => {
+	const boss = await newCoordinator();
+	const { job, session, file } = await endedAs(boss, "reported blocked");
+	await STARTERS["another session's agent"](session, boss);
+	await beats(file);
+	await closeOwn(boss, job, "dropped");
+	await becomes(job, isDone, "archived");
+	assert.equal(await isArchived(session), true);
+	assert.equal(await dropsOf(job), null, "nothing of it is kept");
+	const seen = (await seeJobs(boss)).find((one) => one.job === job)!;
+	assert.deepEqual([seen.gone, seen.report?.summary, seen.detail], [false, "So.", MAY_RUN]);
+	await endsAt(file);
+});
+
+it("archives a job's session also when it was dropped while its agents worked, but none that is only stopped", async () => {
+	const boss = await newCoordinator();
+	const [dropped, stopped] = [await helped(boss), await helped(boss)];
+	await stopJob(stopped.project, stopped.job);
+	await closeOwn(boss, dropped.job, "dropped");
+	await becomes(dropped.job, isDone, "archived");
+	assert.equal(await isArchived(dropped.session), true);
+	await becomes(stopped.job, "stopped");
+	await sleep(3_000);
+	assert.equal(await isArchived(stopped.session), false);
+	await closeOwn(boss, stopped.job, "dropped");
+});
+
+for (const how of ["stopped in its session", "reported done"] as const)
+	it(`keeps a dropped job's session where a person wrote after it had ${how}`, async () => {
+		const boss = await newCoordinator();
+		const { job, session, file } = await endedAs(boss, how);
+		await STARTERS["a person"](session);
+		await beats(file);
+		await closeOwn(boss, job, "dropped");
+		await becomes(job, isDone, "done with");
+		assert.equal(await isArchived(session), false);
+		await endsAt(file);
+	});
+
+it("keeps a dropped job's session whose person had a message in line, which the Drop gives back", async () => {
+	const boss = await newCoordinator();
+	const { job, session, file } = await endedAs(boss, "stopped in its session");
+	await STARTERS["another session's agent"](session, boss);
+	await beats(file);
+	await asOwner(async (ctx) => {
+		const conversation = (await asServer((root) => rowNow(session, root)))!.summary!.main;
+		const feed = withTicks(await ctx.get(AgentConversation, { session, conversation }), "send")!;
+		await feed.submit({ parts: ["And then this."], whenBusy: "followUp", requestId: "in-line" } as never, ctx);
+	});
+	await closeOwn(boss, job, "dropped");
+	await becomes(job, isDone, "done with");
+	assert.equal(await isArchived(session), false);
+});
+
+it("archives no dropped job's session while a terminal is open there, looks again, and gives up after a day", async (test) => {
+	const boss = await newCoordinator();
+	const command = `sleep ${50_000 + (process.pid % 10_000)}`;
+	test.after(() => execFileSync("sh", ["-c", `pkill -f '^${command}$' || true`]));
+	const opens = code(`return await tools.pi__terminals__tools__open({ name: "dev", command: "${command}" })`);
+	const closes = code('return await tools.pi__terminals__tools__close({ window: "dev" })');
+	const at = [];
+	for (const after of [closes, "Never."]) {
+		const project = await newProject([opens, ...REPORTS, after, "Closed."], ON);
+		const { job } = await openJob(boss, project);
+		const { session } = await becomes(job, "reported");
+		await hears(session!, "All done.");
+		await closeOwn(boss, job, "dropped");
+		await becomes(job, "closed");
+		at.push({ job, session: session! });
+	}
+	const [closed, open] = at as [(typeof at)[0], (typeof at)[0]];
+	await sleep(5_000);
+	for (const { job, session } of at) {
+		assert.equal((await rowOf(job))!.todo, "archive");
+		assert.equal(await isArchived(session), false);
+	}
+	t = await t.restart(context);
+	await say(closed.session, { kind: "agent", session: boss.session, name: "Goat" }, "Close it.");
+	await hears(closed.session, "Closed.");
+	await becomes(closed.job, isDone, "archived");
+	assert.equal(await isArchived(closed.session), true);
+
+	assert.equal((await rowOf(open.job))!.todo, "archive");
+	const now = Date.now;
+	Date.now = () => now() + 25 * 3_600_000;
+	try {
+		await asServer((ctx) => followJob(open.job, t.host, ctx));
+	} finally {
+		Date.now = now;
+	}
+	assert.equal((await rowOf(open.job))!.todo, "none");
+	assert.equal(await isArchived(open.session), false);
 });
 
 it("ends the run of a retry when a person stopped the job just before its message went out", async () => {
@@ -1683,6 +2088,8 @@ it("hides a closed job's note from a person who can't open its session, and show
 	const boss = await newCoordinator();
 	const { job } = await openJob(boss, project);
 	const session = place((await becomes(job, "stopped")).session!);
+	// Else the session is archived.
+	await write(sessionOf(session), "Thanks.");
 	await asAgent(boss.session, async (ctx) =>
 		(await working(boss, ctx)).closeOwnJob({ job, outcome: "dropped", note: "It said: Secret words." }, ctx),
 	);
@@ -1871,6 +2278,8 @@ it("gives a coordinator's agent the job tools, and a job's agent report but none
 	}
 	// Opened by its tool; told that it stopped, it closed the job by its tool too.
 	assert.deepEqual([seen.length, seen[0]?.closed?.outcome, seen[0]?.closed?.byPerson], [1, "dropped", false]);
+	await becomes(seen[0]!.job, isDone, "archived");
+	await restore(project, seen[0]!.session!);
 	const own = (await textsWith(seen[0]!.session!, "bots__bot__report")).join("\n");
 	assert.match(own, /bot__propose_profile/);
 	assert.doesNotMatch(own, /coordinator__(open_job|close_job|jobs)/);

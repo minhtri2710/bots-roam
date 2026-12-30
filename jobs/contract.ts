@@ -24,6 +24,9 @@ export const BACK_UNSENT = "The note it was sent back with was not sent.";
 /** Pi's own Stop reaches the main agent alone. */
 export const STOPPED_IN_SESSION =
 	"Stopped in its session: subagents at work there go on until they are done, or until the job is dropped.";
+/** Said of every dropped job that had a session: no plugin is told what a command that has ended left running. */
+export const MAY_RUN =
+	"A program its agents left running in the background may go on, and one in an open terminal does until the session is archived: Bots can't end it.";
 /** In place of a report or last answer that only the job's own chat shows. */
 export const ONLY_THERE = "Shown only in the job's session.";
 export const isBackUnsent = ({ detail }: { readonly detail: string }): boolean => detail.endsWith(BACK_UNSENT);
@@ -83,7 +86,7 @@ export const JobRun = botsPlugin.remote("job-run", {
 
 /** For the server alone, on the worker of a job's session. */
 export const JobSession = botsPlugin.remote("job-session", {
-	version: 2,
+	version: 3,
 	params: { session: SessionId },
 	hostAddress: ({ session }) => Session({ session }),
 	admission: obj({}),
@@ -91,8 +94,11 @@ export const JobSession = botsPlugin.remote("job-session", {
 		/**
 		 * Ends what the job stopped at `at` has at work in the session, subagents too, and what still starts because of it.
 		 * `left`: the agents that still work after some seconds; none: the session is at rest, but for what others started.
+		 * `isDrop`: also what else waits in line there, such as another plugin's message, which a Stop leaves for the next run.
 		 */
-		stop: method(obj({ at: int({ min: 1 }) }), obj({ left: arr(str()) })),
+		stop: method(obj({ at: int({ min: 1 }), isDrop: bool() }), obj({ left: arr(str()) })),
+		/** Whether a person wrote or answered in the session after `at`, or had a message in line as it was stopped since. */
+		wrote: method(obj({ at: int({ min: 0 }) }), bool()),
 		/** Whether the message sent with `requestId` still waits for the main agent to read it. */
 		isQueued: method(obj({ requestId: str({ min: 1 }) }), bool()),
 		/** Whether the message that `person` sent with `requestId` ever reached the session. */

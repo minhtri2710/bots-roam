@@ -62,6 +62,8 @@ const RETRY_MS = 10_000;
 const DETAIL_MAX = 1_000;
 /** How often it is looked whether a session that takes long to get a message is still there. */
 const GONE_MS = 1_000;
+/** How long after a Drop its session is still looked at to archive it. */
+const KEPT_MS = 24 * 3_600_000;
 /** How long after its mark an archiving still counts as this plugin's own. */
 const ARCHIVING_MS = 2_000;
 
@@ -390,10 +392,10 @@ export const stopStep = (stoppedBy: PersonId | null): Step => ({
 });
 
 /** What of the job, stopped at `at`, is still at work in its session; empty: nothing. */
-export async function endWork(session: SessionId, at: number, ctx: Call): Promise<string> {
+export async function endWork(session: SessionId, at: number, ctx: Call, isDrop = false): Promise<string> {
 	if ((await rowNow(session, ctx)) === undefined) return "";
 	try {
-		const { left } = await (await ctx.get(JobSession, { session })).stop({ at }, ctx);
+		const { left } = await (await ctx.get(JobSession, { session })).stop({ at, isDrop }, ctx);
 		return left.join(", ").slice(0, DETAIL_MAX);
 	} catch (error) {
 		ctx.abortSignal?.throwIfAborted();
@@ -403,9 +405,9 @@ export async function endWork(session: SessionId, at: number, ctx: Call): Promis
 }
 
 /** Goes on ending a stopped job. It counts as stopped, or dropped, only once nothing of it is at work. */
-export async function endStopped({ id, session, stopAt, left: before }: JobRow, ctx: Call): Promise<void> {
+export async function endStopped({ id, session, stopAt, closed, left: before }: JobRow, ctx: Call): Promise<void> {
 	const store = await ctx.get(JobStore, {});
-	const left = session === null ? "" : await endWork(session, stopAt!, ctx);
+	const left = session === null ? "" : await endWork(session, stopAt!, ctx, closed !== null);
 	if (left === "") await store.rested({ id, at: stopAt }, ctx);
 	else if (left !== before) await store.step({ id, from: ["stopping"], to: { left }, tell: before === "" }, ctx);
 }
@@ -558,7 +560,19 @@ async function tell(job: JobRow, ctx: Call): Promise<void> {
 	await store.told({ id, tell: news }, ctx);
 }
 
-/** Archives an accepted job's session once it rests, its subagents too, with no terminal open. */
+/** Whether nothing works or waits in the session, its subagents too, and no terminal is open there. */
+async function restsNow(session: SessionId, ctx: Call): Promise<boolean> {
+	const row = await rowNow(session, ctx);
+	if (row === undefined || row.attention === "working" || (row.summary?.busy ?? 1) > 0) return false;
+	const running = await (await ctx.get(SessionPrograms, {})).running({}, ctx);
+	if (running === null || running.includes(session)) return false;
+	return (await ctx.get(DreamWork, { session })).idle({}, ctx);
+}
+
+/**
+ * Archives the session of an accepted or dropped job once it rests, its subagents too, with no terminal open. A dropped
+ * job's stays where a person wrote after the job had ended, or when it hasn't come to rest within a day.
+ */
 async function finish(job: JobRow, host: Server, ctx: Call, since: EpochMs): Promise<void> {
 	const { id, session, project } = job;
 	const store = await ctx.get(JobStore, {});
@@ -576,10 +590,14 @@ async function finish(job: JobRow, host: Server, ctx: Call, since: EpochMs): Pro
 		await store.done({ id, archivedAt: isOwn ? at : null }, ctx);
 		return;
 	}
-	if (row.attention === "working" || (row.summary?.busy ?? 1) > 0) return;
-	const running = await (await ctx.get(SessionPrograms, {})).running({}, ctx);
-	if (running === null || running.includes(session)) return;
-	if (!(await (await ctx.get(DreamWork, { session })).idle({}, ctx))) return;
+	const endedAt = await store.endedAt({ id }, ctx);
+	if (endedAt !== null && Date.now() - job.changedAt > KEPT_MS) {
+		await store.done({ id, archivedAt: null }, ctx);
+		return;
+	}
+	// Its coordinator hears of it only while the session is there.
+	if (endedAt !== null && job.tell > 0) return;
+	if (!(await restsNow(session, ctx))) return;
 	const above = withTicks(await ctx.get(Workspace, { workspace: row.parent }), "move");
 	if (above === undefined) throw new Error(`the session of a job in ${project} can't be archived`);
 	// Followed until it is archived, as nobody can ask that of it afterwards. Pi makes one change at a time and tells of
@@ -593,6 +611,15 @@ async function finish(job: JobRow, host: Server, ctx: Call, since: EpochMs): Pro
 		if (!value.present || value.private || value.parent !== row.parent) stayed = false;
 	});
 	const wasSeen = await isSeen(job, ctx);
+	// Again, as late as can be: a person may have written meanwhile.
+	const rests = await restsNow(session, ctx);
+	const isTheirs =
+		rests && endedAt !== null && (await (await ctx.get(JobSession, { session })).wrote({ at: endedAt }, ctx));
+	if (!rests || isTheirs) {
+		await watch.stop();
+		if (isTheirs) await store.done({ id, archivedAt: null }, ctx);
+		return;
+	}
 	await store.archiving({ id, at: wasSeen ? epochNow() : null }, ctx);
 	try {
 		await above.archiveWorkspace({ workspace: asWorkspace(session), archived: true }, ctx);
