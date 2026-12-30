@@ -47,9 +47,11 @@ import {
 	getThingWith,
 	HarnessPlugins,
 	type HeldThing,
+	KindTools,
 	type OpenHarness,
 	SessionHarness,
 	SessionSettings,
+	ThingHarnessParts,
 	topLevel,
 } from "@earendil-works/pi-roam/v1/worker/harness";
 import { CalendarReader, type Mark } from "../calendar/contract.ts";
@@ -61,6 +63,7 @@ import { ownExtension } from "../src/names.ts";
 import { block, line } from "../src/words.ts";
 import {
 	Approver,
+	Bringer,
 	CALL_MAX,
 	CallRequest,
 	Gate,
@@ -102,18 +105,32 @@ const FREE: ReadonlyMap<string, readonly string[]> = new Map([
 		]),
 	],
 ]);
-/** What only reads in other plugins, in any run. */
+/**
+ * What only reads in other plugins, in any run. A `config` here answers which switches are off, numbers, or what new
+ * sessions start with. Not here, since it may show a key, a command line or another session's things: that of a session,
+ * an MCP server, a model provider or the plugins, the text of instructions, and the list of port forwards. Nor that of
+ * mcp.json's switches and the public address, held to be on the safe side.
+ */
 const READS: ReadonlyMap<string, readonly string[]> = new Map([
 	["pi.canvas.board", of("pi.canvas.board", ["read", "view"])],
 	["pi.markdown-documents.document", of("pi.markdown-documents.document", ["read"])],
 	["pi.html-widgets.widget", of("pi.html-widgets.widget", ["read", "state", "errors", "frames"])],
-	["pi.terminals.tools", of("pi.terminals.tools", ["list", "read", "capture"])],
-	["pi.vcs.tools", of("pi.vcs.tools", ["comments"])],
-	["pi.control.tools", of("pi.control.plugins", ["list", "errors", "sources"])],
-	["pi.model-tools.tools", of("pi.model-tools.tools", ["models"])],
+	["pi.terminals.tools", of("pi.terminals.tools", ["list", "read", "capture", "config"])],
+	["pi.vcs.tools", of("pi.vcs.tools", ["comments", "config"])],
+	[
+		"pi.control.tools",
+		[...of("pi.control.plugins", ["list", "errors", "sources"]), ...of("pi.control.tools", ["config"])],
+	],
+	["pi.model-tools.tools", of("pi.model-tools.tools", ["models", "config"])],
 	["pi.providers.model-provider@providers", of("pi.providers.model-provider", ["models"])],
+	[MessagesKind.name, of(MessagesKind.name, ["config", "inbox"])],
+	...[
+		...["pi.context.tools", "pi.docs.tools", "pi.harness.codemode", "pi.harness.places", "pi.ports.forwards"],
+		...["pi.prompt.agents-files", "pi.prompt.skills", "pi.prompt.templates", "pi.sessions.defaults"],
+		...["pi.subagents.tools", "pi.tools.coding", "beowulf.inbox.tools", "beowulf.lane.tools"],
+	].map((name) => [name, of(name, ["config"])] as const),
 	["beowulf.config.skills", of("beowulf.config.skills", ["search"])],
-	["beowulf.schedule.tools", of("beowulf.schedule.tools", ["list"])],
+	["beowulf.schedule.tools", of("beowulf.schedule.tools", ["list", "config"])],
 	["beowulf.orchestrator.plan", of("beowulf.orchestrator.plan", ["read"])],
 	["beowulf.swarm.swarm", of("beowulf.swarm.swarm", ["read"])],
 	["beowulf.teamwork.project", of("beowulf.teamwork.project", ["read"])],
@@ -130,7 +147,7 @@ const FOR_PEOPLE: ReadonlyMap<string, readonly string[]> = new Map([
 	["beowulf.schedule.tools", of("beowulf.schedule.tools", ["create", "cancel"])],
 	["pi.markdown-documents.document", of("pi.markdown-documents.document", ["make", "write", "edit"])],
 	["pi.canvas.board", of("pi.canvas.board", ["make", "draw", "change"])],
-	["pi.vcs.tools", of("pi.vcs.tools", ["comment", "reply"])],
+	["pi.vcs.tools", of("pi.vcs.tools", ["comment", "reply", "resolve"])],
 	["pi.subagents.tools", of("pi.subagents.tools", ["spawn", "send", "update", "stop"])],
 	[MessagesKind.name, of(MessagesKind.name, ["send", "stop"])],
 	[SessionWorkspace.name, of(SessionWorkspace.name, ["make"])],
@@ -151,12 +168,12 @@ const wraps = (extension: Extension, tool: string) =>
 const replyOf = (id: ConversationId) => `pi.harness.reply.${conversationKey(id)}`;
 
 /**
- * The extension whose code `tool` runs; undefined where another plugin has a hand in it. `isPlugins`: whether a plugin
- * installed an extension under that name itself.
+ * The extension whose code `tool` runs; undefined where another plugin has a hand in it: one that installed an extension
+ * under that name itself, or gives a kind of another plugin its tools.
  */
 async function originOf(
 	tool: string,
-	isPlugins: (extension: string) => boolean,
+	{ isPlugins, foldersOf }: Pick<Asks, "isPlugins" | "foldersOf">,
 	api: HookApi,
 	context: Context,
 ): Promise<string | undefined> {
@@ -165,12 +182,25 @@ async function originOf(
 	if (extensions.some((extension) => !checks.has(extension) && wraps(extension, tool))) return undefined;
 	// The last one that brings a tool is the one whose code runs.
 	const from = extensions.findLast(({ tools }) => tools?.some(({ name }) => name === tool))?.name;
-	return from === undefined || isPlugins(from) ? undefined : from;
+	if (from === undefined || isPlugins(from)) return undefined;
+	const folders = foldersOf(from);
+	// The harness's own.
+	if (folders.length === 0) return from === "codemode" || from === replyOf(api.conversationId) ? from : undefined;
+	// A kind is named after its plugin.
+	const plugin = from.replace(/@[^@]*$/, "").replace(/\.[^.]*$/, "");
+	return (await chord(async (ctx) => (await ctx.get(Bringer, {})).is({ plugin, folders }, ctx), context))
+		? from
+		: undefined;
 }
-const isFree = (tool: string, from: string, api: HookApi): boolean =>
+/** Reads a session's inbox, and with `inbox` sets it. */
+const INBOX = agentTool(MessagesKind.name, "inbox");
+const isFree = ({ name, arguments: args }: { name: string; arguments: object }, from: string, api: HookApi): boolean =>
 	from === replyOf(api.conversationId)
-		? tool === "reply"
-		: [FREE, READS].some((passing) => passing.get(from)?.includes(tool) === true);
+		? name === "reply"
+		: [FREE, READS].some((passing) => passing.get(from)?.includes(name) === true) &&
+			!(name === INBOX && "inbox" in args);
+/** The arguments an INBOX that nobody was asked about was let pass with. */
+const PASSED = "bots.passed";
 const ASKED = "bots.asked";
 /** `from`: whose tool it was then; not there where nobody could tell. */
 type Asked = { request: RequestId; shown: string; from?: string };
@@ -260,8 +290,8 @@ export async function approvedBy(api: Pick<ToolExecutionApi, "memo">, context: C
 }
 
 /**
- * Runs `tool` only with the arguments a person was shown: the hooks of the plugins after this one, and their wraps, may
- * change a call once the gate let it go.
+ * Runs `tool` only with the arguments a person was shown, or it was let pass with where that is noted: the hooks of the
+ * plugins after this one, and their wraps, may change a call once the gate let it go.
  */
 const asShown = (tool: string): Wrap => ({
 	kind: "tool",
@@ -272,6 +302,9 @@ const asShown = (tool: string): Wrap => ({
 			const asked = await api.memo<Asked>(ASKED, context);
 			if (asked !== undefined && asked.shown !== shownOf(args))
 				throw new Error("This call changed after a person allowed it, so it didn't run.");
+			const passed = await api.memo<string>(PASSED, context);
+			if (passed !== undefined && passed !== shownOf(args))
+				throw new Error("This call changed after it was let pass, so it didn't run.");
 			return base.execute(args, api, context);
 		},
 	}),
@@ -283,6 +316,8 @@ type Asks = {
 	open: () => OpenHarness | undefined;
 	/** Whether a plugin installed an extension under that name itself. */
 	isPlugins: (extension: string) => boolean;
+	/** The folders of the plugins that give the extension of that name its tools, where a kind's plugins do. */
+	foldersOf: (extension: string) => string[];
 	isMain: (conversation: ConversationId) => boolean;
 	isSubagent: (conversation: ConversationId, context: Context) => Promise<boolean>;
 	wrap: (tool: string) => void;
@@ -325,15 +360,16 @@ const gate = (asks: Asks) => {
 type BeforeTool = NonNullable<ToolHooks["beforeTool"]>;
 /** Lets a call pass, refuses it, or has it wait for a person's yes. */
 const heldBy =
-	({ open, isPlugins, isMain, isSubagent, wrap }: Asks) =>
+	({ open, isPlugins, foldersOf, isMain, isSubagent, wrap }: Asks) =>
 	async (...[call, api, context]: Parameters<BeforeTool>): Promise<Awaited<ReturnType<BeforeTool>>> => {
 		if (TOLD.has(call.name)) await api.memo<PersonId[]>(STARTED, await peopleAlone(open, api, context), context);
 		if (call.name === CALENDAR) {
 			const { kinds, persons } = await authorsOf(api, context);
 			if (kinds.size > 0) await api.memo<CalendarRun>(CALENDAR_RUN, { kinds: [...kinds], persons }, context);
 		}
-		const from = await originOf(call.name, isPlugins, api, context);
-		const isFreeNow = from !== undefined && isFree(call.name, from, api);
+		const from = await originOf(call.name, { isPlugins, foldersOf }, api, context);
+		const isFreeNow = from !== undefined && isFree(call, from, api);
+		if (isFreeNow && call.name === INBOX) await api.memo(PASSED, shownOf(call.arguments), context);
 		const lasts = LASTS.has(call.name) || names(call);
 		if (isFreeNow && !lasts && call.name !== REPORT) return undefined;
 		const mark = await markNow(context);
@@ -393,6 +429,7 @@ export function gateWorker(host: FacetHost<PiRoamPrincipal>): void {
 	let wrap = (_tool: string) => {};
 	contribute(host, botsPlugin.id("gate"), (part) => {
 		const plugins = part.registry(HarnessPlugins);
+		const kinds = [part.registry(KindTools), part.registry(ThingHarnessParts)];
 		const settings = part.registry(SessionSettings);
 		const harness = part.registry(SessionHarness);
 		const open = () => harness.value;
@@ -400,6 +437,11 @@ export function gateWorker(host: FacetHost<PiRoamPrincipal>): void {
 			gate({
 				open,
 				isPlugins: (extension) => plugins.value.has(extension),
+				foldersOf: (extension) => [
+					...kinds.flatMap(({ value }) => value.get(extension)?.plugin ?? []),
+					// A part for all kinds of an interface has its plugin's folder in its name.
+					...(/@([^@]+)$/.exec(extension)?.slice(1) ?? []),
+				],
 				isMain: (conversation) =>
 					settings.value?.known === true && settings.value.main === conversationKey(conversation),
 				isSubagent: async (conversationId, context) => {
@@ -419,8 +461,8 @@ export function gateWorker(host: FacetHost<PiRoamPrincipal>): void {
 	// Apart from the gate, whose place among the hooks must not depend on when this one comes.
 	contribute(host, botsPlugin.id("shown"), (part) => {
 		const name = ownExtension("shown");
-		/** The tools of the calls held so far. */
-		const held = new Set<string>();
+		/** The tools of the calls held so far, and the one whose arguments decide whether it is. */
+		const held = new Set([INBOX]);
 		const extension = () => {
 			const check = defineExtension({ name, wraps: [...held].map(asShown) });
 			checks.add(check);

@@ -25,7 +25,7 @@ import { JobStore } from "../jobs/store.ts";
 import { wordsOf } from "../jobs/words.ts";
 import { gh, git, githubRepo, whole } from "../looks/run.ts";
 import { BotsStore } from "../src/store.ts";
-import { Approver, Gate, type LOOK_AT, LOOKED_MAX, type LookedAt } from "./contract.ts";
+import { Approver, Bringer, Gate, type LOOK_AT, LOOKED_MAX, type LookedAt } from "./contract.ts";
 import { commandOf } from "./look.ts";
 
 type Call = Ctx<PiRoamPrincipal>;
@@ -78,6 +78,25 @@ export function serveApprover(host: FacetHost<PiRoamPrincipal>): void {
 						ctx,
 					);
 					return value.kind === "resolved" ? (value.answers[0]?.person ?? null) : null;
+				},
+			};
+		},
+		{
+			admit: (_params, principal) =>
+				constant(principal.kind === "worker" ? allow({}) : deny("bots: a session's worker asks this")),
+		},
+	);
+}
+
+export function serveBringer(host: FacetHost<PiRoamPrincipal>): void {
+	host.serve(
+		Bringer,
+		(_params, _principal, _admitted, self) => {
+			const runtime = self.registry(ServerRuntime);
+			return {
+				is: async ({ plugin, folders }) => {
+					const run = runtime.value.plugins.rows().applied().kinds.worker ?? [];
+					return folders.every((folder) => run.some((one) => one.plugin === folder && one.name === plugin));
 				},
 			};
 		},

@@ -158,13 +158,16 @@ and it has the full idle time again.
 
 A session that took a coordinator on, its subagents too, does by itself in every run only what reads (files, docs, its earlier
 messages, places and things, what other sessions answered; boards, documents, widgets, terminals, review comments, models,
-plugins and their errors, skills, schedules, plans, swarms and Teamwork projects), what its coordinator's own tools do, and Pi's
-own question to a person. In a session without the calendar's rule or the lighter one it also does in every run, without asking:
+plugins and their errors, skills, schedules, plans, swarms and Teamwork projects; which tools are switched off at a place,
+what a new session starts with, and whether a session's inbox is open), what its coordinator's own tools do, and Pi's own
+question to a person. In a session without the calendar's rule or the lighter one it also does in every run, without asking:
 ask by a decision card of Inbox; write, tick off, drop and finish a plan; plan a swarm, its tasks and notes, and finish it;
 propose, plan, assign and halt a Teamwork project. In a run that people's messages alone started, and in such a session, its main
-agent also does without asking: make and cancel a schedule; make, write and edit documents; make boards, draw on them and change what is there; comment and reply in a review; message and
+agent also does without asking: make and cancel a schedule; make, write and edit documents; make boards, draw on them and change
+what is there; comment and reply in a review, resolve a thread or open it again; message and
 stop other sessions; start, message, change and stop subagents; make sessions and projects, unless the call says who can see
-them; rename, archive and restore. A message or a new session can so have another session work with that session's own rights,
+them; rename, archive and restore. Review comments sent with Send don't count as such a message: in the run they start each of these
+asks, answering and resolving them too. A message or a new session can so have another session work with that session's own rights,
 `bash` among them, and what a schedule sends later is a run that no person started. The answer to a decision card and the
 approval of a plan come as that person's message, but the run they start counts as started by a person only where the card or
 plan came from a run that people's messages alone started. A decision on a Teamwork project never counts so, since another
@@ -172,7 +175,11 @@ session may have rewritten the project, and neither does the approval of a plan 
 answer to a card or a plan made before this version, or to a card older than the last 200 noted. Then these calls ask again while
 the plan or project is carried out, and a job waits for a person's yes. In a run that a job's report, a look, a schedule, a
 subagent's report or another session's agent started or wrote into, and in a subagent that an agent set to work, each of these
-waits. `edit` and `write` are refused. Every other call, `bash`, making or changing a widget, starting a swarm, typing into a terminal, moving, deleting
+waits. `edit` and `write` are refused. Some calls that only read wait too, since what they show can hold a key, a command
+line or another session's things: the settings of a session, the configuration of an MCP server, a model provider or the
+plugins, the text of instructions, the list of port forwards, and a swarm's workflow. The switches of mcp.json and the public
+address wait as well. Every other call, `bash`, making or changing a widget, starting a swarm, typing into a terminal, moving,
+deleting
 and sharing, settings and plugins, any other tool of a plugin and any that a plugin wraps among them, waits: a person
 sees the tool and everything it is called with, in the Inbox and with "Look at it"
 under the call, and allows that one call there or declines it. The card under the call says what it does, or shows the start of
@@ -523,10 +530,16 @@ Only a session's main agent can send. The receiver may answer each message once;
 - The role of a Private session is told to that session alone, and on the page to people who can open it. So is that it took a
   coordinator on, and only they can let it go or remove its role. In what others read of memories, dreams, jobs and proposals its
   id is left out; that an agent wrote an entry, and how many sessions a dream read, stays.
+- The gate guards against mistakes, not against an agent with `bash` that sets out to get round it.
 - What a person allows runs as it is: a `bash` command can change files.
 - A plugin that puts its own code in a tool's place can do something else with an allowed call than the card shows, and this
   plugin can't notice it where that code runs closer to the tool than its own check. The card of such a call has no sentence,
   and when the code comes only after the card was shown, the call is refused.
+- The gate goes by the id a plugin declares. A plugin made to deceive can take the id of one that isn't installed, or withdraw
+  its own tools while the gate looks; such a plugin can run its own code without tools anyway. When the server fails at this
+  check, the call is refused, not let pass.
+- A plugin whose hook comes after this one's can change a call that passed without a question before it runs. Only the reading
+  of a session's inbox is checked for that; what a person allowed always is.
 - An allowed call goes to the id on the card. What has that id can be renamed or moved between the yes and the run.
 - An agent that may move things in both places can move a session's Orchestrator plan out, have it rewritten elsewhere and move it
   back; your approval then still counts as your start, as if the plan were the one your own run wrote.
