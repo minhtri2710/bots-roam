@@ -362,8 +362,13 @@
 	font: var(--semantic-typography-ui-primary);
 }
 
-.request[hidden] {
-	display: none;
+/* While it is read again only the person's own text shows; the rest keeps its room and takes no press. */
+.request[data-refreshing] {
+	visibility: hidden;
+}
+
+.request[data-refreshing] .written {
+	visibility: visible;
 }
 
 .request p {

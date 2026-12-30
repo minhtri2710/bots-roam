@@ -223,8 +223,10 @@ is sent and no model is called.
 - **A look that fails** shows as broken with the reason, and the project is looked at less often until it works again.
 - The coordinator decides whether you need to know. If so it puts the question or news into the Inbox of whoever has Editor
   in its session (`beowulf__bots__coordinator__ask_person`): pick an answer, write one, or dismiss it. Your answer goes back
-  to the session. There is one open request for each matter, and one you dismissed comes back only when the pull request, run
-  or job it is about changed. A coordinator asks about 20 matters in 24 hours at most.
+  to the session. What you have written and not sent is there again when you come back to the question, also after a failed
+  send or a turned phone, until the page is loaded again; it stays in your browser's page and shows in no other question.
+  There is one open request for each matter, and one you dismissed comes back only when the pull request, run or job it is
+  about changed. A coordinator asks about 20 matters in 24 hours at most.
 
 ### Waits
 

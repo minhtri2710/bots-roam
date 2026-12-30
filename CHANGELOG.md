@@ -17,6 +17,9 @@
   digits before a currency.
 - What you are writing in a memory stays when you go to another session and come back, until you save or cancel it or load the page
   again. A Save that is refused after you left says so where that memory is shown, with your text.
+- What you are writing to a coordinator's question stays when another request arrives, when you close the sheet or the Inbox and
+  come back, and when sending fails. Turning the phone or resizing the window may close the question; open it again and your text
+  is there. It goes once your answer or the dismissal went out, or when the page is loaded again.
 - The key for the coordinator's sheet no longer drops a note you are writing under **Send back**: it is there when you press that
   again. Cancel still drops it.
 - An entry of a memory, a bot's, a coordinator's or the one about you, can have a last day, set in the form or by an agent for what

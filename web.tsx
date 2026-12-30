@@ -91,7 +91,11 @@ export default defineFacet((host, self) => {
 	command(self, MoveDown);
 	requestForm(self, JobRequest, ofBots(JobForm), { icon: SmartToyIcon, description: JobDescription });
 	requestForm(self, ProfileRequest, ofBots(ProfileForm), { icon: SmartToyIcon, description: ProfileDescription });
-	requestForm(self, PersonRequest, ofBots(AskForm), { icon: SmartToyIcon, description: AskDescription });
+	requestForm(self, PersonRequest, ofBots(AskForm), {
+		icon: SmartToyIcon,
+		description: AskDescription,
+		keepDraft: true,
+	});
 	requestForm(self, CallRequest, ofBots(CallForm), { icon: SmartToyIcon, description: CallDescription });
 	entryRenderer(self, BriefEntry, ofBots(BriefEntryView));
 	entryRenderer(self, GreetingEntry, ofBots(GreetingView));

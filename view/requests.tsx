@@ -180,10 +180,10 @@ export function Form({
 	const { t } = useMessages(messages);
 	const { compact, pending, refreshing, failed, canAnswer, decline, openSheet } = form;
 	return (
-		<div className={styles.request} hidden={refreshing} inert={refreshing || pending}>
+		<div className={styles.request} data-refreshing={refreshing || undefined} inert={pending}>
 			{compact ? brief : children}
 			{failed ? <ErrorLine text={t("answerFailed")} /> : null}
-			{canAnswer ? (
+			{canAnswer || refreshing ? (
 				<div className={styles.ends}>
 					<Button disabled={pending} hierarchy="tertiary" onClick={() => void decline()}>
 						{declines ?? t("decline")}

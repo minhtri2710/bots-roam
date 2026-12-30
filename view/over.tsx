@@ -179,6 +179,12 @@ function Named({
 			onClose();
 		}
 	}, [hasReplied, hasAnswered, onClose]);
+	const at = useRef<HTMLDivElement>(null);
+	// A form may open with what was written in it before.
+	useEffect(() => {
+		const before = at.current?.querySelector("textarea")?.value;
+		if (before) onTyped(before);
+	});
 	const session = shown?.available ? shown.conversation?.session : undefined;
 	const told =
 		(send: Send, declines: boolean): Send =>
@@ -200,6 +206,7 @@ function Named({
 					if (target instanceof HTMLTextAreaElement) onTyped(target.value);
 					else if (target instanceof HTMLInputElement && target.type === "radio") onPicked();
 				}}
+				ref={at}
 			>
 				<RequestSheet state={{ ...state, renderForm }} />
 			</div>
