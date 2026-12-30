@@ -168,14 +168,24 @@ what is there; comment and reply in a review, resolve a thread or open it again;
 stop other sessions; start, message, change and stop subagents; make sessions and projects, unless the call says who can see
 them; rename, archive and restore. Review comments sent with Send don't count as such a message: in the run they start each of these
 asks, answering and resolving them too. A message or a new session can so have another session work with that session's own rights,
-`bash` among them, and what a schedule sends later is a run that no person started. The answer to a decision card and the
-approval of a plan come as that person's message, but the run they start counts as started by a person only where the card or
+`bash` among them, and what a schedule sends later is a run that no person started.
+
+A person's answer to a decision card of Inbox counts as a message he typed, whoever started the run that asked. The server looks
+the card up in Pi's own record: it must be a card of this session that this one person answered, and he must be someone who may
+write to the session. It counts only for the run it comes into, and as with a typed message it doesn't count where a job, a
+schedule or another agent started that run or wrote into it. A dismissal is no yes: it changes nothing in a run that the same
+person's message or answer is in, and any other run it comes into asks. What an agent, a job, a schedule or a plugin writes
+counts for nothing, in a card's title and text too. Nor does a card that was withdrawn, that expired or that several people
+answered, an answer in a subagent's conversation, or any answer while the server can't tell. An answer to Pi's own question
+(`pi__things__workspace__ask`) doesn't count either.
+
+The approval of a plan comes as that person's message too, but the run it starts counts as started by a person only where the
 plan came from a run that people's messages alone started. A decision on a Teamwork project never counts so, since another
-session may have rewritten the project, and neither does the approval of a plan in a session that has such a project. Nor does an
-answer to a card or a plan made before this version, or to a card older than the last 200 noted. Then these calls ask again while
-the plan or project is carried out, and a job waits for a person's yes. In a run that a job's report, a look, a schedule, a
-subagent's report or another session's agent started or wrote into, and in a subagent that an agent set to work, each of these
-waits. `edit` and `write` are refused. Some calls that only read wait too, since what they show can hold a key, a command
+session may have rewritten the project, and neither does the approval of a plan in a session that has such a project, or of one
+made before this version. Then these calls ask again while the plan or project is carried out, and a job waits for a person's yes.
+
+In a run that a job's report, a look, a schedule, a subagent's report or another session's agent started or wrote into, and in a
+subagent that an agent set to work, each of these waits. `edit` and `write` are refused. Some calls that only read wait too, since what they show can hold a key, a command
 line or another session's things: the settings of a session, the configuration of an MCP server, a model provider or the
 plugins, the text of instructions, the list of port forwards, and a swarm's workflow. The switches of mcp.json and the public
 address wait as well. Every other call, `bash`, making or changing a widget, starting a swarm, typing into a terminal, moving,
@@ -530,7 +540,8 @@ Only a session's main agent can send. The receiver may answer each message once;
 - The role of a Private session is told to that session alone, and on the page to people who can open it. So is that it took a
   coordinator on, and only they can let it go or remove its role. In what others read of memories, dreams, jobs and proposals its
   id is left out; that an agent wrote an entry, and how many sessions a dream read, stays.
-- The gate guards against mistakes, not against an agent with `bash` that sets out to get round it.
+- The gate guards against mistakes and careless agents. It doesn't stop an agent with a shell that sets out to get round it, since
+  Pi trusts every program of the owner's system account.
 - What a person allows runs as it is: a `bash` command can change files.
 - A plugin that puts its own code in a tool's place can do something else with an allowed call than the card shows, and this
   plugin can't notice it where that code runs closer to the tool than its own check. The card of such a call has no sentence,

@@ -60,13 +60,23 @@ export const Gate = botsPlugin.remote("gate", {
 	},
 });
 
-/** For a session's worker alone: who allowed a call that its session asked about; null while nobody did. */
+/**
+ * For a session's worker alone: who allowed a call that its session asked about, and who answered or dismissed a decision
+ * card of Inbox that it asked; null while nobody did.
+ */
 export const Approver = botsPlugin.remote("approver", {
 	version: 1,
 	params: {},
 	hostAddress: () => Server(),
 	admission: obj({}),
-	methods: { of: method(obj({ request: str() }), union([PersonId, nul()])) },
+	methods: {
+		of: method(obj({ request: str() }), union([PersonId, nul()])),
+		/** Null too for a card that ended otherwise, and for one ended by who may not write to the session. */
+		ended: method(
+			obj({ request: str() }),
+			union([obj({ person: PersonId, how: oneOf("answered", "dismissed") }), nul()]),
+		),
+	},
 });
 
 /** For a session's worker alone: whether each folder's plugin, as the workers run it, is the one declared as `plugin`. */

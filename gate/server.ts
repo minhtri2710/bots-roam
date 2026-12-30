@@ -13,10 +13,18 @@ import {
 	type SessionId,
 	SessionRequests,
 	type Static,
+	until,
 	type WorkspaceId,
 } from "@earendil-works/pi-roam/v1";
 import { Project } from "@earendil-works/pi-roam/v1/coding";
-import { RequestOutcomeOf, ServerRuntime, Things, WorkspaceKindOf } from "@earendil-works/pi-roam/v1/server";
+import {
+	callerKey,
+	RequestOutcomeOf,
+	ServerRuntime,
+	SessionAccess,
+	Things,
+	WorkspaceKindOf,
+} from "@earendil-works/pi-roam/v1/server";
 import { MachineConnections, reachMachine } from "@earendil-works/pi-roam/v1/server/environments";
 import { nearestDefaults } from "@earendil-works/pi-roam/v1/server/sessions";
 import type { CoordinatorId } from "../contract.ts";
@@ -29,6 +37,8 @@ import { Approver, Bringer, Gate, type LOOK_AT, LOOKED_MAX, type LookedAt } from
 import { commandOf } from "./look.ts";
 
 type Call = Ctx<PiRoamPrincipal>;
+/** The request type of a decision card, as the plugin Inbox names it. */
+const CARD = "beowulf.inbox.decision";
 const refused = (text: string) => invalid("args", `bots: ${text}`);
 
 export function serveGate(host: FacetHost<PiRoamPrincipal>): void {
@@ -67,17 +77,38 @@ export function serveApprover(host: FacetHost<PiRoamPrincipal>): void {
 		Approver,
 		(_params, principal, _admitted, self) => {
 			const runtime = self.registry(ServerRuntime);
+			/** A request of the calling session, of another it is refused: its type, and how it ended. */
+			const read = async (asked: { request: string }, ctx: Call) => {
+				const request = asked.request as RequestId;
+				if (principal.kind !== "worker") throw forbidden("bots: a session's worker asks this");
+				const { session } = principal;
+				const { type } = await (await ctx.get(SessionRequests, { session })).read({ request }, ctx);
+				const { value } = await runtime.value.host.root(
+					async (root) => (await root.get(RequestOutcomeOf, { request })).outcome,
+					ctx,
+				);
+				return { session, type, outcome: value };
+			};
 			return {
 				of: async (asked, ctx) => {
-					const request = asked.request as RequestId;
-					if (principal.kind !== "worker") throw forbidden("bots: a session's worker asks this");
-					// Refused for a request of another session.
-					await (await ctx.get(SessionRequests, { session: principal.session })).read({ request }, ctx);
-					const { value } = await runtime.value.host.root(
-						async (root) => (await root.get(RequestOutcomeOf, { request })).outcome,
+					const { outcome } = await read(asked, ctx);
+					return outcome.kind === "resolved" ? (outcome.answers[0]?.person ?? null) : null;
+				},
+				ended: async (asked, ctx) => {
+					const { session, type, outcome } = await read(asked, ctx);
+					const isDismissed = outcome.kind === "declined";
+					const people = outcome.kind === "resolved" ? outcome.answers.map(({ person }) => person) : [];
+					const [person, ...others] = isDismissed ? [outcome.by] : people;
+					if (type !== CARD || person === undefined || others.length > 0) return null;
+					// Whose typed message Pi takes there.
+					const key = callerKey({ kind: "person", person, name: "" });
+					const answer = await runtime.value.host.root(
+						async (root) =>
+							until((await root.get(SessionAccess, { session, callerKey: key })).answer, () => true, root),
 						ctx,
 					);
-					return value.kind === "resolved" ? (value.answers[0]?.person ?? null) : null;
+					if (answer?.ticks.includes("send") !== true) return null;
+					return { person, how: isDismissed ? "dismissed" : "answered" };
 				},
 			};
 		},

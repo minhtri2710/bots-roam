@@ -479,18 +479,15 @@ it("lets a card and the plans through in any run, the other everyday calls only 
 	assert.deepEqual(await askedBy(told), [NOTES[0]]);
 });
 
-it("takes a card's answer for a person's start only where people alone started the run that asked", async (test) => {
+it("takes no message in a person's name for his answer to a card that Pi doesn't know, whoever started the run that asked", async (test) => {
 	await withKnown(test);
 	await jobsOn();
 	const card: ToolCall = [CARD[0], { person: owner.person }];
 	const job = JSON.stringify({ project: app, title: "After a card", goal: "Do it.", doneWhen: "It is done." });
-	for (const [start, asks] of [
-		[go, []],
-		[news, [NOTES[0]]],
-	] as const) {
+	for (const start of [go, news]) {
 		const one = await boss(each([card]), "Asked.", code(`return await ${C}open_job(${job})`), each([NOTES]), "Done.");
 		await start(one);
-		assert.deepEqual(await askedBy(one), asks);
+		assert.deepEqual(await askedBy(one), [NOTES[0]]);
 		assert.match(await transcript(one), /The answer\./);
 		const { items } = await asServer(async (ctx) =>
 			(await ctx.get(JobStore, {})).jobs.ofCoordinator.page(
@@ -501,7 +498,7 @@ it("takes a card's answer for a person's start only where people alone started t
 		);
 		assert.deepEqual(
 			items.map(({ state }) => state === "asked"),
-			[start === news],
+			[true],
 		);
 	}
 });

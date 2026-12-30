@@ -1,8 +1,16 @@
 // Whether a person's message in a run is his own start, or his answer to something an agent made: a decision card of Inbox,
-// a plan of Orchestrator, a project of Teamwork. Those send it in his name. It counts as his start only where what he
-// answered came from a run that people alone started; where that can't be known surely, it doesn't. Of a project it never can:
-// another session's agent may have rewritten it, and nothing here sees that.
-import { type Context, type KindName, ThingsList, until } from "@earendil-works/pi-roam/v1";
+// a plan of Orchestrator, a project of Teamwork. Those send it in his name. An answer to a card counts as his start where
+// Pi's own record of the card says that he gave it; his dismissal of one changes nothing. The approval of a plan does only where the plan came from a run that
+// people alone started; where that can't be known surely, it doesn't. Of a project it never can: another session's agent may
+// have rewritten it, and nothing here sees that.
+import {
+	type Context,
+	type KindName,
+	type PersonId,
+	ThingsList,
+	until,
+	withAbortSignal,
+} from "@earendil-works/pi-roam/v1";
 import {
 	type ConversationId,
 	chord,
@@ -15,14 +23,16 @@ import {
 } from "@earendil-works/pi-roam/v1/worker";
 import type { OpenHarness } from "@earendil-works/pi-roam/v1/worker/harness";
 import { botsPlugin } from "../plugin.ts";
+import { Approver } from "./contract.ts";
 
-const ASK = "beowulf__inbox__tools__ask";
 const WRITE = "beowulf__orchestrator__plan__write";
 const PLAN = "beowulf.orchestrator.plan" as KindName;
 const PROJECT = "beowulf.teamwork.project" as KindName;
-const CARDS_MAX = 200;
+/** How the Inbox begins the id of the message with a card's answer; the card's request follows. */
+const ANSWER = "beowulf.inbox:";
+const ANSWERED_MS = 5_000;
 
-/** What runs that people alone started made: cards by their request, and when the plan was written. */
+/** When a run that people alone started wrote the plan. `cards` is read by older versions alone, which fail without it. */
 const TheirsDoc = defineDoc<{ cards: string[]; plan: number | null }>({
 	kind: botsPlugin.id("theirs"),
 	version: 1,
@@ -43,9 +53,9 @@ const RunDoc = defineDoc<{ first: number; inputs: number[] }>({
 });
 
 type Open = () => OpenHarness | undefined;
-type Made = { readonly name: string; readonly arguments: unknown };
+type Made = { readonly name: string };
 
-export const isMade = ({ name }: Made): boolean => name === ASK || name === WRITE;
+export const isMade = ({ name }: Made): boolean => name === WRITE;
 
 /** Before a plan is written over: it is theirs again only once `keep` says so, after the write. */
 export async function forget(open: Open, call: Made, context: Context): Promise<void> {
@@ -57,15 +67,9 @@ export async function forget(open: Open, call: Made, context: Context): Promise<
 }
 
 /** After a run that people alone started made it. */
-export async function keep(open: Open, call: Made, made: unknown, context: Context): Promise<void> {
-	const { request } = (made ?? {}) as { request?: unknown };
+export async function keep(open: Open, context: Context): Promise<void> {
 	await open()?.durable.commit(async (tx) => {
-		const theirs = await tx.doc(TheirsDoc);
-		if (call.name === ASK && typeof request === "string" && !theirs.cards.includes(request)) {
-			theirs.cards.push(request);
-			if (theirs.cards.length > CARDS_MAX) theirs.cards.splice(0, theirs.cards.length - CARDS_MAX);
-		}
-		if (call.name === WRITE) theirs.plan = Date.now();
+		(await tx.doc(TheirsDoc)).plan = Date.now();
 	}, context);
 }
 
@@ -90,16 +94,28 @@ const madeAt = (id: string): number | undefined =>
 		? Number.parseInt(id.slice(0, 8) + id.slice(9, 13), 16)
 		: undefined;
 
-/** Whether each of "entries", people's messages in the run of "conversation", is their own start. */
+/** How `person` ended `request`, as Pi knows it: a card of this session. Undefined if he didn't, or the server can't tell. */
+async function endedBy(person: PersonId, request: string, context: Context) {
+	try {
+		const limited = withAbortSignal(AbortSignal.timeout(ANSWERED_MS), context);
+		const ended = await chord(async (ctx) => (await ctx.get(Approver, {})).ended({ request }, ctx), limited);
+		return ended?.person === person ? ended.how : undefined;
+	} catch {
+		context.abortSignal?.throwIfAborted();
+		return undefined;
+	}
+}
+
+/** Whether each of "entries", people's messages in the run of "conversation" by who wrote them, is their own start. */
 export async function areTheirs(
 	open: Open,
 	conversation: ConversationId,
-	entries: readonly EntryId[],
+	entries: ReadonlyMap<EntryId, PersonId>,
 	context: Context,
 ): Promise<boolean> {
 	const harness = open();
 	if (harness === undefined) return false;
-	const { requests, theirs } = await harness.durable.commit(async (tx) => {
+	const { requests, written, isSubagents } = await harness.durable.commit(async (tx) => {
 		const { run } = await tx.doc(LiveDoc, conversation);
 		const kept = await tx.doc(RunDoc, conversation);
 		const inputs = new Set<number>([...(run?.inputs ?? []), ...(kept.first === run?.first ? kept.inputs : [])]);
@@ -108,18 +124,25 @@ export async function areTheirs(
 			const input = await tx.submission(id as SubmissionId);
 			if (input?.entry !== undefined) byEntry.set(input.entry, input.requestId);
 		}
-		const { cards, plan } = await tx.doc(TheirsDoc);
 		return {
-			requests: entries.map((entry) => byEntry.get(entry)),
-			theirs: { cards: [...cards], plan },
+			requests: [...entries].map(([entry, person]) => ({ request: byEntry.get(entry), person })),
+			written: (await tx.doc(TheirsDoc)).plan,
+			isSubagents: (await tx.conversation(conversation))?.owner !== undefined,
 		};
 	}, context);
 	const approvals: number[] = [];
-	for (const request of requests) {
+	const dismissed = new Set<PersonId>();
+	const said = new Set<PersonId>();
+	for (const { request, person } of requests) {
+		if (request?.startsWith(ANSWER)) {
+			const how = isSubagents ? undefined : await endedBy(person, request.slice(ANSWER.length), context);
+			if (how === undefined) return false;
+			(how === "dismissed" ? dismissed : said).add(person);
+			continue;
+		}
+		said.add(person);
 		// Typed or said in the chat.
 		if (request?.startsWith("sessions:")) continue;
-		if (request?.startsWith("beowulf.inbox:") && theirs.cards.includes(request.slice("beowulf.inbox:".length)))
-			continue;
 		// The server's code sent it for a person.
 		const id = /^inputs:person:[^:]+:(.+)$/.exec(request ?? "")?.[1];
 		if (id === undefined) return false;
@@ -129,6 +152,8 @@ export async function areTheirs(
 		if (at === undefined) return false;
 		approvals.push(at);
 	}
+	// A dismissal is no word of its own, and changes nothing only beside another of the same person.
+	if (![...dismissed].every((person) => said.has(person))) return false;
 	if (approvals.length === 0) return true;
 	// The id doesn't say whether it was the plan or a project, so with a project there it doesn't count.
 	const workspace = harness.objects?.here.info.value.workspace;
@@ -140,5 +165,5 @@ export async function areTheirs(
 		};
 		return [await count(PLAN), await count(PROJECT)];
 	}, context);
-	return plans === 1 && projects === 0 && theirs.plan !== null && theirs.plan < Math.min(...approvals);
+	return plans === 1 && projects === 0 && written !== null && written < Math.min(...approvals);
 }

@@ -212,12 +212,12 @@ const TOLD: ReadonlySet<string> = new Set(
 const STARTED = "bots.started-by";
 const PAGE = 100;
 
-/** Whose messages are in the run, by kind, and the people among them; what isn't plainly somebody's counts as "other". */
+/** Whose messages are in the run, by kind, and the people and their messages; what isn't plainly somebody's counts as "other". */
 export async function authorsOf(
 	api: HookApi,
 	context: Context,
-): Promise<{ kinds: ReadonlySet<string>; persons: PersonId[]; entries: EntryId[] }> {
-	const entries: EntryId[] = [];
+): Promise<{ kinds: ReadonlySet<string>; persons: PersonId[]; entries: ReadonlyMap<EntryId, PersonId> }> {
+	const entries = new Map<EntryId, PersonId>();
 	const kinds = new Set<string>();
 	const persons = new Set<PersonId>();
 	const first = (await api.snapshot(LiveDoc, api.conversationId, context))?.run?.first;
@@ -228,9 +228,10 @@ export async function authorsOf(
 		for (const entry of page.items) {
 			const author = inputAuthor(entry);
 			if (author === undefined) continue;
-			entries.push(entry.id);
 			kinds.add(entry.kind === INPUT_ENTRY ? author.kind : "other");
-			if (author.kind === "person") persons.add(author.person);
+			if (author.kind !== "person") continue;
+			persons.add(author.person);
+			entries.set(entry.id, author.person);
 		}
 		cursor = page.next;
 	} while (cursor !== undefined);
@@ -239,7 +240,7 @@ export async function authorsOf(
 
 /**
  * The people whose messages alone are in the run: none where a look's, a job's change or another agent's is, or a person's
- * answer to what such a run made. In doubt, none.
+ * approval of what such a run made. In doubt, none.
  */
 async function peopleAlone(open: Asks["open"], api: HookApi, context: Context): Promise<PersonId[]> {
 	const { kinds, persons, entries } = await authorsOf(api, context);
@@ -340,7 +341,7 @@ const gate = (asks: Asks) => {
 		// Here, since the other session may read the calendar while its answers are fetched; nothing of them is given yet.
 		afterTool: async (call, result, api, context) => {
 			if (isMade(call) && !result.isError && (await peopleAlone(asks.open, api, context)).length > 0)
-				await keep(asks.open, call, result.structuredOutput, context);
+				await keep(asks.open, context);
 			if (call.name !== ANSWER || result.isError) return undefined;
 			try {
 				await chord(

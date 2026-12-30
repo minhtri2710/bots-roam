@@ -36,10 +36,16 @@
 - A coordinator's new chat begins with one line, "I'm Goat. What should I take care of?", also in Vietnamese. No model reads it.
 - A coordinator's session no longer asks before every call of another plugin. What only reads passes in any run, and
   so do decision cards and plans. Schedules, documents, boards, review comments, messages, subagents, new sessions and projects,
-  and rename, archive and restore pass in a run that people's messages alone started. A person's answer to a card or approval of a
-  plan counts as such a start only where the card or plan came from one; a decision on a Teamwork project never does.
+  and rename, archive and restore pass in a run that people's messages alone started. A person's approval of a plan counts as such
+  a start only where the plan came from one; a decision on a Teamwork project never does.
   Under the calendar's rule or the lighter one those still ask. What
   runs commands, deletes, shares or changes settings asks as before.
+- Your answer to a decision card of Inbox counts as your own word in a coordinator's session, as if you had typed it, also where a
+  job, a schedule or another agent started the run that asked: the message you just said yes to is no longer held for a second yes.
+  The server checks in Pi's record that you answered that card. An answer that joins a run which others started or wrote into
+  doesn't count, and neither does one to Pi's own question, a card withdrawn, expired or answered by several people, or what a card
+  says. Dismissing a card changes nothing in a run that your own message or answer is in. What asks after a typed message still asks. The gate guards against mistakes and
+  careless agents, not against an agent with a shell that sets out to get round it.
 - A coordinator's session also reads without asking which tools are switched off at a place, what a new
   session starts with and whether a session's inbox is open. In a run that people's messages alone started, and without the
   calendar's rule or the lighter one, it also resolves a review thread or opens it again.
