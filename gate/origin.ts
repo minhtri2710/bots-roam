@@ -1,8 +1,8 @@
 // Whether a person's message in a run is his own start, or his answer to something an agent made: a decision card of Inbox,
 // a plan of Orchestrator, a project of Teamwork. Those send it in his name. An answer to a card counts as his start where
-// Pi's own record of the card says that he gave it; his dismissal of one changes nothing. The approval of a plan does only where the plan came from a run that
-// people alone started; where that can't be known surely, it doesn't. Of a project it never can: another session's agent may
-// have rewritten it, and nothing here sees that.
+// Pi's own record of the card says that he gave it; his dismissal of one changes nothing. The approval of a plan does only
+// where the plan came from a run that people alone started; where that can't be known surely, it doesn't. Of a project it
+// never can: another session's agent may have rewritten it, and nothing here sees that.
 import {
 	type Context,
 	type KindName,

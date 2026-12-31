@@ -192,8 +192,8 @@ session may have rewritten the project, and neither does the approval of a plan 
 made before this version. Then these calls ask again while the plan or project is carried out, and a job waits for a person's yes.
 
 In a run that a job's report, a look, a schedule, a subagent's report or another session's agent started or wrote into, and in a
-subagent that an agent set to work, each of these waits. `edit` and `write` are refused. Some calls that only read wait too, since what they show can hold a key, a command
-line or another session's things: the settings of a session, the configuration of an MCP server, a model provider or the
+subagent that an agent set to work, each of these waits. `edit` and `write` are refused. Some calls that only read
+wait too, since what they show can hold a key, a command line or another session's things: the settings of a session, the configuration of an MCP server, a model provider or the
 plugins, the text of instructions, the list of port forwards, and a swarm's workflow. The switches of mcp.json and the public
 address wait as well. Every other call, `bash`, making or changing a widget, starting a swarm, typing into a terminal, moving,
 deleting
