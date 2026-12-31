@@ -253,6 +253,16 @@ counts for nothing, in a card's title and text too. Nor does a card that was wit
 answered, an answer in a subagent's conversation, or any answer while the server can't tell. An answer to Pi's own question
 (`pi__things__workspace__ask`) doesn't count either.
 
+Your answer to what a coordinator asked with `ask_person` counts in the same way and within the same bounds, for the run it comes into. The
+server looks up that this session's coordinator asked it, and who answered. A dismissed one sends nothing and counts for nothing.
+
+**Messages to its own jobs**: in every run, without asking, a coordinator's main agent also sends messages to the session of a job that this very
+session opened, while the job is at work or reported. The server checks whose job it is and its state, not the agent's word. It asks as
+before for any other session, for a job that failed, was stopped or is closed, for stopping a session, while the coordinator or the project's
+bot is paused, and once the session has read a calendar. After 10 such messages to one job within an hour the next one asks you once;
+your yes sends it and lets 10 more go. The job's agent sees that the message is from another session's agent, and is told that it allows nothing, also where it says
+that a person agreed. No permission Bots keeps changes by it. But that is an instruction, not a wall: the job's session works with its own rights, `bash` among them.
+
 The approval of a plan comes as that person's message too, but the run it starts counts as started by a person only where the
 plan came from a run that people's messages alone started. A decision on a Teamwork project never counts so, since another
 session may have rewritten the project, and neither does the approval of a plan in a session that has such a project, or of one

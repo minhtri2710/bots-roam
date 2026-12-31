@@ -7,7 +7,7 @@ import { goalText, newsText, retryText } from "../text.ts";
 
 const JOB = {
 	...{ id: "j1", title: "Fix the cart", projectName: "Shop", detail: "", report: null, closed: null },
-	...{ retries: 0, left: "", stoppedBy: "p1" },
+	...{ asker: "s1", retries: 0, left: "", stoppedBy: "p1" },
 } as unknown as JobRow;
 
 it("tells a job's agent to move its session to its worktree, where Pi looks for its changes", () => {

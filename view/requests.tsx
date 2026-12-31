@@ -14,7 +14,7 @@ import {
 	NO_STANDING,
 	type ProfileRequest,
 } from "../contract.ts";
-import { type CallRequest, WHY_HELD } from "../gate/contract.ts";
+import { type CallRequest, WHY_HELD, WHY_MANY } from "../gate/contract.ts";
 import { messages as gateMessages } from "../gate/messages.ts";
 import { startOf } from "../gate/shown.ts";
 import { written } from "../src/words.ts";
@@ -74,7 +74,11 @@ export function CallForm(form: CallProps) {
 					{t("allowOnce")}
 				</Button>
 			}
-			brief={canAnswer && compact && why === WHY_HELD ? <CallStart input={input} session={session} /> : null}
+			brief={
+				canAnswer && compact && (why === WHY_HELD || why === WHY_MANY) ? (
+					<CallStart input={input} session={session} />
+				) : null
+			}
 			declines={t("decline")}
 			form={form}
 		>

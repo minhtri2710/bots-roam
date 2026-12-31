@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+- A coordinator messages the sessions of its own open jobs without asking you, also in a run that a job's report started. After 10 to one job
+  within an hour it asks once. Such a message allows the job nothing.
+- Your answer to what a coordinator asks you in the Inbox counts as your own message in the run it starts, as an answer to a decision card
+  does: what you chose is carried out without a second question.
 - A job's agent can ask its coordinator a technical question. The coordinator answers without your yes, or leaves it to you; if it can't, or
   doesn't within 10 minutes, the question comes to your Inbox by itself. The job's row shows the questions and who answered. No answer
   allows the job anything.

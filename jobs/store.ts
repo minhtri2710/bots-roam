@@ -56,6 +56,7 @@ import {
 	type StandingKind,
 	StandingKinds,
 } from "../contract.ts";
+import { MESSAGES_AN_HOUR } from "../gate/contract.ts";
 import { botsPlugin } from "../plugin.ts";
 import { BACK_UNSENT, isBackUnsent } from "./contract.ts";
 
@@ -344,6 +345,10 @@ export const JobStore = botsPlugin.local("job-store", {
 		progress: queries(obj({ id: JobId, text: str(), at: EpochMs }), { of: obj({ id: JobId }) }),
 		/** False: the job isn't at work. */
 		setProgress: method(obj({ id: JobId, text: str() }), bool()),
+		/** Counts a message its coordinator sends its session by itself. `no`: the job takes none now; `many`: one too many. */
+		message: method(obj({ id: JobId }), oneOf("yes", "no", "many")),
+		/** A person let its coordinator go on: they are counted anew. */
+		messagesAllowed: method(obj({ id: JobId })),
 		/** The brakes that nobody was told of yet. */
 		brakes: queries(Brake, { untold: obj({}) }),
 		brakeTold: method(obj({ coordinator: CoordinatorId, until: EpochMs })),
@@ -493,6 +498,14 @@ const Questions = botsPlugin.table("jobs-question", {
 	key: ["id", "number"],
 });
 const AT_WORK: readonly JobRow["state"][] = ["running", "waiting"];
+/** A stopped job takes no message by itself: that would start again what a person may have ended. */
+const TAKES_MESSAGES: readonly JobRow["state"][] = [...AT_WORK, "reported"];
+/** Apart from the row too: when its coordinator messaged its session by itself of late. */
+const Messages = botsPlugin.table("jobs-messages", {
+	version: 1,
+	columns: { id: str(), sent: json(arr(EpochMs), { version: 1 }) },
+	key: ["id"],
+});
 const Brakes = botsPlugin.table("jobs-brake", {
 	version: 1,
 	columns: { coordinator: CoordinatorId, untold: bool(), row: json(Brake, { version: 1 }) },
@@ -548,6 +561,7 @@ export function serveJobStore(host: FacetHost<PiRoamPrincipal>): void {
 		const models = self.table(Models);
 		const leaves = self.table(Leaves);
 		const questions = self.table(Questions);
+		const messages = self.table(Messages);
 		const askedIn = async (tx: Tx, id: string): Promise<Question[]> => {
 			const all: Question[] = [];
 			for await (const { row } of tx.rows(questions, questionsOf({ id }))) all.push(row);
@@ -605,7 +619,10 @@ export function serveJobStore(host: FacetHost<PiRoamPrincipal>): void {
 			if (leave !== undefined && leave.open !== null && to.state !== undefined && !AT_WORK.includes(to.state))
 				tx.put(leaves, { id, row: { ...leave, open: null } });
 			// What people allowed it ends with it.
-			if (to.state === "closed" || to.closed) tx.delete(leaves, { id });
+			if (to.state === "closed" || to.closed) {
+				tx.delete(leaves, { id });
+				tx.delete(messages, { id });
+			}
 			const rev = now.rev + 1;
 			// A step nobody is told of leaves nothing to tell of the state before it.
 			const news = tell ? rev : to.state === undefined ? now.tell : 0;
@@ -800,6 +817,21 @@ export function serveJobStore(host: FacetHost<PiRoamPrincipal>): void {
 					tx.put(progresses, { id, text, at: epochNow() });
 					return true;
 				}, ctx),
+			message: ({ id }, ctx) =>
+				self.tx(async (tx) => {
+					const state = (await tx.get(jobs, { id }))?.row.state;
+					if (state === undefined || !TAKES_MESSAGES.includes(state)) return "no";
+					const at = epochNow();
+					const sent = ((await tx.get(messages, { id }))?.sent ?? []).filter((one) => at - one < HOUR_MS);
+					if (sent.length >= MESSAGES_AN_HOUR) return "many";
+					tx.put(messages, { id, sent: [...sent, at] });
+					return "yes";
+				}, ctx),
+			messagesAllowed: ({ id }, ctx) =>
+				self.tx(async (tx) => {
+					tx.delete(messages, { id });
+					return null;
+				}, ctx),
 			brakes: self.queries(
 				brakes,
 				{ map: ({ row }) => row, reads: ["row"] },
@@ -932,6 +964,7 @@ export function serveJobStore(host: FacetHost<PiRoamPrincipal>): void {
 						tx.delete(progresses, { id });
 						tx.delete(models, { id });
 						tx.delete(leaves, { id });
+						tx.delete(messages, { id });
 						for (const { number } of await askedIn(tx, id)) tx.delete(questions, { id, number });
 						for await (const { reportedAt } of tx.rows(backs, backsOf({ id })))
 							tx.delete(backs, { id, reportedAt });
