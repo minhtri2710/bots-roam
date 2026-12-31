@@ -96,6 +96,13 @@ On the same day he asked for part of it after all: numbers 5, 7 and 10 were look
 - **Size:** small. **Risk:** low. Little gain while Dream Mode is off, as it is at first (`contract.ts:881`).
 - **Not there yet:** `isDue` looks at the last run's time and never at its error (`dream/dream.ts:65-66`).
 
+### Asked for on 2026-12-31 and not built: a word when a job stands still
+
+- **You would get:** the coordinator hears once when a running job made no progress for 20 minutes.
+- **Why not:** it can't be told for certain, which was the condition. A command that hangs and one that is only long look the same to Pi: a tool that runs. The same holds for one that waits in the heavy lane, a sleep, and a script that calls other tools. What would be left is a model that says nothing for 20 minutes, and that looks the same as one that thinks for long.
+- **What helps instead:** the age of the line of number 5. It says how long ago the agent last said something, and claims no more.
+- **Not there yet:** searched "stall", "stuck" and "no progress" in Schedule, Swarm, Teamwork, Lane and Orchestrator: no hit in their code.
+
 ## Not for now, by Beowulf's decision
 
 On 2026-12-31 Beowulf was asked about these four and decided to build none of them for now; later that day he asked for number 10, which Pi doesn't allow yet. Nothing of them exists in code or on a branch. Each changes a right, a stored form or what is spent, so each needs his yes first.
