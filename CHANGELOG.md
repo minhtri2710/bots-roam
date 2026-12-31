@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+- A model picked for Dream Mode works without a session of the bot running on it: Bots makes one private session named Dream in Pi
+  and calls the model there, for every bot. No text of a dream is stored in it.
+- Dream Mode is set in one place, Pi's own Bots settings: the switch, how often, how much it reads and the model. A project's own
+  settings keep only the switch, and one that was off stays off. **What a project had set for the rest counts no more, and where
+  Dream Mode is off in Pi, a project that had it on no longer dreams by itself.**
+- The settings say when the model picked for Dream Mode can't be used.
 - Any number of jobs may be open in one project: the limit of 1 to 3 and its setting are gone. A job you approved that didn't open
   because "Too many jobs were open" opens by itself after the update; drop it before if you don't want it any more.
 - A job's agent is told to look which other sessions work in the project before it changes files, and to agree with them by

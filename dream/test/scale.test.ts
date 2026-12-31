@@ -124,7 +124,7 @@ it("reads the settings and nothing else while everything is off", async () => {
 		});
 	const both = () =>
 		Promise.all([read((ctx) => startDue(Date.now(), ctx)), read((ctx) => archiveIdle(Date.now(), new Map(), ctx))]);
-	assert.deepEqual(await both(), [["all-settings"], ["all-settings"]]);
+	assert.deepEqual(await both(), [[], ["all-settings"]]);
 	await setSettings({
 		dream: { ...FIRST_SETTINGS.dream, on: true },
 		archive: { ...FIRST_SETTINGS.archive, on: true },

@@ -23,6 +23,7 @@ import { archiveIdle, followRestored } from "./archive.ts";
 import { dream, startDue, TRIES_MAX } from "./dream.ts";
 import { AllBots, AllSessions, AllSettings, botsNow, settingsAt } from "./places.ts";
 import { AllMachines, serveSessionPrograms } from "./programs.ts";
+import { serveDreamSession } from "./session.ts";
 import { DreamStore, serveDreamStore } from "./store.ts";
 
 const LOOK_MS = 60_000;
@@ -75,6 +76,7 @@ export async function dreamGone(thing: string, ctx: Ctx<PiRoamPrincipal>): Promi
 
 export function serveDreams(host: FacetHost<PiRoamPrincipal>): void {
 	serveDreamStore(host);
+	serveDreamSession(host);
 	serveSessionPrograms(host);
 	serveSelections(host, [AllBots, AllSettings, AllSessions, AllMachines]);
 	contribute(host, botsPlugin.id("dream-loop"), (self) => {

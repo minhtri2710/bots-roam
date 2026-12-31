@@ -148,10 +148,13 @@ the run and who says yes must be allowed to archive the project; a yes from anyo
 press Restore in Pi's Archive.
 
 **The settings** are the thing "Bots" in Pi; what runs by itself and the notices are off at first, but for the one retry of
-a job that failed, which is on. Changing them needs Admin. A project may have its own, which then apply there instead.
+a job that failed, which is on. Changing them needs Admin. A project may have its own, which then apply there instead; of Dream
+Mode they have only the switch.
 
 **Dream Mode** reads, at an interval or on "Dream now", what was said in a bot's sessions since the last time, asks a model
-once what is worth keeping, and changes the memory. It has no tools, never changes an entry a person wrote, and never reads
+once what is worth keeping, and changes the memory. How often, how much it reads and with which model is set in Pi's own Bots
+settings, for every bot; a project's own settings can only switch it off there. Off in Pi, no bot dreams by itself. "Dream now"
+works with the switch off too, on the same model. It has no tools, never changes an entry a person wrote, and never reads
 Private sessions. If a session it read is made Private, moved or archived before the model is asked, it is not asked; before the
 memory changes, the answer is dropped. The run says so. It also leaves out every session whose agent was ever told what is
 known about a person, and every session with a coordinator that only one person can open. The same goes for a session that read
@@ -763,8 +766,13 @@ Only a session's main agent can send. The receiver may answer each message once;
 
 - A dream uses tokens on its own. The limit in the settings is on what it reads; the memory, the instructions and up to
   16,000 tokens of answer come on top. It reads 8 sessions a run at most, the others next time.
-- A model you pick works only while one of the bot's sessions runs on it. Otherwise the run ends with an error, at no cost.
-  Without a pick it is the model of the session read first.
+- A model you pick is called in one session named Dream, for every bot. Bots makes it in Pi when the first dream needs it, keeps
+  it, takes it back out of the archive, and makes another only after it was deleted. It is Private: owners and other Admins of
+  Pi can open it, and see an empty chat and the tokens used. What was read and what the model answered never gets there. Its folder is an
+  empty one of its own. Dreams don't read it, Bots doesn't archive it and no coordinator can take it on, also after you wrote in it. If you moved it
+  to a project, the next dream takes it back to Pi. Where you archived that whole project with it inside, another is made.
+- Where the model is gone, its provider isn't signed in, or a project may not use that provider, the run ends with an error and
+  nothing is sent. A run keeps the model it began to ask. Without a pick it is the model of the session read first.
 - A dream or the check before archiving starts a session's worker. A model call cut off by a restart may be paid twice; its
   changes are made once.
 - What looks like a secret is left out of what a dream reads and writes, also of old entries and of the names of the bot and its

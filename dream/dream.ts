@@ -3,7 +3,6 @@
 // goes on: the model is asked again only when its answer was not stored, and the memory takes a run's id only once.
 import type { EpochMs, SessionId } from "@earendil-works/pi-roam/v1";
 import { withTicks } from "@earendil-works/pi-roam/v1";
-import type { ConversationKey, ModelChoice } from "@earendil-works/pi-roam/v1/harness";
 import type { EntryRecord } from "@earendil-works/pi-roam/v1/server";
 import { AgentConversation } from "@earendil-works/pi-roam/v1/sessions";
 import { isPersonal } from "../about/server.ts";
@@ -12,7 +11,8 @@ import { isVoid } from "../src/memory.ts";
 import { openTo } from "../src/place.ts";
 import { inForce, isEnded } from "../src/until.ts";
 import { DreamWork } from "./contract.ts";
-import { anywhere, type Bot, botsNow, type Call, heldBot, mainOn, type Row, sessionsOf, settingsAt } from "./places.ts";
+import { type Bot, botsNow, type Call, dreamAt, heldBot, piOf, type Row, sessionsOf, settingsAt } from "./places.ts";
+import { dreamSessionOn, isOfferedAt } from "./session.ts";
 import { type Bookmark, type DreamRow, DreamStore, type OpenRun } from "./store.ts";
 import { bytesFor, bytesOf, editOf, lineOf, promptOf, SYSTEM, stillFits, type Told } from "./text.ts";
 
@@ -37,10 +37,10 @@ export async function isPaused(bot: Bot, ctx: Call): Promise<boolean> {
 
 /** Starts a run for each bot whose Dream Mode is on, whose interval is over and whose sessions went on since. */
 export async function startDue(now: number, ctx: Call): Promise<void> {
-	if (!(await anywhere(({ dream }) => dream.on, ctx))) return;
+	if (!(await dreamAt(await piOf(ctx), ctx)).on) return;
 	const store = await ctx.get(DreamStore, {});
 	for (const bot of await botsNow(ctx)) {
-		const { dream } = await settingsAt(bot.workspace, ctx);
+		const dream = await dreamAt(bot.workspace, ctx);
 		if (!dream.on || (await isPaused(bot, ctx))) continue;
 		const row = (await store.rows.of.page({ thing: bot.thing }, 1, ctx)).items[0];
 		if (row !== undefined && !isDue(row, dream.everyHours, now)) continue;
@@ -93,19 +93,10 @@ async function read(row: Row, after: number, budget: number, ctx: Call): Promise
 	}
 }
 
-const noSession = (model: string) =>
-	`none of the bot's sessions runs on ${model}, and only such a session can use it: start one, or choose another model`;
-
-type Where = { session: SessionId; conversation: ConversationKey };
-
-/** The first of `rows` that runs on `model` and isn't private. */
-async function whereOn(model: ModelChoice, rows: readonly Row[], bot: Bot, ctx: Call): Promise<Where | undefined> {
-	for (const { session } of rows) {
-		const conversation = await mainOn(session, model, ctx);
-		if (conversation !== null && (await openTo(bot.workspace, session, ctx))) return { session, conversation };
-	}
-	return undefined;
-}
+const notOffered = (model: string) =>
+	`the model Dream Mode is set to, ${model}, can't be used: it is gone, or its provider isn't signed in`;
+const notAllowed = (model: string) =>
+	`the sessions here may not use ${model}, the model Dream Mode is set to, so nothing was sent to it`;
 
 /** Takes `run` of `bot` to its end. Throws when it was cut off: it stays open, to be taken up again. */
 export async function dream(bot: Bot, run: OpenRun, bookmarks: readonly Bookmark[], ctx: Call): Promise<void> {
@@ -120,17 +111,15 @@ export async function dream(bot: Bot, run: OpenRun, bookmarks: readonly Bookmark
 	if (answer === null) {
 		if (await hasForgotten()) return void (await finish(FORGOTTEN));
 		if (await isPaused(bot, ctx)) return void (await finish(PAUSED));
-		const { dream: settings } = await settingsAt(bot.workspace, ctx);
 		const fresh: Row[] = [];
-		const all = await sessionsOf(bot, ctx);
 		let personal = false;
-		for (const row of all) {
+		for (const row of await sessionsOf(bot, ctx)) {
 			if (fresh.length === SESSIONS_MAX) break;
 			if (!isFresh(bookmarks, row) || !(await openTo(bot.workspace, row.session, ctx))) continue;
 			if (await isPersonal(row.session, ctx)) personal = true;
 			else fresh.push(row);
 		}
-		let budget = bytesFor(settings.maxTokens);
+		let budget = bytesFor((await dreamAt(bot.workspace, ctx)).maxTokens);
 		const seen: Bookmark[] = [];
 		const told: { row: Row; told: Told }[] = [];
 		for (const [at, row] of fresh.entries()) {
@@ -144,12 +133,18 @@ export async function dream(bot: Bot, run: OpenRun, bookmarks: readonly Bookmark
 		const [first] = told;
 		if (first === undefined) return void (await finish(personal ? PERSONAL : "", [], 0, seen));
 		sessions = told.map(({ row }) => row.session);
-		const { model } = settings;
+		// The run keeps to this one, also when another is picked while the model is at work.
+		const { model } = await dreamAt(bot.workspace, ctx);
+		// A bot's place may be closed to a provider that Pi has: what was said there doesn't go to it either.
+		if (model !== null && !(await isOfferedAt(bot.workspace, model, ctx))) {
+			const why = (await isOfferedAt(await piOf(ctx), model, ctx)) ? notAllowed : notOffered;
+			return void (await finish(why(model.model), sessions));
+		}
 		const on =
 			model === null
 				? { session: first.row.session, conversation: first.row.summary!.main }
-				: await whereOn(model, [...told.map(({ row }) => row), ...all], bot, ctx);
-		if (on === undefined) return void (await finish(noSession(model!.model), sessions));
+				: await dreamSessionOn(model, ctx);
+		if (on === null) return void (await finish(notOffered(model!.model), sessions));
 		await store.reading({ thing, id, sessions }, ctx);
 		const asked = Date.now();
 		const entries = inForce(held.memory.value, asked);

@@ -1,7 +1,7 @@
 // Dream Mode and the archiving on a real server with real session workers and the test model, through stops and restarts.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdir, rm } from "node:fs/promises";
+import { mkdir, readdir, readFile, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { after, before, it } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -54,12 +54,14 @@ import {
 	type Settings,
 	SettingsKind,
 } from "../../contract.ts";
+import { openTo } from "../../src/place.ts";
 import { StopAll } from "../../stopall/contract.ts";
 import { takenNames } from "../../test/taken.ts";
 import { archiveIdle } from "../archive.ts";
 import { DreamWork } from "../contract.ts";
 import { dream, startDue } from "../dream.ts";
-import { botsNow, rowNow } from "../places.ts";
+import { AllSessions, agentOf, botsNow, rowNow, rowsOf } from "../places.ts";
+import { dreamSessionOn } from "../session.ts";
 import { DreamStore } from "../store.ts";
 
 type Call = Ctx<PiRoamPrincipal>;
@@ -502,17 +504,241 @@ it("tells why a run failed, changes nothing, and reads the same again", async ()
 	const failed = await settled(app, 1);
 	assert.match(failed.runs[0]!.error, /not the JSON/);
 	assert.equal(failed.entries.length, 0);
-	const model = { provider, model: ids.model("faux-1"), thinking: "off" } as const;
-	await setSettings({ dream: { ...FIRST_SETTINGS.dream, model } });
+	await dreamsOn(provider);
 	await dreamNow(app);
-	const none = (await settled(app, 2)).runs[0]!;
-	assert.match(none.error, /none of the bot's sessions runs on faux-1/);
-	assert.equal(none.tokens, 0, "never on another model than the one chosen");
-	await newSession(app, "Two");
-	await dreamNow(app);
-	const again = await settled(app, 3);
+	const again = await settled(app, 2);
 	await setSettings({ dream: FIRST_SETTINGS.dream });
 	assert.deepEqual([again.runs[0]!.error, again.runs[0]!.sessions, again.entries.length], ["", [session], 1]);
+});
+
+const choice = (from: typeof provider) => ({ provider: from, model: ids.model("faux-1"), thinking: "off" }) as const;
+/** Sets the model of Dream Mode, for every bot. */
+const dreamsOn = (from: typeof provider) => setSettings({ dream: { ...FIRST_SETTINGS.dream, model: choice(from) } });
+/** A model that has every dream remember `text`. */
+const remembers = (text: string) => scripted(text, JSON.stringify({ add: [{ ...FACT, text }] }));
+/** Sessions right in Pi, which holds no other in these tests, but for a name a test gives. */
+const inPi = () =>
+	asServer(async (ctx) =>
+		(await rowsOf(AllSessions.name, pi, ctx)).filter(({ parent, name }) => parent === pi && name.startsWith("Dream")),
+	);
+const textsOf = async (app: WorkspaceId, count: number) =>
+	(await settled(app, count)).entries.map(({ text }) => text).toSorted();
+
+it("dreams on a model none of the bots' sessions runs on, in one session for all of them, which keeps no word", async () => {
+	const other = await remembers("Learned elsewhere.");
+	const apps = [await newProject(), await newProject()];
+	for (const app of apps) await say(await newSession(app, "One"), "Remember the database.");
+	await dreamsOn(other);
+	await Promise.all(apps.map(dreamNow));
+	for (const app of apps) {
+		assert.deepEqual(await textsOf(app, 1), ["Learned elsewhere."]);
+		assert.equal((await settled(app, 1)).runs[0]!.error, "");
+	}
+	const rows = await inPi();
+	assert.deepEqual(
+		rows.map(({ name }) => name),
+		["Dream"],
+	);
+	const session = rows[0]!.row as WorkspaceId;
+	const { isPrivate, folder } = await asServer(async (ctx) => ({
+		isPrivate: await openTo(pi, session, ctx).then((isOpen) => !isOpen),
+		folder: (await agentOf(sessionOf(session), ctx))!.location.value!.folder,
+	}));
+	assert.equal(isPrivate, true);
+	assert.deepEqual([folder.includes("app-"), await readdir(folder)], [false, []]);
+	t = await t.restart(context);
+	const files = (await readdir(t.dataDir, { recursive: true, withFileTypes: true })).filter(
+		(one) => one.isFile() && join(one.parentPath, one.name).includes(session),
+	);
+	assert.ok(files.length > 0, "its worker's data");
+	for (const { parentPath, name } of files) {
+		const held = await readFile(join(parentPath, name), "latin1");
+		for (const word of ["Remember the database", "Learned elsewhere"]) assert.ok(!held.includes(word), name);
+	}
+	await setSettings({ dream: FIRST_SETTINGS.dream });
+});
+
+it("ends a run on the model it began with when another is picked meanwhile, and begins the next on that one", async () => {
+	const [first, second] = [await remembers("From the first."), await remembers("From the second.")];
+	const app = await newProject();
+	await say(await newSession(app, "One"), "Remember the database.");
+	await dreamsOn(first);
+	await asServer(async (ctx) => {
+		const { thing } = await botIn(app, ctx);
+		const store = await ctx.get(DreamStore, {});
+		await store.start({ thing, by: { kind: "plugin" } }, ctx);
+		const run = (await store.rows.of.page({ thing }, 1, ctx)).items[0]!.open!;
+		const bot = (await botsNow(ctx)).find((one) => one.thing === thing)!;
+		const get = ctx.get.bind(ctx) as (contract: unknown, params: unknown) => Promise<unknown>;
+		const changing = async (contract: unknown, params: unknown) => {
+			if (contract === DreamWork) await dreamsOn(second);
+			return get(contract, params);
+		};
+		Object.defineProperty(ctx, "get", { value: changing, configurable: true });
+		await dream(bot, run, [], ctx);
+	});
+	assert.deepEqual(await textsOf(app, 1), ["From the first."]);
+	await say(await newSession(app, "Two"), "And this.");
+	await dreamNow(app);
+	assert.deepEqual(await textsOf(app, 2), ["From the first.", "From the second."]);
+	assert.equal((await inPi()).length, 1);
+	await setSettings({ dream: FIRST_SETTINGS.dream });
+});
+
+it("has one Dream session again after it was archived or deleted, and after a stop while one was made", async () => {
+	const app = await newProject();
+	await dreamsOn(provider);
+	let count = 0;
+	const dreamt = async () => {
+		await say(await newSession(app, `S${count}`), `Remember this: ${count}.`);
+		await dreamNow(app);
+		assert.equal((await settled(app, ++count)).runs[0]!.error, "");
+		const rows = await inPi();
+		assert.deepEqual(
+			rows.map(({ name }) => name),
+			["Dream"],
+		);
+		return rows[0]!.row as unknown as SessionId;
+	};
+	const first = await dreamt();
+	await asOwner(async (ctx) => (await placing(pi, ctx)).archiveWorkspace(archiving(first), ctx));
+	assert.equal((await inPi()).length, 0);
+	assert.equal(await dreamt(), first, "the same one is restored");
+	const to = async (from: WorkspaceId, at: WorkspaceId, session = first) =>
+		asOwner(async (ctx) =>
+			(await placing(from, ctx)).moveWorkspace({ workspace: session as unknown as WorkspaceId, to: at }, ctx),
+		);
+	await to(pi, app);
+	assert.equal(await dreamt(), first, "brought back from a project");
+	await to(pi, app);
+	await asOwner(async (ctx) => (await placing(app, ctx)).archiveWorkspace(archiving(first), ctx));
+	assert.equal(await dreamt(), first, "and from the archive of one");
+	const remove = (session: SessionId) =>
+		asOwner(async (ctx) =>
+			(await placing(pi, ctx)).removeWorkspace({ workspace: session as unknown as WorkspaceId }, ctx),
+		);
+	await remove(first);
+	const second = await dreamt();
+	assert.notEqual(second, first);
+
+	const shelved = await newProject();
+	await to(pi, shelved, second);
+	await asOwner(async (ctx) => (await placing(pi, ctx)).archiveWorkspace({ workspace: shelved, archived: true }, ctx));
+	const third = await dreamt();
+	assert.notEqual(third, second);
+	const [still] = await asServer(async (ctx) =>
+		(await ctx.get(Things, {})).archivedOf({ workspaces: [shelved] }, ctx),
+	);
+	assert.equal(still!.archived, true, "a project in the archive stays there");
+
+	// As a server leaves it that stops once the session is made and before its id is stored.
+	await remove(third);
+	const { mark } = await asServer(async (ctx) => (await ctx.get(DreamStore, {})).markSession({}, ctx));
+	const made = await newSession(pi, `Dream [${mark}]`);
+	t = await t.restart(context);
+	assert.equal(await dreamt(), made);
+
+	await remove(made);
+	for (const delay of [0, 40, 120, 300]) {
+		await say(await newSession(app, `S${count}`), `Remember this: ${count}.`);
+		await dreamNow(app);
+		await sleep(delay);
+		t = await t.restart(context);
+		assert.equal((await settled(app, ++count)).runs[0]!.error, "");
+		assert.equal((await inPi()).length, 1, `after ${delay} ms`);
+	}
+	await setSettings({ dream: FIRST_SETTINGS.dream });
+});
+
+it("sends nothing to a model that is gone, or that the bot's project may not use, and says which", async () => {
+	const shut = await remembers("Never.");
+	const app = await newProject();
+	await say(await newSession(app, "One"), "Remember the database.");
+	await dreamsOn(shut);
+	const show = (shown: boolean) =>
+		asOwner(async (ctx) =>
+			withTicks(await ctx.get(Workspace, { workspace: app }), "hide")!.hideThing(
+				{ thing: shut as unknown as ThingId, shown },
+				ctx,
+			),
+		);
+	const failed = async (count: number) => {
+		await dreamNow(app);
+		const { runs, entries } = await settled(app, count);
+		assert.deepEqual([runs[0]!.tokens, entries], [0, []]);
+		return runs[0]!.error;
+	};
+	await show(false);
+	assert.match(await failed(1), /the sessions here may not use faux-1/);
+	await show(true);
+	await asServer(async (ctx) => (await ctx.get(Things, {})).remove({ thing: shut as unknown as ThingId }, ctx));
+	assert.match(await failed(2), /can't be used: it is gone/);
+	await setSettings({ dream: FIRST_SETTINGS.dream });
+});
+
+it("neither reads nor archives the Dream session, also where a person wrote in it and moved it to a project", async () => {
+	const app = await newProject();
+	const session = await newSession(app, "One");
+	await say(session, "Remember the database.");
+	await dreamsOn(provider);
+	await dreamNow(app);
+	await settled(app, 1);
+	const dreams = (await inPi())[0]!.row as unknown as SessionId;
+	await setPrivate(dreams, false);
+	await asOwner(async (ctx) =>
+		(await placing(pi, ctx)).moveWorkspace({ workspace: dreams as unknown as WorkspaceId, to: app }, ctx),
+	);
+	await say(dreams, "Read this too.");
+	await dreamNow(app);
+	assert.deepEqual((await settled(app, 2)).runs[0]!.sessions, []);
+	await say(session, "The newest.");
+	await setSettings({ archive: { on: true, idleHours: 72 } });
+	await sweep(Date.now() + 73 * HOUR);
+	assert.equal(await archived(dreams), false);
+	await setSettings({ archive: FIRST_SETTINGS.archive, dream: FIRST_SETTINGS.dream });
+	await asOwner(async (ctx) =>
+		(await placing(app, ctx)).removeWorkspace({ workspace: dreams as unknown as WorkspaceId }, ctx),
+	);
+});
+
+it("follows Pi's settings for every bot; a project's own only switch it off there", async () => {
+	const [plain, off, on] = [await newProject(), await newProject(), await newProject()];
+	for (const app of [plain, off, on]) await say(await newSession(app, "One"), "Remember the database.");
+	const stale = { everyHours: 1, model: choice(await remembers("Stale.")), maxTokens: 1_000 };
+	await asServer(async (ctx) => {
+		for (const [workspace, isOn] of [
+			[off, false],
+			[on, true],
+		] as const) {
+			const settings = { ...FIRST_SETTINGS, dream: { ...stale, on: isOn } };
+			await makeThing(
+				await ctx.get(Things, {}),
+				SettingsKind,
+				{ workspace, name: "Bots", input: { settings }, by: by() },
+				ctx,
+			);
+		}
+	});
+	const started = () =>
+		asServer(async (ctx) => {
+			await startDue(Date.now(), ctx);
+			const store = await ctx.get(DreamStore, {});
+			const open: boolean[] = [];
+			for (const app of [plain, off, on]) {
+				const { thing } = await botIn(app, ctx);
+				open.push((await store.rows.of.page({ thing }, 1, ctx)).items[0]?.open != null);
+			}
+			return open;
+		});
+	assert.deepEqual(await started(), [false, false, false], "off in Pi: nowhere");
+	await setSettings({ dream: { ...FIRST_SETTINGS.dream, on: true, model: choice(await remembers("From Pi.")) } });
+	assert.deepEqual(await started(), [true, false, true]);
+	t = await t.restart(context);
+	assert.deepEqual(await textsOf(on, 1), ["From Pi."]);
+	await settled(plain, 1);
+	await dreamNow(off);
+	assert.deepEqual(await textsOf(off, 1), ["From Pi."], "Dream now needs no switch");
+	await setSettings({ dream: FIRST_SETTINGS.dream });
 });
 
 const restore = (session: SessionId, app: WorkspaceId) =>
@@ -854,6 +1080,43 @@ catch { return await tools.bash({ command: "sleep 60" }) }`),
 	const row = await asServer((ctx) => rowNow(session, ctx));
 	assert.ok(row !== undefined, "archived");
 	await setSettings({ archive: FIRST_SETTINGS.archive });
+});
+
+it("opens the Dream session to an owner of Pi, not to an Editor there", async () => {
+	const app = await newProject();
+	await say(await newSession(app, "One"), "Remember the database.");
+	await dreamsOn(provider);
+	await dreamNow(app);
+	await settled(app, 1);
+	await setSettings({ dream: FIRST_SETTINGS.dream });
+	const workspace = (await inPi())[0]!.row as WorkspaceId;
+	const open = async (who: PagePerson) =>
+		(await t.client(who, context)).root(
+			async (ctx) => (await ctx.get(Workspace, { workspace })).info.value.name,
+			context,
+		);
+	assert.equal(await open(owner), "Dream");
+	const dee = await person(t, { name: "Dee", in: [pi], role: "editor" }, context);
+	await assert.rejects(open(dee), /forbidden|nothing given/);
+});
+
+it("lets no coordinator take the Dream session on", async () => {
+	await dreamsOn(provider);
+	const session = await asServer(async (ctx) => (await dreamSessionOn(choice(provider), ctx))!.session);
+	await setSettings({ dream: FIRST_SETTINGS.dream });
+	const args = { workspace: pi, name: "Goat", input: {}, by: by() };
+	await assert.rejects(
+		asOwner(async (ctx) => {
+			const { thing } = await asServer(async (root) =>
+				makeThing(await root.get(Things, {}), CoordinatorKind, args, root),
+			);
+			await withTicks(await ctx.get(CoordinatorKind.contract, { workspace: pi, thing }), "edit")!.takeOn(
+				{ session },
+				ctx,
+			);
+		}),
+		/for Dream Mode alone/,
+	);
 });
 
 it("archives no session that is at work or waits for a person", async () => {
