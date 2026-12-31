@@ -88,7 +88,8 @@ your yes (`beowulf__bots__coordinator__answer_question`), only where the answer 
 leaves the question to a person. Then it is in Pi's Inbox, and your answer goes to the job.
 
 - A person is asked by itself when the coordinator is paused or its session let it go, when either session has read a calendar, after 10 minutes
-  without an answer, and from the 11th question of one job within an hour on.
+  without an answer, and from the 11th question of one job within an hour on. At most 5 questions of
+  one job are open at once. Pi can't withdraw a request, so one that is still in your Inbox when the job is over stays there: its form says so.
 - Each question is answered once, and is over when the job reports, stops or is closed. Under Details the job's row shows all of them, with who answered, to
   who can open the job's session.
 - **No answer on this way allows a job anything**, neither the coordinator's nor yours: it changes no permission that Bots keeps. The coordinator's
@@ -259,8 +260,8 @@ server looks up that this session's coordinator asked it, and who answered. A di
 **Messages to its own jobs**: in every run, without asking, a coordinator's main agent also sends messages to the session of a job that this very
 session opened, while the job is at work or reported. The server checks whose job it is and its state, not the agent's word. It asks as
 before for any other session, for a job that failed, was stopped or is closed, for stopping a session, while the coordinator or the project's
-bot is paused, and once the session has read a calendar. After 10 such messages to one job within an hour the next one asks you once;
-your yes sends it and lets 10 more go. The job's agent sees that the message is from another session's agent, and is told that it allows nothing, also where it says
+bot is paused, and once the session has read a calendar. After 10 such messages to one job within an hour the next one asks you once, and others are refused meanwhile;
+your yes sends it and lets 10 more go. A message that arrives just as the job is stopped starts no work there: Bots ends it. The job's agent sees that the message is from another session's agent, and is told that it allows nothing, also where it says
 that a person agreed. No permission Bots keeps changes by it. But that is an instruction, not a wall: the job's session works with its own rights, `bash` among them.
 
 The approval of a plan comes as that person's message too, but the run it starts counts as started by a person only where the

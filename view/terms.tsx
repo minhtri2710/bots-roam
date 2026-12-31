@@ -103,17 +103,25 @@ export function PickModel({
 	}, [pending, onPending]);
 	const terms = held?.data.terms;
 	if (hold.kind === "failed") return <ErrorLine text={hold.error} />;
-	if (held === undefined || terms == null) return null;
-	const set = (model: ModelChoice | null) => void action.run((ctx) => held.plain.setModel({ model }, ctx));
+	if (held !== undefined && terms == null) return null;
+	const set = (model: ModelChoice | null) => {
+		if (held !== undefined) void action.run((ctx) => held.plain.setModel({ model }, ctx));
+	};
+	const isNone = terms == null || terms.model === null;
 	return (
 		<div data-job-model="">
 			<p className={styles.label}>{t("jobModel")}</p>
-			{terms.model === null ? <p className={styles.quiet}>{t("jobModelNone")}</p> : null}
+			{isNone ? (
+				// While it loads it keeps its place: the buttons below don't move under a finger.
+				<p className={styles.quiet} style={terms == null ? { visibility: "hidden" } : undefined}>
+					{t("jobModelNone")}
+				</p>
+			) : null}
 			<ModelPicker
 				models={models.kind === "ready" ? models.rows : undefined}
 				onChange={set}
 				onNone={() => set(null)}
-				value={terms.model?.choice ?? null}
+				value={terms?.model?.choice ?? null}
 			/>
 			{action.error === undefined ? null : <ErrorLine text={action.error} />}
 		</div>

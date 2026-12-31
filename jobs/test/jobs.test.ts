@@ -66,6 +66,7 @@ import {
 	NO_STANDING,
 	QUESTION_MS,
 	QUESTIONS_AN_HOUR,
+	QUESTIONS_OPEN,
 	SettingsKind,
 	STANDING,
 	type STANDING_RULES,
@@ -102,6 +103,7 @@ import {
 	questionsOf,
 	sendAs,
 	stopStep,
+	takeLeaveAnswer,
 } from "../follow.ts";
 import { takeBack, takeNeeds, takeProgress, takeQuestion, takeReport } from "../server.ts";
 import { type JobRow, JobStore, type Question } from "../store.ts";
@@ -4391,8 +4393,10 @@ it("asks a person where the coordinator is paused, let go, marked, late or asked
 		Date.now = now;
 	}
 	assert.equal((await questionIs(job, ({ request }) => request !== null, late)).handed, "late");
-	for (let more = (await askedNow(job)).length; more < QUESTIONS_AN_HOUR; more++)
-		await askIt(session, `More ${more}?`);
+	for (let more = (await askedNow(job)).length; more < QUESTIONS_AN_HOUR; more++) {
+		const number = await askIt(session, `More ${more}?`);
+		await answerIt(boss, job, number, "Tabs");
+	}
 	await goes("One too many?", "many");
 	await closeOwn(boss, job, "dropped");
 
@@ -4433,4 +4437,37 @@ it("ends a job's open questions with the job, and takes none of a job that isn't
 	const { session: its } = await becomes(job, isDone, "done with its session");
 	assert.equal(await isArchived(its!), true);
 	assert.equal((await askedNow(job))[1]?.answer, null);
+});
+
+it("lets a job have five questions open at once, and forgets an answer it didn't hear before its report", async () => {
+	const boss = await newCoordinator();
+	const { job, session } = await atWork(boss);
+	for (let more = 0; more < QUESTIONS_OPEN; more++) await askIt(session, `Open ${more}?`);
+	await assert.rejects(askIt(session, "One too many?"), /still open/);
+	assert.equal(await askIt(session, "Open 0?"), 1, "one that is open");
+	await asServer(async (ctx) => {
+		const store = await ctx.get(JobStore, {});
+		const answer = { by: "coordinator", name: "Goat", text: "Tabs.", at: Date.now() as EpochMs } as const;
+		const to = { state: "answered", answer, untold: true } as const;
+		await store.questionStep({ id: job, number: 1, from: ["coordinator"], to }, ctx);
+		await store.step({ id: job, from: ["running", "waiting"], to: { state: "reported" } }, ctx);
+	});
+	const [first, ...others] = await askedNow(job);
+	assert.deepEqual([first?.state, first?.untold], ["answered", false]);
+	assert.ok(others.every(({ state }) => state === "over"));
+	await closeOwn(boss, job, "dropped");
+});
+
+it("keeps a person's yes that came just before the job's report", async () => {
+	const boss = await newCoordinator();
+	const { job, session } = await atWork(boss);
+	await asServer((ctx) => takeNeeds(session, ["push"], ctx));
+	const request = await leaveAsked(job);
+	await yes(request);
+	await asServer(async (ctx) => {
+		await takeLeaveAnswer(session, t.host, ctx);
+		await takeReport(session, { outcome: "blocked", summary: "It waits.", evidence: "" }, ctx);
+	});
+	assert.deepEqual(await kindsOf(job), ["push"]);
+	await closeOwn(boss, job, "dropped");
 });

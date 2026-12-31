@@ -411,6 +411,13 @@ async function followLeave(followed: JobRow, host: Server, ctx: Call): Promise<v
 	await store.leaveAsked({ id, round: asked.round, request }, ctx);
 }
 
+/** Takes the answer that came to what the session's job asks for: once the job is reported nobody looks for it. */
+export async function takeLeaveAnswer(session: SessionId, host: Server, ctx: Call): Promise<void> {
+	const job = (await (await ctx.get(JobStore, {})).jobs.ofSession.page({ session }, 1, ctx)).items[0];
+	const leave = job && (await leaveOf(job.id, ctx));
+	if (job !== undefined && leave !== undefined) await settleLeave(job, leave, host, ctx);
+}
+
 async function settleLeave(
 	{ id, project, bot }: JobRow,
 	{ open, round }: Leave,

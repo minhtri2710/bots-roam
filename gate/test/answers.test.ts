@@ -713,10 +713,9 @@ it("asks when the server fails at the card, and when it doesn't answer", async (
 });
 
 /** The session's coordinator asks its person, as its tool ask_person does. */
-const asksPerson = (session: SessionId) =>
+const asksPerson = (session: SessionId, matter: string = uuidv7()) =>
 	asServer(async (ctx) => {
 		const { coordinator } = (await (await ctx.get(BotsStore, {})).sessions.of.page({ session }, 1, ctx)).items[0]!;
-		const matter = uuidv7();
 		await askPerson({ coordinator, name: "Boss", asker: session }, { matter, what: "May I?", why: "It waits." }, ctx);
 		const { matters } = await ctx.get(LookStore, {});
 		return (await matters.one.page({ coordinator, matter }, 1, ctx)).items[0]!.request;
@@ -729,8 +728,11 @@ const bringsIt = () => asServer((ctx) => followMatters(ctx));
 
 it("takes a person's answer to ask_person for his word in the run it starts, and for no more", async () => {
 	const one = await boss(ACT, "Done.", ACT, "Again.");
-	await answersIt(await asksPerson(one));
+	const matter = uuidv7();
+	await answersIt(await asksPerson(one, matter));
 	await bringsIt();
+	// Asked anew at once: the answer that started the run still counts.
+	await asksPerson(one, matter);
 	assert.deepEqual(await askedBy(one), []);
 	await job(one);
 	const again = async () => (await transcript(one)).includes("Again.");

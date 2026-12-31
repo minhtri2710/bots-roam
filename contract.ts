@@ -617,6 +617,8 @@ export const QUESTION = {
 export const QUESTION_MS = 600_000;
 /** So many questions of one job go to its coordinator within an hour; each further one goes to a person. */
 export const QUESTIONS_AN_HOUR = 10;
+/** So many questions of one job may be open at once: a request to a person can't be withdrawn. */
+export const QUESTIONS_OPEN = 5;
 /**
  * Why a question went to a person. `handed`: the coordinator said so. `away`: it is paused, or its session let it go.
  * `marked`: one of the two sessions has a calendar's mark. `late`, `many`: past the two limits above.

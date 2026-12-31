@@ -103,6 +103,7 @@ import {
 	standingFor,
 	stillGiven,
 	stopStep,
+	takeLeaveAnswer,
 	tellBrake,
 	whyHanded,
 } from "./follow.ts";
@@ -384,7 +385,11 @@ export function botMembers(
 			ctx: Call,
 		) => {
 			if (own === "") throw refused("only the session of a job reports on it");
-			await runtime.value.host.root((root) => takeReport(own, { outcome, summary, evidence }, root), ctx);
+			const { host: server } = runtime.value;
+			await server.root(async (root) => {
+				await takeLeaveAnswer(own, server, root);
+				await takeReport(own, { outcome, summary, evidence }, root);
+			}, ctx);
 			ring();
 			return null;
 		},

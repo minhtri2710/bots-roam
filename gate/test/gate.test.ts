@@ -12,6 +12,7 @@ import { fileURLToPath } from "node:url";
 import {
 	type Ctx,
 	BACKGROUND_CONTEXT as context,
+	epochNow,
 	type FolderPath,
 	idOf,
 	type PiRoamPrincipal,
@@ -47,7 +48,7 @@ import {
 import { note } from "../../calendar/mark.ts";
 import { BotKind, type CoordinatorId, CoordinatorKind, type Removal } from "../../contract.ts";
 import { JobStore } from "../../jobs/store.ts";
-import { Approver, CallRequest, MESSAGES_AN_HOUR, SUBAGENTS_OWN } from "../contract.ts";
+import { Approver, CallRequest, Gate, MESSAGES_AN_HOUR, SUBAGENTS_OWN } from "../contract.ts";
 
 type Call = Ctx<PiRoamPrincipal>;
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
@@ -1711,4 +1712,45 @@ it("gives a subagent no way to message a job's session", async () => {
 	await comes(to, "From whom?");
 	assert.equal((await transcript(to as Boss)).split("From whom?").length - 1, 1, "the main agent's alone");
 	for (const call of both) await reply(call, false);
+});
+
+const stops = (id: string) =>
+	asServer(async (ctx) => {
+		const to = { state: "stopped", stopAt: epochNow() } as const;
+		await (await ctx.get(JobStore, {})).step({ id, from: ["running"], to }, ctx);
+	});
+
+it("asks about one of many messages sent at once, and sends none to a job stopped before the yes", async () => {
+	const to = await inApp(...Array.from({ length: 40 }, () => "Got it."));
+	const all = Array.from({ length: MESSAGES_AN_HOUR + 5 }, (_, at) => sendTo(to, `Note ${at}.`));
+	const calls = all.map(([tool, args]) => `tools.${tool}(${JSON.stringify(args)})`).join(", ");
+	const one = await boss(code(`await Promise.allSettled([${calls}]);`), "Done.");
+	const id = await jobOf(one, to);
+	await news(one);
+	const [asked] = await held(one);
+	await sleep(1_000);
+	assert.equal((await waiting(one)).length, 1);
+	const { message } = JSON.parse(asked!.input.arguments) as { message: string };
+	await stops(id);
+	await reply(asked!, true);
+	await hears(one, "Done.");
+	assert.ok(!(await transcript(to as Boss)).includes(message));
+});
+
+it("ends what a message starts in a job that was stopped while it was on its way", async () => {
+	const file = at("late-message");
+	const to = await inApp(callAnswer("bash", { command: `sleep 3; touch ${file}` }), "Finished.");
+	const one = await boss("x");
+	const id = await jobOf(one, to);
+	const asWorker = <A>(act: (ctx: Call) => Promise<A>) =>
+		t.host.root(act, context, { principal: { kind: "worker", session: one.session } });
+	const { session } = to;
+	assert.equal(await asWorker(async (ctx) => (await ctx.get(Gate, {})).messages({ session, call: "1" }, ctx)), "yes");
+	await stops(id);
+	await news(to as Boss, one);
+	await comes(to, "News.");
+	await asWorker(async (ctx) => (await ctx.get(Gate, {})).messaged({ session }, ctx));
+	await sleep(4_000);
+	assert.equal(existsSync(file), false);
+	assert.doesNotMatch(await transcript(to as Boss), /Finished/);
 });

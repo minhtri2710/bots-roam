@@ -17,7 +17,9 @@ const WAITING = ["waiting"] as const;
 
 /** The open ones; with `open` all, each with its answer and whose that is. Nothing for who can't open the job's session. */
 export function QuestionsLine({ job, open }: { readonly job: Job; readonly open: boolean }) {
-	const hold = useHeld(JobQuestions, job.hidden ? undefined : { job: job.id }, QUESTIONS);
+	// A closed job has no open ones.
+	const isShown = !job.hidden && (open || job.state !== "closed");
+	const hold = useHeld(JobQuestions, isShown ? { job: job.id } : undefined, QUESTIONS);
 	const all = hold.kind === "ready" ? hold.held.data.questions : [];
 	const isWaiting = ({ state }: QuestionSeen) => state === "coordinator" || state === "person";
 	return all

@@ -349,6 +349,16 @@ const gate = (asks: Asks) => {
 		afterTool: async (call, result, api, context) => {
 			if (isMade(call) && !result.isError && (await peopleAlone(asks.open, api, context)).length > 0)
 				await keep(asks.open, context);
+			// Also after an error: the message may have gone.
+			if (call.name === SEND) {
+				const passed = await api.memo<string>(PASSED, context);
+				const asked = await api.memo<Asked>(ASKED, context);
+				if (passed !== undefined || asked?.isMany === true)
+					await chord(
+						async (ctx) => (await ctx.get(Gate, {})).messaged({ session: otherOf(call.arguments) }, ctx),
+						context,
+					);
+			}
 			if (call.name !== ANSWER || result.isError) return undefined;
 			try {
 				await chord(
@@ -394,11 +404,18 @@ const heldBy =
 				// Looked at again after a restart: it is counted once.
 				if ((await api.memo<string>(PASSED, context)) === now) return undefined;
 				const session = otherOf(call.arguments);
-				const may = await chord(async (ctx) => (await ctx.get(Gate, {})).messages({ session }, ctx), context);
+				const may = await chord(
+					async (ctx) => (await ctx.get(Gate, {})).messages({ session, call: String(api.taskId) }, ctx),
+					context,
+				);
 				if (may === "yes") {
 					await api.memo(PASSED, now, context);
 					return undefined;
 				}
+				if (may === "wait")
+					return {
+						block: "You messaged this job very often, and a person was asked about the next message: don't send another to it until they said yes, or within the hour.",
+					};
 				isMany = may === "many";
 			}
 		}
@@ -421,7 +438,8 @@ const heldBy =
 			if (settled.value.status !== "resolved") return { block: refusal(settled.value.status) };
 			if (isMany) {
 				const allowed = { request: asked!.request, session: otherOf(call.arguments) };
-				await chord(async (ctx) => (await ctx.get(Approver, {})).goesOn(allowed, ctx), context);
+				if (!(await chord(async (ctx) => (await ctx.get(Approver, {})).goesOn(allowed, ctx), context)))
+					return { block: "The job was stopped or closed while a person was asked, so the message wasn't sent." };
 			}
 			return undefined;
 		}

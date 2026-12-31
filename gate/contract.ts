@@ -62,9 +62,12 @@ export const Gate = botsPlugin.remote("gate", {
 		holds: method(obj({}), bool()),
 		/**
 		 * Whether the session may message `session` in a run that no person started, which counts it: `yes` where that is the
-		 * session of a job it opened itself, at work or reported; `many`: it is, but there were too many.
+		 * session of a job it opened itself, at work or reported; `many`: it is, but there were too many;
+		 * `wait`: a person was asked about another one then. `call`: the tool call.
 		 */
-		messages: method(obj({ session: SessionId }), oneOf("yes", "no", "many")),
+		messages: method(obj({ session: SessionId, call: str({ max: 200 }) }), oneOf("yes", "no", "many", "wait")),
+		/** Such a message was sent: ends what it started where the job was stopped or closed meanwhile. */
+		messaged: method(obj({ session: SessionId })),
 		/** The title of a job of the session's coordinator, for the person who is asked about it; null: it has no such job. */
 		jobTitle: method(obj({ job: str({ max: 200 }) }), union([str(), nul()])),
 	},
@@ -83,8 +86,8 @@ export const Approver = botsPlugin.remote("approver", {
 		of: method(obj({ request: str() }), union([PersonId, nul()])),
 		/** Who answered what the session's coordinator asked with ask_person; null as below. */
 		asked: method(obj({ request: str() }), union([PersonId, nul()])),
-		/** A person allowed the call `request`, a message too many to `session`: it is counted anew. */
-		goesOn: method(obj({ request: str(), session: SessionId })),
+		/** A person allowed the call `request`, a message too many to `session`: it is counted anew. False: the job is over. */
+		goesOn: method(obj({ request: str(), session: SessionId }), bool()),
 		/** Null too for a card that ended otherwise, and for one ended by who may not write to the session. */
 		ended: method(
 			obj({ request: str() }),

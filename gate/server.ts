@@ -4,6 +4,7 @@ import {
 	type Ctx,
 	constant,
 	deny,
+	epochNow,
 	type FacetHost,
 	forbidden,
 	invalid,
@@ -29,11 +30,12 @@ import {
 import { MachineConnections, reachMachine } from "@earendil-works/pi-roam/v1/server/environments";
 import { nearestDefaults } from "@earendil-works/pi-roam/v1/server/sessions";
 import type { CoordinatorId } from "../contract.ts";
-import { hindrance, holds, isSeen } from "../jobs/follow.ts";
-import { allOf, JobStore } from "../jobs/store.ts";
+import { JobSession } from "../jobs/contract.ts";
+import { endWork, hindrance, holds, isSeen } from "../jobs/follow.ts";
+import { JobStore } from "../jobs/store.ts";
 import { wordsOf } from "../jobs/words.ts";
+import { PersonRequest } from "../looks/contract.ts";
 import { gh, git, githubRepo, whole } from "../looks/run.ts";
-import { LookStore } from "../looks/store.ts";
 import { BotsStore } from "../src/store.ts";
 import { Approver, Bringer, CallRequest, Gate, type LOOK_AT, LOOKED_MAX, type LookedAt } from "./contract.ts";
 import { commandOf } from "./look.ts";
@@ -55,7 +57,7 @@ export function serveGate(host: FacetHost<PiRoamPrincipal>): void {
 					const { items } = await store.sessions.of.page({ session: principal.session }, 1, ctx);
 					return items.length > 0;
 				},
-				messages: async ({ session: to }, ctx) => {
+				messages: async ({ session: to, call }, ctx) => {
 					if (principal.kind !== "worker") throw forbidden("bots: a session's worker asks this");
 					const { session } = principal;
 					return runtime.value.host.root(async (root) => {
@@ -64,8 +66,22 @@ export function serveGate(host: FacetHost<PiRoamPrincipal>): void {
 						if (job?.asker !== session || !(await isSeen(job, root))) return "no";
 						// Not while either is paused. Jobs turned off keep none from ending.
 						const why = await hindrance(job, root);
-						return why === null || why === "off" ? jobs.message({ id: job.id }, root) : "no";
+						return why === null || why === "off" ? jobs.message({ id: job.id, call }, root) : "no";
 					}, ctx);
+				},
+				messaged: async ({ session: to }, ctx) => {
+					if (principal.kind !== "worker") throw forbidden("bots: a session's worker asks this");
+					const { session } = principal;
+					await runtime.value.host.root(async (root) => {
+						const jobs = await root.get(JobStore, {});
+						const job = (await jobs.jobs.ofSession.page({ session: to }, 1, root)).items[0];
+						if (job?.asker !== session || (await jobs.takesMessages({ id: job.id }, root))) return;
+						// What a person started there since the stop is theirs.
+						const at = job.stopAt ?? job.changedAt;
+						if (await (await root.get(JobSession, { session: to })).wrote({ at }, root)) return;
+						await endWork(to, epochNow(), root);
+					}, ctx);
+					return null;
 				},
 				jobTitle: async ({ job }, ctx) => {
 					if (principal.kind !== "worker") throw forbidden("bots: a session's worker asks this");
@@ -116,30 +132,22 @@ export function serveApprover(host: FacetHost<PiRoamPrincipal>): void {
 			};
 			return {
 				asked: async ({ request }, ctx) => {
-					if (principal.kind !== "worker") throw forbidden("bots: a session's worker asks this");
-					const { session } = principal;
-					const outcome = await runtime.value.host.root(async (root) => {
-						const mine = (await (await root.get(BotsStore, {})).sessions.of.page({ session }, 1, root)).items[0];
-						if (mine === undefined) return undefined;
-						const { matters } = await root.get(LookStore, {});
-						const whose = { coordinator: mine.coordinator };
-						const all = await allOf((options) => matters.of.page(whose, 100, root, options));
-						if (!all.some((one) => one.request === request && one.asker === session)) return undefined;
-						return (await root.get(RequestOutcomeOf, { request: request as RequestId })).outcome.value;
-					}, ctx);
-					const [answer, ...others] = outcome?.kind === "resolved" ? outcome.answers : [];
-					if (answer === undefined || others.length > 0) return null;
+					// Pi's own record: the matter may have been asked anew since.
+					const { session, type, outcome } = await read({ request }, ctx);
+					const [answer, ...others] = outcome.kind === "resolved" ? outcome.answers : [];
+					if (type !== PersonRequest.name || answer === undefined || others.length > 0) return null;
 					return (await mayWrite(session, answer.person, ctx)) ? answer.person : null;
 				},
 				goesOn: async ({ request, session: to }, ctx) => {
 					const { session, type, outcome } = await read({ request }, ctx);
-					if (type !== CallRequest.name || outcome.kind !== "resolved") return null;
-					await runtime.value.host.root(async (root) => {
+					if (type !== CallRequest.name || outcome.kind !== "resolved") return false;
+					return runtime.value.host.root(async (root) => {
 						const jobs = await root.get(JobStore, {});
 						const job = (await jobs.jobs.ofSession.page({ session: to }, 1, root)).items[0];
-						if (job?.asker === session) await jobs.messagesAllowed({ id: job.id }, root);
+						if (job?.asker !== session || !(await jobs.takesMessages({ id: job.id }, root))) return false;
+						await jobs.messagesAllowed({ id: job.id }, root);
+						return true;
 					}, ctx);
-					return null;
 				},
 				of: async (asked, ctx) => {
 					const { outcome } = await read(asked, ctx);

@@ -50,6 +50,7 @@ import {
 	PROPOSALS_A_DAY,
 	Proposal,
 	QUESTIONS_AN_HOUR,
+	QUESTIONS_OPEN,
 	RequestIdSchema,
 	STANDING,
 	Standing,
@@ -345,8 +346,13 @@ export const JobStore = botsPlugin.local("job-store", {
 		progress: queries(obj({ id: JobId, text: str(), at: EpochMs }), { of: obj({ id: JobId }) }),
 		/** False: the job isn't at work. */
 		setProgress: method(obj({ id: JobId, text: str() }), bool()),
-		/** Counts a message its coordinator sends its session by itself. `no`: the job takes none now; `many`: one too many. */
-		message: method(obj({ id: JobId }), oneOf("yes", "no", "many")),
+		/**
+		 * Counts a message its coordinator sends its session by itself, in the tool call `call`. `no`: the job takes none now;
+		 * `many`: one too many, a person is to be asked; `wait`: a person was asked about another one.
+		 */
+		message: method(obj({ id: JobId, call: str() }), oneOf("yes", "no", "many", "wait")),
+		/** Whether the job still takes such messages. */
+		takesMessages: method(obj({ id: JobId }), bool()),
 		/** A person let its coordinator go on: they are counted anew. */
 		messagesAllowed: method(obj({ id: JobId })),
 		/** The brakes that nobody was told of yet. */
@@ -503,7 +509,8 @@ const TAKES_MESSAGES: readonly JobRow["state"][] = [...AT_WORK, "reported"];
 /** Apart from the row too: when its coordinator messaged its session by itself of late. */
 const Messages = botsPlugin.table("jobs-messages", {
 	version: 1,
-	columns: { id: str(), sent: json(arr(EpochMs), { version: 1 }) },
+	/** `asked`: the call that a person was asked about, once there were too many; else empty. */
+	columns: { id: str(), asked: str(), sent: json(arr(EpochMs), { version: 1 }) },
 	key: ["id"],
 });
 const Brakes = botsPlugin.table("jobs-brake", {
@@ -612,7 +619,10 @@ export function serveJobStore(host: FacetHost<PiRoamPrincipal>): void {
 			if (to.state === "asked") tx.delete(standings, { id });
 			if (to.state !== undefined && !AT_WORK.includes(to.state)) {
 				tx.delete(progresses, { id });
-				for (const one of await askedIn(tx, id)) if (isOpen(one)) putQuestion(tx, { ...one, state: "over" });
+				for (const one of await askedIn(tx, id))
+					if (isOpen(one)) putQuestion(tx, { ...one, state: "over" });
+					// Sent back, the job doesn't hear an answer to what it did before.
+					else if (one.untold) putQuestion(tx, { ...one, untold: false });
 			}
 			// Its agent can't hear the answer any more; back at work it asks anew for what it still needs.
 			const leave = (await tx.get(leaves, { id }))?.row;
@@ -792,6 +802,11 @@ export function serveJobStore(host: FacetHost<PiRoamPrincipal>): void {
 					const all = await askedIn(tx, id);
 					const same = all.find((one) => isOpen(one) && one.question === said.question);
 					if (same !== undefined) return same;
+					if (all.filter(isOpen).length >= QUESTIONS_OPEN)
+						throw invalid(
+							"args",
+							`bots: ${QUESTIONS_OPEN} questions of this job are still open: go on with what doesn't depend on them, or end your turn and wait`,
+						);
 					const at = epochNow();
 					const isMany = all.filter((one) => at - one.at < HOUR_MS).length >= QUESTIONS_AN_HOUR;
 					return putQuestion(tx, {
@@ -817,14 +832,24 @@ export function serveJobStore(host: FacetHost<PiRoamPrincipal>): void {
 					tx.put(progresses, { id, text, at: epochNow() });
 					return true;
 				}, ctx),
-			message: ({ id }, ctx) =>
+			takesMessages: ({ id }, ctx) =>
+				self.tx(async (tx) => {
+					const state = (await tx.get(jobs, { id }))?.row.state;
+					return state !== undefined && TAKES_MESSAGES.includes(state);
+				}, ctx),
+			message: ({ id, call }, ctx) =>
 				self.tx(async (tx) => {
 					const state = (await tx.get(jobs, { id }))?.row.state;
 					if (state === undefined || !TAKES_MESSAGES.includes(state)) return "no";
 					const at = epochNow();
-					const sent = ((await tx.get(messages, { id }))?.sent ?? []).filter((one) => at - one < HOUR_MS);
-					if (sent.length >= MESSAGES_AN_HOUR) return "many";
-					tx.put(messages, { id, sent: [...sent, at] });
+					const now = await tx.get(messages, { id });
+					const sent = (now?.sent ?? []).filter((one) => at - one < HOUR_MS);
+					if (sent.length >= MESSAGES_AN_HOUR) {
+						const asked = now?.asked || call;
+						tx.put(messages, { id, asked, sent });
+						return asked === call ? "many" : "wait";
+					}
+					tx.put(messages, { id, asked: "", sent: [...sent, at] });
 					return "yes";
 				}, ctx),
 			messagesAllowed: ({ id }, ctx) =>
