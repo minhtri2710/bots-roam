@@ -28,7 +28,6 @@ const en = {
 	backChanged:
 		"The job changed since you opened this, so nothing was sent. Copy your note, close this and look again.",
 	backFull: "The project has as many open jobs as it may have. Close one first.",
-	backDay: "The coordinator has had all its jobs for 24 hours. Try again later.",
 };
 const vi: typeof en = {
 	sendBack: "Trả lại",
@@ -56,7 +55,6 @@ const vi: typeof en = {
 	backStopping: "Việc này vẫn đang được dừng. Hãy thử lại sau giây lát.",
 	backChanged: "Việc đã thay đổi từ khi bạn mở, nên chưa gửi gì. Hãy chép lại ghi chú, đóng khung này và xem lại.",
 	backFull: "Dự án đã có đủ số việc được mở cùng lúc. Hãy đóng bớt một việc trước.",
-	backDay: "Điều phối viên đã dùng hết số việc trong 24 giờ. Hãy thử lại sau.",
 };
 
 export const messages = botsPlugin.messages<typeof en, "jobs">({ en, vi }, "jobs");

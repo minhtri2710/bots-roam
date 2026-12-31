@@ -34,7 +34,6 @@ import { Picked, type Talk, Talks, Today } from "./contract.ts";
 
 type Runtime = Watchable<{ readonly host: Server }>;
 const DAY_MS = 86_400_000;
-const DONE_SHOWN = 50;
 const AT_WORK: readonly JobRow["state"][] = ["opening", "running", "waiting", "stopping"];
 
 const Coordinators = botsPlugin.selection("all-coordinators", {
@@ -113,7 +112,7 @@ export function serveDoor(host: FacetHost<PiRoamPrincipal>): void {
 			const marks = marksOf(own);
 			const open = own.liveQuery(jobs.open, {}, { first: EVERY });
 			const since = (epochNow() - DAY_MS) as EpochMs;
-			const closed = own.liveQuery(jobs.closedSince, { since }, { first: DONE_SHOWN });
+			const closed = own.liveQuery(jobs.closedSince, { since }, { first: EVERY });
 			const working = own.derive([open], ([{ rows }]) =>
 				rows.filter(({ state }) => AT_WORK.includes(state)).sort((a, b) => b.changedAt - a.changedAt),
 			);

@@ -36,7 +36,6 @@ import { nearestDefaults } from "@earendil-works/pi-roam/v1/server/sessions";
 import { marksOf, mayStandOutside } from "../calendar/mark.ts";
 import {
 	type BotId,
-	COORDINATOR_JOBS_A_DAY,
 	type CoordinatorId,
 	type Job,
 	type JobClose,
@@ -582,7 +581,6 @@ export async function takeBack({ id, person, ...said }: Pressed, ctx: Call): Pro
 	if (done === "stopped") throw stopping();
 	if (done === "changed") throw changed();
 	if (done === "full") throw notBack("the project has as many open jobs as it may have", "backFull");
-	if (done === "day") throw notBack(`a coordinator may have ${COORDINATOR_JOBS_A_DAY} jobs in 24 hours`, "backDay");
 }
 
 /** The job's branch, for a caller who may open its session: by the rules of Pi's own review, which the row links to. */

@@ -55,8 +55,6 @@ import {
 	type BotId,
 	BotKind,
 	BotSessions,
-	COORDINATOR_JOBS,
-	COORDINATOR_JOBS_A_DAY,
 	type CoordinatorId,
 	CoordinatorKind,
 	FIRST_SETTINGS,
@@ -1978,7 +1976,7 @@ it("takes a report only from the job's own session, which opens no jobs", async 
 	await closeOwn(boss, job, "dropped");
 });
 
-it("keeps to the caps: a project's, a coordinator's, and a day's", async () => {
+it("keeps to a project's cap, and to none of a coordinator's", async () => {
 	const boss = await newCoordinator();
 	const project = await newProject();
 	const { job } = await openJob(boss, project);
@@ -2006,13 +2004,20 @@ it("keeps to the caps: a project's, a coordinator's, and a day's", async () => {
 			const to = { state: "closed" } as const;
 			await (await ctx.get(JobStore, {})).step({ id, from, to }, ctx);
 		});
+	const others: App[] = [];
+	for (let at = 0; at < 6; at++) others.push(await newProject());
 	const open: string[] = [];
-	for (let at = 0; at < COORDINATOR_JOBS; at++) open.push((await put(`none-${at}`)).id);
-	await assert.rejects(put("none-x"), /may have 6 open at a time/);
-	for (const id of open) await close(id);
-	for (let at = COORDINATOR_JOBS + 1; at < COORDINATOR_JOBS_A_DAY; at++) await close((await put("none")).id);
-	await assert.rejects(put("none"), /20 jobs in 24 hours/);
-	await assert.rejects(openJob(boss, project), /20 jobs in 24 hours/);
+	for (const other of others) open.push((await openJob(boss, other)).job);
+	const seventh = (await openJob(boss, project)).job;
+	const states = (await seeJobs(boss)).filter(({ state }) => state === "asked").map((one) => one.job);
+	assert.deepEqual(states.sort(), [...open, seventh].sort(), "seven open at once");
+	for (const id of [...open, seventh]) await closeOwn(boss, id, "dropped");
+	// Eight were asked for by now.
+	for (let at = 8; at < 20; at++) await close((await put("none")).id);
+	const { job: last } = await openJob(boss, project);
+	assert.equal((await rowOf(last))!.state, "asked", "the 21st in 24 hours");
+	await assert.rejects(openJob(boss, project), /may have 1 open at a time/, "the project's cap still holds");
+	await closeOwn(boss, last, "dropped");
 	await assert.rejects(editBot(project, (bot, ctx) => bot.setJobs({ mode: "on", max: 4 as never }, ctx)));
 });
 
@@ -3447,7 +3452,7 @@ it("takes no note for a session its writer can't open", async () => {
 	assert.equal(count(await transcript(session!), "Let me in."), 0);
 });
 
-it("counts a job sent back among the coordinator's jobs of the day", async () => {
+it("sends a job back also after more than 20 jobs in 24 hours", async () => {
 	const boss = await newCoordinator();
 	const project = await newProject([...reporting("First."), ...reporting("Second.")], ON);
 	const { job } = await openJob(boss, project);
@@ -3460,11 +3465,10 @@ it("counts a job sent back among the coordinator's jobs of the day", async () =>
 			const { id } = await store.ask({ job: { ...of, asker: boss.session, ...SAID }, state: "asked", max: 3 }, ctx);
 			await store.step({ id, from: ["asked"], to: { state: "closed" } }, ctx);
 		});
-	for (let at = 2; at < COORDINATOR_JOBS_A_DAY; at++) await more();
+	for (let at = 0; at < 20; at++) await more();
 	await sendBack(job, changedAt, "Again.");
-	const second = await reportedAs(job, "Second.");
-	await assert.rejects(more(), /20 jobs in 24 hours/);
-	await assert.rejects(sendBack(job, second.changedAt, "And again."), /20 jobs in 24 hours/);
+	await reportedAs(job, "Second.");
+	await more();
 	await closeOwn(boss, job, "dropped");
 });
 

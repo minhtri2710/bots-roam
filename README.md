@@ -57,8 +57,7 @@ job's session any more, as when it was made Private, nothing is sent and the for
 If that happens after the press and before your note is sent, or the session is deleted then, the job is closed, says that the note
 was not sent, and keeps it under Details for who may open the session. If you wrote the note, you are told so and find it there
 also when you can't open the session any more, without the report; others who can't open it aren't told of a note.
-It counts like a new job: not while the bot or the coordinator is paused, jobs are off or the project is full, and it is one of
-the coordinator's 20 jobs of the day. If the job is stopped before your note is sent, or an older version of this plugin ends it without the note, the row says that the note was not sent, and keeps
+It counts like a new job: not while the bot or the coordinator is paused, jobs are off or the project is full. If the job is stopped before your note is sent, or an older version of this plugin ends it without the note, the row says that the note was not sent, and keeps
 it under Details.
 
 **What a job changed**: until it is closed, a job's row names the branch it works on, with a link to the diff in Pi's Changes
@@ -604,7 +603,8 @@ Only a session's main agent can send. The receiver may answer each message once;
 - On the Bots pages somebody who sees neither a coordinator's place nor the session that asked reads "A coordinator" in
   place of its name. The request to approve a job alone names it, so that the project's Editors know who asks. Pi itself
   still lets everyone in a project open what stands above it, a coordinator with its character and memory too.
-- A coordinator has at most 6 jobs open and opens at most 20 in 24 hours. A reported job counts as open until it is closed.
+- Nothing limits how many jobs a coordinator has open or opens in a day; each costs what its session costs. A reported job
+  counts as open until it is closed.
 - The rules a job's session gets (its own worktree, no push, no deploy) are instructions to its agent, not a wall: the session
   has `bash`. What it can really do is what the project's settings and the machine allow.
 - Jobs approved before 0.6.0 count as not approved when they are opened or tried again after the update: who approved them

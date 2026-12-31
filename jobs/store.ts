@@ -34,8 +34,6 @@ import {
 } from "@earendil-works/pi-roam/v1";
 import {
 	BotId,
-	COORDINATOR_JOBS,
-	COORDINATOR_JOBS_A_DAY,
 	CoordinatorId,
 	JOB,
 	JOB_STATES,
@@ -166,7 +164,7 @@ export type Back = Static<typeof Back>;
 const Gone = union([obj({ workspace: WorkspaceId }), obj({ bot: BotId }), obj({ coordinator: CoordinatorId })]);
 
 export const JobStore = botsPlugin.local("job-store", {
-	version: 7,
+	version: 8,
 	params: {},
 	members: {
 		jobs: queries(JobRow, {
@@ -187,14 +185,14 @@ export const JobStore = botsPlugin.local("job-store", {
 		backs: queries(Back, { of: obj({ id: JobId }) }),
 		/**
 		 * From `reported`, as it was at `reportedAt`, to `running`; `sent` too when the same was sent before. `changed`: it is no
-		 * longer that report. `stopped`: all work was stopped since `stops` was read. `full`: the project has `max` others open. `day`: the coordinator has had its jobs of the day.
+		 * longer that report. `stopped`: all work was stopped since `stops` was read. `full`: the project has `max` others open.
 		 */
 		sendBack: method(
 			obj({
 				...{ id: JobId, reportedAt: EpochMs, note: str(), person: PersonId, name: str(), max: int() },
 				stops: opt(int()),
 			}),
-			oneOf("sent", "changed", "stopped", "full", "day"),
+			oneOf("sent", "changed", "stopped", "full"),
 		),
 		/** How often all work was stopped. */
 		stops: method(obj({}), int()),
@@ -204,7 +202,7 @@ export const JobStore = botsPlugin.local("job-store", {
 		backSent: method(obj({ id: JobId, reportedAt: EpochMs })),
 		/** That note never reached the session, and won't: the job ended first. Its row says so from now on. */
 		backUnsent: method(obj({ id: JobId, reportedAt: EpochMs })),
-		/** Refused beyond the caps, and for a session that works on a job itself. `max`: the project's. */
+		/** Refused beyond the project's cap, and for a session that works on a job itself. `max`: that cap. */
 		ask: method(obj({ job: obj(ASKED), state: oneOf("asked", "opening"), max: int() }), JobRow),
 		/** From `asked` to `opening`: null when it isn't asked any more, `full` when the project has `max` opened ones. */
 		begin: method(obj({ id: JobId, max: int(), approvedBy: opt(PersonId) }), union([JobRow, nul(), oneOf("full")])),
@@ -263,6 +261,7 @@ const JobsV1 = botsPlugin.table("jobs", {
 	indexes: {
 		bot: ["bot", "closed", "changedAt"],
 		coordinator: ["coordinator", "closed", "changedAt"],
+		/** Unused, as is the one of `Backs`: to drop it raises the table's version, which older ones of this plugin refuse. */
 		asked: ["coordinator", "askedAt"],
 		project: ["project"],
 		session: ["session"],
@@ -397,20 +396,6 @@ export function serveJobStore(host: FacetHost<PiRoamPrincipal>): void {
 			for await (const { reportedAt } of tx.rows(backs, backsOf({ id }))) return reportedAt;
 			return null;
 		};
-		/** How many jobs the coordinator had in the last 24 hours, one sent back counted anew. */
-		const ofDay = async (tx: Tx, coordinator: CoordinatorId) => {
-			const since = (epochNow() - DAY_MS) as EpochMs;
-			let today = 0;
-			const asked = query(Jobs)
-				.where((row) => and(eq(row.coordinator, coordinator), gt(row.askedAt, since)))
-				.orderBy((row) => row.askedAt, "desc");
-			for await (const _one of tx.rows(jobs, asked)) today++;
-			const again = query(Backs)
-				.where((row) => and(eq(row.coordinator, coordinator), gt(row.at, since)))
-				.orderBy((row) => row.at, "desc");
-			for await (const _one of tx.rows(backs, again)) today++;
-			return today;
-		};
 		const putProposal = (tx: Tx, row: ProposalRow) =>
 			tx.put(proposals, { thing: row.thing, open: row.proposal.state === "open", row });
 		return {
@@ -441,7 +426,7 @@ export function serveJobStore(host: FacetHost<PiRoamPrincipal>): void {
 			),
 			ask: ({ job, state, max }, ctx) =>
 				self.tx(async (tx) => {
-					const { coordinator, bot, asker } = job;
+					const { bot, asker } = job;
 					for await (const _own of tx.rows(jobs, ofSession({ session: asker })))
 						throw invalid("args", "bots: a job's session can't open jobs");
 					let inProject = 0;
@@ -452,17 +437,7 @@ export function serveJobStore(host: FacetHost<PiRoamPrincipal>): void {
 							"args",
 							`bots: this project may have ${max} open at a time and has ${inProject}: close one first (one that is reported stays open until it is accepted or dropped)`,
 						);
-					let own = 0;
-					for await (const { row } of tx.rows(jobs, ofCoordinator({ coordinator, closed: false })))
-						if (takesPlace(row)) own++;
-					if (own >= COORDINATOR_JOBS)
-						throw invalid(
-							"args",
-							`bots: a coordinator may have ${COORDINATOR_JOBS} open at a time: close one first`,
-						);
 					const at = epochNow();
-					if ((await ofDay(tx, coordinator)) >= COORDINATOR_JOBS_A_DAY)
-						throw invalid("args", `bots: a coordinator may open ${COORDINATOR_JOBS_A_DAY} jobs in 24 hours`);
 					return put(tx, {
 						...job,
 						...{ id: uuidv7(), mark: uuidv7(), state, session: null, request: null, report: null },
@@ -502,7 +477,6 @@ export function serveJobStore(host: FacetHost<PiRoamPrincipal>): void {
 					for await (const { row } of tx.rows(jobs, ofBot({ bot, closed: false })))
 						if (row.id !== id && row.state !== "asked" && takesPlace(row)) others++;
 					if (others >= max) return "full";
-					if ((await ofDay(tx, coordinator)) >= COORDINATOR_JOBS_A_DAY) return "day";
 					const at = epochNow();
 					tx.put(backs, { id, reportedAt, coordinator, at, row: { ...back, report, at, sent: false } });
 					await change(tx, id, ["reported"], {

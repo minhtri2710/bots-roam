@@ -383,9 +383,6 @@ export const JOBS_MAX = 3;
 export const JobSettings = obj({ mode: oneOf(...JOB_MODES), max: int({ min: 1, max: JOBS_MAX }) });
 export type JobSettings = Static<typeof JobSettings>;
 export const FIRST_JOB_SETTINGS: JobSettings = { mode: "ask", max: 1 };
-/** What one coordinator may have not closed, and ask for within 24 hours. */
-export const COORDINATOR_JOBS = 6;
-export const COORDINATOR_JOBS_A_DAY = 20;
 
 export const RequestIdSchema = str<RequestId>({ min: 1 });
 export const JobId = str({ min: 1, max: 80 });

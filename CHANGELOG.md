@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- A coordinator may have any number of jobs open and open any number a day: the limits of 6 open and 20 in 24 hours are gone, also
+  for **Send back**. The lists of jobs closed in the last 24 hours show all of them, no longer only the last 50.
 - Notices on your devices can tell of every question that waits for you, not only those of coordinators and jobs: **Every question
   that waits for me** in the settings, off at first. Such a notice never says what is asked, and these have a daily limit of their
   own.
