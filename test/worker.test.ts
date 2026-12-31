@@ -353,6 +353,10 @@ it("makes a session a coordinator that sees the projects, not Private ones, and 
 		told,
 		/edit and write are in your tool list, but every call of them is refused\.[\s\S]*wait for a person's yes to that call/,
 	);
+	assert.match(
+		told,
+		/Where only the run makes a call wait, .*decision card.*For bash and whatever always waits, make the call itself/,
+	);
 
 	const wrote = await script(`return await tools.write({ path: "x.txt", content: "x" })`);
 	assert.match(wrote.text, /This session is a coordinator/);
