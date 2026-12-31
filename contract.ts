@@ -607,6 +607,8 @@ export const ProfileRequest = botsPlugin.request("profile", {
 			? "A person agreed to the proposed text. It was applied unless the bot changed meanwhile."
 			: undefined,
 });
+/** What a session asks people while it goes on: no job waits for it, and it keeps no session from resting. */
+export const ASIDE: readonly string[] = [ProfileRequest.name, LeaveRequest.name];
 
 const FOLLOW = {
 	state: {

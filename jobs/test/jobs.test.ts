@@ -4088,9 +4088,11 @@ it("lets who approves a job change its model before, and nobody else or later", 
 	await assert.rejects(setModel(job, faux(picked, "high")), /doesn't run at thinking high/);
 	await setModel(job, faux(picked));
 	await respond(request, "approve");
+	// From the approval on, also before the job begins.
+	await assert.rejects(setModel(job, null), /was approved or has its session already/);
 	const { session } = await becomes(job, ({ openedAt }) => openedAt !== null, "opened");
 	assert.doesNotMatch(await hears(session!, "The picked one."), /The asked one|The project's model/);
-	await assert.rejects(setModel(job, null), /no longer waits for its approval/);
+	await assert.rejects(setModel(job, null), /was approved or has its session already/);
 });
 
 it("says that a job couldn't be opened where its model went while it waited, and takes no other", async () => {
@@ -4222,6 +4224,27 @@ it("tells a job what a person declined, asks for it no more, and lets a person a
 	await closeOwn(boss, job, "dropped");
 	await becomes(job, "closed");
 	await assert.rejects(allowJob(job, ["push"]), /only a job that has begun and isn't over/);
+});
+
+it("asks nothing more for a job that reported, keeps no closed one's session for it, and asks anew once it is sent back", async () => {
+	const boss = await newCoordinator();
+	const project = await newProject([...REPORTS, "Resting."], ON);
+	const { job } = await openJob(boss, project, { needs: ["push"] });
+	const { session, changedAt } = await becomes(job, "reported");
+	const before = (await leaveNow(job))!;
+	assert.deepEqual([before.asks, before.request], [["push"], null]);
+	const said = { id: job, reportedAt: changedAt, note: "Push it.", person: owner.person, name: "Owner" };
+	await asServer((ctx) => takeBack(said, ctx));
+	await yes(await leaveAsked(job));
+	await hears(session!, "People allowed this very job");
+	await closeOwn(boss, job, "dropped");
+
+	const other = await openJob(boss, await newProject(["Resting."], ON), { needs: ["merge"] });
+	await leaveAsked(other.job);
+	await closeOwn(boss, other.job, "dropped");
+	// Its question stays open in the Inbox: Bots can't withdraw it.
+	const closed = await becomes(other.job, isDone, "done with its session");
+	assert.equal(await isArchived(closed.session!), true);
 });
 
 it("ends the question once a person allows on the row what it asks for", async () => {

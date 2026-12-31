@@ -23,7 +23,7 @@ import {
 	WorkerRuntime,
 } from "@earendil-works/pi-roam/v1/worker";
 import { HarnessPlugins, SessionHarness } from "@earendil-works/pi-roam/v1/worker/harness";
-import { ProfileRequest } from "../contract.ts";
+import { ASIDE } from "../contract.ts";
 import { botsPlugin } from "../plugin.ts";
 import { ownExtension } from "../src/names.ts";
 import { DreamWork } from "./contract.ts";
@@ -145,8 +145,7 @@ export function dreamWorker(host: FacetHost<PiRoamPrincipal>): void {
 								{ closed: false, limit: 100, ...(after && { after }) },
 								root,
 							);
-							// A proposal's asks a person about the bot: nothing in the session waits for it.
-							if (rows.some(({ type }) => type !== ProfileRequest.name)) return false;
+							if (rows.some(({ type }) => !ASIDE.includes(type))) return false;
 							if (next === undefined) return true;
 							after = next;
 						}

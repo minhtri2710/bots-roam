@@ -72,7 +72,8 @@ Only a person with Editor in the project can change them, never an agent. The pa
 <a id="allowed-for-one-job"></a>**Allowed for one job**: the first four of these can also be allowed for a single job. A coordinator says as it opens a job
 which of them the goal needs. What the project doesn't allow in advance people are asked in one question: with the job's own
 approval where it asks first, else in Pi's Inbox while the job is at work already. Until somebody answers, the job does what needs no
-permission; with nothing else left it waits, and goes on by itself after the answer. Its agent can ask for more in the same way
+permission; with nothing else left it waits, and goes on by itself after the answer. A job that reports or stops first asks for nothing
+any more; sent back, it asks anew. Its agent can ask for more in the same way
 (`beowulf__bots__bot__ask_leave`), and on the job's row under Details you can allow it more unasked.
 
 - Only a person with Editor in the project allows it. What an agent writes, in the goal too, allows nothing, also where it says that you agreed.

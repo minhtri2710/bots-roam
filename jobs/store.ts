@@ -528,6 +528,10 @@ export function serveJobStore(host: FacetHost<PiRoamPrincipal>): void {
 			// What was allowed in advance counts no more: a person decides on this job.
 			if (to.state === "asked") tx.delete(standings, { id });
 			if (to.state !== undefined && !AT_WORK.includes(to.state)) tx.delete(progresses, { id });
+			// Its agent can't hear the answer any more; back at work it asks anew for what it still needs.
+			const leave = (await tx.get(leaves, { id }))?.row;
+			if (leave !== undefined && leave.open !== null && to.state !== undefined && !AT_WORK.includes(to.state))
+				tx.put(leaves, { id, row: { ...leave, open: null } });
 			// What people allowed it ends with it.
 			if (to.state === "closed" || to.closed) tx.delete(leaves, { id });
 			const rev = now.rev + 1;

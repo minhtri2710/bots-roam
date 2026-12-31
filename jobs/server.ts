@@ -918,10 +918,12 @@ export function serveJobs(host: FacetHost<PiRoamPrincipal>): void {
 				},
 				setModel: async ({ model: choice }, ctx) => {
 					await runtime.value.host.root(async (root) => {
-						const { project } = await edited(root);
+						const { project, request } = await edited(root);
 						const model = choice && (await modelFor(project, choice, root));
-						if (!(await store.setModel({ id, model }, root)))
-							throw notBack("the job no longer waits for its approval, so its model stays", "modelStays");
+						// Once it is approved, that was with the model it had then.
+						const waits = request === null || (await isUnanswered(request, root));
+						if (!waits || !(await store.setModel({ id, model }, root)))
+							throw notBack("the job was approved or has its session already, so its model stays", "modelStays");
 					}, ctx);
 					return null;
 				},

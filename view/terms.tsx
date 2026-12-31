@@ -5,6 +5,7 @@ import type { WorkspaceId } from "@earendil-works/pi-roam/v1";
 import type { ModelChoice } from "@earendil-works/pi-roam/v1/harness";
 import { ErrorLine, useAction, useHeld, useMessages } from "@earendil-works/pi-roam/v1/web";
 import { ModelPicker, useSessionModels } from "@earendil-works/pi-roam/v1/web/providers";
+import { useEffect } from "react";
 import { type Job, STANDING, type StandingKind } from "../contract.ts";
 import { JobTerms } from "../jobs/contract.ts";
 import { messages, type Words } from "./messages.ts";
@@ -80,12 +81,26 @@ export function TermsLine({ job, open }: { readonly job: Job; readonly open: boo
 }
 
 /** The model of a job that waits for its approval. It is stored as it is picked: approving takes what is stored. */
-export function PickModel({ job, workspace }: { readonly job: string; readonly workspace: WorkspaceId }) {
+export function PickModel({
+	job,
+	workspace,
+	onPending,
+}: {
+	readonly job: string;
+	readonly workspace: WorkspaceId;
+	/** A pick is being stored: an approval now could be of the model before it. */
+	readonly onPending: (pending: boolean) => void;
+}) {
 	const { t } = useMessages(messages);
 	const hold = useTerms(job);
 	const held = hold.kind === "ready" ? hold.held : undefined;
 	const action = useAction(held);
 	const models = useSessionModels(workspace, "new");
+	const { pending } = action;
+	useEffect(() => {
+		onPending(pending);
+		return () => onPending(false);
+	}, [pending, onPending]);
 	const terms = held?.data.terms;
 	if (hold.kind === "failed") return <ErrorLine text={hold.error} />;
 	if (held === undefined || terms == null) return null;

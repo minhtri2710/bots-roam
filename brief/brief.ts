@@ -16,7 +16,7 @@ import {
 	withAbortSignal,
 } from "@earendil-works/pi-roam/v1";
 import { personsIn } from "../about/server.ts";
-import { type CoordinatorId, JobRequest, LeaveRequest, ProfileRequest } from "../contract.ts";
+import { ASIDE, type CoordinatorId, JobRequest } from "../contract.ts";
 import { type Bot, type Call, rowNow, sessionsOf, settingsAt } from "../dream/places.ts";
 import { holds, homeOf, isSeen } from "../jobs/follow.ts";
 import { allOf, type JobRow, JobStore } from "../jobs/store.ts";
@@ -160,10 +160,7 @@ export async function briefOf(bot: Bot, about: About, host: Server, ctx: Call) {
 	const asked = open
 		.filter(({ state }) => state === "waiting")
 		.map(({ session }) =>
-			inbox.findLast(
-				({ type, conversation }) =>
-					conversation?.session === session && type !== ProfileRequest.name && type !== LeaveRequest.name,
-			),
+			inbox.findLast(({ type, conversation }) => conversation?.session === session && !ASIDE.includes(type)),
 		);
 	const needs: Brief["needs"] = [];
 	for (const one of inbox) {

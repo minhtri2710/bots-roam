@@ -30,6 +30,7 @@ import { SessionControl, SessionWorkspace } from "@earendil-works/pi-roam/v1/ses
 import { markOf, note, noteTold } from "../calendar/mark.ts";
 import { WHY_PASSED_ON, WHY_PROPOSED, WHY_SEEN, WHY_UNREAD } from "../calendar/text.ts";
 import {
+	ASIDE,
 	type BotId,
 	BotKind,
 	BotSessions,
@@ -296,7 +297,7 @@ async function followLeave(followed: JobRow, host: Server, ctx: Call): Promise<v
 		{
 			workspace: project,
 			input: { job: id, workspace: project, bot, project: projectName, title, goal, needs: asked.open.kinds },
-			why: isMarked ? `${why}\n${WHY_PASSED_ON}\n${WHY_SEEN}` : why,
+			why: isMarked ? `${why}\n${WHY_PASSED_ON}` : why,
 			by: { kind: "agent", session },
 			// Asked again after a crash, it is the same request.
 			key: `${id}:leave:${asked.round}`,
@@ -327,7 +328,12 @@ async function followRequest(job: JobRow, host: Server, ctx: Call): Promise<void
 	const step = (to: Step, tell = false) => store.step({ id, from: ["asked"], to, tell }, ctx);
 	let { request } = job;
 	if (request === null) {
-		const asks = `The coordinator ${job.coordinatorName} asks for it.`.slice(0, 500);
+		const needs = (await leaveOf(id, ctx))?.needs ?? [];
+		// In the request itself, which never changes: whoever approves it by any page saw what that allows.
+		const asks = [
+			`The coordinator ${job.coordinatorName} asks for it.`.slice(0, 500),
+			...(needs.length === 0 ? [] : [`Approving it also allows, for its own work alone: ${asksFor(needs)}.`]),
+		].join("\n");
 		const names = { coordinator: job.coordinatorName, project: job.projectName };
 		try {
 			// By the job's id: asked again after a crash, it is the same request.
@@ -447,14 +453,15 @@ async function open(job: JobRow, ctx: Call): Promise<void> {
 	try {
 		let { session } = job;
 		if (session === null) {
+			// It may have been made just before the server stopped: with the model it was asked for then.
+			const made = (await rowsOf(BotSessions.name, project, ctx)).find((row) => row.name.endsWith(`[${mark}]`));
 			const [model] = (await store.model.of.page({ id }, 1, ctx)).items;
-			if (model !== undefined && "why" in (await offeredIn(project, model.choice, ctx))) {
+			if (made === undefined && model !== undefined && "why" in (await offeredIn(project, model.choice, ctx))) {
 				const detail = `Its model ${line(model.name)} at thinking ${model.choice.thinking} isn't offered to new sessions of the project any more. No other was taken in its place.`;
 				await step({ state: "failed", why: "not-made", detail }, true);
 				return;
 			}
 			const name = `${title} [${mark}]`;
-			const made = (await rowsOf(BotSessions.name, project, ctx)).find((row) => row.name.endsWith(`[${mark}]`));
 			const args = {
 				workspace: project,
 				name,
@@ -527,8 +534,6 @@ export async function lastAnswer(session: SessionId, ctx: Call) {
 	return { outcome: "none", summary, evidence: "" } as const;
 }
 
-/** What a session asks people while it goes on. */
-const ASIDE: readonly string[] = [ProfileRequest.name, LeaveRequest.name];
 /** A request of the session that a person has to answer for it to go on; null for none. */
 export async function openRequest(session: SessionId, host: Server, ctx: Call): Promise<RequestId | null> {
 	const open = await host.root(

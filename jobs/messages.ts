@@ -28,7 +28,7 @@ const en = {
 	modelNotOffered: "New sessions of this project aren't offered this model.",
 	modelNotAtLevel: "This model doesn't run at this thinking level.",
 	allowOver: "Only a job that has begun and isn't over can be allowed more.",
-	modelStays: "This job no longer waits for an approval, so its model stays as it is.",
+	modelStays: "This job was approved or has its session already, so its model stays as it is.",
 	backChanged:
 		"The job changed since you opened this, so nothing was sent. Copy your note, close this and look again.",
 };
@@ -59,7 +59,7 @@ const vi: typeof en = {
 	modelNotOffered: "Phiên mới của dự án này không dùng được model đó.",
 	modelNotAtLevel: "Model này không chạy ở mức suy nghĩ đó.",
 	allowOver: "Chỉ việc đã bắt đầu và chưa kết thúc mới cho phép thêm được.",
-	modelStays: "Việc này không còn chờ đồng ý, nên model giữ nguyên.",
+	modelStays: "Việc này đã được đồng ý hoặc đã có phiên, nên model giữ nguyên.",
 	backChanged: "Việc đã thay đổi từ khi bạn mở, nên chưa gửi gì. Hãy chép lại ghi chú, đóng khung này và xem lại.",
 };
 

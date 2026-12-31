@@ -3,7 +3,7 @@
 import { Button } from "@earendil-works/elanor-react";
 import type { Static } from "@earendil-works/pi-roam/v1";
 import { ErrorLine, type RequestFormProps, useMessages, useThing } from "@earendil-works/pi-roam/v1/web";
-import type { ReactNode } from "react";
+import { type ReactNode, useState } from "react";
 import { WHY_PASSED_ON } from "../calendar/text.ts";
 import {
 	BotKind,
@@ -104,24 +104,23 @@ export function JobForm(form: JobProps) {
 	const may = jobSettings.mode === "on" && !why.includes(WHY_PASSED_ON) ? mayInAdvance(standing, t) : undefined;
 	const terms = useTerms(canAnswer ? input.job : undefined);
 	const needs = terms.kind === "ready" ? terms.held.data.terms?.needs : undefined;
+	const [picking, setPicking] = useState(false);
+	const mayApprove = !pending && !picking && needs !== undefined;
+	const job = hold.kind === "ready" ? hold.held.data.jobs.find(({ id }) => id === input.job) : undefined;
 	// A dropped job's request can't be withdrawn: it stays open, and approving it opens nothing.
-	const stale =
-		hold.kind === "ready" && !hold.held.data.jobs.some(({ id, state }) => id === input.job && state === "asked");
+	const stale = hold.kind === "ready" && job?.state !== "asked";
 	return (
 		<Form
 			acts={
 				<>
 					<Button
-						disabled={pending || stale || needs === undefined}
+						disabled={!mayApprove || stale}
 						hierarchy="secondary"
 						onClick={() => void answer({ choice: "always" })}
 					>
 						{t("approveAlways")}
 					</Button>
-					<Button
-						disabled={pending || stale || needs === undefined}
-						onClick={() => void answer({ choice: "approve" })}
-					>
+					<Button disabled={!mayApprove || stale} onClick={() => void answer({ choice: "approve" })}>
 						{t("approve")}
 					</Button>
 				</>
@@ -136,7 +135,9 @@ export function JobForm(form: JobProps) {
 				<ErrorLine text={t("jobStale")} />
 			) : (
 				<>
-					{canAnswer ? <PickModel job={input.job} workspace={input.workspace} /> : null}
+					{canAnswer && job?.session == null ? (
+						<PickModel job={input.job} onPending={setPicking} workspace={input.workspace} />
+					) : null}
 					{terms.kind === "failed" ? <ErrorLine text={terms.error} /> : null}
 					{needs === undefined || needs.length === 0 ? null : <p>{t("jobNeedsLine", inWords(needs, t))}</p>}
 					<p>{t("jobAllowsLine")}</p>
