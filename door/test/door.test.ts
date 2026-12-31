@@ -32,6 +32,7 @@ import {
 } from "@earendil-works/pi-roam/v1/testing";
 import { type BotId, BotKind, type CoordinatorId, CoordinatorKind } from "../../contract.ts";
 import { JobStore, type Step } from "../../jobs/store.ts";
+import { Faces } from "../../rail/faces.ts";
 import { Talks, Today } from "../contract.ts";
 
 type Call = Ctx<PiRoamPrincipal>;
@@ -159,6 +160,33 @@ it("shows a person only the projects, sessions and coordinators they may see", a
 		const { running, done } = await ctx.get(Today, {});
 		assert.deepEqual([talks.value, running.value, done.value], [[], [], []]);
 	});
+});
+
+it("gives the rail the faces of the bots its reader may open, and follows them", async () => {
+	const viewer = await person(t, { name: "Val", in: [shop.project], role: "viewer" }, context);
+	const outsider = await person(t, { name: "Oda" }, context);
+	const pause = (paused: boolean) =>
+		as(owner, async (ctx) => {
+			const held = await ctx.get(BotKind.contract, { workspace: shop.project, thing: shop.bot });
+			await withTicks(held, "edit")!.pause({ paused }, ctx);
+		});
+	await as(owner, async (ctx) => {
+		const { faces } = await ctx.get(Faces, {});
+		await until(faces, (now) => now.length === 2, within("both", ctx));
+	});
+	await as(viewer, async (ctx) => {
+		const { faces } = await ctx.get(Faces, {});
+		const now = await until(faces, (all) => all.length > 0, within("the shop's", ctx));
+		assert.deepEqual(
+			now.map(({ project, bot, paused }) => [project, bot, paused]),
+			[[shop.project, shop.bot, false]],
+		);
+		await pause(true);
+		await until(faces, ([face]) => face?.paused === true, within("its pause", ctx));
+		await pause(false);
+		await until(faces, ([face]) => face?.paused === false, within("its end", ctx));
+	});
+	await as(outsider, async (ctx) => assert.deepEqual((await ctx.get(Faces, {})).faces.value, []));
 });
 
 it("names every coordinator, also those made while it is read", async () => {

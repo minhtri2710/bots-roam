@@ -533,7 +533,8 @@ it("says Stopping of the same job in the rail, the project list, the brief and t
 	const model = {
 		rootPath: [],
 		state: { useSelected: () => false },
-		source: { useLevel: () => ({ kind: "loading" }) },
+		// No tree is drawn here.
+		source: { useLevel: () => ({ kind: "unavailable" }) },
 	};
 	const nav = { value: "bot", inner: [], go: () => {}, replace: () => {} };
 	const path = [{ workspace: at.team, kind: "pi.testing.places.place", name: "Team", present: true, opensWith: null }];

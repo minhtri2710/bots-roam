@@ -270,6 +270,10 @@ export async function letJobsBegin(of: Bot) {
 	return asServer(async (ctx) => (await botAt(of, ctx)).setJobs({ mode: "on", max: 1 }, ctx));
 }
 
+export async function pauseBot(of: Bot): Promise<void> {
+	await asServer(async (ctx) => (await botAt(of, ctx)).pause({ paused: true }, ctx));
+}
+
 const coordinatorAt = async (workspace: WorkspaceId, thing: CoordinatorId, ctx: Call) =>
 	withTicks(await ctx.get(CoordinatorKind.contract, { workspace, thing }), "edit")!;
 
