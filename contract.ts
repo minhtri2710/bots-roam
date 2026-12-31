@@ -408,6 +408,8 @@ export const NO_STANDING: Standing = {
 /** So many jobs may a coordinator open by itself within `BRAKE_MS`; then each further one asks, for as long. */
 export const BRAKE_JOBS = 10;
 export const BRAKE_MS = 3_600_000;
+/** The line of a running job that says where it stands. */
+export const PROGRESS_MAX = 200;
 
 export const RequestIdSchema = str<RequestId>({ min: 1 });
 export const JobId = str({ min: 1, max: 80 });
@@ -658,7 +660,15 @@ export const BotKind = BotKindV5.evolve((e) =>
 			methods: {
 				/** For a person alone. Refused to allow anything while the mode isn't `on`. */
 				setStanding: method(obj({ rule: oneOf(...STANDING_RULES), on: bool() })),
+				/** For the agents of a job's session, while it is at work: one line on where it stands. */
+				progress: method(obj({ text: str() })),
 			},
+		})
+		.changeTick("work", {
+			gives: [
+				...["read", "changeMemory", "setRole", "removeRole", "ownJob", "report", "propose"],
+				"progress",
+			] as const,
 		})
 		.changeTick("read", { gives: [...SHARED_READS, "roles", "jobSettings", "standing"] })
 		.changeTick("edit", {

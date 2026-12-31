@@ -47,6 +47,7 @@ import {
 	JobSeen,
 	Overview,
 	PROFILE,
+	PROGRESS_MAX,
 	PROPOSAL_WHY_MAX,
 	REMOVE,
 	REPORT_MAX,
@@ -103,7 +104,7 @@ export default defineFacet((host) => {
 					readMemory(BotKind, bot),
 					...roleTools(held, session),
 					proposeProfile(held),
-					...(work?.ownJob.value ? [reportTool(held)] : []),
+					...(work?.ownJob.value ? [reportTool(held), progressTool(held)] : []),
 				],
 				prompt: [
 					section("project_bot", () => {
@@ -354,6 +355,21 @@ function reportTool({ thing }: HeldThing<typeof BotKind>) {
 				async (ctx) => (await getThingWith(BotKind, thing, "work", ctx)).report({ ...args, evidence }, ctx),
 				context,
 			);
+			return answered({});
+		},
+	});
+}
+
+function progressTool({ thing }: HeldThing<typeof BotKind>) {
+	return defineTool({
+		name: agentTool(BotKind.name, "progress"),
+		scope: "main",
+		description:
+			"Says in one short line where this session's job stands, such as: tests pass, writing the README. People see the last one under the job until it ends. It is no report. No secrets.",
+		parameters: obj({ text: str({ min: 1, max: PROGRESS_MAX }) }),
+		structuredOutputSchema: obj({}),
+		execute: async (args, _api, context) => {
+			await chord(async (ctx) => (await getThingWith(BotKind, thing, "work", ctx)).progress(args, ctx), context);
 			return answered({});
 		},
 	});

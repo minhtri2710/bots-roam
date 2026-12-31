@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- A job at work shows where it stands: the last line its agent said about it, with its age, to who may open its session.
 - A project can allow its jobs some things in advance, each with a switch on the bot's page, off at first and only for people with
   Editor: push the job's own branch, open and edit its pull request, merge it once the checks are green for that very commit, and
   delete its own branch and worktree after the merge. A deploy, a release, a force-push and everything else still need a yes to

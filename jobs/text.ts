@@ -17,6 +17,7 @@ import type { JobRow } from "./store.ts";
 /** How much of a report wakes the coordinator; the whole one is in its jobs. */
 const TOLD_MAX = 2_000;
 const REPORT = agentTool(BotKind.name, "report");
+const PROGRESS = agentTool(BotKind.name, "progress");
 const tool = (verb: string) => agentTool(CoordinatorKind.name, verb);
 
 /**
@@ -84,6 +85,7 @@ export const goalText = (
 			`- When you change files of a git repository, work on a branch in a new git worktree of your own. Right after making it, move this session there with pi__sessions__session__configure (location: its folder), so that people see your changes and nobody else's; leave the worktree in place${given.cleanUp === null ? "" : ", unless a rule below lets you delete it"}.`,
 			OTHERS,
 			`- ${allowed({ approvedBy }, given)}`,
+			`- At each larger step say in a few words where you stand with ${PROGRESS}: people see that line. It is no report and ends nothing.`,
 			`- End with ${REPORT}: outcome done with the evidence (what you ran and what came out), or blocked with what is missing.`,
 		].join("\n"),
 	].join("\n\n");

@@ -75,6 +75,19 @@ export const JobChanges = botsPlugin.remote("job-changes", {
 	methods: { read: method(obj({}), Changes) },
 });
 
+/** What the agent of a running job last said of where it stands. */
+export const Progress = obj({ text: str(), at: EpochMs });
+export type Progress = Static<typeof Progress>;
+
+/** For people; null where nothing was said, the job isn't at work, or the reader may not read its session's words. */
+export const JobProgress = botsPlugin.remote("job-progress", {
+	version: 1,
+	params: { job: JobId },
+	hostAddress: () => Server(),
+	admission: obj({}),
+	state: { progress: union([Progress, nul()]) },
+});
+
 /** For a session's worker alone: a run of its main conversation was stopped, so its job, if it has one, is stopped too. */
 export const JobRun = botsPlugin.remote("job-run", {
 	version: 1,

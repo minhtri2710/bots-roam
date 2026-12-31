@@ -233,6 +233,10 @@ export const JobStore = botsPlugin.local("job-store", {
 		standing: method(obj({ id: JobId }), union([JobStanding, nul()])),
 		/** Keeps what its agent is about to be told, unless that is kept already; answers what is kept. */
 		stand: method(obj({ id: JobId, given: Standing }), Standing),
+		/** What a job at work last said of where it stands; gone once it is at work no more. */
+		progress: queries(obj({ id: JobId, text: str(), at: EpochMs }), { of: obj({ id: JobId }) }),
+		/** False: the job isn't at work. */
+		setProgress: method(obj({ id: JobId, text: str() }), bool()),
 		/** The brakes that nobody was told of yet. */
 		brakes: queries(Brake, { untold: obj({}) }),
 		brakeTold: method(obj({ coordinator: CoordinatorId, until: EpochMs })),
@@ -358,6 +362,12 @@ const Standings = botsPlugin.table("jobs-standing", {
 	columns: { id: str(), row: json(JobStanding, { version: 1 }) },
 	key: ["id"],
 });
+const Progresses = botsPlugin.table("jobs-progress", {
+	version: 1,
+	columns: { id: str(), text: str(), at: EpochMs },
+	key: ["id"],
+});
+const AT_WORK: readonly JobRow["state"][] = ["running", "waiting"];
 const Brakes = botsPlugin.table("jobs-brake", {
 	version: 1,
 	columns: { coordinator: CoordinatorId, untold: bool(), row: json(Brake, { version: 1 }) },
@@ -405,6 +415,7 @@ export function serveJobStore(host: FacetHost<PiRoamPrincipal>): void {
 		const stops = self.table(Stops);
 		const standings = self.table(Standings);
 		const brakes = self.table(Brakes);
+		const progresses = self.table(Progresses);
 		/** Counts a job that `asker` opens by itself; false where it is one too many. */
 		const mayOpenAlone = async (tx: Tx, { coordinator, asker }: Pick<JobRow, "coordinator" | "asker">) => {
 			const at = epochNow();
@@ -432,6 +443,7 @@ export function serveJobStore(host: FacetHost<PiRoamPrincipal>): void {
 			if (now === undefined || !from.includes(now.state)) return null;
 			// What was allowed in advance counts no more: a person decides on this job.
 			if (to.state === "asked") tx.delete(standings, { id });
+			if (to.state !== undefined && !AT_WORK.includes(to.state)) tx.delete(progresses, { id });
 			const rev = now.rev + 1;
 			// A step nobody is told of leaves nothing to tell of the state before it.
 			const news = tell ? rev : to.state === undefined ? now.tell : 0;
@@ -508,6 +520,18 @@ export function serveJobStore(host: FacetHost<PiRoamPrincipal>): void {
 					if (now?.isSent) return now.given;
 					tx.put(standings, { id, row: { given, isSent: true } });
 					return given;
+				}, ctx),
+			progress: self.queries(
+				progresses,
+				{ map: (row) => row, reads: ["id", "text", "at"] },
+				{ of: ({ id }: { id: string }) => query(Progresses).where((row) => eq(row.id, id)) },
+			),
+			setProgress: ({ id, text }, ctx) =>
+				self.tx(async (tx) => {
+					const state = (await tx.get(jobs, { id }))?.row.state;
+					if (state === undefined || !AT_WORK.includes(state)) return false;
+					tx.put(progresses, { id, text, at: epochNow() });
+					return true;
 				}, ctx),
 			brakes: self.queries(
 				brakes,
@@ -635,6 +659,7 @@ export function serveJobStore(host: FacetHost<PiRoamPrincipal>): void {
 						tx.delete(archived, { id });
 						tx.delete(droppedJobs, { id });
 						tx.delete(standings, { id });
+						tx.delete(progresses, { id });
 						for await (const { reportedAt } of tx.rows(backs, backsOf({ id })))
 							tx.delete(backs, { id, reportedAt });
 					}

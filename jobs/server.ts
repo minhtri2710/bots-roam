@@ -44,6 +44,7 @@ import {
 	type JobSettings,
 	JobsForMe,
 	NO_STANDING,
+	PROGRESS_MAX,
 	type Proposal,
 	REPORT_MAX,
 	type STANDING_RULES,
@@ -65,8 +66,10 @@ import {
 	isBackUnsent,
 	JobBack,
 	JobChanges,
+	JobProgress,
 	JobRun,
 	MAY_RUN,
+	type Progress,
 	STOPPED_IN_SESSION,
 } from "./contract.ts";
 import {
@@ -368,6 +371,11 @@ export function botMembers(
 			ring();
 			return null;
 		},
+		progress: async ({ text }: { text: string }, ctx: Call) => {
+			if (own === "") throw refused("only the session of a job says where it stands");
+			await runtime.value.host.root((root) => takeProgress(own, text, root), ctx);
+			return null;
+		},
 		propose: async (draft: Draft, ctx: Call) =>
 			runtime.value.host.root(async (root) => {
 				const home = await homeOf(thing, root);
@@ -581,6 +589,18 @@ export async function takeReport(session: SessionId, said: Report, ctx: Call): P
 		);
 }
 
+/** Stores where the job of `session` stands, in its agent's words. */
+export async function takeProgress(session: SessionId, said: string, ctx: Call): Promise<void> {
+	const store = await storeOf(ctx);
+	const job = (await store.jobs.ofSession.page({ session }, 1, ctx)).items[0];
+	const text = titled(said).slice(0, PROGRESS_MAX);
+	if (text === "") throw refused("say in a few words where the job stands");
+	if (!(await mayStandOutside(session, ctx)))
+		throw refused("this session has read a calendar's words, so its progress is shown nowhere: go on without it");
+	if (job === undefined || !(await store.setProgress({ id: job.id, text }, ctx)))
+		throw refused("only a job at work says where it stands");
+}
+
 /** Stores the note a person sends a reported job back with; refused with why it can't go on. */
 export async function takeBack({ id, person, ...said }: Pressed, ctx: Call): Promise<void> {
 	const store = await storeOf(ctx);
@@ -735,6 +755,40 @@ export function serveJobs(host: FacetHost<PiRoamPrincipal>): void {
 						return { kind: "unread" };
 					}
 				},
+			};
+		},
+		peopleOnly,
+	);
+	host.serve(
+		JobProgress,
+		({ job: id }, principal, _admitted, own) => {
+			const caller = callerOfPrincipal(principal);
+			const store = own.get(JobStore, {});
+			const runtime = own.registry(ServerRuntime) as unknown as Runtime;
+			const one = own.liveQuery(store.jobs.one, { id }, { first: 1 });
+			const said = own.liveQuery(store.progress.of, { id }, { first: 1 });
+			const stored = own.derive([one, said], ([job, now]): [JobRow | null, Progress | null] => [
+				job.rows[0] ?? null,
+				now.rows[0] ?? null,
+			]);
+			return {
+				progress: own.follow(
+					attachHeld(
+						() => runtime.value.host,
+						stored,
+						async ([job, now], held, server, live) => {
+							if (job === null || job.session === null || now === null) return null;
+							const { session } = job;
+							const at = await givenAt(held, server, job.project, caller, live);
+							if (at === undefined || !Object.hasOwn(at, job.project)) return null;
+							if (await isHidden(job, { host: runtime.value.host, caller, held, server, live })) return null;
+							const isOpen = await runtime.value.host.root((root) => mayStandOutside(session, root), live);
+							return isOpen ? { text: now.text, at: now.at } : null;
+						},
+						undefined,
+						marksOf(own),
+					),
+				),
 			};
 		},
 		peopleOnly,

@@ -10,6 +10,7 @@ This page lists what Bots could learn from the five projects, and how far each p
 | 2. A closed job says who closed it | done, `cbe49f0` |
 | 3. What is stuck stands first | begun, not ready: branch `stuck-first` on GitHub, told in [stuck jobs first](stuck-first.md) |
 | 4, 6, 8 | not begun |
+| 5. A running job says where it stands | done |
 | 7. Jobs that end together make one message | not needed: Pi does it |
 | 10. The coordinator answers a job's question first | wanted by Beowulf, stopped: Pi has no official way |
 | 9, 11, 12 | not begun; Beowulf decided on 2026-12-31 not to build them for now |
@@ -61,7 +62,7 @@ On the same day he asked for part of it after all: numbers 5, 7 and 10 were look
 
 ### 5. A running job says where it stands
 
-- **State:** not begun.
+- **State:** done: the tool `progress` beside `report`, a table of its own, and `view/progress.tsx`. The coordinator isn't told of a line and doesn't read it.
 - **You get:** one line under a job at work, such as "tests pass, writing the README", with its age. You needn't open the session.
 - **Whose idea:** howaboua's note (`howa:contract.ts:222-223`) and the progress of grok-bots (`grok:contract.ts:173-190`).
 - **Where:** a tool beside `report` (`worker.ts:340-360`), a table of its own beside `jobs/store.ts`, a line in `view/jobs.tsx:221-227`.

@@ -76,7 +76,7 @@ import { StopAll, type StopShown } from "../../stopall/contract.ts";
 import { StopStore } from "../../stopall/store.ts";
 import { takenNames } from "../../test/taken.ts";
 import { readChanges } from "../changes.ts";
-import { BACK_UNSENT, type Changes, JobBack, JobChanges, MAY_RUN } from "../contract.ts";
+import { BACK_UNSENT, type Changes, JobBack, JobChanges, JobProgress, MAY_RUN } from "../contract.ts";
 import {
 	followJob,
 	followProposal,
@@ -88,7 +88,7 @@ import {
 	sendAs,
 	stopStep,
 } from "../follow.ts";
-import { takeBack, takeReport } from "../server.ts";
+import { takeBack, takeProgress, takeReport } from "../server.ts";
 import { type JobRow, JobStore } from "../store.ts";
 import { goalText } from "../text.ts";
 
@@ -3877,4 +3877,42 @@ it("asks for the jobs after the tenth that a coordinator opens by itself within 
 	await hears(boss.session, "You opened 10 jobs within an hour");
 	await sleep(2_000);
 	assert.equal(count(await transcript(boss.session), "You opened 10 jobs within an hour"), 1);
+});
+
+it("shows where a job at work stands to who may open its session, until it reports, and never of a marked one", async () => {
+	const boss = await newCoordinator();
+	const says = code(`return await ${B}progress({ text: "tests pass,\\nwriting the README" })`);
+	const project = await newProject([says, callAnswer("bash", { command: "sleep 6" }), ...REPORTS], ON);
+	const viewer = await person(t, { name: "Vio", in: [project.app], role: "viewer" }, context);
+	const outsider = await person(t, { name: "Oda" }, context);
+	const { job } = await openJob(boss, project);
+	const { session } = await becomes(job, "running");
+	const said = (who: PagePerson) =>
+		asPerson(who, async (ctx) => (await ctx.get(JobProgress, { job })).progress.value?.text ?? null);
+	for (let tries = 0; (await said(owner)) === null; tries++) {
+		assert.ok(tries < 100, "its line never came");
+		await sleep(50);
+	}
+	assert.equal(await said(owner), "tests pass, writing the README");
+	assert.equal(await said(viewer), "tests pass, writing the README");
+	assert.equal(await said(outsider), null);
+	await asServer((ctx) => note(session!, "light", ctx));
+	assert.equal(await said(owner), null);
+	await assert.rejects(
+		asServer((ctx) => takeProgress(session!, "More.", ctx)),
+		/has read a calendar's words/,
+	);
+	await becomes(job, "reported");
+	const kept = await asServer(
+		async (ctx) => (await (await ctx.get(JobStore, {})).progress.of.page({ id: job }, 1, ctx)).items,
+	);
+	assert.deepEqual(kept, []);
+	const other = await newProject(["Did it."], ON);
+	// The mark went on to the first coordinator by the report.
+	const idle = await openJob(await newCoordinator(), other);
+	const ended = await becomes(idle.job, "stopped");
+	await assert.rejects(
+		asServer((ctx) => takeProgress(ended.session!, "Still here.", ctx)),
+		/only a job at work/,
+	);
 });

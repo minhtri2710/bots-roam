@@ -150,6 +150,11 @@ export async function newJob({ projectName, project, bot, ...of }: JobOf, title:
 	);
 }
 
+/** The job's agent says where it stands. */
+export async function sayProgress(id: string, text: string): Promise<void> {
+	await asServer(async (ctx) => (await ctx.get(JobStore, {})).setProgress({ id, text }, ctx));
+}
+
 /** Looks at the job as Bots' loop does, which nobody wakes for a job stored here. */
 export async function lookAtJob(id: string): Promise<void> {
 	await asServer((ctx) => followJob(id, caseServer().host, ctx));

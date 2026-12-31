@@ -67,6 +67,7 @@ import {
 	rememberUnchecked,
 	renamePlace,
 	type Shop,
+	sayProgress,
 	sendBackAs,
 	sendBackToNobody,
 	setRole,
@@ -1145,6 +1146,24 @@ it("lists a bot's jobs with what can be done, the closed ones folded, and the pr
 	await jobs.findByText("Job old");
 	jobs.getByText("Job new");
 	jobs.getByText("Ask first");
+});
+
+it("shows where a job at work stands, in its agent's words, and no more once it has reported", async () => {
+	const at = await world({ expectErrors: "most texts here have no Vietnamese" });
+	const session = await at.session("Fix the cart");
+	const job = await newJob(await at.otto(), "Fix the cart", {
+		...{ state: "running", session, openedAt: Date.now() as EpochMs },
+	});
+	await opened(at, at.inShop);
+	const jobs = await region(at, "Jobs");
+	await jobs.findByText("Fix the cart");
+	assert.ok(jobs.queryByText(/^Its agent says/) === null);
+	await sayProgress(job, "tests pass, writing the README");
+	await jobs.findByText(/^Its agent says: tests pass, writing the README/);
+	at.setLanguage("vi");
+	await jobs.findByText(/^Agent của nó cho biết: tests pass/);
+	await stepJob(job, REPORTED);
+	await waitFor(() => assert.ok(jobs.queryByText(/tests pass/) === null));
 });
 
 it("lets a person allow things in advance once jobs begin by themselves, and says who did", async () => {

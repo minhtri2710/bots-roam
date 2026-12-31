@@ -47,6 +47,10 @@ answer to Pi's own question that was still open doesn't start the agent again; a
 does, as a message would, and the session stays. On a project's bot page people with Editor say whether coordinators may open jobs (ask first, on, off),
 and stop or close a job.
 
+**Where a job stands**: while a job is at work, its row shows the last line its agent said about it, such as "tests pass, writing the
+README", and how long ago. The line is the agent's word, and an agent may forget to say one. Only who may open the job's session sees it,
+it goes once the job ends, and a session that read [a calendar](#google-calendar) can say none.
+
 <a id="allowed-in-advance"></a>**Allowed in advance**: where coordinators may open jobs without asking, the bot's page has five more switches, all off at first.
 Only a person with Editor in the project can change them, never an agent. The page and the job's agent are told who allowed each, and when.
 
