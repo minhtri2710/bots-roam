@@ -18,6 +18,11 @@ changing a bot needs Editor.
 
 **Needs you**, on top of the app, lists across projects the open requests you can answer, each opening over the page you are on,
 with a link to the session that asks (of one that read [a calendar](#google-calendar) only that link), and the jobs that wait for you: waiting, failed, stopped, or reported and not accepted yet.
+The requests come first, then the jobs that are stuck (waiting, failed, stopped or reported as blocked), then those that only wait
+to be accepted; the jobs of each kind the oldest first. Nothing changes its place there from a press until
+3 seconds after it, or after the mouse last moved there: new rows wait, and one that goes leaves its room empty. Where something
+moved, for whatever reason, the buttons are dim and take no press for a third of a second. A row you have seen doesn't fold away
+when others come.
 Accept or drop them there, or open their session. A job's report is its agent's word; one whose run ended without a report
 shows its last answer, marked as without evidence. It shows five, the rest with a press. All jobs of a bot or a coordinator are
 on its page, the closed ones folded; beside "Needs you" the page only counts those that stand there.

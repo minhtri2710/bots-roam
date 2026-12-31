@@ -910,6 +910,9 @@ it("puts what needs the reader on top: requests with their place, and jobs to ac
 	needs.getByText("The cart is fast.");
 	needs.getByText("Its last answer, without evidence");
 	const ofJob = (id: string) => within(document.querySelector<HTMLElement>(`[data-bot-job="${id}"]`)!);
+	// A press on a row that has just moved does nothing.
+	await at.loaded();
+	await new Promise((done) => setTimeout(done, 700));
 	await at.user.click(ofJob(done).getByRole("button", { name: "Accept" }));
 	await waitFor(() => assert.ok(needs.queryByText("Job done") === null));
 	await at.loaded();
@@ -1040,7 +1043,7 @@ for (const width of [1280, 380])
 			/The job changed since you opened this, so nothing was sent/,
 		],
 		[
-			"when six questions fold its row away, and sends it then",
+			"when six questions come before its row, and sends it then",
 			async (at: At) => {
 				for (const name of ["A", "B", "C", "D", "E", "F"]) await ask(await at.session(name), `Which ${name}?`);
 			},
@@ -1058,7 +1061,10 @@ for (const width of [1280, 380])
 			await at.user.type(sheet.getByLabelText("What is still missing?"), "Too slow.");
 			const row = rows.getByText("Job done").closest("li")!;
 			await happens(at, job, session);
-			if (width === 1280) await waitFor(() => assert.ok(!row.isConnected, "its row is gone"));
+			if (width === 1280 && refused === undefined) {
+				await rows.findByText("Which F?");
+				assert.ok(row.isConnected, "its row stays");
+			} else if (width === 1280) await waitFor(() => assert.ok(!row.isConnected, "its row is gone"));
 			await at.loaded();
 			assert.equal(at.screen.getAllByRole("dialog").length, 1);
 			const note = sheet.getByLabelText<HTMLTextAreaElement>("What is still missing?");
@@ -1477,10 +1483,11 @@ it("keeps a job on its bot's page that is folded away under Needs you", async ()
 	await opened(at, at.inShop);
 	const jobs = await region(at, "Jobs");
 	await jobs.findByText("5 jobs are under Needs you.");
-	jobs.getByText("Bad F");
+	// The newest.
+	jobs.getByText("Bad A");
 	await at.user.click((await region(at, "Needs you")).getByRole("button", { name: "1 more" }));
 	await jobs.findByText("6 jobs are under Needs you.");
-	assert.ok(jobs.queryByText("Bad F") === null);
+	assert.ok(jobs.queryByText("Bad A") === null);
 	assert.ok(jobs.queryByText("No open jobs.") === null);
 });
 

@@ -8,6 +8,10 @@
 - What a look, a wait or an answer to a question sends to a session deleted at that moment is given up within seconds, and so is
   reading a job's last answer there. Before, each held up the others for a minute.
 - A job's row names no branch where the project's own folder is itself the git worktree its session stands in.
+- Under "Needs you" the jobs that are stuck (waiting, failed, stopped or reported as blocked) come before those that only wait to be
+  accepted, each kind the oldest first. From a press until 3 seconds after it the rows keep their places, and one that goes leaves its
+  room empty. A button that has just moved is dim and takes no press for a third of a second, so that none lands on another job. A
+  row you have seen doesn't fold away when others come.
 - The check for secrets in a memory finds a password before "đồng ý", before a comma and a counted word, and one of letters and
   digits before a currency.
 - What you are writing in a memory stays when you go to another session and come back, until you save or cancel it or load the page

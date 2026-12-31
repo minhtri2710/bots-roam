@@ -344,11 +344,11 @@ for (const [size, viewport] of VIEWPORTS)
 					b.wait(
 						`document.querySelector(${JSON.stringify(selector)})?.textContent.includes(${JSON.stringify(text)})`,
 					);
-				/** Clicks what a person would: the last shown button or link in `within` with these words. */
+				/** Clicks what a person would: the last shown button or link in `within` with these words, once it isn't dim. */
 				const press = async (within: string, words: string) => {
 					const all = `[...document.querySelectorAll(${JSON.stringify(`${within} button, ${within} a`)})]`;
 					const one = `${all}.filter((e) => e.checkVisibility() && !e.disabled && [e.textContent.trim(), e.getAttribute("aria-label")].includes(${JSON.stringify(words)})).at(-1)`;
-					await b.wait(`${one} !== undefined`);
+					await b.wait(`${one}?.getAnimations().length === 0`);
 					await b.evaluate(
 						`(() => { document.querySelector("[data-press]")?.removeAttribute("data-press"); const e = ${one}; e.dataset.press = ""; e.scrollIntoView({ block: "center" }); })()`,
 					);
@@ -459,6 +459,7 @@ for (const [size, viewport] of VIEWPORTS)
 				await send("Once more.");
 				await has(NEEDS, "bash");
 				assert.ok(!existsSync(join(bin, "second")));
+				await b.wait(`document.querySelector('${NEEDS} [data-ask]').getAnimations().length === 0`);
 				await b.click(`${NEEDS} [data-ask]`);
 				await b.wait('document.querySelectorAll("[data-sheet-frame]").length === 2');
 				await picture("held-over");

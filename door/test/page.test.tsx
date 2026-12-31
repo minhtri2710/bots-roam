@@ -384,6 +384,8 @@ for (const viewport of [
 				const spot = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
 				const there = () => document.elementFromPoint(spot.x, spot.y)?.closest("button")?.textContent;
 				assert.equal(there(), row.textContent);
+				// A button that has just moved takes no press.
+				await apart();
 				await at.user.mouse.move(spot);
 				await at.user.mouse.down();
 				await at.user.mouse.up();

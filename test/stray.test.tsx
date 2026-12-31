@@ -284,6 +284,8 @@ it("lets no click on Send back or its sheet press another job's button", async (
 				.closest("li")!,
 		).getByRole("button", { name });
 	await waitFor(() => of("Done A", "Send back"));
+	// Buttons that have just come take no press.
+	await wait(APART);
 	const accept = of("Done B", "Accept and archive session");
 	press(of("Done A", "Send back"));
 	press(accept, { detail: 2 });
