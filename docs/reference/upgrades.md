@@ -9,10 +9,12 @@ This page lists what Bots could learn from the five projects, and how far each p
 | 1. What you write is never lost | done, `3dd7c65` |
 | 2. A closed job says who closed it | done, `cbe49f0` |
 | 3. What is stuck stands first | begun, not ready: branch `stuck-first` on GitHub, told in [stuck jobs first](stuck-first.md) |
-| 4 to 8 | not begun |
-| 9 to 12 | not begun; Beowulf decided on 2026-12-31 not to build them for now |
+| 4, 6, 8 | not begun |
+| 7. Jobs that end together make one message | not needed: Pi does it |
+| 10. The coordinator answers a job's question first | wanted by Beowulf, stopped: Pi has no official way |
+| 9, 11, 12 | not begun; Beowulf decided on 2026-12-31 not to build them for now |
 
-Ask him before you take up any of these again. How to set up, check and test is in the README under "Develop". Faults that are known and not mended, here and in the plugins beside Bots, are in [open points](open-points.md).
+On the same day he asked for part of it after all: numbers 5, 7 and 10 were looked at again, and what became of each stands there. Ask him before you take up any of the others. How to set up, check and test is in the README under "Develop". Faults that are known and not mended, here and in the plugins beside Bots, are in [open points](open-points.md).
 
 - It follows from the [comparison](comparison.md) and uses the same prefixes. Bots is read at commit `a879b2e`, so line numbers and "Not there yet" are of that commit; look the place up again with `git show a879b2e:<file>`.
 - Order: what a person gains against work and risk. Sizes are estimates. **Small**: up to about 40 lines and a test. **Medium**: up to about 200.
@@ -77,7 +79,7 @@ Ask him before you take up any of these again. How to set up, check and test is 
 
 ### 7. Jobs that end together make one message
 
-- **State:** not begun.
+- **State:** not needed. Pi 1.12.0 puts all messages that wait in line into one run: `followUpMode` and `steeringMode` are `"all"` (its `docs/harness.md:445`, `docs/target-api.md:7546`). Jobs that end while the coordinator works are one run already; only one that ends while it is idle starts a run of its own.
 - **You get:** one answer of the coordinator about three finished jobs, and fewer model calls.
 - **Whose idea:** zoes (`zoes:P/orch/decide.go:1140-1142`, `zoes:P/orch/decide.go:1170-1179`).
 - **Where:** `jobs/follow.ts:548-559`.
@@ -95,7 +97,7 @@ Ask him before you take up any of these again. How to set up, check and test is 
 
 ## Not for now, by Beowulf's decision
 
-On 2026-12-31 Beowulf was asked about these four and decided to build none of them for now. Nothing of them exists in code or on a branch. Each changes a right, a stored form or what is spent, so each needs his yes first.
+On 2026-12-31 Beowulf was asked about these four and decided to build none of them for now; later that day he asked for number 10, which Pi doesn't allow yet. Nothing of them exists in code or on a branch. Each changes a right, a stored form or what is spent, so each needs his yes first.
 
 ### 9. Decisions as a section of the memory
 
@@ -108,6 +110,7 @@ On 2026-12-31 Beowulf was asked about these four and decided to build none of th
 
 ### 10. The coordinator may answer a job's question first
 
+- **State:** stopped on 2026-12-31, nothing built. Pi 1.12.0 has no official call for it: `Request`, which answers and declines, lets in people alone (`dist/src/things/request-objects.js:16-17` and its `admit`), and what a session's worker holds, `SessionRequests` and `SessionRequestWrites`, covers its own session's requests and can only raise and withdraw (the same file, `admitSessionWorker`). The store behind them has `answerRequest`, but `/v1` doesn't export it and it takes a person's id: using it would write an agent's answer down as a person's. **Missing in Pi:** a call by which a plugin's server answers a request as an agent, marked so, refused for permissions and once somebody has answered.
 - **You get:** fewer questions, where the answer follows from the job's goal.
 - **Whose idea:** zoes (`zoes:P/orch/decide.go:755-767`); permissions stay with a person there (`zoes:P/orch/decide.go:743-752`).
 - **Where:** the step that finds an open question (`jobs/follow.ts:496-499`), the message to the coordinator (`jobs/follow.ts:548-559`), its words (`jobs/text.ts`), and the gate, which holds back a coordinator's calls in a run that no person started (`gate/worker.ts:1-5`).
