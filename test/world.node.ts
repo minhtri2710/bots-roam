@@ -151,6 +151,11 @@ export async function newJob({ projectName, project, bot, ...of }: JobOf, title:
 	);
 }
 
+/** Bots' own look at the job, which raises what it asks people. */
+export async function followOnce(id: string): Promise<void> {
+	await asServer((ctx) => followJob(id, caseServer().host, ctx));
+}
+
 /** The job's agent says where it stands. */
 export async function sayProgress(id: string, text: string): Promise<void> {
 	await asServer(async (ctx) => (await ctx.get(JobStore, {})).setProgress({ id, text }, ctx));

@@ -19,7 +19,8 @@ import {
 } from "@earendil-works/pi-roam/v1";
 import { Project } from "@earendil-works/pi-roam/v1/coding";
 import { ThisDevice } from "@earendil-works/pi-roam/v1/environments";
-import { makeWorkspace, OneThing, Things } from "@earendil-works/pi-roam/v1/server";
+import { makeWorkspace, OneThing, raiseAsServer, Things } from "@earendil-works/pi-roam/v1/server";
+import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import { owner as machineOwner, testServer, within } from "@earendil-works/pi-roam/v1/testing";
 import * as now from "../contract.ts";
 
@@ -89,6 +90,38 @@ it(
 			withTicks(await ctx.get(now.BotKind.contract, at), "edit")!.setStanding({ rule: "push", on: true }, ctx),
 		);
 		const given = await standing();
+		// So does a page that reads the requests, of which some name a job now.
+		const { workspace, thing: bot } = at;
+		const job = {
+			job: "a-job",
+			workspace,
+			bot,
+			coordinator: "Goat",
+			project: "App",
+			title: "T",
+			goal: "G",
+			doneWhen: "D",
+		};
+		await t.host.root(async (ctx) => {
+			const made = { workspace, name: "Asks", input: {}, by };
+			const { workspace: asker } = await makeWorkspace(
+				await ctx.get(Things, {}),
+				SessionWorkspace,
+				made as never,
+				ctx,
+			);
+			const ask = {
+				workspace,
+				input: job,
+				why: "Why.",
+				by: { kind: "agent", session: asker },
+				key: "a-job",
+			};
+			await raiseAsServer(await ctx.get(Things, {}), now.JobRequest, ask as never, ctx);
+		}, context);
+		const asked = (code: typeof now) => asOwner(async (ctx) => (await ctx.get(code.AsksForMe, {})).open({}, ctx));
+		assert.equal((await asked(now))[0]!.job, "a-job");
+		assert.equal((await asked(old)).length, 1);
 		assert.equal(given.push?.person, owner.person);
 		await run(before);
 		await setOld("on");

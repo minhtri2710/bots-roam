@@ -52,6 +52,7 @@ import {
 	dreamt,
 	editBot,
 	editCoordinator,
+	followOnce,
 	type JobOf,
 	jobNow,
 	letJobsBegin,
@@ -1361,6 +1362,24 @@ it("leaves out only the question a job waits for, not what else its session asks
 	await stepJob(job, { state: "stopped" });
 	await waitFor(() => assert.deepEqual(shown(), [call, question, text, other]));
 	needs.getByText("Job wait");
+});
+
+it("counts a job once that waits for what it asks people itself, and has its answer on the job's row", async () => {
+	const at = await world();
+	const session = await at.session("Fix the cart");
+	const job = await newJob(await at.otto(), "Job wait", { state: "running", session, openedAt: Date.now() as never });
+	await needLeave(job, ["push"]);
+	await followOnce(job);
+	await stepJob(job, { state: "waiting" });
+	await opened(at);
+	const needs = await region(at, "Needs you");
+	await needs.findByText("Job wait");
+	await waitFor(() => assert.equal(needs.getAllByRole("listitem").length, 1));
+	await needs.findByRole("button", { name: "Answer" });
+	// What its session asks besides is another matter.
+	await askCall(session, "bash");
+	await waitFor(() => assert.equal(needs.getAllByRole("listitem").length, 2));
+	needs.getByText("A coordinator wants to use bash");
 });
 
 it("shows five of all that needs the reader, and the rest with a press", async () => {

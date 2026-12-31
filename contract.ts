@@ -9,6 +9,7 @@ import {
 	bool,
 	EpochMs,
 	editor,
+	evolve,
 	type IdOf,
 	int,
 	lit,
@@ -640,7 +641,7 @@ export const QuestionRequest = botsPlugin.request("job-question", {
 	// The job's agent is told by the plugin.
 	notice: false,
 });
-/** What a session asks people while it goes on: no job waits for it, and it keeps no session from resting. */
+/** What a session asks people while it goes on, or Bots for its job: it keeps no session from resting. */
 export const ASIDE: readonly string[] = [ProfileRequest.name, LeaveRequest.name, QuestionRequest.name];
 
 const FOLLOW = {
@@ -931,7 +932,7 @@ export const CoordinatorKind = CoordinatorKindV8.evolve((e) =>
  * An open request as Bots' pages may show it. Not `named`: a session with a calendar's mark has to do with it, or that can't
  * be told. `description` and `place`, which names the session, are empty then, and it is answered in its own chat alone.
  */
-export const Ask = obj({
+const ASK_V1 = {
 	request: RequestIdSchema,
 	type: str(),
 	/** Whose chat shows it; null: only the Inbox does. */
@@ -940,9 +941,11 @@ export const Ask = obj({
 	named: bool(),
 	description: str(),
 	place: str(),
-});
+};
+/** `job`: the job it is about. Only a session's agent has its session on a request, not the server that asks for a job. */
+export const Ask = obj({ ...ASK_V1, job: opt(str()) });
 export type Ask = Static<typeof Ask>;
-export const AsksForMe = botsPlugin.remote("asks-for-me", {
+const AsksForMeV1 = botsPlugin.remote("asks-for-me", {
 	version: 1,
 	params: {},
 	hostAddress: () => Server(),
@@ -950,8 +953,9 @@ export const AsksForMe = botsPlugin.remote("asks-for-me", {
 	/** Another one once a session got a mark: `open` may say less then. */
 	state: { marks: str() },
 	/** What the reader may answer now, the newest first. */
-	methods: { open: method(obj({}), arr(Ask)) },
+	methods: { open: method(obj({}), arr(obj(ASK_V1))) },
 });
+export const AsksForMe = evolve(AsksForMeV1, (e) => e.result("open", arr(Ask)));
 
 /** The jobs of all projects that wait for the reader: waiting, failed, stopped or reported, where they are Editor. */
 export const JobsForMe = botsPlugin.remote("jobs-for-me", {

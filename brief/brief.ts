@@ -23,7 +23,7 @@ import { allOf, type JobRow, JobStore } from "../jobs/store.ts";
 import { WITHHELD, wordsOf } from "../jobs/words.ts";
 import { isOn } from "../looks/look.ts";
 import { LookStore } from "../looks/store.ts";
-import { mayName } from "../notices/matters.ts";
+import { jobOf, mayName } from "../notices/matters.ts";
 import { OwnPause } from "../src/pause.ts";
 import { standingNow } from "../src/place.ts";
 import { isOf, stopNow } from "../stopall/store.ts";
@@ -159,8 +159,10 @@ export async function briefOf(bot: Bot, about: About, host: Server, ctx: Call) {
 	// The question a job waits for is that job's line.
 	const asked = open
 		.filter(({ state }) => state === "waiting")
-		.map(({ session }) =>
-			inbox.findLast(({ type, conversation }) => conversation?.session === session && !ASIDE.includes(type)),
+		.map(({ id, session }) =>
+			inbox.findLast(
+				(one) => jobOf(one) === id || (one.conversation?.session === session && !ASIDE.includes(one.type)),
+			),
 		);
 	const needs: Brief["needs"] = [];
 	for (const one of inbox) {
