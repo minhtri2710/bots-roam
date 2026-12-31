@@ -30,6 +30,7 @@ import {
 	type WorkspaceId,
 	withCancel,
 } from "@earendil-works/pi-roam/v1";
+import type { ModelChoice } from "@earendil-works/pi-roam/v1/harness";
 import { callerOfPrincipal, ServerRuntime, Things } from "@earendil-works/pi-roam/v1/server";
 import { MachineConnections, type MachineKeep, reachMachine } from "@earendil-works/pi-roam/v1/server/environments";
 import { inFolders, placeReachNow, reachablePath } from "@earendil-works/pi-roam/v1/server/files";
@@ -40,6 +41,7 @@ import {
 	type CoordinatorId,
 	type Job,
 	type JobClose,
+	type JobModel,
 	type JobSeen,
 	type JobSettings,
 	JobsForMe,
@@ -68,6 +70,7 @@ import {
 	JobChanges,
 	JobProgress,
 	JobRun,
+	JobTerms,
 	MAY_RUN,
 	type Progress,
 	STOPPED_IN_SESSION,
@@ -96,6 +99,7 @@ import {
 	tellBrake,
 } from "./follow.ts";
 import { messages } from "./messages.ts";
+import { offeredIn } from "./model.ts";
 import { allOf, type Back, isLeftFull, type JobRow, JobStore, serveJobStore } from "./store.ts";
 import { saidOf, wordsOf } from "./words.ts";
 
@@ -386,6 +390,19 @@ export function botMembers(
 	};
 }
 
+/** The model for a job of `project`; refused where its new sessions aren't offered exactly that. */
+async function modelFor(project: WorkspaceId, choice: ModelChoice, ctx: Call): Promise<JobModel> {
+	const found = await offeredIn(project, choice, ctx);
+	if ("model" in found) return found.model;
+	throw invalid(
+		"args",
+		found.why === "model"
+			? `bots: new sessions of the project aren't offered model ${choice.model} of provider ${choice.provider}: take both from the list of models, or leave model out`
+			: `bots: model ${choice.model} doesn't run at thinking ${choice.thinking}, only at ${found.levels.join(", ")}`,
+		{ message: messages.message(found.why === "model" ? "modelNotOffered" : "modelNotAtLevel") },
+	);
+}
+
 const HINDERED = {
 	"let-go": "this session no longer has the coordinator",
 	gone: "there is no such project here: take one from list",
@@ -419,8 +436,16 @@ export function coordinatorMembers(
 			{
 				project,
 				byPerson,
+				model: choice,
 				...said
-			}: { project: WorkspaceId; title: string; goal: string; doneWhen: string; byPerson?: boolean },
+			}: {
+				project: WorkspaceId;
+				title: string;
+				goal: string;
+				doneWhen: string;
+				byPerson?: boolean;
+				model?: ModelChoice;
+			},
 			ctx: Call,
 		) =>
 			asServer(async (root) => {
@@ -430,6 +455,7 @@ export function coordinatorMembers(
 				const bot = await botIn(project, root);
 				const why = await hindrance({ bot, coordinator: thing, project, asker }, root);
 				if (why !== null) throw refused(HINDERED[why]);
+				const model = choice && (await modelFor(project, choice, root));
 				const { mode } = (await jobSettingsOf(project, bot, root)).jobSettings.value;
 				const allowed = await standingFor({ project, bot, asker }, root);
 				const isAlone = byPerson === false && allowed.unattended !== null;
@@ -440,7 +466,7 @@ export function coordinatorMembers(
 				const coordinatorName = (await heldBot(me, root)).name.value;
 				const projectName = (await root.get(Workspace, { workspace: project })).info.value.name;
 				const job = { bot, coordinator: thing, coordinatorName, project, projectName, asker, ...said, title };
-				const { id, state } = await store.ask({ job, state: wanted, given }, root);
+				const { id, state } = await store.ask({ job, state: wanted, given, ...(model && { model }) }, root);
 				ring();
 				return { job: id, state: state === "opening" ? state : ("asked" as const) };
 			}, ctx),
@@ -789,6 +815,54 @@ export function serveJobs(host: FacetHost<PiRoamPrincipal>): void {
 						marksOf(own),
 					),
 				),
+			};
+		},
+		peopleOnly,
+	);
+	host.serve(
+		JobTerms,
+		({ job: id }, principal, _admitted, own) => {
+			const caller = callerOfPrincipal(principal);
+			const store = own.get(JobStore, {});
+			const runtime = own.registry(ServerRuntime) as unknown as Runtime;
+			const one = own.liveQuery(store.jobs.one, { id }, { first: 1 });
+			const models = own.liveQuery(store.model.of, { id }, { first: 1 });
+			const stored = own.derive([one, models], ([job, model]): [JobRow | null, JobModel | null] => [
+				job.rows[0] ?? null,
+				model.rows[0] ?? null,
+			]);
+			/** The job, for a caller who is Editor in its project. */
+			const edited = async (root: Call): Promise<JobRow> => {
+				const job = (await store.jobs.one.page({ id }, 1, root)).items[0];
+				if (
+					job === undefined ||
+					caller.kind !== "person" ||
+					!(await mayEdit(caller.person, job.bot, job.project, root))
+				)
+					throw notBack("there is no such job here for you to change", "backGone");
+				return job;
+			};
+			return {
+				terms: own.follow(
+					attachHeld(
+						() => runtime.value.host,
+						stored,
+						async ([job, model], held, server, live) => {
+							if (job === null) return null;
+							const at = await givenAt(held, server, job.project, caller, live);
+							return at !== undefined && Object.hasOwn(at, job.project) ? { model } : null;
+						},
+					),
+				),
+				setModel: async ({ model: choice }, ctx) => {
+					await runtime.value.host.root(async (root) => {
+						const { project } = await edited(root);
+						const model = choice && (await modelFor(project, choice, root));
+						if (!(await store.setModel({ id, model }, root)))
+							throw notBack("the job no longer waits for its approval, so its model stays", "modelStays");
+					}, ctx);
+					return null;
+				},
 			};
 		},
 		peopleOnly,

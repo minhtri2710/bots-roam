@@ -41,6 +41,7 @@ import { useOver } from "./over.tsx";
 import { InboxLink, Part, type Unready, Waiting } from "./parts.tsx";
 import { ProgressLine } from "./progress.tsx";
 import { BackUnsent, EarlierReports, SendBack } from "./sendback.tsx";
+import { TermsLine } from "./terms.tsx";
 import styles from "./view.module.css";
 import { questionOf, useRequests } from "./waiting.tsx";
 
@@ -287,6 +288,7 @@ export function JobRow({
 			{job.detail.includes(MAY_RUN) ? <p className={styles.quiet}>{t("mayRun")}</p> : null}
 			{job.hidden ? <p className={styles.quiet}>{t("jobHidden")}</p> : null}
 			<ProgressLine job={job} />
+			{state === "closed" ? null : <TermsLine job={job} />}
 			<Changed job={job} />
 			<BackUnsent job={job} />
 			{report === null ? null : (

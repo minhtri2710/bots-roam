@@ -49,8 +49,10 @@ import { SessionPrograms } from "../dream/programs.ts";
 import { botsPlugin } from "../plugin.ts";
 import { standingNow } from "../src/place.ts";
 import { BotsStore } from "../src/store.ts";
+import { line } from "../src/words.ts";
 import { stopNow } from "../stopall/store.ts";
 import { BACK_UNSENT, isBackUnsent, JobSession, STOPPED_IN_SESSION } from "./contract.ts";
+import { offeredIn } from "./model.ts";
 import {
 	allOf,
 	type Back,
@@ -362,9 +364,20 @@ async function open(job: JobRow, ctx: Call): Promise<void> {
 	try {
 		let { session } = job;
 		if (session === null) {
+			const [model] = (await store.model.of.page({ id }, 1, ctx)).items;
+			if (model !== undefined && "why" in (await offeredIn(project, model.choice, ctx))) {
+				const detail = `Its model ${line(model.name)} at thinking ${model.choice.thinking} isn't offered to new sessions of the project any more. No other was taken in its place.`;
+				await step({ state: "failed", why: "not-made", detail }, true);
+				return;
+			}
 			const name = `${title} [${mark}]`;
 			const made = (await rowsOf(BotSessions.name, project, ctx)).find((row) => row.name.endsWith(`[${mark}]`));
-			const args = { workspace: project, name, input: { shared: true }, by: PLUGIN };
+			const args = {
+				workspace: project,
+				name,
+				input: { shared: true, ...(model && { model: model.choice }) },
+				by: PLUGIN,
+			};
 			const workspace =
 				made?.row ?? (await makeWorkspace(await ctx.get(Things, {}), SessionWorkspace, args, ctx)).workspace;
 			session = workspace as unknown as SessionId;

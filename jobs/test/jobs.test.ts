@@ -30,6 +30,7 @@ import {
 } from "@earendil-works/pi-roam/v1";
 import { Project } from "@earendil-works/pi-roam/v1/coding";
 import { ThisDevice } from "@earendil-works/pi-roam/v1/environments";
+import type { ModelChoice } from "@earendil-works/pi-roam/v1/harness";
 import { makeThing, makeWorkspace, NodeExecutionEnv, OneThing, Things } from "@earendil-works/pi-roam/v1/server";
 import {
 	AgentConversation,
@@ -76,7 +77,16 @@ import { StopAll, type StopShown } from "../../stopall/contract.ts";
 import { StopStore } from "../../stopall/store.ts";
 import { takenNames } from "../../test/taken.ts";
 import { readChanges } from "../changes.ts";
-import { BACK_UNSENT, type Changes, JobBack, JobChanges, JobProgress, JobSession, MAY_RUN } from "../contract.ts";
+import {
+	BACK_UNSENT,
+	type Changes,
+	JobBack,
+	JobChanges,
+	JobProgress,
+	JobSession,
+	JobTerms,
+	MAY_RUN,
+} from "../contract.ts";
 import {
 	followJob,
 	followProposal,
@@ -220,7 +230,11 @@ async function newCoordinator(name = "Goat", script = ["Noted."]): Promise<Boss>
 }
 const working = async ({ coordinator, session }: Boss, ctx: Call) =>
 	withTicks(await ctx.get(CoordinatorKind.contract, { workspace: place(session), thing: coordinator }), "work")!;
-const openJob = (boss: Boss, { app }: App, said: Partial<typeof SAID & { byPerson: boolean }> = {}) =>
+const openJob = (
+	boss: Boss,
+	{ app }: App,
+	said: Partial<typeof SAID & { byPerson: boolean; model: ModelChoice }> = {},
+) =>
 	asAgent(boss.session, async (ctx) =>
 		(await working(boss, ctx)).openJob({ project: app, ...SAID, byPerson: true, ...said }, ctx),
 	);
@@ -4019,4 +4033,76 @@ it("shows where a job at work stands to who may open its session, until it repor
 		asServer((ctx) => takeProgress(ended.session!, "Still here.", ctx)),
 		/only a job at work/,
 	);
+});
+
+const faux = (provider: Provider, thinking: ModelChoice["thinking"] = "off"): ModelChoice => ({
+	...{ provider, model: ids.model("faux-1"), thinking },
+});
+const modelOf = async (job: string, who = owner) =>
+	asPerson(who, async (ctx) => (await ctx.get(JobTerms, { job })).terms.value);
+const setModel = (job: string, model: ModelChoice | null, who = owner) =>
+	asPerson(who, async (ctx) => (await ctx.get(JobTerms, { job })).setModel({ model }, ctx));
+
+it("runs a job on the model it was asked for with from its first run on, also once it is sent back", async () => {
+	const boss = await newCoordinator();
+	const project = await newProject(["The project's model."], ON);
+	const chosen = await scripted(...REPORTS, "Chosen again.");
+	const { job } = await openJob(boss, project, { model: faux(chosen) });
+	const { session, changedAt } = await becomes(job, "reported");
+	assert.equal((await modelOf(job))?.model?.choice.provider, chosen);
+	const said = { id: job, reportedAt: changedAt, note: "Look again.", person: owner.person, name: "Owner" };
+	await asServer((ctx) => takeBack(said, ctx));
+	assert.doesNotMatch(await hears(session!, "Chosen again."), /The project's model/);
+});
+
+it("refuses a model the project's new sessions aren't offered as the job is asked for, and opens nothing", async () => {
+	const boss = await newCoordinator();
+	const project = await newProject(["Did it."], ON);
+	const chosen = await scripted("Never.");
+	const model = faux(chosen);
+	const refusals = [
+		[{ ...model, model: ids.model("faux-none") }, /aren't offered model faux-none/],
+		[{ ...model, provider: "nobody" as Provider }, /aren't offered model faux-1 of provider nobody/],
+		[{ ...model, thinking: "high" }, /doesn't run at thinking high, only at off/],
+	] as const;
+	for (const [wrong, why] of refusals) await assert.rejects(openJob(boss, project, { model: wrong }), why);
+	assert.deepEqual(await seeJobs(boss), []);
+});
+
+it("lets who approves a job change its model before, and nobody else or later", async () => {
+	const boss = await newCoordinator();
+	const project = await newProject(["The project's model."]);
+	const [asked, picked] = [await scripted("The asked one."), await scripted("The picked one.")];
+	const viewer = await person(t, { name: "Vio", in: [project.app], role: "viewer" }, context);
+	const outsider = await person(t, { name: "Oda" }, context);
+	const { job } = await openJob(boss, project, { model: faux(asked) });
+	const request = await requested(job);
+	assert.equal((await modelOf(job, viewer))?.model?.choice.provider, asked);
+	assert.equal(await modelOf(job, outsider), null);
+	for (const who of [viewer, outsider]) await assert.rejects(setModel(job, faux(picked), who), /no such job here/);
+	await assert.rejects(
+		asAgent(boss.session, async (ctx) => (await ctx.get(JobTerms, { job })).setModel({ model: null }, ctx)),
+		/people only/,
+	);
+	await assert.rejects(setModel(job, faux(picked, "high")), /doesn't run at thinking high/);
+	await setModel(job, faux(picked));
+	await respond(request, "approve");
+	const { session } = await becomes(job, ({ openedAt }) => openedAt !== null, "opened");
+	assert.doesNotMatch(await hears(session!, "The picked one."), /The asked one|The project's model/);
+	await assert.rejects(setModel(job, null), /no longer waits for its approval/);
+});
+
+it("says that a job couldn't be opened where its model went while it waited, and takes no other", async () => {
+	const boss = await newCoordinator();
+	const project = await newProject(["The project's model."]);
+	const chosen = await scripted("Never.");
+	const { job } = await openJob(boss, project, { model: faux(chosen) });
+	const request = await requested(job);
+	await asServer(async (ctx) => (await ctx.get(Things, {})).remove({ thing: chosen as never }, ctx));
+	await respond(request, "approve");
+	const row = await becomes(job, "failed");
+	assert.equal(row.why, "not-made");
+	assert.match(row.detail, /isn't offered to new sessions of the project any more. No other was taken/);
+	assert.equal(row.session, null);
+	assert.deepEqual(await sessionsIn(project.app), []);
 });

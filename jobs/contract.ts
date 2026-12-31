@@ -15,7 +15,8 @@ import {
 	str,
 	union,
 } from "@earendil-works/pi-roam/v1";
-import { JobId, JobReport } from "../contract.ts";
+import { ModelChoice } from "@earendil-works/pi-roam/v1/harness";
+import { JobId, JobModel, JobReport } from "../contract.ts";
 import { botsPlugin } from "../plugin.ts";
 
 export const BACK_NOTE_MAX = 4_000;
@@ -86,6 +87,26 @@ export const JobProgress = botsPlugin.remote("job-progress", {
 	hostAddress: () => Server(),
 	admission: obj({}),
 	state: { progress: union([Progress, nul()]) },
+});
+
+/** What a job works with, beside what it is to do. */
+export const Terms = obj({
+	/** Null: what new sessions of the project start with. */
+	model: union([JobModel, nul()]),
+});
+export type Terms = Static<typeof Terms>;
+
+/** For people alone: no agent holds it. Null for who doesn't see the job's project. */
+export const JobTerms = botsPlugin.remote("job-terms", {
+	version: 1,
+	params: { job: JobId },
+	hostAddress: () => Server(),
+	admission: obj({}),
+	state: { terms: union([Terms, nul()]) },
+	methods: {
+		/** For who is Editor in the project, while the job waits for its approval. */
+		setModel: method(obj({ model: union([ModelChoice, nul()]) })),
+	},
 });
 
 /** For a session's worker alone: a run of its main conversation was stopped, so its job, if it has one, is stopped too. */

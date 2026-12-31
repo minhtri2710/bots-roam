@@ -7,6 +7,8 @@ const entry = ({ until: _, ...rest }: Entry): EntryV1 => rest;
 const memory = (now: Memory) => ({ rev: now.rev, entries: inForce(now, Date.now()).map(entry) });
 const answer = (now: { change: string | null; memory: Memory }) => ({ ...now, memory: memory(now.memory) });
 const edit = (old: MemoryEditV1) => old;
+/** One that asks for a job without what came since asks for a job without it. */
+const openJob = { args: <A>(old: A) => old };
 
 const members = {
 	state: { memory },
@@ -28,6 +30,7 @@ export const OLDER_COORDINATOR = {
 		...members,
 		methods: {
 			...members.methods,
+			openJob,
 			inspect: {
 				result: (now: Inspected) => ({
 					...now,
@@ -38,4 +41,5 @@ export const OLDER_COORDINATOR = {
 			rememberPerson: { args: <A extends { edit: MemoryEditV1 }>(old: A) => old, result: answer },
 		},
 	},
+	8: { methods: { openJob } },
 };

@@ -51,6 +51,13 @@ and stop or close a job.
 README", and how long ago. The line is the agent's word, and an agent may forget to say one. Only who may open the job's session sees it,
 it goes once the job ends, and a session that read [a calendar](#google-calendar) can say none.
 
+<a id="model-of-a-job"></a>**The model of a job**: a coordinator can ask for a job on one model (provider, model and thinking level), for
+example because you told it to. The job's session is made with it, so its first run is on it already, and so is each later one, also
+after **Send back** or a retry. A model that new sessions of the project aren't offered, or a thinking level it doesn't have, is
+refused as the job is asked for. The request to approve the job shows the model, and who may approve can pick another first; the
+job's row names it. If the model is gone by the time the job opens, the job fails and says so: no other is taken in its place.
+Without one, a job runs on what new sessions of the project start with.
+
 <a id="allowed-in-advance"></a>**Allowed in advance**: where coordinators may open jobs without asking, the bot's page has five more switches, all off at first.
 Only a person with Editor in the project can change them, never an agent. The page and the job's agent are told who allowed each, and when.
 

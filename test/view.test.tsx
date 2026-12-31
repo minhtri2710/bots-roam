@@ -1652,6 +1652,13 @@ it("names on a job's request what the project allows in advance, but not where t
 	assert.ok(at.screen.queryByText(LINE) === null);
 });
 
+it("offers the model on a job's request to who may answer it, and says where none was asked for", async () => {
+	const at = await world();
+	await drawJob(at, await newJob(await at.otto(), "Job new", { state: "asked" }), []);
+	await at.screen.findByText("Model of the job");
+	await at.screen.findByText("None was asked for: it runs on what new sessions of this project start with.");
+});
+
 /** The form of a proposed text for Mara, as her session's agent asks. */
 const drawProposal = async (at: At, sent: unknown[], text = "Kind.") => {
 	const { id: proposal, now, next } = await propose(bot(at.shop), await at.session("Fix the cart"), text);

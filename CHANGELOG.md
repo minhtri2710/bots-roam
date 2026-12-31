@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- A coordinator can choose the model of a job, with its thinking level: the job's session runs on it from its first run. A model the
+  project doesn't offer is refused at once; who approves the job sees the model and can pick another before.
 - A job at work shows where it stands: the last line its agent said about it, with its age, to who may open its session.
 - A project can allow its jobs some things in advance, each with a switch on the bot's page, off at first and only for people with
   Editor: push the job's own branch, open and edit its pull request, merge it once the checks are green for that very commit, and

@@ -242,6 +242,9 @@ const en = {
 	jobsOn: "Yes",
 	jobsOff: "No",
 	jobProgress: (text: string) => `Its agent says: ${text}`,
+	jobModel: "Model of the job",
+	jobModelNone: "None was asked for: it runs on what new sessions of this project start with.",
+	jobModelLine: (name: string, thinking: string) => `Model: ${name}, thinking ${thinking}`,
 	inAdvance: "Allowed in advance, for a job's own work",
 	inAdvanceLine:
 		"A job still asks for each deploy, publish, tag, release, change in production, force-push, other deletion, secret or setting; these can't be allowed here. All this is told to the job's agent: it is an instruction, not a wall. Changing who may open jobs takes it all back.",
@@ -407,6 +410,9 @@ const vi: Partial<typeof en> = {
 	jobsOn: "Có",
 	jobsOff: "Không",
 	jobProgress: (text) => `Agent của nó cho biết: ${text}`,
+	jobModel: "Model của việc",
+	jobModelNone: "Không ai chọn riêng: việc chạy bằng model mà phiên mới của dự án này bắt đầu.",
+	jobModelLine: (name, thinking) => `Model: ${name}, mức suy nghĩ ${thinking}`,
 	inAdvance: "Cho phép sẵn, chỉ với phần việc của chính việc đó",
 	inAdvanceLine:
 		"Mỗi lần triển khai, phát hành, gắn tag, đổi trên production, force-push, xóa thứ khác, đổi secret hay cài đặt vẫn phải hỏi; ở đây không bật sẵn được. Những điều này được nói với agent của việc: đó là chỉ dẫn, không phải tường chắn. Đổi ai được mở việc thì mọi mục ở đây tắt hết.",

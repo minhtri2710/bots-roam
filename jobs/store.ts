@@ -42,6 +42,7 @@ import {
 	JOB_WHYS,
 	JobClosed,
 	JobId,
+	JobModel,
 	JobReport,
 	NO_STANDING,
 	PROPOSALS_A_DAY,
@@ -228,7 +229,14 @@ export const JobStore = botsPlugin.local("job-store", {
 		 * `given`: what the project allows in advance; kept only for one that begins at once. With `unattended` in it, a job too
 		 * many of its coordinator within the hour is `asked` all the same.
 		 */
-		ask: method(obj({ job: obj(ASKED), state: oneOf("asked", "opening"), given: opt(Standing) }), JobRow),
+		ask: method(
+			obj({ job: obj(ASKED), state: oneOf("asked", "opening"), given: opt(Standing), model: opt(JobModel) }),
+			JobRow,
+		),
+		/** The model its session is made with; none: what new sessions of the project start with. */
+		model: queries(JobModel, { of: obj({ id: JobId }) }),
+		/** False: the job no longer waits for its approval. */
+		setModel: method(obj({ id: JobId, model: union([JobModel, nul()]) }), bool()),
 		/** What was allowed in advance when it was asked for, or what its agent was told; null: nothing is kept. */
 		standing: method(obj({ id: JobId }), union([JobStanding, nul()])),
 		/** Keeps what its agent is about to be told. */
@@ -367,6 +375,12 @@ const Progresses = botsPlugin.table("jobs-progress", {
 	columns: { id: str(), text: str(), at: EpochMs },
 	key: ["id"],
 });
+/** Apart from the row too: an older version opens such a job on the project's model. */
+const Models = botsPlugin.table("jobs-model", {
+	version: 1,
+	columns: { id: str(), row: json(JobModel, { version: 1 }) },
+	key: ["id"],
+});
 const AT_WORK: readonly JobRow["state"][] = ["running", "waiting"];
 const Brakes = botsPlugin.table("jobs-brake", {
 	version: 1,
@@ -416,6 +430,7 @@ export function serveJobStore(host: FacetHost<PiRoamPrincipal>): void {
 		const standings = self.table(Standings);
 		const brakes = self.table(Brakes);
 		const progresses = self.table(Progresses);
+		const models = self.table(Models);
 		/** Counts a job that `asker` opens by itself; false where it is one too many. */
 		const mayOpenAlone = async (tx: Tx, { coordinator, asker }: Pick<JobRow, "coordinator" | "asker">) => {
 			const at = epochNow();
@@ -496,7 +511,7 @@ export function serveJobStore(host: FacetHost<PiRoamPrincipal>): void {
 					all: (_args: Record<never, never>) => query(Proposals),
 				},
 			),
-			ask: ({ job, state: wanted, given = NO_STANDING }, ctx) =>
+			ask: ({ job, state: wanted, given = NO_STANDING, model }, ctx) =>
 				self.tx(async (tx) => {
 					for await (const _own of tx.rows(jobs, ofSession({ session: job.asker })))
 						throw invalid("args", "bots: a job's session can't open jobs");
@@ -505,6 +520,7 @@ export function serveJobStore(host: FacetHost<PiRoamPrincipal>): void {
 					const isAlone = wanted === "opening" && given.unattended !== null;
 					const state = isAlone && !(await mayOpenAlone(tx, job)) ? "asked" : wanted;
 					if (state === "opening") tx.put(standings, { id, row: { given, isSent: false } });
+					if (model !== undefined) tx.put(models, { id, row: model });
 					return put(tx, {
 						...job,
 						...{ id, mark: uuidv7(), state, session: null, request: null, report: null },
@@ -512,6 +528,20 @@ export function serveJobStore(host: FacetHost<PiRoamPrincipal>): void {
 						...{ retrying: false, stoppedBy: null, stopAt: null, left: "", approvedBy: null },
 						...{ rev: 0, tell: 0, askedAt: at, changedAt: at },
 					});
+				}, ctx),
+			model: self.queries(
+				models,
+				{ map: ({ row }) => row, reads: ["row"] },
+				{ of: ({ id }: { id: string }) => query(Models).where((row) => eq(row.id, id)) },
+			),
+			setModel: ({ id, model }, ctx) =>
+				self.tx(async (tx) => {
+					const now = (await tx.get(jobs, { id }))?.row;
+					// Its session is made with the model: one that is there already keeps it.
+					if (now?.state !== "asked" || now.session !== null) return false;
+					if (model === null) tx.delete(models, { id });
+					else tx.put(models, { id, row: model });
+					return true;
 				}, ctx),
 			standing: ({ id }, ctx) => self.tx(async (tx) => (await tx.get(standings, { id }))?.row ?? null, ctx),
 			stand: ({ id, given }, ctx) =>
@@ -658,6 +688,7 @@ export function serveJobStore(host: FacetHost<PiRoamPrincipal>): void {
 						tx.delete(droppedJobs, { id });
 						tx.delete(standings, { id });
 						tx.delete(progresses, { id });
+						tx.delete(models, { id });
 						for await (const { reportedAt } of tx.rows(backs, backsOf({ id })))
 							tx.delete(backs, { id, reportedAt });
 					}

@@ -25,6 +25,9 @@ const en = {
 	backPaused: "The bot or the coordinator is paused. Resume it first, then send the job back.",
 	backOff: "Jobs are off in this project. Turn them on first, then send the job back.",
 	backStopping: "Its work is still being stopped. Try again in a moment.",
+	modelNotOffered: "New sessions of this project aren't offered this model.",
+	modelNotAtLevel: "This model doesn't run at this thinking level.",
+	modelStays: "This job no longer waits for an approval, so its model stays as it is.",
 	backChanged:
 		"The job changed since you opened this, so nothing was sent. Copy your note, close this and look again.",
 };
@@ -52,6 +55,9 @@ const vi: typeof en = {
 	backPaused: "Bot hoặc điều phối viên đang tạm dừng. Hãy cho chạy lại trước, rồi trả lại việc.",
 	backOff: "Dự án này đang tắt việc. Hãy bật lên trước, rồi trả lại việc.",
 	backStopping: "Việc này vẫn đang được dừng. Hãy thử lại sau giây lát.",
+	modelNotOffered: "Phiên mới của dự án này không dùng được model đó.",
+	modelNotAtLevel: "Model này không chạy ở mức suy nghĩ đó.",
+	modelStays: "Việc này không còn chờ đồng ý, nên model giữ nguyên.",
 	backChanged: "Việc đã thay đổi từ khi bạn mở, nên chưa gửi gì. Hãy chép lại ghi chú, đóng khung này và xem lại.",
 };
 

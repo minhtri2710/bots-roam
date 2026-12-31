@@ -20,6 +20,7 @@ import { written } from "../src/words.ts";
 import { Fact, mayInAdvance } from "./jobs.tsx";
 import { messages } from "./messages.ts";
 import { useSays } from "./says.tsx";
+import { PickModel } from "./terms.tsx";
 import styles from "./view.module.css";
 
 type JobProps = RequestFormProps<Static<typeof JobRequest.input>, Static<typeof JobRequest.answer>>;
@@ -123,6 +124,7 @@ export function JobForm(form: JobProps) {
 				<ErrorLine text={t("jobStale")} />
 			) : (
 				<>
+					{canAnswer ? <PickModel job={input.job} workspace={input.workspace} /> : null}
 					<p>{t("jobAllowsLine")}</p>
 					{may === undefined ? null : <p>{t("jobMayLine", may)}</p>}
 					<p className={styles.quiet}>{t("jobRequestLine", input.project)}</p>

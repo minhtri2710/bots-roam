@@ -421,6 +421,9 @@ export const JOB = {
 	goal: str({ min: 1, max: JOB_TEXT_MAX }),
 	doneWhen: str({ min: 1, max: 2_000 }),
 };
+/** The model a job was asked for with, and its name at that time; the thinking level is one it runs at. */
+export const JobModel = obj({ choice: ModelChoice, name: str() });
+export type JobModel = Static<typeof JobModel>;
 /**
  * `asked`: waits for a person's approval. `waiting`: its session waits for a person. `reported`: its agent says it is
  * done or blocked, which nobody accepted yet. `stopped`: its run ended without a report. Not closed: all but `closed`.
@@ -819,7 +822,7 @@ const CoordinatorKindV7 = CoordinatorKindV6.evolve((e) =>
 	e.addMembers(FORGET).changeTick("edit", { gives: [...EDIT, "takeOn", "letGo", "mute", "cancelWait", "forgetText"] }),
 );
 
-export const CoordinatorKind = CoordinatorKindV7.evolve((e) =>
+const CoordinatorKindV8 = CoordinatorKindV7.evolve((e) =>
 	e
 		.state("memory", Memory)
 		.method("changeMemory", MemoryEdit, MemoryAnswer)
@@ -828,6 +831,11 @@ export const CoordinatorKind = CoordinatorKindV7.evolve((e) =>
 		.result("inspect", Inspected)
 		.result("aboutPerson", union([Memory, nul()]))
 		.method("rememberPerson", obj({ person: PersonId, edit: MemoryEdit }), MemoryAnswer),
+);
+
+/** `model`: what the job's session runs on from its first run; left out, what new sessions of the project start with. */
+export const CoordinatorKind = CoordinatorKindV8.evolve((e) =>
+	e.args("openJob", obj({ project: WorkspaceId, ...JOB, byPerson: opt(bool()), model: opt(ModelChoice) })),
 );
 
 /**

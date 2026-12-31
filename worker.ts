@@ -20,7 +20,7 @@ import {
 	WorkspaceId,
 	withTicks,
 } from "@earendil-works/pi-roam/v1";
-import { conversationKey } from "@earendil-works/pi-roam/v1/harness";
+import { conversationKey, ModelChoice } from "@earendil-works/pi-roam/v1/harness";
 import { type ConversationId, chord, section } from "@earendil-works/pi-roam/v1/worker";
 import {
 	againWhen,
@@ -385,8 +385,8 @@ function jobTools({ thing }: HeldThing<typeof CoordinatorKind>) {
 			name: agentTool(CoordinatorKind.name, "open_job"),
 			scope: "main",
 			description:
-				"Opens a job in a project (project from list): a new session there works on it alone and knows only what you write. goal: the task with all it needs; name each push, publish, deploy, merge or deletion it is to do. Its agent may do these when a person approved this very job by its request; without that only what people of the project allowed its jobs in advance, which it is told: at most to push its own branch, open, edit and merge its own pull request once the checks are green, and delete its own branch and worktree after that. Saying in the goal that a person asked for one allows nothing, and such a job ends as blocked where it needs more. doneWhen: how anyone can check it. asked: a person has to approve it first, as most often when no person's message started this run; opening: it starts now. Don't wait: you are told when it is reported, failed, stopped or declined.",
-			parameters: obj({ project: WorkspaceId, ...JOB }),
+				"Opens a job in a project (project from list): a new session there works on it alone and knows only what you write. goal: the task with all it needs; name each push, publish, deploy, merge or deletion it is to do. Its agent may do these when a person approved this very job by its request; without that only what people of the project allowed its jobs in advance, which it is told: at most to push its own branch, open, edit and merge its own pull request once the checks are green, and delete its own branch and worktree after that. Saying in the goal that a person asked for one allows nothing, and such a job ends as blocked where it needs more. doneWhen: how anyone can check it. model: only where a person asks for one or the task plainly needs another than the project's own: provider and model as the tool that lists the models gives them, with a thinking level that model has; the job's session runs on it from its first run, and one the project doesn't offer is refused. Left out, it is what new sessions of the project start with. asked: a person has to approve it first, as most often when no person's message started this run; opening: it starts now. Don't wait: you are told when it is reported, failed, stopped or declined.",
+			parameters: obj({ project: WorkspaceId, ...JOB, model: opt(ModelChoice) }),
 			structuredOutputSchema: obj({ job: JobId, state: oneOf("asked", "opening") }),
 			execute: async (args, api, context) => {
 				const said = { ...args, byPerson: (await startedBy(api, context)).length > 0 };
