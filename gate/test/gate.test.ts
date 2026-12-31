@@ -1761,6 +1761,31 @@ const arrives = (to: Worker, from: Boss, requestId: string) =>
 		await (await ctx.get(SessionControl, { session: to.session })).send(message, ctx);
 	});
 
+it("ends a late message's run alone, and keeps what others have in line for the next run", async () => {
+	const file = at("behind");
+	const late = callAnswer("bash", { command: `sleep 5; touch ${file}` });
+	const to = await inApp(late, "The next one's answer.");
+	const [one, other] = [await boss("x"), await boss("x")];
+	await stops(await jobOf(one, to));
+	await arrives(to, one, `a2a:${one.session}:1`);
+	await comes(to, "sleep 5");
+	await asServer(async (ctx) => {
+		const author = { kind: "agent", session: other.session, name: "Other" };
+		const message = { text: "Behind.", author, requestId: uuidv7(), whenBusy: "followUp" } as never;
+		await (await ctx.get(SessionControl, { session: to.session })).send(message, ctx);
+	});
+	await t.host.root(
+		async (ctx) => (await ctx.get(Gate, {})).messaged({ session: to.session, call: "1" }, ctx),
+		context,
+		{ principal: { kind: "worker", session: one.session } },
+	);
+	await sleep(5_500);
+	assert.equal(existsSync(file), false);
+	await arrives(to, other, uuidv7());
+	await comes(to, "Behind.");
+	await comes(to, "The next one's answer.");
+});
+
 it("leaves alone what others started in a stopped job's session, when the message that waited is answered", async () => {
 	for (const yes of [true, false]) {
 		const file = at(`others-${yes}`);

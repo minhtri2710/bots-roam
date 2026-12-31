@@ -205,6 +205,32 @@ async function endWork(
 	return (await workOf(open, at, isDrop, context)).map(({ id }) => id);
 }
 
+/**
+ * Ends the run that the message `request` alone started, or takes it out of the line. Not by Pi's Stop, which ends whatever
+ * runs by then and withdraws what others have in line: that stays there for the next run.
+ */
+async function endMessage(open: OpenHarness, request: string, ctx: Context): Promise<void> {
+	// The run may go on under another task, and the message may leave the line, between a look and what follows it.
+	for (let round = 0; round < ROUNDS_MAX; round++) {
+		const found = await open.durable.commit(async (tx) => {
+			for (const { id } of await conversationsOf(tx)) {
+				const message = (await tx.submissionByRequest(id, request))?.id;
+				if (message === undefined) continue;
+				const { items } = await tx.doc(InboxDoc, id);
+				if (items.some((item) => item.id === message)) return { id, queued: message };
+				const { run } = await tx.doc(LiveDoc, id);
+				// With anybody else's message in it, the run is theirs too.
+				if (run?.inputs.length === 1 && run.inputs[0] === message) return { id, task: run.taskId };
+			}
+			return undefined;
+		}, ctx);
+		if (found === undefined) return;
+		if (found.queued !== undefined) await open.durable.abortSubmission(found.queued, ctx, found.id);
+		else if (found.task !== undefined) await open.durable.abortTask(found.task, ctx);
+		await sleep(LOOK_MS, ctx);
+	}
+}
+
 /** Whether a message ever reached the session; `request`: its author and its id, as Pi writes them. */
 async function hasReached(open: OpenHarness, request: string, ctx: Context): Promise<boolean> {
 	await open.ready(ctx);
@@ -241,22 +267,7 @@ export function serveJobSession(host: FacetHost<PiRoamPrincipal>): void {
 				endMessage: async ({ from, requestId }, ctx) => {
 					const open = await opened(ctx);
 					await open.ready(ctx);
-					const found = await open.durable.commit(async (tx) => {
-						for (const { id } of await conversationsOf(tx)) {
-							const message = await tx.submissionByRequest(id, `inputs:agent:${from}:${requestId}`);
-							if (message === undefined) continue;
-							const { items } = await tx.doc(InboxDoc, id);
-							const { run } = await tx.doc(LiveDoc, id);
-							return {
-								...{ id, message: message.id, isQueued: items.some((item) => item.id === message.id) },
-								// With anybody else's message in it, the run is theirs too.
-								isAlone: run?.inputs.length === 1 && run.inputs[0] === message.id,
-							};
-						}
-						return undefined;
-					}, ctx);
-					if (found?.isQueued) await open.durable.abortSubmission(found.message, ctx, found.id);
-					else if (found?.isAlone) await stop(open, found.id, ctx);
+					await endMessage(open, `inputs:agent:${from}:${requestId}`, ctx);
 					return null;
 				},
 				wrote: async ({ at }, ctx) => {
