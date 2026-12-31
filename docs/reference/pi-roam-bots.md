@@ -2,7 +2,7 @@
 
 This page describes another project, not Bots. Nothing here is a feature of this plugin.
 
-- Repository: heyhuynhgiabuu/pi-roam-bots, read at commit `d5ed21f7bfa6a2370d89dd88b7db9f2ed72ebf16` of 2026-12-30.
+- Repository: [heyhuynhgiabuu/pi-roam-bots](https://github.com/heyhuynhgiabuu/pi-roam-bots/tree/d5ed21f7bfa6a2370d89dd88b7db9f2ed72ebf16), read at commit `d5ed21f7bfa6a2370d89dd88b7db9f2ed72ebf16` of 2026-12-30.
 - References are `file:line` in that repository at that commit.
 - A reference with no mark is code that was read. **(README)** marks what only their README says.
 - Read: server, worker, store in part, contract, status, secret guard, the inbox hook, the reports and work views in part. Only searched: the form, the sidebar, the search sheet.

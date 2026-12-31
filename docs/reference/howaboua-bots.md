@@ -2,7 +2,7 @@
 
 This page describes another project, not Bots. Nothing here is a feature of this plugin.
 
-- Repository: IgorWarzocha/howaboua-agent-stuff, only its folder `roam/plugins/bots`, read at commit `a18740ff1e294a6e37dbd68de4806721dfc97387` of 2026-12-25.
+- Repository: [IgorWarzocha/howaboua-agent-stuff](https://github.com/IgorWarzocha/howaboua-agent-stuff/tree/a18740ff1e294a6e37dbd68de4806721dfc97387/roam/plugins/bots), only its folder `roam/plugins/bots`, read at commit `a18740ff1e294a6e37dbd68de4806721dfc97387` of 2026-12-25.
 - References are `file:line` inside that folder at that commit.
 - A reference with no mark is code that was read. **(README)** marks what only their README says.
 - Read: the server's jobs, rhythm, wakes, watched, access, requests, questions and delivery; the bot's jobs and fresh start; the page's jobs and watching. Read in part: the store, the prompt texts, the settings. Not read: the voice part, the emoji reactions, the mention list. The checkout holds only a part of the repository, so other folders are absent here, not missing there.

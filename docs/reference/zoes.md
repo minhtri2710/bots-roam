@@ -2,7 +2,7 @@
 
 This page describes another project, not Bots. Nothing here is a feature of this plugin.
 
-- Repository: usezoes/zoes, read at commit `8446c506956d468d91bd05349973d2d2011e853a` of 2026-12-30.
+- Repository: [usezoes/zoes](https://github.com/usezoes/zoes/tree/8446c506956d468d91bd05349973d2d2011e853a), read at commit `8446c506956d468d91bd05349973d2d2011e853a` of 2026-12-30.
 - References are `file:line` in that repository at that commit. `P/` stands for `packages/pocketd/internal/`.
 - A reference with no mark is code that was read. **(doc)** marks what only their README, changelog or design notes say.
 - Read: the license files, the README, `CONTEXT.md`, ADR 0008, the Go core for delegation, approvals, automations, the board and push, and the parts of the iPhone app that handle notices. Not read: the desktop app in Rust, the Android app, the cloud service, most of the iPhone app. "Not found" below never covers those.

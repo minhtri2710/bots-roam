@@ -2,7 +2,7 @@
 
 This page describes another project, not Bots. Nothing here is a feature of this plugin.
 
-- Repository: tobi/bb-project-bots, read at commit `f47bcaa6948d296adfae48e1689f4465b745df5f` of 2026-12-20.
+- Repository: [tobi/bb-project-bots](https://github.com/tobi/bb-project-bots/tree/f47bcaa6948d296adfae48e1689f4465b745df5f), read at commit `f47bcaa6948d296adfae48e1689f4465b745df5f` of 2026-12-20.
 - References are `file:line` in that repository at that commit.
 - A reference with no mark is code that was read. **(README)** marks what only their README says.
 - Read: the server, most of `lib/`, the answer card, the README. Only searched: `app.tsx`, the inbox page, the dialogs.

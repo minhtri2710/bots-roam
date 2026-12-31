@@ -1,16 +1,29 @@
 # Upgrades for Bots, ranked
 
-This page is a list of proposals. Nothing on it is built, and nothing here is a feature of this plugin yet.
+This page lists what Bots could learn from the five projects, and how far each point is. What the plugin does today is in the README.
 
-- It follows from the [comparison](comparison.md) and uses the same prefixes. Bots is read at commit `a879b2e`.
+**Work on Bots is paused since 2026-12-31, by Beowulf's decision.** To go on, start here:
+
+| Number | State |
+|---|---|
+| 1. What you write is never lost | done, `3dd7c65` |
+| 2. A closed job says who closed it | done, `cbe49f0` |
+| 3. What is stuck stands first | begun, not ready: branch `stuck-first` on GitHub, told in [stuck jobs first](stuck-first.md) |
+| 4 to 8 | not begun |
+| 9 to 12 | not begun; Beowulf decided on 2026-12-31 not to build them for now |
+
+Ask him before you take up any of these again. How to set up, check and test is in the README under "Develop". Faults that are known and not mended, here and in the plugins beside Bots, are in [open points](open-points.md).
+
+- It follows from the [comparison](comparison.md) and uses the same prefixes. Bots is read at commit `a879b2e`, so line numbers and "Not there yet" are of that commit; look the place up again with `git show a879b2e:<file>`.
 - Order: what a person gains against work and risk. Sizes are estimates. **Small**: up to about 40 lines and a test. **Medium**: up to about 200.
 - "Not there yet" says what was searched in the whole repository without `node_modules`, and what was read.
-- Left out because it is being built: notices for every waiting question, folding the lists on the phone, the permission gate. Left out because it is decided or waiting: the Vietnamese texts (a pull request is open), an unread dot in the rail, Allow from a notice, a number on the app icon, withdrawing a dropped job's request, suggested replies.
+- Left out because it was being built then, and done since: notices for every waiting question (`c2c8d9b`), folding the lists on the phone (`7173dda`), a permission gate that asks less (`daa3310`). Left out because it was decided or waiting at that time: the Vietnamese texts (a pull request is open), an unread dot in the rail, Allow from a notice, a number on the app icon, withdrawing a dropped job's request, suggested replies.
 
 ## The list
 
 ### 1. What you write to a coordinator is never lost
 
+- **State:** done, `3dd7c65`. Left: turning the phone or resizing the window may close the question, though the text is kept; an answer given on another device drops the draft without a word.
 - **You get:** you are answering a question, another one arrives, or you close the sheet to look something up, and your words are still there.
 - **Whose idea:** drafts of bb-project-bots (`bb:lib/inbox-storage.ts:24-34`).
 - **Where:** `looks/ask.tsx:19`, with a page slot as in `view/sendback.tsx:23-24`. Emptied once the answer or the dismissal went out.
@@ -19,6 +32,7 @@ This page is a list of proposals. Nothing on it is built, and nothing here is a 
 
 ### 2. A closed job says who closed it
 
+- **State:** done, `cbe49f0`.
 - **You get:** "Accepted by an agent" or "Accepted by you", so you see what your coordinator took on without you.
 - **Whose idea:** zoes writes down who gave each answer (`zoes:P/wsserver/wsserver.go:768-775`).
 - **Where:** `view/jobs.tsx:58` and `view/messages.ts:252-253`, in both languages. The data is on the page already (`jobs/server.ts:179-183`); the memory's changes use the same words (`view/memory.tsx:460-465`). One the plugin dropped by itself keeps the plain word.
@@ -27,6 +41,7 @@ This page is a list of proposals. Nothing on it is built, and nothing here is a 
 
 ### 3. What is stuck stands first under "Needs you"
 
+- **State:** begun, not ready. Go on with [stuck jobs first](stuck-first.md); the size and the risk below were judged too low.
 - **You get:** jobs that wait for an answer, failed, stopped or are blocked come before those that are only ready to accept; within each group the oldest first. The five rows you see are then the right ones.
 - **Whose idea:** the order of zoes (`zoes:CONTEXT.md:98-99` (README)).
 - **Where:** `view/needs.tsx:77-78`, for the jobs only. Requests keep their order, as the phone's lists are being changed now.
@@ -35,6 +50,7 @@ This page is a list of proposals. Nothing on it is built, and nothing here is a 
 
 ### 4. A waiting request says since when
 
+- **State:** not begun.
 - **You get:** "2 h ago" at each question, so an old one stands out.
 - **Whose idea:** the status line of pi-roam-bots (`hb:bot-status.ts:218-294`) and the oldest first of zoes.
 - **Where:** one more field in `contract.ts:786-795`, filled in `src/asks.ts:33-39` (Pi's request has the time it was raised), shown in `view/needs.tsx:97-115`.
@@ -43,6 +59,7 @@ This page is a list of proposals. Nothing on it is built, and nothing here is a 
 
 ### 5. A running job says where it stands
 
+- **State:** not begun.
 - **You get:** one line under a job at work, such as "tests pass, writing the README", with its age. You needn't open the session.
 - **Whose idea:** howaboua's note (`howa:contract.ts:222-223`) and the progress of grok-bots (`grok:contract.ts:173-190`).
 - **Where:** a tool beside `report` (`worker.ts:340-360`), a table of its own beside `jobs/store.ts`, a line in `view/jobs.tsx:221-227`.
@@ -51,6 +68,7 @@ This page is a list of proposals. Nothing on it is built, and nothing here is a 
 
 ### 6. An answer can be taken back for three seconds
 
+- **State:** not begun.
 - **You get:** a wrong press on a choice does no harm. On a phone that happens.
 - **Whose idea:** bb-project-bots (`bb:components/inbox-answer-card.tsx:745-751`).
 - **Where:** `looks/ask.tsx:25-37`, after number 1, as it is the same file.
@@ -59,6 +77,7 @@ This page is a list of proposals. Nothing on it is built, and nothing here is a 
 
 ### 7. Jobs that end together make one message
 
+- **State:** not begun.
 - **You get:** one answer of the coordinator about three finished jobs, and fewer model calls.
 - **Whose idea:** zoes (`zoes:P/orch/decide.go:1140-1142`, `zoes:P/orch/decide.go:1170-1179`).
 - **Where:** `jobs/follow.ts:548-559`.
@@ -67,19 +86,23 @@ This page is a list of proposals. Nothing on it is built, and nothing here is a 
 
 ### 8. Dreams that fail wait longer each time
 
+- **State:** not begun.
 - **You get:** nothing is spent night after night on a dream that can't work, such as with a model that is gone.
 - **Whose idea:** bb-project-bots, from 30 minutes up to 12 hours (`bb:lib/automated-threads.ts:106-108`).
 - **Where:** `dream/dream.ts:65-66`, from the runs that are kept.
 - **Size:** small. **Risk:** low. Little gain while Dream Mode is off, as it is at first (`contract.ts:881`).
 - **Not there yet:** `isDue` looks at the last run's time and never at its error (`dream/dream.ts:65-66`).
 
-## Needs Beowulf's decision
+## Not for now, by Beowulf's decision
+
+On 2026-12-31 Beowulf was asked about these four and decided to build none of them for now. Nothing of them exists in code or on a branch. Each changes a right, a stored form or what is spent, so each needs his yes first.
 
 ### 9. Decisions as a section of the memory
 
 - **You get:** "why did we do it this way?" has an answer with date and place, and an agent says so when work goes against it.
 - **Whose idea:** howaboua (`howa:tool-copy.ts:42`).
-- **Where:** `contract.ts:129`, `src/prompt.ts:19`, `view/memory.tsx`. **Size:** medium.
+- **Where:** the sections (`contract.ts:129`), their titles in the prompt (`src/prompt.ts:19`), the page and its form (`view/memory.tsx`), the words in both languages (`view/messages.ts`), and what a dream may write (`dream/text.ts`).
+- **Size:** medium. **Risk:** high for going back a version, else low. A dream or an agent must not write a decision that no person made.
 - **Why it needs you:** a fourth section in a stored memory can't be opened by an older version, so there is no way back. A mark on an ordinary entry would avoid that and is less clear.
 - **Not there yet:** three sections (`contract.ts:129`).
 
@@ -87,7 +110,8 @@ This page is a list of proposals. Nothing on it is built, and nothing here is a 
 
 - **You get:** fewer questions, where the answer follows from the job's goal.
 - **Whose idea:** zoes (`zoes:P/orch/decide.go:755-767`); permissions stay with a person there (`zoes:P/orch/decide.go:743-752`).
-- **Where:** `jobs/follow.ts:496-499`. **Size:** medium.
+- **Where:** the step that finds an open question (`jobs/follow.ts:496-499`), the message to the coordinator (`jobs/follow.ts:548-559`), its words (`jobs/text.ts`), and the gate, which holds back a coordinator's calls in a run that no person started (`gate/worker.ts:1-5`).
+- **Size:** medium. **Risk:** high: requests for a permission and decision cards must stay with a person, and an agent's answer must never count as his word. Not looked into: with which call one session's agent could answer another's question at all.
 - **Why it needs you:** an agent would answer in your place. That loosens a right.
 - **Not there yet:** a job whose session asks only turns to "waiting", and the coordinator isn't told (`jobs/follow.ts:498-499`).
 
@@ -95,7 +119,8 @@ This page is a list of proposals. Nothing on it is built, and nothing here is a 
 
 - **You get:** a loose end picked up overnight, no more than the use of a project is worth.
 - **Whose idea:** howaboua (`howa:server/rhythm.ts:141-165`).
-- **Where:** a new part beside `looks/`. **Size:** large.
+- **Where:** a new part beside `looks/`, which has the timer, the quiet hours and a daily limit to learn from; a switch in the settings that is off at first (`contract.ts:879-883`); something that notes when people are there, which Bots doesn't have.
+- **Size:** large. **Risk:** high: it spends without being asked, and it acts while nobody watches. The gate and "Stop all work" have to hold for it too.
 - **Why it needs you:** it calls a model regularly without being asked, and it notes when you are there.
 - **Not there yet:** looks run fixed commands without a model (`looks/work.ts:1`); what runs by itself is off at first (`contract.ts:879-883`).
 
@@ -103,23 +128,11 @@ This page is a list of proposals. Nothing on it is built, and nothing here is a 
 
 - **You get:** one press for "Monday: what is stuck?", in Vietnamese.
 - **Whose idea:** pi-roam-bots (`hb:routine-schedule.ts:36-55`).
-- **Where:** `side/side.tsx`, with the Schedule plugin doing the work. **Size:** medium.
+- **Where:** `side/side.tsx`, the words in both languages, with the Schedule plugin doing the work.
+- **Size:** medium. **Risk:** medium: it has to say plainly when Schedule is missing, and a pause has to hold these too.
 - **Why it needs you:** each schedule calls a model regularly, and Bots would lean on another plugin.
 - **Not there yet:** searched "schedule" in `side/`, `view/` and `door/`: no hit in a page.
 
-## Three to build now
+## What became of the first three
 
-Numbers 1, 2 and 3. All are small, noticed at once, and stay in the page: no right changes, no approval goes, nothing is sent out, no model is called, no dependency comes in and no stored form changes. They share no file with each other, nor with the changed files of the two copies being worked on (`bots-roam` and `bots-roam-gate`, looked at on 2026-12-30). The one exception is a sentence each in `README.md` and `CHANGELOG.md`, which both copies change too: add those last.
-
-1. **What you write is never lost.**
-   - Files: `looks/ask.tsx`, `looks/test/ask.test.tsx`.
-   - First failing test: write "Not before Monday" in the form, take the form away, show it again for the same request, and expect the text. Today the field is empty.
-   - Reason: it mends a fault, and answering the coordinator is what Beowulf does most.
-2. **Who closed it.**
-   - Files: `view/jobs.tsx`, `view/messages.ts`, `test/view.test.tsx`.
-   - First failing test: a job closed as accepted by an agent and one by the reader; unfold the closed jobs and expect "Accepted by an agent" and "Accepted by you". Today both say "Accepted".
-   - Reason: he steers through a coordinator that may accept work by itself.
-3. **What is stuck first.**
-   - Files: `view/needs.tsx`, and a new `view/test/needs.test.tsx`.
-   - First failing test: five reported jobs, then one that failed; expect the failed one among the five rows shown, at the top.
-   - Reason: on a phone the first rows are all he sees. The folding under way shows this same list once it is unfolded, so its tests should be run again after both are in.
+Numbers 1, 2 and 3 were chosen to be built first: small, noticed at once, and only on the page. No right, no stored form and no model call changes with them. Number 1 and 2 are done. Number 3 looked just as small and wasn't: once the list has an order, its rows move, and a press can land on another job. [Stuck jobs first](stuck-first.md) tells what was tried.

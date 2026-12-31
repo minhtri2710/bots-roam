@@ -2,7 +2,7 @@
 
 This page describes another project, not Bots. Nothing here is a feature of this plugin.
 
-- Repository: TyRichards/pi-roam-grok-bots, read at commit `208592797259d7f249ba2c5a1511355a05177bae` of 2026-12-28.
+- Repository: [TyRichards/pi-roam-grok-bots](https://github.com/TyRichards/pi-roam-grok-bots/tree/208592797259d7f249ba2c5a1511355a05177bae), read at commit `208592797259d7f249ba2c5a1511355a05177bae` of 2026-12-28.
 - References are `file:line` in that repository at that commit.
 - A reference with no mark is code that was read. **(README)** marks what only their README says.
 - Read: nearly all sources. Tests were listed, not run.
