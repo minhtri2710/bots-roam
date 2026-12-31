@@ -358,7 +358,7 @@ const en = {
 	defaultModel: "Use the model of the session it reads first",
 	defaultModelLine: "A model picked below is called in a private session named Dream, which Bots makes and keeps.",
 	modelAway:
-		"This model can't be used: it is gone, or its provider isn't signed in. Until you pick another, each dream fails.",
+		"This model can't be used: it is gone, only a project has it, or its provider isn't signed in. Until you pick another, each dream fails.",
 	dreamHereLine: "Counts only while Dream Mode is on in Global, where its model, how often and how much are set too.",
 	archive: "Archive idle sessions",
 	archiveLine: "Never the newest, one with a role, one at work or one waiting for you. You can restore them.",

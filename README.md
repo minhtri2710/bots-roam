@@ -771,7 +771,7 @@ Only a session's main agent can send. The receiver may answer each message once;
   Pi can open it, and see an empty chat and the tokens used. What was read and what the model answered never gets there. Its folder is an
   empty one of its own. Dreams don't read it, Bots doesn't archive it and no coordinator can take it on, also after you wrote in it. If you moved it
   to a project, the next dream takes it back to Pi. Where you archived that whole project with it inside, another is made.
-- Where the model is gone, its provider isn't signed in, or a project may not use that provider, the run ends with an error and
+- Where the model is gone, only a project has it, its provider isn't signed in, or a project may not use that provider, the run ends with an error and
   nothing is sent. A run keeps the model it began to ask. Without a pick it is the model of the session read first.
 - A dream or the check before archiving starts a session's worker. A model call cut off by a restart may be paid twice; its
   changes are made once.

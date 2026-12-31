@@ -673,6 +673,9 @@ it("sends nothing to a model that is gone, or that the bot's project may not use
 	await show(true);
 	await asServer(async (ctx) => (await ctx.get(Things, {})).remove({ thing: shut as unknown as ThingId }, ctx));
 	assert.match(await failed(2), /can't be used: it is gone/);
+	const own = await testModelProvider(t, { workspace: app, by: owner, name: "Own", script: ["Never."] }, context);
+	await dreamsOn(own);
+	assert.match(await failed(3), /only a project has it/, "not called there instead");
 	await setSettings({ dream: FIRST_SETTINGS.dream });
 });
 

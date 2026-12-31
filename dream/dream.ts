@@ -94,7 +94,7 @@ async function read(row: Row, after: number, budget: number, ctx: Call): Promise
 }
 
 const notOffered = (model: string) =>
-	`the model Dream Mode is set to, ${model}, can't be used: it is gone, or its provider isn't signed in`;
+	`the model Dream Mode is set to, ${model}, can't be used: it is gone, only a project has it, or its provider isn't signed in`;
 const notAllowed = (model: string) =>
 	`the sessions here may not use ${model}, the model Dream Mode is set to, so nothing was sent to it`;
 
