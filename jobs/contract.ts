@@ -166,7 +166,7 @@ export const JobSession = botsPlugin.remote("job-session", {
 		 * `isDrop`: also what else waits in line there, such as another plugin's message, which a Stop leaves for the next run.
 		 */
 		stop: method(obj({ at: int({ min: 1 }), isDrop: bool() }), obj({ left: arr(str()) })),
-		/** Ends the run that the message of session `from` with `requestId` started alone, or takes it out of the line. */
+		/** Ends the run that the message of session `from` with `requestId` started alone, or takes it out of the line. What others have in line goes on. */
 		endMessage: method(obj({ from: SessionId, requestId: str({ min: 1 }) })),
 		/** Whether a person wrote or answered in the session after `at`, or had a message in line as it was stopped since. */
 		wrote: method(obj({ at: int({ min: 0 }) }), bool()),

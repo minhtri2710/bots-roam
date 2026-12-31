@@ -76,6 +76,7 @@ import { Today } from "../../door/contract.ts";
 import { archiveIdle } from "../../dream/archive.ts";
 import { DreamWork } from "../../dream/contract.ts";
 import { rowNow, rowsOf } from "../../dream/places.ts";
+import { Gate } from "../../gate/contract.ts";
 import { BotsStore } from "../../src/store.ts";
 import { StopAll, type StopShown } from "../../stopall/contract.ts";
 import { StopStore } from "../../stopall/store.ts";
@@ -1698,6 +1699,60 @@ it("a Stop alone, also of all work, leaves another plugin's message in line for 
 		await hears(session, "A reminder.");
 		await closeOwn(boss, job, "dropped");
 	}
+});
+
+/** A message of another session's agent, as Agent to agent sends it. */
+const sendLate = (session: SessionId, from: Boss, text: string, requestId: string) =>
+	asServer(async (ctx) => {
+		const author = { kind: "agent", session: from.session, name: "Goat" };
+		const message = { text, author, requestId, whenBusy: "followUp" };
+		await (await ctx.get(SessionControl, { session })).send(message as never, ctx);
+	});
+
+it("answers what others sent behind a late message of a stopped job, and archives the session once it is dropped", async () => {
+	const boss = await newCoordinator();
+	const other = await newCoordinator();
+	const [first, file] = [beatFile(), beatFile()];
+	const project = await newProject([beating(first), beating(file), "The next one's answer."], ON);
+	const { job } = await openJob(boss, project);
+	const session = (await becomes(job, "running")).session!;
+	await beats(first);
+	await stopJob(project, job);
+	await becomes(job, "stopped");
+	await sendLate(session, boss, "A late message.", `a2a:${boss.session}:1`);
+	await beats(file);
+	await sendLate(session, other, "Behind.", "behind");
+	assert.equal(await inLine(session), 1);
+	await asAgent(boss.session, async (ctx) => (await ctx.get(Gate, {})).messaged({ session, call: "1" }, ctx));
+	await hears(session, "The next one's answer.");
+	await endsAt(file);
+	assert.equal(await inLine(session), 0);
+	await closeOwn(boss, job, "dropped");
+	await becomes(job, isDone, "done with");
+	assert.equal(await isArchived(session), true);
+});
+
+it("ends each of two late messages of a stopped job, the second in line behind the first", async () => {
+	const boss = await newCoordinator();
+	const [first, ...late] = [beatFile(), beatFile(), beatFile()];
+	const project = await newProject([beating(first), ...late.map((file) => beating(file)), "Late."], ON);
+	const { job } = await openJob(boss, project);
+	const session = (await becomes(job, "running")).session!;
+	await beats(first);
+	await stopJob(project, job);
+	await becomes(job, "stopped");
+	for (const [at, file] of late.entries()) {
+		await sendLate(session, boss, "A late message.", `a2a:${boss.session}:${at}`);
+		if (at === 0) await beats(file);
+	}
+	for (const at of late.keys())
+		await asAgent(boss.session, async (ctx) =>
+			(await ctx.get(Gate, {})).messaged({ session, call: String(at) }, ctx),
+		);
+	await isStill(session, ...late);
+	assert.equal(await inLine(session), 0);
+	assert.equal(count(await transcript(session), "Late."), 0);
+	await closeOwn(boss, job, "dropped");
 });
 
 /** How many messages wait in the main agent's line. */
