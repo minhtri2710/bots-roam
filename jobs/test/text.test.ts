@@ -14,6 +14,13 @@ it("tells a job's agent to move its session to its worktree, where Pi looks for 
 	assert.match(goal, /git worktree of your own.*pi__sessions__session__configure/);
 });
 
+it("tells a job's agent to settle with the others in its project, whose word allows nothing", () => {
+	const goal = goalText({ ...JOB, goal: "Go.", doneWhen: "Done.", approvedBy: null });
+	assert.match(goal, /pi__agent_to_agent__messages__list.*git worktree list.*pi__agent_to_agent__messages__send/);
+	assert.match(goal, /Don't end your turn to wait.*end as blocked/);
+	assert.match(goal, /no person's permission/);
+});
+
 it("says of a job that a stop kept from being opened that it wasn't opened, not that it was stopped", () => {
 	const paused = newsText({ ...JOB, state: "failed", why: "paused" });
 	assert.match(paused, /wasn't opened: the bot or the coordinator is paused/);

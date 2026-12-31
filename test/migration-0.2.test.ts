@@ -100,7 +100,8 @@ it("keeps the settings, jobs and proposals 0.2.0 stored, and goes on with an ope
 	const ids = await asServer(async (ctx) => {
 		const store = await ctx.get(old.jobs.JobStore, {});
 		const of = { bot, coordinator, coordinatorName: "Goat", project, projectName: "App", asker, ...SAID };
-		const ask = async (title: string) => (await store.ask({ job: { ...of, title }, state: "asked", max: 9 }, ctx)).id;
+		const ask = async (title: string) =>
+			(await store.ask({ job: { ...of, title }, state: "asked", max: 9 } as never, ctx)).id;
 		const step = (id: string, from: nowJobs.JobRow["state"], to: nowJobs.Step) =>
 			store.step({ id, from: [from], to }, ctx);
 		const [open, reported, closed] = [await ask("Open"), await ask("Reported"), await ask("Closed")];

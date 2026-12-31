@@ -112,7 +112,7 @@ async function fill(server: TestServer, person: PagePerson["person"], empty: boo
 				...{ ...at, coordinator: goat.thing, coordinatorName: "Goat", projectName: name },
 				...{ asker: goat.session, title, goal: "Make it right.", doneWhen: "The tests pass." },
 			};
-			const { id } = await store.ask({ job, state: "opening", max: 9 }, ctx);
+			const { id } = await store.ask({ job, state: "opening" }, ctx);
 			await store.step({ id, from: ["opening"], to }, ctx);
 		};
 		const total = await session(projects.get("Shop")!.project, "Fix the total");

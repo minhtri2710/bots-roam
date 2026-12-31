@@ -146,7 +146,7 @@ it(
 			const store = await ctx.get(nowJobs.JobStore, {});
 			const names = { projectName: "App", coordinatorName: "Goat", title: "Fix the cart" };
 			const asked = { bot, project, coordinator, asker: boss, ...names, goal: "Make it right.", doneWhen: "It is." };
-			const { id } = await store.ask({ job: asked, state: "opening", max: 9 }, ctx);
+			const { id } = await store.ask({ job: asked, state: "opening" }, ctx);
 			const to = { state: "failed", why: "run-failed", detail: "No model." } as const;
 			await store.step({ id, from: ["opening"], to }, ctx);
 			const madeAt = Date.now() as EpochMs;

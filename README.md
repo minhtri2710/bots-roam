@@ -44,8 +44,14 @@ have ended the job shows as "Stopping" with the names of those still at work, an
 too; the coordinator is told so, and again once they have ended. It is tried again until then, also after a restart of Pi. What you start yourself in the session after a
 Stop goes on, until the job is dropped; what you start after the Drop goes on too. An
 answer to Pi's own question that was still open doesn't start the agent again; answering or dismissing a decision card of Inbox
-does, as a message would, and the session stays. On a project's bot page people with Editor say whether coordinators may open jobs (ask first, on, off)
-and how many at once (1 to 3; ask first and 1 at the start), and stop or close a job.
+does, as a message would, and the session stays. On a project's bot page people with Editor say whether coordinators may open jobs (ask first, on, off),
+and stop or close a job.
+
+**Jobs side by side**: any number of jobs may be at work in one project. Each one's agent is told to look which other sessions are
+at work there before it changes files, and to message those it could collide with, by Pi's Agent to agent: who does which part,
+and whose work is merged first. The later one brings the main branch in and runs the tests again; none changes another's
+worktree, and one that can't agree ends as blocked. What another agent writes allows no push or merge. An agent finds only
+sessions that are open to it, by name, so by default none that is Private.
 
 **Send back** on a reported job is for when it isn't right yet: write what is missing, and the job goes on in the same session.
 Your note is sent there as your own message, and the job reports anew. The agent takes the note as your word: if you ask for a
@@ -57,8 +63,7 @@ job's session any more, as when it was made Private, nothing is sent and the for
 If that happens after the press and before your note is sent, or the session is deleted then, the job is closed, says that the note
 was not sent, and keeps it under Details for who may open the session. If you wrote the note, you are told so and find it there
 also when you can't open the session any more, without the report; others who can't open it aren't told of a note.
-It counts like a new job: not while the bot or the coordinator is paused, jobs are off or the project is full, and it is one of
-the coordinator's 20 jobs of the day. If the job is stopped before your note is sent, or an older version of this plugin ends it without the note, the row says that the note was not sent, and keeps
+It counts like a new job: not while the bot or the coordinator is paused or jobs are off. If the job is stopped before your note is sent, or an older version of this plugin ends it without the note, the row says that the note was not sent, and keeps
 it under Details.
 
 **What a job changed**: until it is closed, a job's row names the branch it works on, with a link to the diff in Pi's Changes
@@ -604,7 +609,14 @@ Only a session's main agent can send. The receiver may answer each message once;
 - On the Bots pages somebody who sees neither a coordinator's place nor the session that asked reads "A coordinator" in
   place of its name. The request to approve a job alone names it, so that the project's Editors know who asks. Pi itself
   still lets everyone in a project open what stands above it, a coordinator with its character and memory too.
-- A coordinator has at most 6 jobs open and opens at most 20 in 24 hours. A reported job counts as open until it is closed.
+- Nothing limits how many jobs are open in a project or for a coordinator, or how many it opens in a day; each costs what its
+  session costs.
+- That jobs of one project keep out of each other's way is up to their agents: nothing holds two of them off the same file. They
+  can't message each other where [Agent to agent](#what-to-open-so-that-sessions-can-message-each-other) is off or cut apart,
+  and Pi's list of sessions doesn't say which project one is in: an agent goes by its name, or asks.
+- A job that a version with a limit approved but didn't open, "Too many jobs were open", opens by itself after the update, unless
+  it was closed. While the bot or the coordinator is paused or jobs are off, it waits. Go back to such a version, and it keeps to
+  its limit again, by the number set there before; jobs that are open stay so.
 - The rules a job's session gets (its own worktree, no push, no deploy) are instructions to its agent, not a wall: the session
   has `bash`. What it can really do is what the project's settings and the machine allow.
 - Jobs approved before 0.6.0 count as not approved when they are opened or tried again after the update: who approved them

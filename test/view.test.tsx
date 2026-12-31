@@ -1327,12 +1327,9 @@ it("leaves out only the question a job waits for, not what else its session asks
 it("shows five of all that needs the reader, and the rest with a press", async () => {
 	const at = await world();
 	const otto = await at.otto();
-	for (const title of ["7", "6", "5", "4", "3", "2"]) await askJob(otto, title);
-	// One coordinator has no more than six open.
-	const ann = { coordinator: await newCoordinator(at.team, "Ann", [otto.asker]), coordinatorName: "Otto" };
-	await askJob({ ...otto, ...ann, ...(await newProject(at.team, "Docs")) }, "1");
+	for (const title of ["7", "6", "5", "4", "3", "2", "1"]) await askJob(otto, title);
 	await opened(at);
-	await newJob({ ...otto, ...ann }, "Failed", { state: "failed", why: "run-failed" });
+	await newJob(otto, "Failed", { state: "failed", why: "run-failed" });
 	const rows = async () => (await region(at, "Needs you")).getAllByRole("listitem").length;
 	const more = await at.screen.findByRole("button", { name: "3 more" });
 	assert.equal(await rows(), 5);

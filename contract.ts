@@ -378,14 +378,10 @@ export const CoordinatorId = str<CoordinatorId>();
 
 /** Whether coordinators may open jobs in a project: after a person approves each, at once, or not. */
 export const JOB_MODES = ["ask", "on", "off"] as const;
-/** The most jobs not closed that one project may have. */
-export const JOBS_MAX = 3;
-export const JobSettings = obj({ mode: oneOf(...JOB_MODES), max: int({ min: 1, max: JOBS_MAX }) });
+/** `max` limits nothing: older versions, which read the same data, keep to it and refuse settings without it. */
+export const JobSettings = obj({ mode: oneOf(...JOB_MODES), max: int({ min: 1, max: 3 }) });
 export type JobSettings = Static<typeof JobSettings>;
 export const FIRST_JOB_SETTINGS: JobSettings = { mode: "ask", max: 1 };
-/** What one coordinator may have not closed, and ask for within 24 hours. */
-export const COORDINATOR_JOBS = 6;
-export const COORDINATOR_JOBS_A_DAY = 20;
 
 export const RequestIdSchema = str<RequestId>({ min: 1 });
 export const JobId = str({ min: 1, max: 80 });
@@ -413,7 +409,8 @@ export const JOB_STATES = [
 ] as const;
 /**
  * Why a job is failed, stopped or closed, where nobody said it by closing it. `gone`: its session or project was
- * archived, deleted, moved or made Private. `let-go`, `paused`, `off`, `full`: what kept it from being opened.
+ * archived, deleted, moved or made Private. `let-go`, `paused`, `off`: what kept it from being opened. `full`: an older version had a limit
+ * for each project; such a job is opened now, unless it is closed.
  */
 export const JOB_WHYS = [
 	"none",

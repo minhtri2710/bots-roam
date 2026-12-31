@@ -55,8 +55,6 @@ import {
 	type BotId,
 	BotKind,
 	BotSessions,
-	COORDINATOR_JOBS,
-	COORDINATOR_JOBS_A_DAY,
 	type CoordinatorId,
 	CoordinatorKind,
 	FIRST_SETTINGS,
@@ -161,6 +159,19 @@ const scripted = (...script: string[]) =>
 	testModelProvider(t, { workspace: pi, by: owner, name: `Model ${++made}`, script }, context);
 
 type App = { app: WorkspaceId; bot: BotId };
+/** Has the sessions made in `app` from now on run on `provider`; each begins its script anew. */
+async function runOn(app: WorkspaceId, provider: Provider, ctx: Call): Promise<void> {
+	const defaults = await ctx.get(ThingsList, { workspace: app, kind: SessionDefaultsKind.name, from: "" });
+	const rows = (await until(defaults.list, (now) => now.rows.some(({ from }) => from === null), ctx)).rows;
+	const thing = idOf(SessionDefaultsKind, rows.find(({ from }) => from === null)!)!;
+	const model = { provider, model: ids.model("faux-1"), thinking: "off" } as const;
+	const held = await ctx.get(SessionDefaultsKind.contract, { workspace: app, thing });
+	await withTicks(held, "edit")!.setFields({ model }, ctx);
+}
+const nextRunsOn = async ({ app }: App, ...script: string[]) => {
+	const provider = await scripted(...script);
+	await asServer((ctx) => runOn(app, provider, ctx));
+};
 /** A project whose new sessions run on a model that answers `script` in turn. */
 async function newProject(script: string[] = ["Did it."], settings?: JobSettings): Promise<App> {
 	const provider = await scripted(...script);
@@ -172,14 +183,7 @@ async function newProject(script: string[] = ["Did it."], settings?: JobSettings
 		const input = { machine, folder: folder as FolderPath } as never;
 		const things = await ctx.get(Things, {});
 		const app = (await makeWorkspace(things, Project, { workspace: pi, name, input, by: by() }, ctx)).workspace;
-		const defaults = await ctx.get(ThingsList, { workspace: app, kind: SessionDefaultsKind.name, from: "" });
-		const rows = (await until(defaults.list, (now) => now.rows.some(({ from }) => from === null), ctx)).rows;
-		const thing = idOf(SessionDefaultsKind, rows.find(({ from }) => from === null)!)!;
-		const model = { provider, model: ids.model("faux-1"), thinking: "off" } as const;
-		await withTicks(await ctx.get(SessionDefaultsKind.contract, { workspace: app, thing }), "edit")!.setFields(
-			{ model },
-			ctx,
-		);
+		await runOn(app, provider, ctx);
 		const bots = await ctx.get(ThingsList, { workspace: app, kind: BotKind.name, from: "" });
 		const [row] = (await until(bots.list, (now) => now.rows.length > 0, within("the bot", ctx))).rows;
 		return { app, bot: idOf(BotKind, row!)! };
@@ -277,11 +281,11 @@ const editOfBoss = async (thing: CoordinatorId, ctx: Call) =>
 	withTicks(await ctx.get(CoordinatorKind.contract, { workspace: pi, thing }), "edit")!;
 
 /** A stored job in `opening`, which no loop was told of. */
-const stored = (boss: Boss, { app, bot }: App, max = 1) =>
+const stored = (boss: Boss, { app, bot }: App) =>
 	asServer(async (ctx) => {
 		const names = { coordinatorName: "Goat", projectName: "App" };
 		const job = { bot, coordinator: boss.coordinator, ...names, project: app, asker: boss.session, ...SAID };
-		return (await ctx.get(JobStore, {})).ask({ job, state: "opening", max }, ctx);
+		return (await ctx.get(JobStore, {})).ask({ job, state: "opening" }, ctx);
 	});
 
 it("makes no second session and sends no second goal, wherever the server stopped while opening", async () => {
@@ -875,7 +879,7 @@ it("shows a person each job that needs them, and a bot's page each open one, how
 			const coordinator = (await makeThing(things, CoordinatorKind, args, ctx)).thing;
 			for (let at = 0; at < 20; at++) {
 				const job = { bot: project.bot, project: project.app, coordinator, ...names, asker: boss.session, ...SAID };
-				({ id } = await store.ask({ job, state: "opening", max: 9 }, ctx));
+				({ id } = await store.ask({ job, state: "opening" }, ctx));
 				await store.step({ id, from: ["opening"], to: { state: "failed", why: "not-made" } }, ctx);
 			}
 		}
@@ -1039,18 +1043,19 @@ it("opens nothing when the project was made Private, the coordinator let go or a
 	assert.ok(!(await transcript(boss.session).catch(() => "")).includes(job), "nothing is said of it");
 });
 
-it("opens one of two that are approved at once when the project takes one", async () => {
-	const project = await newProject(["Did it."], { mode: "ask", max: 2 });
+it("opens all jobs of a project that are approved at once, and each only once", async () => {
+	const hangs = callAnswer("bash", { command: "sleep 60" });
+	const project = await newProject([hangs, "Never."]);
 	const boss = await newCoordinator();
-	const jobs = [(await openJob(boss, project)).job, (await openJob(boss, project)).job];
-	const requests = [await requested(jobs[0]!), await requested(jobs[1]!)];
-	await editBot(project, (bot, ctx) => bot.setJobs({ mode: "ask", max: 1 }, ctx));
+	const jobs: string[] = [];
+	for (let at = 0; at < 4; at++) jobs.push((await openJob(boss, project)).job);
+	const requests = await Promise.all(jobs.map(requested));
 	await Promise.all(requests.map((request) => respond(request, "approve")));
-	const rows = await Promise.all(
-		jobs.map((job) => becomes(job, ({ state }) => state === "stopped" || state === "failed", "opened or not")),
-	);
-	assert.deepEqual(rows.map(({ state, why }) => `${state} ${why}`).sort(), ["failed full", "stopped no-report"]);
-	assert.equal((await sessionsIn(project.app)).length, 1);
+	const rows = await Promise.all(jobs.map((job) => becomes(job, "running")));
+	for (const { session } of rows) await hears(session!, "sleep 60");
+	assert.deepEqual(await Promise.all(jobs.map(async (job) => (await rowOf(job))!.state)), Array(4).fill("running"));
+	assert.equal(new Set(rows.map(({ session }) => session)).size, 4);
+	assert.equal((await sessionsIn(project.app)).length, 4);
 
 	const one = await newProject();
 	const { job } = await openJob(boss, one);
@@ -1978,12 +1983,11 @@ it("takes a report only from the job's own session, which opens no jobs", async 
 	await closeOwn(boss, job, "dropped");
 });
 
-it("keeps to the caps: a project's, a coordinator's, and a day's", async () => {
+it("opens any number of jobs, in one project, in many and in a day", async () => {
 	const boss = await newCoordinator();
 	const project = await newProject();
 	const { job } = await openJob(boss, project);
-	await assert.rejects(openJob(boss, project), /may have 1 open at a time/);
-	const { request } = { request: await requested(job) };
+	const request = await requested(job);
 	await closeOwn(boss, job, "dropped");
 	await respond(request, "approve");
 	await sleep(2_500);
@@ -1998,7 +2002,7 @@ it("keeps to the caps: a project's, a coordinator's, and a day's", async () => {
 			const names = { coordinatorName: "Goat", projectName: "App" };
 			const ofJob = { bot: bot as BotId, coordinator: boss.coordinator, ...names, project: project.app };
 			const all = { ...ofJob, asker: boss.session, ...SAID };
-			return (await ctx.get(JobStore, {})).ask({ job: all, state: "asked", max: 3 }, ctx);
+			return (await ctx.get(JobStore, {})).ask({ job: all, state: "asked" }, ctx);
 		});
 	const close = (id: string) =>
 		asServer(async (ctx) => {
@@ -2006,13 +2010,21 @@ it("keeps to the caps: a project's, a coordinator's, and a day's", async () => {
 			const to = { state: "closed" } as const;
 			await (await ctx.get(JobStore, {})).step({ id, from, to }, ctx);
 		});
+	const others: App[] = [];
+	for (let at = 0; at < 6; at++) others.push(await newProject());
 	const open: string[] = [];
-	for (let at = 0; at < COORDINATOR_JOBS; at++) open.push((await put(`none-${at}`)).id);
-	await assert.rejects(put("none-x"), /may have 6 open at a time/);
-	for (const id of open) await close(id);
-	for (let at = COORDINATOR_JOBS + 1; at < COORDINATOR_JOBS_A_DAY; at++) await close((await put("none")).id);
-	await assert.rejects(put("none"), /20 jobs in 24 hours/);
-	await assert.rejects(openJob(boss, project), /20 jobs in 24 hours/);
+	for (const other of others) open.push((await openJob(boss, other)).job);
+	const seventh = (await openJob(boss, project)).job;
+	const states = (await seeJobs(boss)).filter(({ state }) => state === "asked").map((one) => one.job);
+	assert.deepEqual(states.sort(), [...open, seventh].sort(), "seven open at once");
+	for (const id of [...open, seventh]) await closeOwn(boss, id, "dropped");
+	// Eight were asked for by now.
+	for (let at = 8; at < 20; at++) await close((await put("none")).id);
+	const last: string[] = [];
+	for (let at = 0; at < 4; at++) last.push((await openJob(boss, project)).job);
+	assert.equal((await rowOf(last[0]!))!.state, "asked", "the 21st in 24 hours");
+	assert.equal((await rowOf(last[3]!))!.state, "asked", "the fourth open in one project");
+	for (const id of last) await closeOwn(boss, id, "dropped");
 	await assert.rejects(editBot(project, (bot, ctx) => bot.setJobs({ mode: "on", max: 4 as never }, ctx)));
 });
 
@@ -2159,7 +2171,7 @@ it("reads lists of more than 100 to their end: jobs, a coordinator's sessions, a
 		for (let at = 0; at < 130; at++) {
 			const ofJob = { bot: `bot-${at}` as BotId, coordinator: `one-${at}` as CoordinatorId, project: project.app };
 			const names = { coordinatorName: "Lost", projectName: "Lost", asker: boss.session };
-			all.push((await store.ask({ job: { ...ofJob, ...names, ...SAID }, state: "asked", max: 1 }, ctx)).id);
+			all.push((await store.ask({ job: { ...ofJob, ...names, ...SAID }, state: "asked" }, ctx)).id);
 		}
 		return all;
 	});
@@ -2416,9 +2428,9 @@ it("asks a person again when the mode left on before the job was opened, unless 
 		await store.step({ id: half.id, from: ["opening"], to: { session } }, ctx);
 		const names = { coordinatorName: "Goat", projectName: "App" };
 		const ofJob = { bot: approved.bot, coordinator: boss.coordinator, ...names, project: approved.app };
-		const { id } = await store.ask({ job: { ...ofJob, asker: boss.session, ...SAID }, state: "asked", max: 1 }, ctx);
+		const { id } = await store.ask({ job: { ...ofJob, asker: boss.session, ...SAID }, state: "asked" }, ctx);
 		await store.step({ id, from: ["asked"], to: { request: "approved" as RequestId } }, ctx);
-		await store.begin({ id, max: 1 }, ctx);
+		await store.begin({ id }, ctx);
 		return id;
 	});
 	for (const project of [asks, begun, approved]) await setMode(project, "ask");
@@ -2691,7 +2703,7 @@ it("stops a job opened between Stop all work and Go on, and one of a press the s
 			const { app: project, bot } = late;
 			const { coordinator, session: asker } = boss;
 			const job = { ...SAID, bot, project, projectName: "App", coordinator, coordinatorName: "Goat", asker };
-			return (await (await ctx.get(JobStore, {})).ask({ job, state: "opening", max: 9 }, ctx)).id;
+			return (await (await ctx.get(JobStore, {})).ask({ job, state: "opening" }, ctx)).id;
 		});
 	const between = await storeOpening();
 	await goOn();
@@ -2968,24 +2980,69 @@ it("lets only an Editor send a job back, no agent, and shows earlier reports to 
 	await closeOwn(boss, job, "dropped");
 });
 
-it("sends no job back while its bot is paused, jobs are off or the project is full, and says why", async () => {
+it("sends no job back while its bot is paused or jobs are off, and says why; one beside it doesn't matter", async () => {
 	const boss = await newCoordinator();
-	const project = await newProject(reporting("First."), { mode: "on", max: 2 });
+	const project = await newProject([...reporting("First."), ...reporting("Second.")], ON);
 	const { job } = await openJob(boss, project);
 	const { changedAt } = await becomes(job, "reported");
 	const back = () => sendBack(job, changedAt, "Again.");
 	await editBot(project, (bot, ctx) => bot.pause({ paused: true }, ctx));
 	await assert.rejects(back(), /paused/);
 	await editBot(project, (bot, ctx) => bot.pause({ paused: false }, ctx));
-	await editBot(project, (bot, ctx) => bot.setJobs({ mode: "off", max: 2 }, ctx));
+	await editBot(project, (bot, ctx) => bot.setJobs({ mode: "off", max: 1 }, ctx));
 	await assert.rejects(back(), /jobs are off/);
-	await editBot(project, (bot, ctx) => bot.setJobs({ mode: "on", max: 2 }, ctx));
-	const other = await stored(boss, project, 2);
-	await editBot(project, (bot, ctx) => bot.setJobs(ON, ctx));
-	await assert.rejects(back(), /as many open jobs/);
 	assert.deepEqual([(await rowOf(job))!.state, await earlierOf(job)], ["reported", []]);
-	await becomes(other.id, ({ state }) => state !== "opening", "opened");
-	for (const id of [other.id, job]) await closeOwn(boss, id, "dropped");
+	await editBot(project, (bot, ctx) => bot.setJobs(ON, ctx));
+	await nextRunsOn(project, callAnswer("bash", { command: "sleep 60" }), "Never.");
+	const { job: other } = await openJob(boss, project);
+	await hears((await becomes(other, "running")).session!, "sleep 60");
+	await back();
+	await reportedAs(job, "Second.");
+	assert.equal((await rowOf(other))!.state, "running");
+	for (const id of [other, job]) await closeOwn(boss, id, "dropped");
+});
+
+it("lets a job's agent find and message the others at work in its project, and shows it nothing hidden", async () => {
+	const boss = await newCoordinator();
+	const pause = (seconds: number) => callAnswer("bash", { command: `sleep ${seconds}` });
+	const project = await newProject([], ON);
+	const look = code(`
+		const sessions = [];
+		for (let cursor; ; ) {
+			const page = await tools.pi__agent_to_agent__messages__list(cursor === undefined ? {} : { cursor });
+			sessions.push(...page.sessions);
+			cursor = page.next;
+			if (cursor === undefined) break;
+		}
+		const places = await tools.pi__things__workspace__workspaces({ under: "${project.app}" });
+		const other = sessions.find(({ name }) => name === "Fix the till");
+		const sent = await tools.pi__agent_to_agent__messages__send({ session: other.session, message: "I take cart.ts.", steer: true });
+		return JSON.stringify({ found: other.session, sent, names: [...sessions, ...places].map(({ name }) => name) });
+	`);
+	const open = async (title: string, ...script: string[]) => {
+		await nextRunsOn(project, ...script, ...Array(6).fill("Did it."));
+		const { job } = await openJob(boss, project, { title });
+		const { session } = await becomes(job, "running");
+		return { job, session: session! };
+	};
+	const hidden = await open("Secret till", pause(60));
+	await hears(hidden.session, "sleep 60");
+	await setPrivate(place(hidden.session), true);
+	const till = await open("Fix the till", pause(8));
+	await hears(till.session, "sleep 8");
+	// It has no session before a person allowed it.
+	const unsaid = await openJob(boss, project, { title: "Unsaid plan", byPerson: false });
+	const cart = await open("Fix the cart", look);
+	const heard = await hears(cart.session, "found");
+	for (let tries = 0; !(await transcript(cart.session)).includes("Did it."); tries++) {
+		assert.ok(tries < 200, "its run never ended");
+		await sleep(50);
+	}
+	const seen = `${heard}${await transcript(cart.session)}`;
+	assert.ok(seen.includes(till.session), seen.slice(-2_000));
+	assert.doesNotMatch(seen, /Secret till|Unsaid plan/);
+	assert.match(await hears(till.session, "I take cart.ts."), /Before you change files, see who is/);
+	for (const id of [unsaid.job, till.job, cart.job]) await closeOwn(boss, id, "dropped");
 });
 
 it("ends what the note started when a person stopped the job just as it went out", async () => {
@@ -2998,7 +3055,7 @@ it("ends what the note started when a person stopped the job just as it went out
 	await asServer(async (ctx) => {
 		const store = await ctx.get(JobStore, {});
 		const of = { id: job, reportedAt: changedAt, note: "Go on.", person: owner.person, name: "Ann" };
-		await store.sendBack({ ...of, max: 1 }, ctx);
+		await store.sendBack(of, ctx);
 		const [back, before] = [(await lastBack(job, ctx))!, (await store.jobs.one.page({ id: job }, 1, ctx)).items[0]!];
 		const to = { state: "stopped", why: "run-stopped", stopAt: epochNow() } as const;
 		await store.step({ id: job, from: ["running"], to }, ctx);
@@ -3027,7 +3084,7 @@ it("takes no report for the answer to a note that the agent hasn't read yet", as
 	const early = { outcome: "done", summary: "Early.", evidence: "None." } as const;
 	await asServer(async (ctx) => {
 		const of = { id: job, reportedAt: changedAt, note: "Two carts are wrong.", person: owner.person, name: "Ann" };
-		await (await ctx.get(JobStore, {})).sendBack({ ...of, max: 1 }, ctx);
+		await (await ctx.get(JobStore, {})).sendBack(of, ctx);
 	});
 	const report = () =>
 		asAgent(session!, async (ctx) =>
@@ -3158,7 +3215,7 @@ it("sends the note also when the job is sent back while the loop looks at it", a
 	const { changedAt, session } = await becomes(job, "reported");
 	const press = () =>
 		asServer(async (ctx) =>
-			(await ctx.get(JobStore, {})).sendBack({ ...pressOf(job, changedAt, "Two carts are wrong."), max: 1 }, ctx),
+			(await ctx.get(JobStore, {})).sendBack(pressOf(job, changedAt, "Two carts are wrong."), ctx),
 		);
 	await asServer((ctx) => followJob(job, t.host, crossed(ctx, "backs", press)));
 	await reportedAs(job, "Second.");
@@ -3199,7 +3256,7 @@ it("says that a note was not sent when the job was stopped first", async () => {
 	const { changedAt, session } = await becomes(job, "reported");
 	await asServer(async (ctx) => {
 		const store = await ctx.get(JobStore, {});
-		await store.sendBack({ ...pressOf(job, changedAt, "Too late."), max: 1 }, ctx);
+		await store.sendBack(pressOf(job, changedAt, "Too late."), ctx);
 		await store.step({ id: job, from: ["running"], to: stopStep(owner.person) }, ctx);
 	});
 	await becomes(job, "stopped");
@@ -3219,7 +3276,7 @@ it("doesn't say so of a note that went out just before the server and then the j
 	const { changedAt, session } = await becomes(job, "reported");
 	await asServer(async (ctx) => {
 		const store = await ctx.get(JobStore, {});
-		await store.sendBack({ ...pressOf(job, changedAt, "Just in time."), max: 1 }, ctx);
+		await store.sendBack(pressOf(job, changedAt, "Just in time."), ctx);
 		const [back, before] = [(await lastBack(job, ctx))!, (await store.jobs.one.page({ id: job }, 1, ctx)).items[0]!];
 		const crash = () => Promise.reject(new Error("the server stops"));
 		await assert.rejects(goOnWith(back, before, crossed(ctx, "backSent", crash)), /the server stops/);
@@ -3239,7 +3296,7 @@ it("sends the note also when the job waits for a person by then", async () => {
 	const { changedAt, session } = await becomes(job, "reported");
 	await asServer(async (ctx) => {
 		const store = await ctx.get(JobStore, {});
-		await store.sendBack({ ...pressOf(job, changedAt, "Which cart?"), max: 1 }, ctx);
+		await store.sendBack(pressOf(job, changedAt, "Which cart?"), ctx);
 		const waiting = await store.step({ id: job, from: ["running"], to: { state: "waiting" } }, ctx);
 		await goOnWith((await lastBack(job, ctx))!, waiting!, ctx);
 		assert.equal((await lastBack(job, ctx))!.sent, true);
@@ -3270,7 +3327,7 @@ it("says that a note was not sent when the session was made Private first, to no
 	await setPrivate(place(session!), true);
 	await asServer(async (ctx) => {
 		const store = await ctx.get(JobStore, {});
-		await store.sendBack({ ...pressOf(job, changedAt, "Words for it."), max: 1 }, ctx);
+		await store.sendBack(pressOf(job, changedAt, "Words for it."), ctx);
 		await followJob(job, t.host, ctx);
 		await followJob(job, t.host, ctx);
 	});
@@ -3300,7 +3357,7 @@ it("goes on with other jobs when a session is deleted while it is being sent a n
 	const began = Date.now();
 	await asServer(async (ctx) => {
 		const store = await ctx.get(JobStore, {});
-		await store.sendBack({ ...pressOf(job, changedAt, "Words for it."), max: 1 }, ctx);
+		await store.sendBack(pressOf(job, changedAt, "Words for it."), ctx);
 		// After the look whether the session is there, and before the note goes out.
 		await assert.rejects(followJob(job, t.host, crossed(ctx, "backs", remove)), /went while it was called/);
 	});
@@ -3334,7 +3391,7 @@ for (const what of ["deleted", "made Private"] as const)
 		await asServer(async (ctx) => {
 			const store = await ctx.get(JobStore, {});
 			const press = { ...pressOf(job, changedAt, "Words for it."), person: writer.person, name: "Wil" };
-			await store.sendBack({ ...press, max: 1 }, ctx);
+			await store.sendBack(press, ctx);
 			await followJob(job, t.host, ctx);
 		});
 		await becomes(job, "closed");
@@ -3370,7 +3427,7 @@ it("tells each writer of their own note that was not sent, also when another sen
 	await asServer(async (ctx) => {
 		const store = await ctx.get(JobStore, {});
 		const press = (who: PagePerson, at: number, note: string) =>
-			store.sendBack({ ...pressOf(job, at, note), person: who.person, max: 1 }, ctx);
+			store.sendBack({ ...pressOf(job, at, note), person: who.person }, ctx);
 		await press(first, changedAt, "Of the first.");
 		const report = { outcome: "done", summary: "Again.", evidence: "E." } as const;
 		const again = await store.step({ id: job, from: ["running"], to: { state: "reported", report } }, ctx);
@@ -3407,7 +3464,7 @@ for (const [what, back] of [
 		const { changedAt } = await becomes(job, "reported");
 		await asServer(async (ctx) => {
 			const store = await ctx.get(JobStore, {});
-			const press = (at: number, note: string) => store.sendBack({ ...pressOf(job, at, note), max: 1 }, ctx);
+			const press = (at: number, note: string) => store.sendBack(pressOf(job, at, note), ctx);
 			assert.equal(await press(changedAt, "Of the first."), "sent");
 			await store.backSent({ id: job, reportedAt: changedAt }, ctx);
 			const report = { outcome: "done", summary: "Second.", evidence: "E." } as const;
@@ -3447,7 +3504,7 @@ it("takes no note for a session its writer can't open", async () => {
 	assert.equal(count(await transcript(session!), "Let me in."), 0);
 });
 
-it("counts a job sent back among the coordinator's jobs of the day", async () => {
+it("sends a job back also after more than 20 jobs in 24 hours", async () => {
 	const boss = await newCoordinator();
 	const project = await newProject([...reporting("First."), ...reporting("Second.")], ON);
 	const { job } = await openJob(boss, project);
@@ -3457,14 +3514,13 @@ it("counts a job sent back among the coordinator's jobs of the day", async () =>
 			const store = await ctx.get(JobStore, {});
 			const names = { coordinatorName: "Goat", projectName: "App" };
 			const of = { bot: "none" as BotId, coordinator: boss.coordinator, ...names, project: project.app };
-			const { id } = await store.ask({ job: { ...of, asker: boss.session, ...SAID }, state: "asked", max: 3 }, ctx);
+			const { id } = await store.ask({ job: { ...of, asker: boss.session, ...SAID }, state: "asked" }, ctx);
 			await store.step({ id, from: ["asked"], to: { state: "closed" } }, ctx);
 		});
-	for (let at = 2; at < COORDINATOR_JOBS_A_DAY; at++) await more();
+	for (let at = 0; at < 20; at++) await more();
 	await sendBack(job, changedAt, "Again.");
-	const second = await reportedAs(job, "Second.");
-	await assert.rejects(more(), /20 jobs in 24 hours/);
-	await assert.rejects(sendBack(job, second.changedAt, "And again."), /20 jobs in 24 hours/);
+	await reportedAs(job, "Second.");
+	await more();
 	await closeOwn(boss, job, "dropped");
 });
 
@@ -3476,7 +3532,7 @@ it("sends the note once, also when the server stops right after the press", asyn
 	// As the press stores it, with no loop told of it.
 	await asServer(async (ctx) => {
 		const of = { id: job, reportedAt: changedAt, note: "After the crash.", person: owner.person, name: "Ann" };
-		assert.equal(await (await ctx.get(JobStore, {})).sendBack({ ...of, max: 1 }, ctx), "sent");
+		assert.equal(await (await ctx.get(JobStore, {})).sendBack(of, ctx), "sent");
 	});
 	t = await t.restart(context);
 	await reportedAs(job, "Second.");

@@ -109,7 +109,7 @@ it(
 			const add = async (title: string) => {
 				const of = { bot, project, projectName: "App", coordinator, coordinatorName: "Goat", asker, title };
 				const job = { ...of, goal: "Make it right.", doneWhen: "The tests pass." };
-				const { id } = await store.ask({ job, state: "opening", max: 9 }, ctx);
+				const { id } = await store.ask({ job, state: "opening", max: 9 } as never, ctx);
 				const to = { state: "failed", why: "run-failed", detail: "No model." } as const;
 				await store.step({ id, from: ["opening"], to }, ctx);
 				return id;

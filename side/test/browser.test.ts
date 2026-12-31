@@ -98,7 +98,7 @@ async function world() {
 				...{ bot, coordinator: goat, coordinatorName: "Goat", project, projectName: "Shop" },
 				...{ asker: sessions.coordinator, title, goal: "Make the cart right.", doneWhen: "The cart tests pass." },
 			};
-			const { id } = await store.ask({ job, state: "opening", max: 9 }, ctx);
+			const { id } = await store.ask({ job, state: "opening" }, ctx);
 			await store.step({ id, from: ["opening"], to }, ctx);
 		};
 		await add("Speed up the cart", { state: "failed", why: "run-failed", detail: "The model did not answer." });

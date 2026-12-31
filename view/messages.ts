@@ -241,7 +241,6 @@ const en = {
 	jobsAsk: "Ask first",
 	jobsOn: "Yes",
 	jobsOff: "No",
-	jobsMax: "Most open jobs at once",
 	noJobs: "No open jobs.",
 	jobsUnderNeeds: (n: number) => (n === 1 ? "1 job is under Needs you." : `${n} jobs are under Needs you.`),
 	closedJobs: (n: number) => `${count(n, "closed job")}`,

@@ -36,7 +36,6 @@ import { nearestDefaults } from "@earendil-works/pi-roam/v1/server/sessions";
 import { marksOf, mayStandOutside } from "../calendar/mark.ts";
 import {
 	type BotId,
-	COORDINATOR_JOBS_A_DAY,
 	type CoordinatorId,
 	type Job,
 	type JobClose,
@@ -88,7 +87,7 @@ import {
 	stopStep,
 } from "./follow.ts";
 import { messages } from "./messages.ts";
-import { allOf, type Back, type JobRow, JobStore, serveJobStore } from "./store.ts";
+import { allOf, type Back, isLeftFull, type JobRow, JobStore, serveJobStore } from "./store.ts";
 import { saidOf, wordsOf } from "./words.ts";
 
 type Call = Ctx<PiRoamPrincipal>;
@@ -399,14 +398,14 @@ export function coordinatorMembers(
 				const bot = await botIn(project, root);
 				const why = await hindrance({ bot, coordinator: thing, project, asker }, root);
 				if (why !== null) throw refused(HINDERED[why]);
-				const { mode, max } = (await jobSettingsOf(project, bot, root)).jobSettings.value;
+				const { mode } = (await jobSettingsOf(project, bot, root)).jobSettings.value;
 				const state = mode === "on" && byPerson ? "opening" : "asked";
 				const home = (await homeOf(thing, root))!;
 				const me = { thing: thing as unknown as ThingId, coordinator: true, workspace: home, name: "" };
 				const coordinatorName = (await heldBot(me, root)).name.value;
 				const projectName = (await root.get(Workspace, { workspace: project })).info.value.name;
 				const job = { bot, coordinator: thing, coordinatorName, project, projectName, asker, ...said, title };
-				const { id } = await store.ask({ job, state, max }, root);
+				const { id } = await store.ask({ job, state }, root);
 				ring();
 				return { job: id, state } as const;
 			}, ctx),
@@ -577,12 +576,9 @@ export async function takeBack({ id, person, ...said }: Pressed, ctx: Call): Pro
 	const stop = await stopNow(ctx);
 	const stopping = () => notBack("its work is still being stopped: look again in a moment", "backStopping");
 	if (stop !== undefined && (stop.jobs === null || stop.jobs.includes(id))) throw stopping();
-	const { max } = (await jobSettingsOf(job.project, job.bot, ctx)).jobSettings.value;
-	const done = await store.sendBack({ id, person, ...said, max, stops }, ctx);
+	const done = await store.sendBack({ id, person, ...said, stops }, ctx);
 	if (done === "stopped") throw stopping();
 	if (done === "changed") throw changed();
-	if (done === "full") throw notBack("the project has as many open jobs as it may have", "backFull");
-	if (done === "day") throw notBack(`a coordinator may have ${COORDINATOR_JOBS_A_DAY} jobs in 24 hours`, "backDay");
 }
 
 /** The job's branch, for a caller who may open its session: by the rules of Pi's own review, which the row links to. */
@@ -793,7 +789,11 @@ export function serveJobs(host: FacetHost<PiRoamPrincipal>): void {
 							const request = await openRequest(job.session!, runtime.value.host, ctx).catch(() => null);
 							return isDue(request);
 						}
-						if (isAtRest(job)) return all;
+						if (isAtRest(job)) {
+							// This look may open it: then it is followed like any other.
+							if (all && isLeftFull(job)) busy = true;
+							return all;
+						}
 						return isDue(null);
 					};
 					for (const job of jobs)

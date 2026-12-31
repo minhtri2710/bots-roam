@@ -149,7 +149,9 @@ it(
 				const store = await ctx.get(code.jobs.JobStore, {});
 				const of = { bot, project, projectName: "App", coordinator, coordinatorName: "Goat", asker, title };
 				const job = { ...of, goal: "Make it right.", doneWhen: "The tests pass." };
-				const { id } = await store.ask({ job, state: "opening", max: 9 }, ctx);
+				// The older version has a limit to be given.
+				const asked = { job, state: "opening", ...(code === old && { max: 9 }) } as const;
+				const { id } = await store.ask(asked, ctx);
 				await store.step({ id, from: ["opening"], to: { session, ...to } }, ctx);
 				return id;
 			});

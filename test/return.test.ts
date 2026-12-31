@@ -169,7 +169,7 @@ it("lets 0.6.0 go on after a return, and has its own again after that", { timeou
 		const add = async (title: string, to: nowJobs.Step) => {
 			const of = { bot, project, projectName: "App", coordinator, coordinatorName: "Goat", asker: chat, title };
 			const job = { ...of, goal: "Make it right.", doneWhen: "The tests pass." };
-			const { id } = await store.ask({ job, state: "opening", max: 9 }, ctx);
+			const { id } = await store.ask({ job, state: "opening" }, ctx);
 			await store.step({ id, from: ["opening"], to }, ctx);
 			return id;
 		};
@@ -310,7 +310,7 @@ it("lets 0.6.0 go on after a return, and has its own again after that", { timeou
 			const session = sessionOf((await makeWorkspace(things, SessionWorkspace, args, ctx)).workspace);
 			const of = { bot, project, projectName: "App", coordinator, coordinatorName: "Goat", asker: chat, title };
 			const job = { ...of, goal: "Make it right.", doneWhen: "The tests pass." };
-			const { id } = await store.ask({ job, state: "opening", max: 9 }, ctx);
+			const { id } = await store.ask({ job, state: "opening", max: 9 } as never, ctx);
 			await store.step({ id, from: ["opening"], to: { ...to, session, openedAt: Date.now() as EpochMs } }, ctx);
 			return id;
 		};
