@@ -9,7 +9,7 @@ export const DreamWork = botsPlugin.remote("dream-work", {
 	hostAddress: ({ session }) => Session({ session }),
 	admission: obj({}),
 	methods: {
-		/** One model call without tools; its tokens count as `conversation`'s. `model` null: the conversation's own. */
+		/** One model call without tools; its tokens count as `conversation`'s. `model`: the one the session is set to; null: the conversation's own. */
 		ask: method(
 			obj({
 				conversation: ConversationKey,

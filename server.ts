@@ -71,6 +71,7 @@ import {
 } from "./contract.ts";
 import { serveDoor } from "./door/server.ts";
 import { dreamGone, dreamMembers, serveDreams } from "./dream/server.ts";
+import { DreamStore } from "./dream/store.ts";
 import { CallRequest } from "./gate/contract.ts";
 import { AllNamed, serveLookalikes } from "./gate/lookalikes.ts";
 import { removeMembers } from "./gate/remove.ts";
@@ -282,6 +283,8 @@ async function checkSession(
 	if (kind !== SessionWorkspace.name || !answer || !(await standing(host, thing, session, ctx)).below)
 		throw refused(new Error("there is no such session here"));
 	if (!answer.ticks.includes("rename")) throw refused(new Error("you need to be Editor of the session"));
+	if ((await host.root(async (root) => (await root.get(DreamStore, {})).dreamSession({}, root), ctx)) === session)
+		throw refused(new Error("the Dream session is for Dream Mode alone"));
 }
 
 export default defineFacet((host, self) => {
