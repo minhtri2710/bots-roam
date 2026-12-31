@@ -4,12 +4,13 @@ import { Button } from "@earendil-works/elanor-react";
 import type { Static } from "@earendil-works/pi-roam/v1";
 import { ErrorLine, type RequestFormProps, useMessages, useThing } from "@earendil-works/pi-roam/v1/web";
 import type { ReactNode } from "react";
+import { WHY_PASSED_ON } from "../calendar/text.ts";
 import { BotKind, CoordinatorKind, type JobRequest, type ProfileRequest } from "../contract.ts";
 import { type CallRequest, WHY_HELD } from "../gate/contract.ts";
 import { messages as gateMessages } from "../gate/messages.ts";
 import { startOf } from "../gate/shown.ts";
 import { written } from "../src/words.ts";
-import { Fact } from "./jobs.tsx";
+import { Fact, mayInAdvance } from "./jobs.tsx";
 import { messages } from "./messages.ts";
 import { useSays } from "./says.tsx";
 import styles from "./view.module.css";
@@ -73,11 +74,18 @@ export function CallForm(form: CallProps) {
 }
 
 const JOBS = ["jobs"] as const;
+// Read apart, as who may answer may still not follow the bot.
+const STANDS = ["standing", "jobSettings"] as const;
 
 export function JobForm(form: JobProps) {
 	const { t } = useMessages(messages);
-	const { input, pending, answer, canAnswer } = form;
+	const { input, pending, answer, canAnswer, why } = form;
 	const hold = useThing(BotKind, input.workspace, canAnswer ? input.bot : undefined, JOBS);
+	const stands = useThing(BotKind, input.workspace, canAnswer ? input.bot : undefined, STANDS);
+	const allowed = stands.kind === "ready" ? stands.held.data : undefined;
+	// Nothing of it holds for a job of a session with a calendar's mark.
+	const counts = allowed?.jobSettings.mode === "on" && !why.includes(WHY_PASSED_ON);
+	const may = counts ? mayInAdvance(allowed.standing, t) : undefined;
 	// A dropped job's request can't be withdrawn: it stays open, and approving it opens nothing.
 	const stale =
 		hold.kind === "ready" && !hold.held.data.jobs.some(({ id, state }) => id === input.job && state === "asked");
@@ -108,6 +116,7 @@ export function JobForm(form: JobProps) {
 			) : (
 				<>
 					<p>{t("jobAllowsLine")}</p>
+					{may === undefined ? null : <p>{t("jobMayLine", may)}</p>}
 					<p className={styles.quiet}>{t("jobRequestLine", input.project)}</p>
 				</>
 			)}

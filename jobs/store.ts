@@ -34,6 +34,8 @@ import {
 } from "@earendil-works/pi-roam/v1";
 import {
 	BotId,
+	BRAKE_JOBS,
+	BRAKE_MS,
 	CoordinatorId,
 	JOB,
 	JOB_STATES,
@@ -41,9 +43,11 @@ import {
 	JobClosed,
 	JobId,
 	JobReport,
+	NO_STANDING,
 	PROPOSALS_A_DAY,
 	Proposal,
 	RequestIdSchema,
+	Standing,
 } from "../contract.ts";
 import { botsPlugin } from "../plugin.ts";
 import { BACK_UNSENT, isBackUnsent } from "./contract.ts";
@@ -161,10 +165,27 @@ const Back = obj({
 });
 export type Back = Static<typeof Back>;
 
+/**
+ * What the project allowed in advance when the job was asked for, and from `isSent` on, what its agent was told of it.
+ * `given.unattended` is there only where the job began without a question for that reason.
+ */
+const JobStanding = obj({ given: Standing, isSent: bool() });
+
+/** The jobs a coordinator opened by itself of late. Until `until` each further one asks. */
+const Brake = obj({
+	coordinator: CoordinatorId,
+	opened: arr(EpochMs),
+	until: EpochMs,
+	/** The session whose job was the one too many: it is told, once. */
+	asker: SessionId,
+	told: bool(),
+});
+export type Brake = Static<typeof Brake>;
+
 const Gone = union([obj({ workspace: WorkspaceId }), obj({ bot: BotId }), obj({ coordinator: CoordinatorId })]);
 
 export const JobStore = botsPlugin.local("job-store", {
-	version: 8,
+	version: 9,
 	params: {},
 	members: {
 		jobs: queries(JobRow, {
@@ -203,7 +224,18 @@ export const JobStore = botsPlugin.local("job-store", {
 		/** That note never reached the session, and won't: the job ended first. Its row says so from now on. */
 		backUnsent: method(obj({ id: JobId, reportedAt: EpochMs })),
 		/** Refused for a session that works on a job itself. */
-		ask: method(obj({ job: obj(ASKED), state: oneOf("asked", "opening") }), JobRow),
+		/**
+		 * `given`: what the project allows in advance; kept only for one that begins at once. With `unattended` in it, a job too
+		 * many of its coordinator within the hour is `asked` all the same.
+		 */
+		ask: method(obj({ job: obj(ASKED), state: oneOf("asked", "opening"), given: opt(Standing) }), JobRow),
+		/** What was allowed in advance when it was asked for, or what its agent was told; null: nothing is kept. */
+		standing: method(obj({ id: JobId }), union([JobStanding, nul()])),
+		/** Keeps what its agent is about to be told, unless that is kept already; answers what is kept. */
+		stand: method(obj({ id: JobId, given: Standing }), Standing),
+		/** The brakes that nobody was told of yet. */
+		brakes: queries(Brake, { untold: obj({}) }),
+		brakeTold: method(obj({ coordinator: CoordinatorId, until: EpochMs })),
 		/** To `opening`, from `asked` or from what an older version left `full`; null when it is neither any more. */
 		begin: method(obj({ id: JobId, approvedBy: opt(PersonId) }), union([JobRow, nul()])),
 		/**
@@ -320,6 +352,18 @@ const Backs = botsPlugin.table("jobs-back", {
 	key: ["id", "reportedAt"],
 	indexes: { coordinator: ["coordinator", "at"] },
 });
+/** Apart from the row too: an older version doesn't know them, and tells a job's agent that nothing is allowed in advance. */
+const Standings = botsPlugin.table("jobs-standing", {
+	version: 1,
+	columns: { id: str(), row: json(JobStanding, { version: 1 }) },
+	key: ["id"],
+});
+const Brakes = botsPlugin.table("jobs-brake", {
+	version: 1,
+	columns: { coordinator: CoordinatorId, untold: bool(), row: json(Brake, { version: 1 }) },
+	key: ["coordinator"],
+	indexes: { untold: ["untold"] },
+});
 /** How often all work was stopped: a table of the stop's own store can't be read where a note is stored. */
 const Stops = botsPlugin.table("jobs-stops", { version: 1, columns: { id: str(), times: int() }, key: ["id"] });
 const ALL = { id: "all" } as const;
@@ -359,6 +403,20 @@ export function serveJobStore(host: FacetHost<PiRoamPrincipal>): void {
 		const droppedJobs = self.table(Dropped);
 		const backs = self.table(Backs);
 		const stops = self.table(Stops);
+		const standings = self.table(Standings);
+		const brakes = self.table(Brakes);
+		/** Counts a job that `asker` opens by itself; false where it is one too many. */
+		const mayOpenAlone = async (tx: Tx, { coordinator, asker }: Pick<JobRow, "coordinator" | "asker">) => {
+			const at = epochNow();
+			const now = (await tx.get(brakes, { coordinator }))?.row;
+			if (now !== undefined && now.until > at) return false;
+			const opened = (now?.opened ?? []).filter((one) => at - one < BRAKE_MS);
+			const isTooMany = opened.length >= BRAKE_JOBS;
+			const until = (isTooMany ? at + BRAKE_MS : 0) as EpochMs;
+			const row = { coordinator, opened: isTooMany ? opened : [...opened, at], until, asker, told: !isTooMany };
+			tx.put(brakes, { coordinator, untold: isTooMany, row });
+			return !isTooMany;
+		};
 		const put = (tx: Tx, row: JobRow) => {
 			const { id, bot, coordinator, project, askedAt, changedAt } = row;
 			tx.put(jobs, {
@@ -372,6 +430,8 @@ export function serveJobStore(host: FacetHost<PiRoamPrincipal>): void {
 		const change = async (tx: Tx, id: string, from: readonly JobRow["state"][], to: Step, tell = false) => {
 			const now = (await tx.get(jobs, { id }))?.row;
 			if (now === undefined || !from.includes(now.state)) return null;
+			// What was allowed in advance counts no more: a person decides on this job.
+			if (to.state === "asked") tx.delete(standings, { id });
 			const rev = now.rev + 1;
 			// A step nobody is told of leaves nothing to tell of the state before it.
 			const news = tell ? rev : to.state === undefined ? now.tell : 0;
@@ -424,18 +484,41 @@ export function serveJobStore(host: FacetHost<PiRoamPrincipal>): void {
 					all: (_args: Record<never, never>) => query(Proposals),
 				},
 			),
-			ask: ({ job, state }, ctx) =>
+			ask: ({ job, state: wanted, given = NO_STANDING }, ctx) =>
 				self.tx(async (tx) => {
 					for await (const _own of tx.rows(jobs, ofSession({ session: job.asker })))
 						throw invalid("args", "bots: a job's session can't open jobs");
 					const at = epochNow();
+					const id = uuidv7();
+					const isAlone = wanted === "opening" && given.unattended !== null;
+					const state = isAlone && !(await mayOpenAlone(tx, job)) ? "asked" : wanted;
+					if (state === "opening") tx.put(standings, { id, row: { given, isSent: false } });
 					return put(tx, {
 						...job,
-						...{ id: uuidv7(), mark: uuidv7(), state, session: null, request: null, report: null },
+						...{ id, mark: uuidv7(), state, session: null, request: null, report: null },
 						...{ why: "none", detail: "", openedAt: null, closed: null, tries: 0, retries: 0, todo: "none" },
 						...{ retrying: false, stoppedBy: null, stopAt: null, left: "", approvedBy: null },
 						...{ rev: 0, tell: 0, askedAt: at, changedAt: at },
 					});
+				}, ctx),
+			standing: ({ id }, ctx) => self.tx(async (tx) => (await tx.get(standings, { id }))?.row ?? null, ctx),
+			stand: ({ id, given }, ctx) =>
+				self.tx(async (tx) => {
+					const now = (await tx.get(standings, { id }))?.row;
+					if (now?.isSent) return now.given;
+					tx.put(standings, { id, row: { given, isSent: true } });
+					return given;
+				}, ctx),
+			brakes: self.queries(
+				brakes,
+				{ map: ({ row }) => row, reads: ["row"] },
+				{ untold: (_args: Record<never, never>) => query(Brakes).where((row) => eq(row.untold, true)) },
+			),
+			brakeTold: ({ coordinator, until }, ctx) =>
+				self.tx(async (tx) => {
+					const now = (await tx.get(brakes, { coordinator }))?.row;
+					if (now?.until === until) tx.put(brakes, { coordinator, untold: false, row: { ...now, told: true } });
+					return null;
 				}, ctx),
 			begin: ({ id, approvedBy = null }, ctx) =>
 				self.tx(async (tx) => {
@@ -551,10 +634,12 @@ export function serveJobStore(host: FacetHost<PiRoamPrincipal>): void {
 						tx.delete(jobs, { id });
 						tx.delete(archived, { id });
 						tx.delete(droppedJobs, { id });
+						tx.delete(standings, { id });
 						for await (const { reportedAt } of tx.rows(backs, backsOf({ id })))
 							tx.delete(backs, { id, reportedAt });
 					}
 					if ("workspace" in what) return null;
+					if ("coordinator" in what) tx.delete(brakes, what);
 					const thing = ("bot" in what ? what.bot : what.coordinator) as unknown as ThingId;
 					if ((await tx.get(proposals, { thing })) !== undefined) tx.delete(proposals, { thing });
 					return null;

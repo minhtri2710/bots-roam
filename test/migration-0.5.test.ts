@@ -108,6 +108,7 @@ for (const [version, commit] of [
 			await held.editProfile({ rev: 0, name: "Mara", role: "Keeper of the shop", look: LOOK }, ctx);
 			await held.pause({ paused: true }, ctx);
 			await held.setRole({ session, ...REVIEWER }, ctx);
+			await held.setJobs({ mode: "on", max: 3 }, ctx);
 			const goat = withTicks(await ctx.get(old.contract.CoordinatorKind.contract, atGoat), "edit")!;
 			await goat.editProfile({ rev: 0, role: "Looks after all", look: { ...LOOK, shape: "round" } }, ctx);
 			await goat.takeOn({ session: asker }, ctx);
@@ -185,6 +186,11 @@ for (const [version, commit] of [
 			const mine = await ctx.get(RemindMe, {});
 			assert.deepEqual([goat.waits.value, mine.hours.value, mine.requests.value], [[], 0, []]);
 		});
+		const [mode, standing] = await asOwner(async (ctx) => {
+			const held = withTicks(await ctx.get(now.BotKind.contract, atBot), "read")!;
+			return [held.jobSettings.value.mode, held.standing.value];
+		});
+		assert.deepEqual([mode, standing], ["on", now.NO_STANDING]);
 		// The rail's list finds the bot of before.
 		const rows = await asOwner(async (ctx) => {
 			const at = { selection: now.RailBots.name, workspace: pi, screen: "test" };

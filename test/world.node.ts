@@ -238,6 +238,11 @@ export async function editBot(of: Bot, edit: Static<typeof ProfileEdit>) {
 	return asServer(async (ctx) => (await botAt(of, ctx)).editProfile(edit, ctx));
 }
 
+/** Coordinators may open jobs there without a person's yes. */
+export async function letJobsBegin(of: Bot) {
+	return asServer(async (ctx) => (await botAt(of, ctx)).setJobs({ mode: "on", max: 1 }, ctx));
+}
+
 const coordinatorAt = async (workspace: WorkspaceId, thing: CoordinatorId, ctx: Call) =>
 	withTicks(await ctx.get(CoordinatorKind.contract, { workspace, thing }), "edit")!;
 

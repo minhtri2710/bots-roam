@@ -34,9 +34,12 @@ import {
 	BotSessions,
 	type CoordinatorId,
 	JobRequest,
+	NO_STANDING,
 	ProfileRequest,
 	type Proposal,
 	REPORT_MAX,
+	STANDING_RULES,
+	type Standing,
 } from "../contract.ts";
 import { DreamWork } from "../dream/contract.ts";
 import { isPaused } from "../dream/dream.ts";
@@ -47,8 +50,18 @@ import { standingNow } from "../src/place.ts";
 import { BotsStore } from "../src/store.ts";
 import { stopNow } from "../stopall/store.ts";
 import { BACK_UNSENT, isBackUnsent, JobSession, STOPPED_IN_SESSION } from "./contract.ts";
-import { allOf, type Back, isGoing, isLeftFull, type JobRow, JobStore, type ProposalRow, type Step } from "./store.ts";
-import { goalText, newsText, retryText } from "./text.ts";
+import {
+	allOf,
+	type Back,
+	type Brake,
+	isGoing,
+	isLeftFull,
+	type JobRow,
+	JobStore,
+	type ProposalRow,
+	type Step,
+} from "./store.ts";
+import { brakeText, goalText, newsText, retryText } from "./text.ts";
 
 const PLUGIN = { kind: "plugin", plugin: botsPlugin.name } as const;
 const AUTHOR = { ...PLUGIN, name: "Bots" } as const;
@@ -133,6 +146,28 @@ export async function hindrance(job: Ids, ctx: Call): Promise<"let-go" | "gone" 
 	if ((await pausedAt(job.coordinator, true, ctx)) || (await pausedAt(job.bot, false, ctx))) return "paused";
 	return (await jobSettingsOf(job.project, job.bot, ctx)).jobSettings.value.mode === "off" ? "off" : null;
 }
+
+/**
+ * What the job's project allows in advance now: nothing unless its jobs begin by themselves, nor for a session with a
+ * calendar's mark, whose words anyone may have led to.
+ */
+export async function standingFor(
+	{ project, bot, asker }: Pick<Ids, "project" | "bot" | "asker">,
+	ctx: Call,
+): Promise<Standing> {
+	const held = await jobSettingsOf(project, bot, ctx);
+	if (held.jobSettings.value.mode !== "on" || (await markOf(asker, ctx)) !== null) return NO_STANDING;
+	return held.standing.value;
+}
+
+/** `given` without what isn't allowed any more. */
+const stillOf = (given: Standing, now: Standing): Standing => ({
+	push: now.push && given.push,
+	pullRequest: now.pullRequest && given.pullRequest,
+	merge: now.merge && given.merge,
+	cleanUp: now.cleanUp && given.cleanUp,
+	unattended: now.unattended && given.unattended,
+});
 
 /** Whether person `person` may edit `thing` at `workspace` now. */
 export async function mayEdit(person: PersonId, thing: string, workspace: WorkspaceId, ctx: Call): Promise<boolean> {
@@ -275,14 +310,21 @@ async function hinder(job: JobRow, ctx: Call): Promise<boolean> {
 	return true;
 }
 
-/** Whether the opening goes on. Where jobs are no longer always allowed, a person is asked, unless one approved this job. */
+/**
+ * Whether the opening goes on. Where jobs are no longer always allowed, or something is no longer allowed in advance that
+ * was as it was asked for, a person is asked, unless one approved this job.
+ */
 async function goesOn(job: JobRow, ctx: Call): Promise<boolean> {
 	if (await hinder(job, ctx)) return false;
 	// Only one that was asked for has a request, and only an approval took it on from there.
 	if (job.request !== null) return true;
-	if ((await jobSettingsOf(job.project, job.bot, ctx)).jobSettings.value.mode === "on") return true;
+	const store = await ctx.get(JobStore, {});
+	const given = (await store.standing({ id: job.id }, ctx))?.given ?? NO_STANDING;
+	const still = stillOf(given, await standingFor(job, ctx));
+	const isAllowed = STANDING_RULES.every((rule) => (given[rule] === null) === (still[rule] === null));
+	if (isAllowed && (await jobSettingsOf(job.project, job.bot, ctx)).jobSettings.value.mode === "on") return true;
 	const to = { state: "asked", tries: 0 } as const;
-	await (await ctx.get(JobStore, {})).step({ id: job.id, from: ["opening"], to }, ctx);
+	await store.step({ id: job.id, from: ["opening"], to }, ctx);
 	return false;
 }
 
@@ -311,8 +353,9 @@ async function open(job: JobRow, ctx: Call): Promise<void> {
 		if (place?.info.value.name.endsWith(`[${mark}]`)) await place.setName({ name: title }, ctx);
 		// Again: making it took a while.
 		if (!(await goesOn({ ...job, session }, ctx))) return;
+		const given = await store.stand({ id, given: await standingFor(job, ctx) }, ctx);
 		await noteTold(session, job.asker, ctx);
-		await send(session, goalText(job), id, ctx);
+		await send(session, goalText(job, given), id, ctx);
 		await step({ state: "running", openedAt: epochNow() });
 	} catch (error) {
 		ctx.abortSignal?.throwIfAborted();
@@ -432,7 +475,9 @@ async function retry(job: JobRow, ctx: Call): Promise<void> {
 		// Sent back, it may be tried once more, which is another message.
 		const back = await lastBack(id, ctx);
 		const since = back === undefined ? "" : `:${back.reportedAt}`;
-		await send(session!, retryText(job), `${id}:retry:${retries}${since}`, ctx);
+		const given = (await store.standing({ id }, ctx))?.given ?? NO_STANDING;
+		const still = stillOf(given, await standingFor(job, ctx));
+		await send(session!, retryText(job, still), `${id}:retry:${retries}${since}`, ctx);
 		if ((await store.step({ id, from: ["running"], to: sent }, ctx)) !== null) return;
 	}
 	const now = (await store.jobs.one.page({ id }, 1, ctx)).items[0];
@@ -566,6 +611,15 @@ async function tell(job: JobRow, ctx: Call): Promise<void> {
 		await send(asker, newsText(job, (await lastBack(id, ctx))?.sent === true), `${id}:${news}`, ctx);
 	}
 	await store.told({ id, tell: news }, ctx);
+}
+
+/** Tells the session whose job was one too many, once; not while the coordinator is paused, nor once it is over. */
+export async function tellBrake({ coordinator, asker, until }: Brake, ctx: Call): Promise<void> {
+	const isOver = until <= Date.now();
+	if (!isOver && (await pausedAt(coordinator, true, ctx))) return;
+	if (!isOver && (await holds({ coordinator, asker }, ctx)))
+		await send(asker, brakeText(until), `${coordinator}:brake:${until}`, ctx);
+	await (await ctx.get(JobStore, {})).brakeTold({ coordinator, until }, ctx);
 }
 
 /** Whether nothing works or waits in the session, its subagents too, and no terminal is open there. */

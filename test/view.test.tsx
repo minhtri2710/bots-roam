@@ -51,6 +51,7 @@ import {
 	editCoordinator,
 	type JobOf,
 	jobNow,
+	letJobsBegin,
 	lookAtJob,
 	memoryOf,
 	moveSession,
@@ -1144,6 +1145,21 @@ it("lists a bot's jobs with what can be done, the closed ones folded, and the pr
 	await jobs.findByText("Job old");
 	jobs.getByText("Job new");
 	jobs.getByText("Ask first");
+});
+
+it("lets a person allow things in advance once jobs begin by themselves, and says who did", async () => {
+	const at = await world({ expectErrors: "most texts here have no Vietnamese" });
+	await opened(at, at.inShop);
+	const mode = await at.screen.findByText("Coordinators may open jobs");
+	assert.ok(at.screen.queryByText("Push the job's own branch") === null);
+	await letJobsBegin(bot(at.shop));
+	await at.user.click(await at.screen.findByRole("switch", { name: "Push the job's own branch" }));
+	await at.screen.findByText(/^Allowed by .+, /);
+	assert.deepEqual(calls(at, "setStanding"), [{ rule: "push", on: true }]);
+	at.screen.getByText(/it is an instruction, not a wall/);
+	at.setLanguage("vi");
+	await at.screen.findByText("Push nhánh của chính việc đó");
+	assert.ok(mode.isConnected);
 });
 
 it("offers what can be done with a job only where the server says that the reader may", async () => {

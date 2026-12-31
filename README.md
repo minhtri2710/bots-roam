@@ -26,12 +26,12 @@ accepted or dropped where Bots closed it by itself or you can't open its session
 **Jobs** are how a coordinator hands out work. Its agent opens one in a project with a title, a goal and how to tell that it
 is done (`beowulf__bots__coordinator__open_job`). A person with Editor in the project approves it in Pi's Inbox, declines it,
 or picks "Always allow in this project". That covers jobs asked for in a run people started: one a coordinator wants in a run
-of its own, after a look or a job's change, always asks first. The job then gets a new session there, with the project's
+of its own, after a look or a job's change, asks first unless [that is allowed too](#allowed-in-advance). The job then gets a new session there, with the project's
 defaults for folder, machine and model. That session is told that the work comes from a coordinator and not from a person, to
 leave uncommitted work alone, and to use a git worktree of its own. It may push, publish, deploy, merge or delete only when a
 person approved that very job in the Inbox, and then only what the goal names; the request says so. In a job that started
-without a question it may do none of these, whatever the goal says a person asked for: it ends as blocked and names what you
-have to do. It ends with a report: done with evidence, or blocked. The coordinator is told once when a job is
+without a question it may do only what the project [allows in advance](#allowed-in-advance), at first nothing, whatever the goal
+says a person asked for: where it needs more it ends as blocked and names what you have to do. It ends with a report: done with evidence, or blocked. The coordinator is told once when a job is
 reported, failed, stopped or declined, at once: the looks' quiet hours and wakes a day don't hold these messages back. It
 looks at it (`jobs`) and closes it (`close_job`). Reported is not accepted.
 Accepting, by the coordinator or a person, archives the session once it is idle with no terminal open, its subagents too;
@@ -46,6 +46,30 @@ Stop goes on, until the job is dropped; what you start after the Drop goes on to
 answer to Pi's own question that was still open doesn't start the agent again; answering or dismissing a decision card of Inbox
 does, as a message would, and the session stays. On a project's bot page people with Editor say whether coordinators may open jobs (ask first, on, off),
 and stop or close a job.
+
+<a id="allowed-in-advance"></a>**Allowed in advance**: where coordinators may open jobs without asking, the bot's page has five more switches, all off at first.
+Only a person with Editor in the project can change them, never an agent. The page and the job's agent are told who allowed each, and when.
+
+| Switch | What each job of the project may then do without a question |
+|---|---|
+| Push the job's own branch | ordinary pushes of the branch it made |
+| Open and edit its pull request | that of its own branch |
+| Merge its pull request | only while the checks are green for exactly the commit that is merged |
+| Delete its own branch and worktree | once that pull request is merged |
+| Start jobs that no person asked for | also a job a coordinator opens after a schedule, a look or another job's report begins at once |
+
+Everything else has no switch and needs your yes to that very job: a deploy, publishing, a tag or release, anything in production, a
+force-push, deleting anything else, changing a secret or a setting. So does a push or merge that by itself starts one of these.
+**All of this is an instruction to the job's agent, not a wall**: nothing stops an agent that doesn't keep to it. What must never
+happen without you belongs behind a lock outside Pi, such as branch protection or a deploy that GitHub holds for your approval.
+
+- Take a switch back, and each job that was asked for under it and hasn't begun asks. One at work isn't told: stop it if it mustn't go on.
+  Its second try and every later job are told what holds then.
+- Any change of who may open jobs switches all five off.
+- The switches count for a job you approve in the Inbox too, besides what its goal names; the request lists them.
+- If a coordinator opens more than 10 jobs within an hour in runs that no person started, in all projects together, each further one asks for
+  an hour, and the coordinator is told so once. None is refused. Jobs people ask for aren't counted and don't wait.
+- A job of a session that [read a calendar](#google-calendar) always asks, and gets nothing of this.
 
 **Jobs side by side**: any number of jobs may be at work in one project. Each one's agent is told to look which other sessions are
 at work there before it changes files, and to message those it could collide with, by Pi's Agent to agent: who does which part,
@@ -264,7 +288,8 @@ whose check failed is tried again after 10 minutes, then less and less often, at
 
 - **You see them** on the coordinator's page, under "Waits for", and can cancel each. A cancelled one wakes nobody.
 - **At most** 10 are open for a coordinator, and it makes at most 30 in 24 hours.
-- **Not your word**: a job it opens after such a wake waits for your yes, also where jobs may start by themselves. Titles
+- **Not your word**: a job it opens after such a wake waits for your yes, also where jobs may start by themselves, unless the
+  project lets [jobs that no person asked for](#allowed-in-advance) start. Titles
   from GitHub reach it in quotes.
 - **Held back** in the quiet hours and above the wakes a day, which waits and looks share. While the coordinator or the
   project's bot is paused, or all work is stopped, nothing is checked or told. After Resume or **Go on** each wait that is due
@@ -617,7 +642,10 @@ Only a session's main agent can send. The receiver may answer each message once;
 - A job that a version with a limit approved but didn't open, "Too many jobs were open", opens by itself after the update, unless
   it was closed. While the bot or the coordinator is paused or jobs are off, it waits. Go back to such a version, and it keeps to
   its limit again, by the number set there before; jobs that are open stay so.
-- The rules a job's session gets (its own worktree, no push, no deploy) are instructions to its agent, not a wall: the session
+- An older version knows nothing of what is [allowed in advance](#allowed-in-advance): there no job is told of it, and one that no
+  person asked for waits for a yes. Back in this version the switches stand as you left them. Change who may open jobs there, and
+  they aren't switched off: look at them when you return.
+- The rules a job's session gets (its own worktree, no push, no deploy, what is allowed in advance) are instructions to its agent, not a wall: the session
   has `bash`. What it can really do is what the project's settings and the machine allow.
 - Jobs approved before 0.6.0 count as not approved when they are opened or tried again after the update: who approved them
   wasn't kept. A session that got its goal before keeps the old wording in its history.

@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+- A project can allow its jobs some things in advance, each with a switch on the bot's page, off at first and only for people with
+  Editor: push the job's own branch, open and edit its pull request, merge it once the checks are green for that very commit, and
+  delete its own branch and worktree after the merge. A deploy, a release, a force-push and everything else still need a yes to
+  that very job. The job's agent is told what is allowed, by whom and since when; it is an instruction, not a wall.
+- A fifth switch lets jobs begin that a coordinator opens in a run no person started. After 10 within an hour the next ones ask, for
+  an hour. A session that read a calendar always asks.
 - Any number of jobs may be open in one project: the limit of 1 to 3 and its setting are gone. A job you approved that didn't open
   because "Too many jobs were open" opens by itself after the update; drop it before if you don't want it any more.
 - A job's agent is told to look which other sessions work in the project before it changes files, and to agree with them by

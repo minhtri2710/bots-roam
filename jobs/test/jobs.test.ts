@@ -55,13 +55,17 @@ import {
 	type BotId,
 	BotKind,
 	BotSessions,
+	BRAKE_JOBS,
 	type CoordinatorId,
 	CoordinatorKind,
 	FIRST_SETTINGS,
 	type Job,
 	type JobSettings,
 	JobsForMe,
+	NO_STANDING,
 	SettingsKind,
+	STANDING,
+	type STANDING_RULES,
 } from "../../contract.ts";
 import { Today } from "../../door/contract.ts";
 import { archiveIdle } from "../../dream/archive.ts";
@@ -3729,4 +3733,148 @@ it("says of a job's folder that is gone only that it can't be read, with no path
 	await rm(own, { recursive: true });
 	for (const who of [owner, viewer]) assert.deepEqual(await changes(who), { kind: "unread" });
 	await end();
+});
+
+const allow = (project: App, rule: (typeof STANDING_RULES)[number], on = true) =>
+	editBot(project, (bot, ctx) => bot.setStanding({ rule, on }, ctx));
+const standingOf = (project: App) =>
+	asServer(async (ctx) => withTicks(await heldBot(project, ctx), "read")!.standing.value);
+const goalOf = async (job: string) => {
+	const { session } = await becomes(job, (row) => row.session !== null && row.state !== "opening", "opened");
+	return hears(session!, `opened for job ${job}`);
+};
+const MAY = {
+	push: /push the branch this job made/,
+	pullRequest: /open the pull request of that branch/,
+	merge: /merge that pull request, only while its checks are green for exactly the commit/,
+	cleanUp: /delete this job's own branch, here and on the remote, and its own worktree/,
+} as const;
+
+it("tells a job that begins at once exactly what its project allows in advance, and nothing where nothing is", async () => {
+	const boss = await newCoordinator();
+	const project = await newProject(["Did it."], ON);
+	const none = await openJob(boss, project);
+	assert.match(await goalOf(none.job), /Don't push, publish, deploy, merge or delete/);
+	for (const kind of STANDING) {
+		await allow(project, kind);
+		const { person, at } = (await standingOf(project))[kind]!;
+		assert.equal(person, owner.person);
+		const { job, state } = await openJob(boss, project);
+		assert.equal(state, "opening");
+		const goal = await goalOf(job);
+		for (const one of STANDING) assert.equal(MAY[one].test(goal), one === kind, `${kind}: ${one}`);
+		assert.ok(goal.includes(`on ${new Date(at).toISOString().slice(0, 10)})`));
+		assert.match(goal, /never covers a force-push.*a tag, a release, publishing, a deploy/);
+		await allow(project, kind, false);
+		assert.deepEqual(await standingOf(project), NO_STANDING);
+	}
+	const after = await openJob(boss, project);
+	assert.match(await goalOf(after.job), /Don't push, publish, deploy, merge or delete/);
+});
+
+it("lets only a person with Editor allow anything in advance, and only while jobs begin by themselves", async () => {
+	const project = await newProject();
+	await assert.rejects(allow(project, "push"), /jobs ask first in this project/);
+	await editBot(project, (bot, ctx) => bot.setJobs(ON, ctx));
+	await allow(project, "merge");
+	const before = await standingOf(project);
+
+	const viewer = await person(t, { name: "Vera", in: [project.app], role: "viewer" }, context);
+	await asPerson(viewer, async (ctx) => assert.equal(withTicks(await heldBot(project, ctx), "edit"), undefined));
+	// An agent of the project, one of a coordinator, and the server itself, which holds every tick.
+	const inside = await asServer(async (ctx) => {
+		const at = { workspace: project.app, name: "Inside", input: {}, by: by() };
+		return sessionOf((await makeWorkspace(await ctx.get(Things, {}), SessionWorkspace, at, ctx)).workspace);
+	});
+	for (const session of [inside, (await newCoordinator()).session])
+		await assert.rejects(
+			asAgent(session, async (ctx) => {
+				const held = (await heldBot(project, ctx)) as unknown as BotEdits;
+				return held.setStanding({ rule: "push", on: true }, ctx);
+			}),
+		);
+	await assert.rejects(
+		asServer(async (ctx) => (await editOfBot(project, ctx)).setStanding({ rule: "push", on: true }, ctx)),
+		/only a person/,
+	);
+	assert.deepEqual(await standingOf(project), before);
+
+	// Another mode takes all of it back, for good.
+	await editBot(project, (bot, ctx) => bot.setJobs({ mode: "ask", max: 1 }, ctx));
+	await editBot(project, (bot, ctx) => bot.setJobs(ON, ctx));
+	assert.deepEqual(await standingOf(project), NO_STANDING);
+});
+
+it("asks for a job that hasn't begun once something allowed in advance is taken back", async () => {
+	const boss = await newCoordinator();
+	for (const rule of ["merge", "unattended"] as const) {
+		const project = await newProject(["Did it."], ON);
+		await allow(project, rule);
+		const given = await standingOf(project);
+		const { id } = await asServer(async (ctx) => {
+			const names = { coordinatorName: "Goat", projectName: "App", coordinator: boss.coordinator };
+			const job = { ...names, bot: project.bot, project: project.app, asker: boss.session, ...SAID };
+			return (await ctx.get(JobStore, {})).ask({ job, state: "opening", given }, ctx);
+		});
+		await allow(project, rule, false);
+		await asServer((ctx) => followJob(id, t.host, ctx));
+		await respond(await requested(id), "approve");
+		assert.match(await goalOf(id), /A person read the goal and approved this job\. Of push/);
+		assert.equal((await rowOf(id))!.approvedBy, owner.person);
+	}
+});
+
+it("begins a job that no person asked for by itself only where that is allowed too, and never after a calendar", async () => {
+	const boss = await newCoordinator();
+	const project = await newProject(["Did it."], ON);
+	await allow(project, "push");
+	assert.equal((await openJob(boss, project, { byPerson: false })).state, "asked");
+	await allow(project, "unattended");
+	const alone = await openJob(boss, project, { byPerson: false });
+	assert.equal(alone.state, "opening");
+	assert.match(await goalOf(alone.job), MAY.push);
+	// An older worker doesn't say who started the run.
+	assert.equal((await openJob(boss, project, { byPerson: undefined as never })).state, "asked");
+
+	for (const mark of ["light", "full"] as const) {
+		const marked = await newCoordinator();
+		await asServer((ctx) => note(marked.session, mark, ctx));
+		for (const byPerson of [true, false]) {
+			const { job, state } = await openJob(marked, project, { byPerson });
+			assert.equal(state, "asked", `${mark}, ${byPerson}`);
+			if (!byPerson) continue;
+			await respond(await requested(job), "approve");
+			assert.doesNotMatch(await goalOf(job), MAY.push);
+		}
+	}
+});
+
+it("asks for the jobs after the tenth that a coordinator opens by itself within an hour, tells it once, and holds back no other", async () => {
+	const [boss, other] = [await newCoordinator(), await newCoordinator()];
+	const project = await newProject(["Did it."], ON);
+	await allow(project, "unattended");
+	const given = await standingOf(project);
+	const names = { coordinatorName: "Goat", projectName: "App", coordinator: boss.coordinator };
+	const job = { ...names, bot: project.bot, project: project.app, asker: boss.session, ...SAID };
+	const add = (of: typeof given) =>
+		asServer(async (ctx) => {
+			const store = await ctx.get(JobStore, {});
+			const { id, state } = await store.ask({ job, state: "opening", given: of }, ctx);
+			await store.step({ id, from: ["opening"], to: { state: "closed", todo: "none" } }, ctx);
+			return state;
+		});
+	// Those a person asked for aren't counted.
+	for (let n = 0; n < 3; n++) assert.equal(await add({ ...given, unattended: null }), "opening");
+	for (let n = 0; n < BRAKE_JOBS; n++) assert.equal(await add(given), "opening", `job ${n + 1}`);
+
+	for (let n = 0; n < 2; n++) {
+		const late = await openJob(boss, project, { byPerson: false });
+		assert.equal(late.state, "asked");
+		await requested(late.job);
+	}
+	assert.equal((await openJob(boss, project)).state, "opening");
+	assert.equal((await openJob(other, project, { byPerson: false })).state, "opening");
+	await hears(boss.session, "You opened 10 jobs within an hour");
+	await sleep(2_000);
+	assert.equal(count(await transcript(boss.session), "You opened 10 jobs within an hour"), 1);
 });

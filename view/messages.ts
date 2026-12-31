@@ -241,6 +241,17 @@ const en = {
 	jobsAsk: "Ask first",
 	jobsOn: "Yes",
 	jobsOff: "No",
+	inAdvance: "Allowed in advance, for a job's own work",
+	inAdvanceLine:
+		"A job still asks for each deploy, publish, tag, release, change in production, force-push, other deletion, secret or setting; these can't be allowed here. All this is told to the job's agent: it is an instruction, not a wall. Changing who may open jobs takes it all back.",
+	mayPush: "Push the job's own branch",
+	mayPullRequest: "Open and edit its pull request",
+	mayMerge: "Merge its pull request once the checks are green for that very commit",
+	mayCleanUp: "Delete its own branch and worktree after the merge",
+	mayUnattended: "Start jobs that no person asked for",
+	mayUnattendedLine: (n: number) =>
+		`Also those a coordinator opens after a schedule or a job's report. After ${n} within an hour the next ones ask, for an hour.`,
+	allowedBy: (name: string, at: number) => `Allowed by ${name}, ${formatTime(at, WHEN)}.`,
 	noJobs: "No open jobs.",
 	jobsUnderNeeds: (n: number) => (n === 1 ? "1 job is under Needs you." : `${n} jobs are under Needs you.`),
 	closedJobs: (n: number) => `${count(n, "closed job")}`,
@@ -315,7 +326,8 @@ const en = {
 	jobRequestLine: (project: string) =>
 		`Approve, and a new session in ${project} starts on this right away. You accept or drop its result later.`,
 	jobAllowsLine:
-		"Approving also allows a push, publish, deploy, merge or delete that the goal asks for. A later job that starts without asking may do none of these.",
+		"Approving also allows a push, publish, deploy, merge or delete that the goal asks for. A later job that starts without asking may do only what the bot's page allows in advance.",
+	jobMayLine: (what: string) => `Allowed in advance in this project, also for this job: ${what}.`,
 	jobStale: "This job no longer waits for an answer. Approving it would open nothing.",
 	approve: "Approve",
 	callRequest: (tool: string) => `Its coordinator wants to use ${tool}`,
@@ -389,6 +401,21 @@ const vi: Partial<typeof en> = {
 	forgotten: "Đã quên hẳn",
 	dreamFailed: (why) => `Thất bại: ${why}`,
 	dreamsFailed: (runs) => `${runs} lần Dream gần nhất đều thất bại.`,
+	jobsMode: "Điều phối viên được mở việc",
+	jobsAsk: "Hỏi trước",
+	jobsOn: "Có",
+	jobsOff: "Không",
+	inAdvance: "Cho phép sẵn, chỉ với phần việc của chính việc đó",
+	inAdvanceLine:
+		"Mỗi lần triển khai, phát hành, gắn tag, đổi trên production, force-push, xóa thứ khác, đổi secret hay cài đặt vẫn phải hỏi; ở đây không bật sẵn được. Những điều này được nói với agent của việc: đó là chỉ dẫn, không phải tường chắn. Đổi ai được mở việc thì mọi mục ở đây tắt hết.",
+	mayPush: "Push nhánh của chính việc đó",
+	mayPullRequest: "Mở và sửa pull request của nhánh đó",
+	mayMerge: "Merge pull request đó khi các kiểm tra đã xanh với đúng commit ấy",
+	mayCleanUp: "Xóa nhánh và worktree của chính nó sau khi merge",
+	mayUnattended: "Tự bắt đầu cả việc không do người yêu cầu",
+	mayUnattendedLine: (n) =>
+		`Gồm việc điều phối viên mở sau một lịch hẹn hay báo cáo của việc khác. Quá ${n} việc trong một giờ thì các việc tiếp theo phải hỏi, trong một giờ.`,
+	allowedBy: (name, at) => `${name} cho phép, ${formatTime(at, WHEN)}.`,
 	jobAsked: "Đang chờ đồng ý",
 	jobOpening: "Đang mở",
 	jobRunning: "Đang làm",
@@ -443,7 +470,8 @@ const vi: Partial<typeof en> = {
 	jobRequestLine: (project) =>
 		`Khi bạn đồng ý, một phiên mới trong ${project} bắt đầu làm ngay. Sau đó bạn nhận hoặc bỏ kết quả.`,
 	jobAllowsLine:
-		"Đồng ý cũng là cho phép push, phát hành, triển khai, merge hoặc xóa nếu mục tiêu yêu cầu. Việc sau này tự bắt đầu mà không hỏi thì không được làm những điều đó.",
+		"Đồng ý cũng là cho phép push, phát hành, triển khai, merge hoặc xóa nếu mục tiêu yêu cầu. Việc sau này tự bắt đầu mà không hỏi thì chỉ được làm những gì trang của bot đã cho phép sẵn.",
+	jobMayLine: (what) => `Dự án này đã cho phép sẵn, cả với việc này: ${what}.`,
 	jobStale: "Việc này không còn chờ trả lời. Đồng ý cũng không mở gì.",
 	approve: "Đồng ý",
 	approveAlways: "Luôn cho phép trong dự án này",

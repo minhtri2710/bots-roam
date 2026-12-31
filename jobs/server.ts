@@ -13,6 +13,7 @@ import {
 	type FacetHost,
 	type Host,
 	invalid,
+	Person,
 	type PersonId,
 	type PiRoamPrincipal,
 	type RequestId,
@@ -42,8 +43,11 @@ import {
 	type JobSeen,
 	type JobSettings,
 	JobsForMe,
+	NO_STANDING,
 	type Proposal,
 	REPORT_MAX,
+	type STANDING_RULES,
+	type Standing,
 } from "../contract.ts";
 import { heldBot, locationOf, rowNow, settingsAt } from "../dream/places.ts";
 import { botsPlugin } from "../plugin.ts";
@@ -84,7 +88,9 @@ import {
 	mayEdit,
 	noteWords,
 	openRequest,
+	standingFor,
 	stopStep,
+	tellBrake,
 } from "./follow.ts";
 import { messages } from "./messages.ts";
 import { allOf, type Back, isLeftFull, type JobRow, JobStore, serveJobStore } from "./store.ts";
@@ -295,6 +301,7 @@ export function botMembers(
 	self: Self<PiRoamPrincipal>,
 	{ thing, caller }: { thing: BotId; caller: Caller },
 	settings: { readonly value: Watchable<JobSettings>; update(fn: () => JobSettings, ctx: Call): Promise<null> },
+	standing: { readonly value: Watchable<Standing>; update(fn: (now: Standing) => Standing, ctx: Call): Promise<null> },
 ) {
 	const store = self.get(JobStore, {});
 	const runtime = self.registry(ServerRuntime);
@@ -317,7 +324,24 @@ export function botMembers(
 			}),
 		setJobs: async (next: JobSettings, ctx: Call) => {
 			personOnly(caller);
+			// First: what was allowed under another mode never comes back by itself.
+			if (next.mode !== settings.value.value.mode) await standing.update(() => NO_STANDING, ctx);
 			return settings.update(() => next, ctx);
+		},
+		standing: () => standing.value,
+		setStanding: async ({ rule, on }: { rule: (typeof STANDING_RULES)[number]; on: boolean }, ctx: Call) => {
+			if (caller.kind !== "person") throw refused("only a person allows something in advance or takes it back");
+			if (on && settings.value.value.mode !== "on")
+				throw refused("jobs ask first in this project: let coordinators open them first");
+			const { person } = caller;
+			const name = await runtime.value.host.root(
+				async (root) => (await root.get(Person, { person })).info.value.name,
+				ctx,
+				// Only the person and the owners may read it.
+				{ principal: { kind: "person", person, name: "" } },
+			);
+			const grant = { person, name, at: epochNow() };
+			return standing.update((now) => ({ ...now, [rule]: on ? (now[rule] ?? grant) : null }), ctx);
 		},
 		stopJob: async ({ job: id }: { job: string }, ctx: Call) => {
 			const by = personOnly(caller);
@@ -386,7 +410,7 @@ export function coordinatorMembers(
 		openJob: async (
 			{
 				project,
-				byPerson = false,
+				byPerson,
 				...said
 			}: { project: WorkspaceId; title: string; goal: string; doneWhen: string; byPerson?: boolean },
 			ctx: Call,
@@ -399,15 +423,18 @@ export function coordinatorMembers(
 				const why = await hindrance({ bot, coordinator: thing, project, asker }, root);
 				if (why !== null) throw refused(HINDERED[why]);
 				const { mode } = (await jobSettingsOf(project, bot, root)).jobSettings.value;
-				const state = mode === "on" && byPerson ? "opening" : "asked";
+				const allowed = await standingFor({ project, bot, asker }, root);
+				const isAlone = byPerson === false && allowed.unattended !== null;
+				const wanted = mode === "on" && (byPerson === true || isAlone) ? "opening" : "asked";
+				const given = isAlone ? allowed : { ...allowed, unattended: null };
 				const home = (await homeOf(thing, root))!;
 				const me = { thing: thing as unknown as ThingId, coordinator: true, workspace: home, name: "" };
 				const coordinatorName = (await heldBot(me, root)).name.value;
 				const projectName = (await root.get(Workspace, { workspace: project })).info.value.name;
 				const job = { bot, coordinator: thing, coordinatorName, project, projectName, asker, ...said, title };
-				const { id } = await store.ask({ job, state }, root);
+				const { id, state } = await store.ask({ job, state: wanted, given }, root);
 				ring();
-				return { job: id, state } as const;
+				return { job: id, state: state === "opening" ? state : ("asked" as const) };
 			}, ctx),
 		seeJobs: async ({ project }: { project?: WorkspaceId }, ctx: Call): Promise<JobSeen[]> =>
 			asServer(async (root) => {
@@ -801,6 +828,8 @@ export function serveJobs(host: FacetHost<PiRoamPrincipal>): void {
 							await attempt(`following job ${job.id}`, (one) =>
 								followJob(job.id, runtime.value.host, one, since),
 							);
+					for (const brake of await allOf((options) => store.brakes.untold.page({}, PAGE, ctx, options)))
+						await attempt("telling of too many jobs", (one) => tellBrake(brake, one));
 					for (const row of proposals)
 						if (await isDue(row.proposal.request))
 							await attempt("following a proposal", async (one) => void (await followProposal(row, one)));

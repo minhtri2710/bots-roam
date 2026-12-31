@@ -383,6 +383,32 @@ export const JobSettings = obj({ mode: oneOf(...JOB_MODES), max: int({ min: 1, m
 export type JobSettings = Static<typeof JobSettings>;
 export const FIRST_JOB_SETTINGS: JobSettings = { mode: "ask", max: 1 };
 
+/** What people may allow every job of a project in advance, each for the job's own work alone. Anything else has no switch. */
+export const STANDING = ["push", "pullRequest", "merge", "cleanUp"] as const;
+export type StandingKind = (typeof STANDING)[number];
+/** `unattended`: also a job the coordinator opens in a run that no person started begins without a question. */
+export const STANDING_RULES = [...STANDING, "unattended"] as const;
+/** Who allowed it, their name then, and when. */
+export const Grant = obj({ person: PersonId, name: str(), at: EpochMs });
+export type Grant = Static<typeof Grant>;
+const GrantOrNull = union([Grant, nul()]);
+/** Null: not allowed. It counts only while the project's mode is `on`, and each change of the mode takes all of it back. */
+export const Standing = obj({
+	push: GrantOrNull,
+	pullRequest: GrantOrNull,
+	merge: GrantOrNull,
+	cleanUp: GrantOrNull,
+	unattended: GrantOrNull,
+});
+export type Standing = Static<typeof Standing>;
+export const NO_STANDING: Standing = {
+	...{ push: null, pullRequest: null, merge: null, cleanUp: null },
+	unattended: null,
+};
+/** So many jobs may a coordinator open by itself within `BRAKE_MS`; then each further one asks, for as long. */
+export const BRAKE_JOBS = 10;
+export const BRAKE_MS = 3_600_000;
+
 export const RequestIdSchema = str<RequestId>({ min: 1 });
 export const JobId = str({ min: 1, max: 80 });
 export const JOB_TITLE_MAX = 80;
@@ -617,12 +643,30 @@ const BotKindV4 = BotKindV3.evolve((e) =>
 );
 
 /** An entry of a memory may have a last day. */
-export const BotKind = BotKindV4.evolve((e) =>
+const BotKindV5 = BotKindV4.evolve((e) =>
 	e
 		.state("memory", Memory)
 		.method("changeMemory", MemoryEdit, MemoryAnswer)
 		.result("memoryChanges", arr(MemoryChange))
 		.result("undoMemory", MemoryAnswer),
+);
+
+export const BotKind = BotKindV5.evolve((e) =>
+	e
+		.addMembers({
+			state: { standing: Standing },
+			methods: {
+				/** For a person alone. Refused to allow anything while the mode isn't `on`. */
+				setStanding: method(obj({ rule: oneOf(...STANDING_RULES), on: bool() })),
+			},
+		})
+		.changeTick("read", { gives: [...SHARED_READS, "roles", "jobSettings", "standing"] })
+		.changeTick("edit", {
+			gives: [
+				...EDIT,
+				...(["setRole", "removeRole", "setJobs", "stopJob", "closeJob", "forgetText", "setStanding"] as const),
+			],
+		}),
 );
 
 /** Every project's bot below a place, for the rail. */
@@ -689,7 +733,7 @@ const CoordinatorKindV3 = CoordinatorKindV2.evolve((e) =>
 				rememberPerson: method(obj({ person: PersonId, edit: MemoryEditV1 }), MemoryAnswerV1),
 			},
 		})
-		/** `byPerson`: a person started the run that asks. Left out, a person is asked first, whatever the project's mode. */
+		/** `byPerson`: whether a person started the run that asks. Left out, a person is asked first, whatever the project allows. */
 		.args("openJob", obj({ project: WorkspaceId, ...JOB, byPerson: opt(bool()) }))
 		.changeTick("follow", { gives: [...FOLLOW.tick.gives, "looks"] })
 		.changeTick("work", {
