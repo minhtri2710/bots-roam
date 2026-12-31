@@ -205,15 +205,27 @@ async function endWork(
 	return (await workOf(open, at, isDrop, context)).map(({ id }) => id);
 }
 
+/** Whether a message ever reached the session; `request`: its author and its id, as Pi writes them. */
+async function hasReached(open: OpenHarness, request: string, ctx: Context): Promise<boolean> {
+	await open.ready(ctx);
+	return open.durable.commit(async (tx) => {
+		// Any of them: the main one may be another by now.
+		for (const { id } of await conversationsOf(tx))
+			if ((await tx.submissionByRequest(id, `inputs:${request}`)) !== undefined) return true;
+		return false;
+	}, ctx);
+}
+
 export function serveJobSession(host: FacetHost<PiRoamPrincipal>): void {
 	host.serve(
 		JobSession,
 		(_params, _principal, _admitted, self) => {
 			const harness = self.registry(SessionHarness);
 			const settings = self.registry(SessionSettings);
+			const opened = async (ctx: Context) => (await until(harness, (one) => one !== undefined, ctx))!;
 			return {
 				stop: async ({ at, isDrop }, ctx) => {
-					const open = (await until(harness, (one) => one !== undefined, ctx))!;
+					const open = await opened(ctx);
 					const now = await until(settings, (one) => one?.known === true, ctx);
 					const known = now as KnownSettings;
 					const left = await endWork(open, known, at, isDrop, ctx);
@@ -227,26 +239,19 @@ export function serveJobSession(host: FacetHost<PiRoamPrincipal>): void {
 					};
 				},
 				wrote: async ({ at }, ctx) => {
-					const open = (await until(harness, (one) => one !== undefined, ctx))!;
+					const open = await opened(ctx);
 					await open.ready(ctx);
 					return open.durable.commit(async (tx) => {
 						if (((await tx.doc(JobStopDoc)).returned ?? 0) >= at) return true;
 						return wroteSince(tx, await conversationsOf(tx), at, isPersons);
 					}, ctx);
 				},
-				hasGot: async ({ person, requestId }, ctx) => {
-					const open = (await until(harness, (one) => one !== undefined, ctx))!;
-					await open.ready(ctx);
-					return open.durable.commit(async (tx) => {
-						// Any of them: the main one may be another by now.
-						for (const { id } of await conversationsOf(tx))
-							if ((await tx.submissionByRequest(id, `inputs:person:${person}:${requestId}`)) !== undefined)
-								return true;
-						return false;
-					}, ctx);
-				},
+				hasGot: async ({ person, requestId }, ctx) =>
+					hasReached(await opened(ctx), `person:${person}:${requestId}`, ctx),
+				// As Bots sent it: its id is the job's.
+				hasGoal: async ({ job }, ctx) => hasReached(await opened(ctx), `plugin:${botsPlugin.name}:${job}`, ctx),
 				isQueued: async ({ requestId }, ctx) => {
-					const open = (await until(harness, (one) => one !== undefined, ctx))!;
+					const open = await opened(ctx);
 					const { main } = (await until(settings, (one) => one?.known === true, ctx)) as KnownSettings;
 					await open.ready(ctx);
 					return open.durable.commit(async (tx) => {

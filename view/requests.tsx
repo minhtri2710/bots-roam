@@ -5,7 +5,14 @@ import type { Static } from "@earendil-works/pi-roam/v1";
 import { ErrorLine, type RequestFormProps, useMessages, useThing } from "@earendil-works/pi-roam/v1/web";
 import type { ReactNode } from "react";
 import { WHY_PASSED_ON } from "../calendar/text.ts";
-import { BotKind, CoordinatorKind, type JobRequest, type ProfileRequest } from "../contract.ts";
+import {
+	BotKind,
+	CoordinatorKind,
+	FIRST_JOB_SETTINGS,
+	type JobRequest,
+	NO_STANDING,
+	type ProfileRequest,
+} from "../contract.ts";
 import { type CallRequest, WHY_HELD } from "../gate/contract.ts";
 import { messages as gateMessages } from "../gate/messages.ts";
 import { startOf } from "../gate/shown.ts";
@@ -76,16 +83,17 @@ export function CallForm(form: CallProps) {
 const JOBS = ["jobs"] as const;
 // Read apart, as who may answer may still not follow the bot.
 const STANDS = ["standing", "jobSettings"] as const;
+const NO_RULES = { standing: NO_STANDING, jobSettings: FIRST_JOB_SETTINGS };
 
 export function JobForm(form: JobProps) {
 	const { t } = useMessages(messages);
 	const { input, pending, answer, canAnswer, why } = form;
 	const hold = useThing(BotKind, input.workspace, canAnswer ? input.bot : undefined, JOBS);
 	const stands = useThing(BotKind, input.workspace, canAnswer ? input.bot : undefined, STANDS);
-	const allowed = stands.kind === "ready" ? stands.held.data : undefined;
+	// Both are read each time: Pi warns of what a page asks for and doesn't read.
+	const { standing, jobSettings } = stands.kind === "ready" ? stands.held.data : NO_RULES;
 	// Nothing of it holds for a job of a session with a calendar's mark.
-	const counts = allowed?.jobSettings.mode === "on" && !why.includes(WHY_PASSED_ON);
-	const may = counts ? mayInAdvance(allowed.standing, t) : undefined;
+	const may = jobSettings.mode === "on" && !why.includes(WHY_PASSED_ON) ? mayInAdvance(standing, t) : undefined;
 	// A dropped job's request can't be withdrawn: it stays open, and approving it opens nothing.
 	const stale =
 		hold.kind === "ready" && !hold.held.data.jobs.some(({ id, state }) => id === input.job && state === "asked");

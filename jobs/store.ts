@@ -231,8 +231,8 @@ export const JobStore = botsPlugin.local("job-store", {
 		ask: method(obj({ job: obj(ASKED), state: oneOf("asked", "opening"), given: opt(Standing) }), JobRow),
 		/** What was allowed in advance when it was asked for, or what its agent was told; null: nothing is kept. */
 		standing: method(obj({ id: JobId }), union([JobStanding, nul()])),
-		/** Keeps what its agent is about to be told, unless that is kept already; answers what is kept. */
-		stand: method(obj({ id: JobId, given: Standing }), Standing),
+		/** Keeps what its agent is about to be told. */
+		stand: method(obj({ id: JobId, given: Standing })),
 		/** What a job at work last said of where it stands; gone once it is at work no more. */
 		progress: queries(obj({ id: JobId, text: str(), at: EpochMs }), { of: obj({ id: JobId }) }),
 		/** False: the job isn't at work. */
@@ -515,11 +515,9 @@ export function serveJobStore(host: FacetHost<PiRoamPrincipal>): void {
 				}, ctx),
 			standing: ({ id }, ctx) => self.tx(async (tx) => (await tx.get(standings, { id }))?.row ?? null, ctx),
 			stand: ({ id, given }, ctx) =>
-				self.tx(async (tx) => {
-					const now = (await tx.get(standings, { id }))?.row;
-					if (now?.isSent) return now.given;
+				self.tx((tx) => {
 					tx.put(standings, { id, row: { given, isSent: true } });
-					return given;
+					return null;
 				}, ctx),
 			progress: self.queries(
 				progresses,

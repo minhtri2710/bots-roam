@@ -19,6 +19,7 @@ import {
 } from "@earendil-works/pi-roam/v1/testing/component";
 import type { AppProps, Target } from "@earendil-works/pi-roam/v1/web";
 import { waitFor, within } from "@testing-library/dom";
+import { WHY_PASSED_ON } from "../calendar/text.ts";
 import {
 	BotKind,
 	type CoordinatorId,
@@ -1404,6 +1405,7 @@ const formProps = <P,>(input: unknown, sent: unknown[]) =>
 		input,
 		canAnswer: true,
 		compact: false,
+		why: "",
 		pending: false,
 		refreshing: false,
 		failed: false,
@@ -1630,6 +1632,24 @@ it("asks whether a coordinator may open a job, with its goal and when it is done
 	for (const name of ["Approve", "Always allow in this project", "Decline"])
 		await at.user.click(await button(at, name));
 	assert.deepEqual(sent, [{ choice: "approve" }, { choice: "always" }, "declined"]);
+});
+
+it("names on a job's request what the project allows in advance, but not where the session read a calendar", async () => {
+	const at = await world();
+	await letJobsBegin(bot(at.shop));
+	await opened(at, at.inShop);
+	await at.user.click(await at.screen.findByRole("switch", { name: "Push the job's own branch" }));
+	await at.screen.findByText(/^Allowed by .+, /);
+	const job = await newJob(await at.otto(), "Job new", { state: "asked" });
+	const said = { title: "Job new", goal: "Make the cart fast.", doneWhen: "It is." };
+	const input = { job, workspace: at.shop.project, bot: at.shop.bot, project: "Shop", coordinator: "Otto", ...said };
+	const props = formProps<Parameters<typeof JobForm>[0]>(input, []);
+	const LINE = "Allowed in advance in this project, also for this job: Push the job's own branch.";
+	at.render(<JobForm {...props} />);
+	await at.screen.findByText(LINE);
+	at.render(<JobForm {...props} why={WHY_PASSED_ON} />);
+	await at.loaded();
+	assert.ok(at.screen.queryByText(LINE) === null);
 });
 
 /** The form of a proposed text for Mara, as her session's agent asks. */

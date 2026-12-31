@@ -33,6 +33,7 @@ import {
 	BotKind,
 	BotSessions,
 	type CoordinatorId,
+	type Grant,
 	JobRequest,
 	NO_STANDING,
 	ProfileRequest,
@@ -160,14 +161,16 @@ export async function standingFor(
 	return held.standing.value;
 }
 
-/** `given` without what isn't allowed any more. */
+/** What of `given` is allowed now, by whoever allows it now. */
 const stillOf = (given: Standing, now: Standing): Standing => ({
-	push: now.push && given.push,
-	pullRequest: now.pullRequest && given.pullRequest,
-	merge: now.merge && given.merge,
-	cleanUp: now.cleanUp && given.cleanUp,
-	unattended: now.unattended && given.unattended,
+	push: given.push && now.push,
+	pullRequest: given.pullRequest && now.pullRequest,
+	merge: given.merge && now.merge,
+	cleanUp: given.cleanUp && now.cleanUp,
+	unattended: given.unattended && now.unattended,
 });
+/** Allowed all the time since: one that was taken back and allowed anew is another. */
+const isSame = (one: Grant | null, now: Grant | null): boolean => one?.person === now?.person && one?.at === now?.at;
 
 /** Whether person `person` may edit `thing` at `workspace` now. */
 export async function mayEdit(person: PersonId, thing: string, workspace: WorkspaceId, ctx: Call): Promise<boolean> {
@@ -311,28 +314,34 @@ async function hinder(job: JobRow, ctx: Call): Promise<boolean> {
 }
 
 /**
- * Whether the opening goes on. Where jobs are no longer always allowed, or something is no longer allowed in advance that
+ * What is allowed in advance where the opening goes on, null where it doesn't. Where jobs are no longer always allowed, or something is no longer allowed in advance that
  * was as it was asked for, a person is asked, unless one approved this job.
  */
-async function goesOn(job: JobRow, ctx: Call): Promise<boolean> {
-	if (await hinder(job, ctx)) return false;
+async function goesOn(job: JobRow, ctx: Call): Promise<Standing | null> {
+	if (await hinder(job, ctx)) return null;
+	const now = await standingFor(job, ctx);
 	// Only one that was asked for has a request, and only an approval took it on from there.
-	if (job.request !== null) return true;
+	if (job.request !== null) return { ...now, unattended: null };
 	const store = await ctx.get(JobStore, {});
 	const given = (await store.standing({ id: job.id }, ctx))?.given ?? NO_STANDING;
-	const still = stillOf(given, await standingFor(job, ctx));
-	const isAllowed = STANDING_RULES.every((rule) => (given[rule] === null) === (still[rule] === null));
-	if (isAllowed && (await jobSettingsOf(job.project, job.bot, ctx)).jobSettings.value.mode === "on") return true;
+	const isAllowed = STANDING_RULES.every((rule) => given[rule] === null || isSame(given[rule], now[rule]));
+	if (isAllowed && (await jobSettingsOf(job.project, job.bot, ctx)).jobSettings.value.mode === "on")
+		return { ...now, unattended: given.unattended };
 	const to = { state: "asked", tries: 0 } as const;
 	await store.step({ id: job.id, from: ["opening"], to }, ctx);
-	return false;
+	return null;
 }
 
 async function open(job: JobRow, ctx: Call): Promise<void> {
 	const store = await ctx.get(JobStore, {});
 	const { id, project, title, mark } = job;
 	const step = (to: Step, tell = false) => store.step({ id, from: ["opening"], to, tell }, ctx);
-	if (!(await goesOn(job, ctx))) return;
+	// It may have gone out just before the server stopped: its agent is at work by what it was told then.
+	if (job.session !== null && (await hasGoal(id, job.session, ctx))) {
+		await step({ state: "running", openedAt: epochNow() });
+		return;
+	}
+	if ((await goesOn(job, ctx)) === null) return;
 	if (job.tries >= TRIES_MAX) {
 		await step({ state: "failed", why: "not-made" }, true);
 		return;
@@ -352,8 +361,9 @@ async function open(job: JobRow, ctx: Call): Promise<void> {
 		const place = withTicks(await ctx.get(Workspace, { workspace: asWorkspace(session) }), "rename");
 		if (place?.info.value.name.endsWith(`[${mark}]`)) await place.setName({ name: title }, ctx);
 		// Again: making it took a while.
-		if (!(await goesOn({ ...job, session }, ctx))) return;
-		const given = await store.stand({ id, given: await standingFor(job, ctx) }, ctx);
+		const given = await goesOn({ ...job, session }, ctx);
+		if (given === null) return;
+		await store.stand({ id, given }, ctx);
 		await noteTold(session, job.asker, ctx);
 		await send(session, goalText(job, given), id, ctx);
 		await step({ state: "running", openedAt: epochNow() });
@@ -362,6 +372,12 @@ async function open(job: JobRow, ctx: Call): Promise<void> {
 		if (job.tries + 1 < TRIES_MAX) throw error;
 		await step({ state: "failed", why: "not-made", detail: messageOf(error) }, true);
 	}
+}
+
+async function hasGoal(id: string, session: SessionId, ctx: Call): Promise<boolean> {
+	const store = await ctx.get(JobStore, {});
+	if ((await store.standing({ id }, ctx))?.isSent !== true || (await rowNow(session, ctx)) === undefined) return false;
+	return whileThere(session, async () => (await ctx.get(JobSession, { session })).hasGoal({ job: id }, ctx), ctx);
 }
 
 async function send(session: SessionId, text: string, requestId: string, ctx: Call): Promise<void> {
@@ -476,7 +492,9 @@ async function retry(job: JobRow, ctx: Call): Promise<void> {
 		const back = await lastBack(id, ctx);
 		const since = back === undefined ? "" : `:${back.reportedAt}`;
 		const given = (await store.standing({ id }, ctx))?.given ?? NO_STANDING;
-		const still = stillOf(given, await standingFor(job, ctx));
+		// Its own session may have read a calendar's words since.
+		const isMarked = (await markOf(session!, ctx)) !== null;
+		const still = isMarked ? NO_STANDING : stillOf(given, await standingFor(job, ctx));
 		await send(session!, retryText(job, still), `${id}:retry:${retries}${since}`, ctx);
 		if ((await store.step({ id, from: ["running"], to: sent }, ctx)) !== null) return;
 	}

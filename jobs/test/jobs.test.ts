@@ -3824,6 +3824,61 @@ it("asks for a job that hasn't begun once something allowed in advance is taken 
 	}
 });
 
+/** A job asked for under what its project allows, which no loop was told of. */
+const storedUnder = async (boss: Boss, project: App) => {
+	const given = await standingOf(project);
+	return asServer(async (ctx) => {
+		const names = { coordinatorName: "Goat", projectName: "App", coordinator: boss.coordinator };
+		const job = { ...names, bot: project.bot, project: project.app, asker: boss.session, ...SAID };
+		return (await ctx.get(JobStore, {})).ask({ job, state: "opening", given }, ctx);
+	});
+};
+
+it("asks also where what was taken back was allowed anew before the job began", async () => {
+	const boss = await newCoordinator();
+	const project = await newProject(["Did it."], ON);
+	await allow(project, "merge");
+	const { id } = await storedUnder(boss, project);
+	await allow(project, "merge", false);
+	await allow(project, "merge");
+	await asServer((ctx) => followJob(id, t.host, ctx));
+	await requested(id);
+	await closeOwn(boss, id, "dropped");
+});
+
+it("goes on with a job whose goal went out before the server stopped, and tells one that didn't get it what holds now", async () => {
+	const boss = await newCoordinator();
+	const project = await newProject(["Did it.", "Did it.", "Did it."], ON);
+	for (const isSent of [true, false]) {
+		await allow(project, "push");
+		const row = await storedUnder(boss, project);
+		const session = await asServer(async (ctx) => {
+			const input = { shared: true };
+			const args = { workspace: project.app, name: "Fix the cart", input, by: by() };
+			const made = sessionOf(
+				(await makeWorkspace(await ctx.get(Things, {}), SessionWorkspace, args, ctx)).workspace,
+			);
+			const store = await ctx.get(JobStore, {});
+			await store.stand({ id: row.id, given: await standingOf(project) }, ctx);
+			await store.step({ id: row.id, from: ["opening"], to: { session: made } }, ctx);
+			const author = { kind: "plugin", plugin: "beowulf.bots", name: "Bots" } as never;
+			const message = { text: `opened for job ${row.id}`, author, requestId: row.id, whenBusy: "followUp" } as const;
+			if (isSent) await sendAs(made, message, ctx);
+			return made;
+		});
+		await allow(project, "push", false);
+		await asServer((ctx) => followJob(row.id, t.host, ctx));
+		if (!isSent) {
+			await respond(await requested(row.id), "approve");
+			assert.doesNotMatch(await goalOf(row.id), MAY.push);
+			continue;
+		}
+		await becomes(row.id, "stopped");
+		assert.equal((await rowOf(row.id))!.request, null);
+		assert.equal(count(await transcript(session), `opened for job ${row.id}`), 1);
+	}
+});
+
 it("begins a job that no person asked for by itself only where that is allowed too, and never after a calendar", async () => {
 	const boss = await newCoordinator();
 	const project = await newProject(["Did it."], ON);

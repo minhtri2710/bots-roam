@@ -21,7 +21,7 @@ const members = {
 };
 
 /** By the version each contract had then. */
-export const OLDER_BOT = { 4: members };
+export const OLDER_BOT = { 4: members, 5: {} };
 export const OLDER_ABOUT = { 2: members };
 export const OLDER_COORDINATOR = {
 	7: {

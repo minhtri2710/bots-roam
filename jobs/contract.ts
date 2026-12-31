@@ -99,7 +99,7 @@ export const JobRun = botsPlugin.remote("job-run", {
 
 /** For the server alone, on the worker of a job's session. */
 export const JobSession = botsPlugin.remote("job-session", {
-	version: 3,
+	version: 4,
 	params: { session: SessionId },
 	hostAddress: ({ session }) => Session({ session }),
 	admission: obj({}),
@@ -114,6 +114,8 @@ export const JobSession = botsPlugin.remote("job-session", {
 		wrote: method(obj({ at: int({ min: 0 }) }), bool()),
 		/** Whether the message sent with `requestId` still waits for the main agent to read it. */
 		isQueued: method(obj({ requestId: str({ min: 1 }) }), bool()),
+		/** Whether the goal of `job` ever reached the session. */
+		hasGoal: method(obj({ job: JobId }), bool()),
 		/** Whether the message that `person` sent with `requestId` ever reached the session. */
 		hasGot: method(obj({ person: PersonId, requestId: str({ min: 1 }) }), bool()),
 	},
