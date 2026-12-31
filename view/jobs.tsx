@@ -6,7 +6,10 @@ import {
 	ConfirmSheet,
 	ErrorLine,
 	PickRow,
+	RowHeading,
 	RowList,
+	RowNote,
+	SwitchRow,
 	useAction,
 	useLinks,
 	useMe,
@@ -17,7 +20,17 @@ import {
 } from "@earendil-works/pi-roam/v1/web";
 import { TimeAgo } from "@earendil-works/pi-roam/v1/web/sessions";
 import { useContext, useState } from "react";
-import { type Ask, BotKind, BotsApp, JOB_MODES, type Job } from "../contract.ts";
+import {
+	type Ask,
+	BotKind,
+	BotsApp,
+	BRAKE_JOBS,
+	JOB_MODES,
+	type Job,
+	STANDING,
+	STANDING_RULES,
+	type Standing,
+} from "../contract.ts";
 import { Few } from "../door/fold.tsx";
 import { BACK_UNSENT, isBackUnsent, MAY_RUN, ONLY_THERE } from "../jobs/contract.ts";
 import { Changed } from "./changed.tsx";
@@ -25,12 +38,22 @@ import { type BotHeld, isStopping } from "./data.ts";
 import { ListedJobs } from "./listed.ts";
 import { messages, type Words } from "./messages.ts";
 import { useOver } from "./over.tsx";
-import { InboxLink, Part, type Unready, Waiting } from "./parts.tsx";
+import { InboxLink, Part, UnnamedLink, type Unready, Waiting } from "./parts.tsx";
+import { ProgressLine } from "./progress.tsx";
+import { QuestionsLine } from "./questions.tsx";
 import { BackUnsent, EarlierReports, SendBack } from "./sendback.tsx";
+import { TermsLine } from "./terms.tsx";
 import styles from "./view.module.css";
 import { questionOf, useRequests } from "./waiting.tsx";
 
 const MODE = { ask: "jobsAsk", on: "jobsOn", off: "jobsOff" } as const;
+const RULE = {
+	push: "mayPush",
+	pullRequest: "mayPullRequest",
+	merge: "mayMerge",
+	cleanUp: "mayCleanUp",
+	unattended: "mayUnattended",
+} as const;
 const STATE = {
 	asked: "jobAsked",
 	opening: "jobOpening",
@@ -133,8 +156,16 @@ export function JobsPart({
 	);
 }
 
+/** What a job may do by what is allowed in advance, in words; undefined: nothing. */
+export function mayInAdvance(standing: Standing, t: Words): string | undefined {
+	const may = STANDING.filter((kind) => standing[kind] !== null).map((kind) => t(RULE[kind]));
+	return may.length === 0 ? undefined : may.join("; ");
+}
+
 function JobRules({ held }: { readonly held: BotHeld }) {
 	const { t } = useMessages(messages);
+	const { standing } = held.data;
+	const allow = held.can.edit?.setStanding;
 	const action = useAction(held);
 	const { mode, max } = held.data.jobSettings;
 	const set = held.can.edit?.setJobs;
@@ -150,6 +181,32 @@ function JobRules({ held }: { readonly held: BotHeld }) {
 					{...(save && { onPick: (value: typeof mode) => save({ mode: value, max }) })}
 				/>
 			</RowList>
+			{mode !== "on" ? null : (
+				<>
+					<RowHeading>{t("inAdvance")}</RowHeading>
+					<RowList>
+						{STANDING_RULES.map((rule) => {
+							const grant = standing[rule];
+							const line = rule === "unattended" ? t("mayUnattendedLine", BRAKE_JOBS) : undefined;
+							const by = grant === null ? undefined : t("allowedBy", grant.name, grant.at);
+							const description = [line, by].filter((one) => one !== undefined).join(" ");
+							return (
+								<SwitchRow
+									checked={grant !== null}
+									disabled={action.pending}
+									key={rule}
+									label={t(RULE[rule])}
+									{...(description !== "" && { description })}
+									{...(allow && {
+										onChange: (on: boolean) => void action.run((ctx) => allow({ rule, on }, ctx)),
+									})}
+								/>
+							);
+						})}
+					</RowList>
+					<RowNote>{t("inAdvanceLine")}</RowNote>
+				</>
+			)}
 			{action.error === undefined ? null : <ErrorLine text={action.error} />}
 		</>
 	);
@@ -231,6 +288,9 @@ export function JobRow({
 			)}
 			{job.detail.includes(MAY_RUN) ? <p className={styles.quiet}>{t("mayRun")}</p> : null}
 			{job.hidden ? <p className={styles.quiet}>{t("jobHidden")}</p> : null}
+			<ProgressLine job={job} />
+			{state === "closed" ? null : <TermsLine job={job} open={open} />}
+			<QuestionsLine job={job} open={open} />
 			<Changed job={job} />
 			<BackUnsent job={job} />
 			{report === null ? null : (
@@ -270,6 +330,7 @@ export function JobRow({
 						{t("openRequest")}
 					</InboxLink>
 				) : null}
+				{live && state === "waiting" && asks?.named === false ? <UnnamedLink ask={asks} /> : null}
 				{unproven ? openSession : null}
 				{edit !== undefined && DONE.includes(state) ? (
 					<Button

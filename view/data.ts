@@ -18,7 +18,7 @@ import { Today } from "../door/contract.ts";
 import { COLORS, lookFrom } from "./look.ts";
 import type { Words } from "./messages.ts";
 
-export const BOT_READ = ["name", "profile", "paused", "memory", "dreams", "roles", "jobSettings"] as const;
+export const BOT_READ = ["name", "profile", "paused", "memory", "dreams", "roles", "jobSettings", "standing"] as const;
 export const COORDINATOR_READ = ["name", "profile", "paused", "memory", "dreams", "sessions"] as const;
 /** Read apart: a person may read a bot and not follow it. */
 export const FOLLOW_READ = ["jobs", "proposal"] as const;

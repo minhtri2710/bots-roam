@@ -2,6 +2,25 @@
 
 ## [Unreleased]
 
+- A coordinator messages the sessions of its own open jobs without asking you, also in a run that a job's report started. After 10 to one job
+  within an hour it asks once. Such a message allows the job nothing.
+- Your answer to what a coordinator asks you in the Inbox counts as your own message in the run it starts, as an answer to a decision card
+  does: what you chose is carried out without a second question.
+- A job's agent can ask its coordinator a technical question. The coordinator answers without your yes, or leaves it to you; if it can't, or
+  doesn't within 10 minutes, the question comes to your Inbox by itself. The job's row shows the questions and who answered. No answer
+  allows the job anything.
+- One job can be allowed to push its own branch, open and merge its own pull request and clean up after the merge, with one yes: in its
+  approval, or, where it began without one, in a single question in the Inbox or on its row while it goes on with the rest. Only a person
+  with Editor can allow it, and it ends with the job.
+- A coordinator can choose the model of a job, with its thinking level: the job's session runs on it from its first run. A model the
+  project doesn't offer is refused at once; who approves the job sees the model and can pick another before.
+- A job at work shows where it stands: the last line its agent said about it, with its age, to who may open its session.
+- A project can allow its jobs some things in advance, each with a switch on the bot's page, off at first and only for people with
+  Editor: push the job's own branch, open and edit its pull request, merge it once the checks are green for that very commit, and
+  delete its own branch and worktree after the merge. A deploy, a release, a force-push and everything else still need a yes to
+  that very job. The job's agent is told what is allowed, by whom and since when; it is an instruction, not a wall.
+- A fifth switch lets jobs begin that a coordinator opens in a run no person started. After 10 within an hour the next ones ask, for
+  an hour. A session that read a calendar always asks.
 - Any number of jobs may be open in one project: the limit of 1 to 3 and its setting are gone. A job you approved that didn't open
   because "Too many jobs were open" opens by itself after the update; drop it before if you don't want it any more.
 - A job's agent is told to look which other sessions work in the project before it changes files, and to agree with them by

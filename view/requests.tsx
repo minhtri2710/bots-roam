@@ -3,24 +3,40 @@
 import { Button } from "@earendil-works/elanor-react";
 import type { Static } from "@earendil-works/pi-roam/v1";
 import { ErrorLine, type RequestFormProps, useMessages, useThing } from "@earendil-works/pi-roam/v1/web";
-import type { ReactNode } from "react";
-import { BotKind, CoordinatorKind, type JobRequest, type ProfileRequest } from "../contract.ts";
-import { type CallRequest, WHY_HELD } from "../gate/contract.ts";
+import { type ReactNode, useState } from "react";
+import { WHY_PASSED_ON } from "../calendar/text.ts";
+import {
+	BotKind,
+	CoordinatorKind,
+	FIRST_JOB_SETTINGS,
+	type JobRequest,
+	type LeaveRequest,
+	NO_STANDING,
+	type ProfileRequest,
+} from "../contract.ts";
+import { type CallRequest, WHY_HELD, WHY_MANY } from "../gate/contract.ts";
 import { messages as gateMessages } from "../gate/messages.ts";
 import { startOf } from "../gate/shown.ts";
 import { written } from "../src/words.ts";
-import { Fact } from "./jobs.tsx";
+import { Fact, mayInAdvance } from "./jobs.tsx";
 import { messages } from "./messages.ts";
 import { useSays } from "./says.tsx";
+import { inWords, PickModel, useTerms } from "./terms.tsx";
 import styles from "./view.module.css";
 
 type JobProps = RequestFormProps<Static<typeof JobRequest.input>, Static<typeof JobRequest.answer>>;
+type LeaveProps = RequestFormProps<Static<typeof LeaveRequest.input>, Static<typeof LeaveRequest.answer>>;
 type CallProps = RequestFormProps<Static<typeof CallRequest.input>, Static<typeof CallRequest.answer>>;
 type ProfileProps = RequestFormProps<Static<typeof ProfileRequest.input>, Static<typeof ProfileRequest.answer>>;
 
 export function JobDescription({ input }: Pick<JobProps, "input">) {
 	const { t } = useMessages(messages);
 	return t("jobRequest", input.coordinator, input.project, written(input.title));
+}
+
+export function LeaveDescription({ input }: Pick<LeaveProps, "input">) {
+	const { t } = useMessages(messages);
+	return t("leaveRequest", input.project, written(input.title));
 }
 
 export function ProfileDescription({ input }: Pick<ProfileProps, "input">) {
@@ -58,7 +74,11 @@ export function CallForm(form: CallProps) {
 					{t("allowOnce")}
 				</Button>
 			}
-			brief={canAnswer && compact && why === WHY_HELD ? <CallStart input={input} session={session} /> : null}
+			brief={
+				canAnswer && compact && (why === WHY_HELD || why === WHY_MANY) ? (
+					<CallStart input={input} session={session} />
+				) : null
+			}
 			declines={t("decline")}
 			form={form}
 		>
@@ -73,26 +93,38 @@ export function CallForm(form: CallProps) {
 }
 
 const JOBS = ["jobs"] as const;
+// Read apart, as who may answer may still not follow the bot.
+const STANDS = ["standing", "jobSettings"] as const;
+const NO_RULES = { standing: NO_STANDING, jobSettings: FIRST_JOB_SETTINGS };
 
 export function JobForm(form: JobProps) {
 	const { t } = useMessages(messages);
-	const { input, pending, answer, canAnswer } = form;
+	const { input, pending, answer, canAnswer, why } = form;
 	const hold = useThing(BotKind, input.workspace, canAnswer ? input.bot : undefined, JOBS);
+	const stands = useThing(BotKind, input.workspace, canAnswer ? input.bot : undefined, STANDS);
+	// Both are read each time: Pi warns of what a page asks for and doesn't read.
+	const { standing, jobSettings } = stands.kind === "ready" ? stands.held.data : NO_RULES;
+	// Nothing of it holds for a job of a session with a calendar's mark.
+	const may = jobSettings.mode === "on" && !why.includes(WHY_PASSED_ON) ? mayInAdvance(standing, t) : undefined;
+	const terms = useTerms(canAnswer ? input.job : undefined);
+	const needs = terms.kind === "ready" ? terms.held.data.terms?.needs : undefined;
+	const [picking, setPicking] = useState(false);
+	const mayApprove = !pending && !picking && needs !== undefined;
+	const job = hold.kind === "ready" ? hold.held.data.jobs.find(({ id }) => id === input.job) : undefined;
 	// A dropped job's request can't be withdrawn: it stays open, and approving it opens nothing.
-	const stale =
-		hold.kind === "ready" && !hold.held.data.jobs.some(({ id, state }) => id === input.job && state === "asked");
+	const stale = hold.kind === "ready" && job?.state !== "asked";
 	return (
 		<Form
 			acts={
 				<>
 					<Button
-						disabled={pending || stale}
+						disabled={!mayApprove || stale}
 						hierarchy="secondary"
 						onClick={() => void answer({ choice: "always" })}
 					>
 						{t("approveAlways")}
 					</Button>
-					<Button disabled={pending || stale} onClick={() => void answer({ choice: "approve" })}>
+					<Button disabled={!mayApprove || stale} onClick={() => void answer({ choice: "approve" })}>
 						{t("approve")}
 					</Button>
 				</>
@@ -107,10 +139,43 @@ export function JobForm(form: JobProps) {
 				<ErrorLine text={t("jobStale")} />
 			) : (
 				<>
+					{canAnswer && job?.session == null ? (
+						<PickModel job={input.job} onPending={setPicking} workspace={input.workspace} />
+					) : null}
+					{terms.kind === "failed" ? <ErrorLine text={terms.error} /> : null}
+					{needs === undefined || needs.length === 0 ? null : <p>{t("jobNeedsLine", inWords(needs, t))}</p>}
 					<p>{t("jobAllowsLine")}</p>
+					{may === undefined ? null : <p>{t("jobMayLine", may)}</p>}
 					<p className={styles.quiet}>{t("jobRequestLine", input.project)}</p>
 				</>
 			)}
+		</Form>
+	);
+}
+
+/** One yes to all the job asks for. Once it is over, or somebody allowed it on the job's row, it asks for nothing any more. */
+export function LeaveForm(form: LeaveProps) {
+	const { t } = useMessages(messages);
+	const { input, pending, answer, canAnswer, request } = form;
+	const terms = useTerms(canAnswer ? input.job : undefined);
+	const now = terms.kind === "ready" ? terms.held.data.terms : undefined;
+	const stale = now !== undefined && now?.request !== request;
+	return (
+		<Form
+			acts={
+				<Button disabled={pending || now === undefined || stale} onClick={() => void answer({})}>
+					{t("allowJob")}
+				</Button>
+			}
+			form={form}
+		>
+			<dl className={styles.facts}>
+				<Fact name={t("jobTitle")} text={written(input.title)} />
+				<Fact name={t("goal")} text={written(input.goal)} />
+				<Fact name={t("leaveAsks")} text={inWords(input.needs, t)} />
+			</dl>
+			{terms.kind === "failed" ? <ErrorLine text={terms.error} /> : null}
+			{stale ? <ErrorLine text={t("leaveStale")} /> : <p className={styles.quiet}>{t("leaveLine")}</p>}
 		</Form>
 	);
 }

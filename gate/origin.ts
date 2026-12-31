@@ -1,6 +1,6 @@
 // Whether a person's message in a run is his own start, or his answer to something an agent made: a decision card of Inbox,
-// a plan of Orchestrator, a project of Teamwork. Those send it in his name. An answer to a card counts as his start where
-// Pi's own record of the card says that he gave it; his dismissal of one changes nothing. The approval of a plan does only
+// a plan of Orchestrator, a project of Teamwork, or what a coordinator asked with ask_person. The first three send it in his name, this
+// plugin the last in its own. An answer to a card or to ask_person counts as his start where Pi's own record says that he gave it; his dismissal of one changes nothing. The approval of a plan does only
 // where the plan came from a run that people alone started; where that can't be known surely, it doesn't. Of a project it
 // never can: another session's agent may have rewritten it, and nothing here sees that.
 import {
@@ -30,6 +30,8 @@ const PLAN = "beowulf.orchestrator.plan" as KindName;
 const PROJECT = "beowulf.teamwork.project" as KindName;
 /** How the Inbox begins the id of the message with a card's answer; the card's request follows. */
 const ANSWER = "beowulf.inbox:";
+/** How Pi keeps the id of the message with an answer to ask_person, which `looks/matters.ts` sends; its request follows. */
+const ASKED = `inputs:plugin:${botsPlugin.name}:ask:`;
 const ANSWERED_MS = 5_000;
 
 /** When a run that people alone started wrote the plan. `cards` is read by older versions alone, which fail without it. */
@@ -106,15 +108,29 @@ async function endedBy(person: PersonId, request: string, context: Context) {
 	}
 }
 
-/** Whether each of "entries", people's messages in the run of "conversation" by who wrote them, is their own start. */
-export async function areTheirs(
+/** Who answered what the session asked with ask_person; undefined if nobody did, or the server can't tell. */
+async function answeredBy(request: string, context: Context): Promise<PersonId | undefined> {
+	try {
+		const limited = withAbortSignal(AbortSignal.timeout(ANSWERED_MS), context);
+		return (await chord(async (ctx) => (await ctx.get(Approver, {})).asked({ request }, ctx), limited)) ?? undefined;
+	} catch {
+		context.abortSignal?.throwIfAborted();
+		return undefined;
+	}
+}
+
+/**
+ * The people whose own start the run of "conversation" is; none where one of "entries", its messages by who wrote them, is
+ * not. Null stands for a message of this plugin: a person's word only where it brings his answer to ask_person.
+ */
+export async function theirsAlone(
 	open: Open,
 	conversation: ConversationId,
-	entries: ReadonlyMap<EntryId, PersonId>,
+	entries: ReadonlyMap<EntryId, PersonId | null>,
 	context: Context,
-): Promise<boolean> {
+): Promise<PersonId[]> {
 	const harness = open();
-	if (harness === undefined) return false;
+	if (harness === undefined) return [];
 	const { requests, written, isSubagents } = await harness.durable.commit(async (tx) => {
 		const { run } = await tx.doc(LiveDoc, conversation);
 		const kept = await tx.doc(RunDoc, conversation);
@@ -134,9 +150,16 @@ export async function areTheirs(
 	const dismissed = new Set<PersonId>();
 	const said = new Set<PersonId>();
 	for (const { request, person } of requests) {
+		if (person === null) {
+			const isAnswer = !isSubagents && request?.startsWith(ASKED);
+			const by = isAnswer ? await answeredBy(request!.slice(ASKED.length), context) : undefined;
+			if (by === undefined) return [];
+			said.add(by);
+			continue;
+		}
 		if (request?.startsWith(ANSWER)) {
 			const how = isSubagents ? undefined : await endedBy(person, request.slice(ANSWER.length), context);
-			if (how === undefined) return false;
+			if (how === undefined) return [];
 			(how === "dismissed" ? dismissed : said).add(person);
 			continue;
 		}
@@ -145,19 +168,19 @@ export async function areTheirs(
 		if (request?.startsWith("sessions:")) continue;
 		// The server's code sent it for a person.
 		const id = /^inputs:person:[^:]+:(.+)$/.exec(request ?? "")?.[1];
-		if (id === undefined) return false;
+		if (id === undefined) return [];
 		// This plugin's: the note a person sent a job back with.
 		if (/:back:\d+$/.test(id)) continue;
 		const at = madeAt(id);
-		if (at === undefined) return false;
+		if (at === undefined) return [];
 		approvals.push(at);
 	}
 	// A dismissal is no word of its own, and changes nothing only beside another of the same person.
-	if (![...dismissed].every((person) => said.has(person))) return false;
-	if (approvals.length === 0) return true;
+	if (![...dismissed].every((person) => said.has(person))) return [];
+	if (approvals.length === 0) return [...said];
 	// The id doesn't say whether it was the plan or a project, so with a project there it doesn't count.
 	const workspace = harness.objects?.here.info.value.workspace;
-	if (workspace === undefined) return false;
+	if (workspace === undefined) return [];
 	const [plans, projects] = await chord(async (ctx) => {
 		const count = async (kind: KindName) => {
 			const { list } = await ctx.get(ThingsList, { workspace, kind, from: "here" });
@@ -165,5 +188,6 @@ export async function areTheirs(
 		};
 		return [await count(PLAN), await count(PROJECT)];
 	}, context);
-	return plans === 1 && projects === 0 && written !== null && written < Math.min(...approvals);
+	const isTheirs = plans === 1 && projects === 0 && written !== null && written < Math.min(...approvals);
+	return isTheirs ? [...said] : [];
 }

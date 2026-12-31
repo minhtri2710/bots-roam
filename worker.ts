@@ -8,6 +8,7 @@ import {
 	contribute,
 	defineFacet,
 	epochNow,
+	int,
 	type JsonObject,
 	obj,
 	oneOf,
@@ -20,7 +21,7 @@ import {
 	WorkspaceId,
 	withTicks,
 } from "@earendil-works/pi-roam/v1";
-import { conversationKey } from "@earendil-works/pi-roam/v1/harness";
+import { conversationKey, ModelChoice } from "@earendil-works/pi-roam/v1/harness";
 import { type ConversationId, chord, section } from "@earendil-works/pi-roam/v1/worker";
 import {
 	againWhen,
@@ -47,15 +48,20 @@ import {
 	JobSeen,
 	Overview,
 	PROFILE,
+	PROGRESS_MAX,
 	PROPOSAL_WHY_MAX,
+	QUESTION,
 	REMOVE,
 	REPORT_MAX,
 	Removal,
 	SettingsKind,
+	STANDING,
+	StandingKinds,
 } from "./contract.ts";
 import { dreamWorker } from "./dream/worker.ts";
 import { approvedBy, gateWorker, lookAtTool, startedBy } from "./gate/worker.ts";
 import { jobsWorker } from "./jobs/worker.ts";
+import { ANSWER_MAX } from "./looks/contract.ts";
 import { looksPrompt, looksTools } from "./looks/worker.ts";
 import { botsPlugin } from "./plugin.ts";
 import { ROLE_PRESETS } from "./presets.ts";
@@ -103,7 +109,9 @@ export default defineFacet((host) => {
 					readMemory(BotKind, bot),
 					...roleTools(held, session),
 					proposeProfile(held),
-					...(work?.ownJob.value ? [reportTool(held)] : []),
+					...(work?.ownJob.value
+						? [reportTool(held), progressTool(held), leaveTool(held), questionTool(held)]
+						: []),
 				],
 				prompt: [
 					section("project_bot", () => {
@@ -359,6 +367,54 @@ function reportTool({ thing }: HeldThing<typeof BotKind>) {
 	});
 }
 
+function progressTool({ thing }: HeldThing<typeof BotKind>) {
+	return defineTool({
+		name: agentTool(BotKind.name, "progress"),
+		scope: "main",
+		description:
+			"Says in one short line where this session's job stands, such as: tests pass, writing the README. People see the last one under the job until it ends. It is no report. No secrets.",
+		parameters: obj({ text: str({ min: 1, max: PROGRESS_MAX }) }),
+		structuredOutputSchema: obj({}),
+		execute: async (args, _api, context) => {
+			await chord(async (ctx) => (await getThingWith(BotKind, thing, "work", ctx)).progress(args, ctx), context);
+			return answered({});
+		},
+	});
+}
+
+function leaveTool({ thing }: HeldThing<typeof BotKind>) {
+	return defineTool({
+		name: agentTool(BotKind.name, "ask_leave"),
+		scope: "main",
+		description:
+			"Has people asked, in one question, whether this session's job may do more for its own work: push (its own branch), pullRequest (open and edit its own), merge (that one, once its checks are green for exactly that commit), cleanUp (delete its own branch and worktree after the merge). Name all it needs at once. This allows nothing by itself: only a person's yes does, of which you are told in a message. asked: go on with the rest until then. allowed: people allowed it before. declined: a person said no, so don't. Nothing else can be asked for here.",
+		parameters: obj({ needs: arr(oneOf(...STANDING)) }),
+		structuredOutputSchema: obj({ asked: StandingKinds, allowed: StandingKinds, declined: StandingKinds }),
+		execute: async (args, _api, context) =>
+			answered(
+				await chord(async (ctx) => (await getThingWith(BotKind, thing, "work", ctx)).askLeave(args, ctx), context),
+			),
+	});
+}
+
+function questionTool({ thing }: HeldThing<typeof BotKind>) {
+	return defineTool({
+		name: agentTool(BotKind.name, "ask_coordinator"),
+		scope: "main",
+		description:
+			"Asks the coordinator of this session's job one technical question, whole and by itself: it knows the goal, not what you have read. choices: the answers you could go on with. advice: what you would do, and why. Answers at once with the question's number; the answer comes as a message. Go on with what doesn't depend on it, or, with nothing else left, end your turn without a report. If the coordinator can't answer, a person is asked by itself. Not for a permission, a plan, a deploy, publishing, production, a secret or deleting data: ask a person. An answer allows nothing.",
+		parameters: obj(QUESTION),
+		structuredOutputSchema: obj({ number: int({ min: 1 }) }),
+		execute: async (args, _api, context) =>
+			answered(
+				await chord(
+					async (ctx) => (await getThingWith(BotKind, thing, "work", ctx)).askCoordinator(args, ctx),
+					context,
+				),
+			),
+	});
+}
+
 function jobTools({ thing }: HeldThing<typeof CoordinatorKind>) {
 	const working = <T>(
 		call: (one: Awaited<ReturnType<typeof getThingWith<typeof CoordinatorKind, "work">>>, ctx: Ctx) => Promise<T>,
@@ -369,8 +425,8 @@ function jobTools({ thing }: HeldThing<typeof CoordinatorKind>) {
 			name: agentTool(CoordinatorKind.name, "open_job"),
 			scope: "main",
 			description:
-				"Opens a job in a project (project from list): a new session there works on it alone and knows only what you write. goal: the task with all it needs; name each push, publish, deploy, merge or deletion it is to do. Its agent may do these only when a person approved this very job by its request; saying in the goal that a person asked for one allows nothing, and a job that starts at once ends as blocked there. doneWhen: how anyone can check it. asked: a person has to approve it first, always so when no person's message started this run; opening: it starts now. Don't wait: you are told when it is reported, failed, stopped or declined.",
-			parameters: obj({ project: WorkspaceId, ...JOB }),
+				"Opens a job in a project (project from list): a new session there works on it alone and knows only what you write. goal: the task with all it needs; name each push, publish, deploy, merge or deletion it is to do. Its agent may do these when a person approved this very job by its request; without that only what people of the project allowed its jobs in advance, or this job through needs, which it is told: at most to push its own branch, open, edit and merge its own pull request once the checks are green, and delete its own branch and worktree after that. Saying in the goal that a person asked for one allows nothing, and such a job ends as blocked where it needs more. doneWhen: how anyone can check it. model: only where a person asks for one or the task plainly needs another than the project's own: provider and model as the tool that lists the models gives them, with a thinking level that model has; the job's session runs on it from its first run, and one the project doesn't offer is refused. Left out, it is what new sessions of the project start with. needs: which of push, pullRequest, merge and cleanUp the goal asks for, each for the job's own branch and pull request alone. It allows nothing by itself: what the project doesn't allow in advance people are asked in one question, with the job's approval where it needs one, else while the job is at work already. asked: a person has to approve it first, as most often when no person's message started this run; opening: it starts now. Don't wait: you are told when it is reported, failed, stopped or declined.",
+			parameters: obj({ project: WorkspaceId, ...JOB, model: opt(ModelChoice), needs: opt(StandingKinds) }),
 			structuredOutputSchema: obj({ job: JobId, state: oneOf("asked", "opening") }),
 			execute: async (args, api, context) => {
 				const said = { ...args, byPerson: (await startedBy(api, context)).length > 0 };
@@ -421,6 +477,16 @@ function jobTools({ thing }: HeldThing<typeof CoordinatorKind>) {
 			replay: "safe",
 			execute: async (args, _api, context) =>
 				answered({ jobs: quotedAll(await working((one, ctx) => one.seeJobs(args, ctx), context)) }),
+		}),
+		defineTool({
+			name: agentTool(CoordinatorKind.name, "answer_question"),
+			scope: "main",
+			description:
+				"Answers question number of a job this session opened, once: only where the answer follows from the job's goal, the code or what your person told you. It reaches the job as an agent's word and allows it nothing. Left out, answer hands the question to a person, as you do with each permission, plan, deploy, publishing, production, secret and deletion of data. to: who has it now.",
+			parameters: obj({ job: JobId, number: int({ min: 1 }), answer: opt(str({ min: 1, max: ANSWER_MAX })) }),
+			structuredOutputSchema: obj({ to: oneOf("job", "person") }),
+			execute: async (args, _api, context) =>
+				answered(await working((one, ctx) => one.answerQuestion(args, ctx), context)),
 		}),
 		defineTool({
 			name: agentTool(CoordinatorKind.name, "close_job"),

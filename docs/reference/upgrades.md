@@ -9,10 +9,13 @@ This page lists what Bots could learn from the five projects, and how far each p
 | 1. What you write is never lost | done, `3dd7c65` |
 | 2. A closed job says who closed it | done, `cbe49f0` |
 | 3. What is stuck stands first | begun, not ready: branch `stuck-first` on GitHub, told in [stuck jobs first](stuck-first.md) |
-| 4 to 8 | not begun |
-| 9 to 12 | not begun; Beowulf decided on 2026-12-31 not to build them for now |
+| 4, 6, 8 | not begun |
+| 5. A running job says where it stands | done |
+| 7. Jobs that end together make one message | not needed: Pi does it |
+| 10. The coordinator answers a job's question first | done, on a way of its own |
+| 9, 11, 12 | not begun; Beowulf decided on 2026-12-31 not to build them for now |
 
-Ask him before you take up any of these again. How to set up, check and test is in the README under "Develop". Faults that are known and not mended, here and in the plugins beside Bots, are in [open points](open-points.md).
+On the same day he asked for part of it after all: numbers 5, 7 and 10 were looked at again, and what became of each stands there. Ask him before you take up any of the others. How to set up, check and test is in the README under "Develop". Faults that are known and not mended, here and in the plugins beside Bots, are in [open points](open-points.md).
 
 - It follows from the [comparison](comparison.md) and uses the same prefixes. Bots is read at commit `a879b2e`, so line numbers and "Not there yet" are of that commit; look the place up again with `git show a879b2e:<file>`.
 - Order: what a person gains against work and risk. Sizes are estimates. **Small**: up to about 40 lines and a test. **Medium**: up to about 200.
@@ -59,7 +62,7 @@ Ask him before you take up any of these again. How to set up, check and test is 
 
 ### 5. A running job says where it stands
 
-- **State:** not begun.
+- **State:** done: the tool `progress` beside `report`, a table of its own, and `view/progress.tsx`. The coordinator isn't told of a line and doesn't read it.
 - **You get:** one line under a job at work, such as "tests pass, writing the README", with its age. You needn't open the session.
 - **Whose idea:** howaboua's note (`howa:contract.ts:222-223`) and the progress of grok-bots (`grok:contract.ts:173-190`).
 - **Where:** a tool beside `report` (`worker.ts:340-360`), a table of its own beside `jobs/store.ts`, a line in `view/jobs.tsx:221-227`.
@@ -77,7 +80,7 @@ Ask him before you take up any of these again. How to set up, check and test is 
 
 ### 7. Jobs that end together make one message
 
-- **State:** not begun.
+- **State:** not needed. Pi 1.12.0 puts all messages that wait in line into one run: `followUpMode` and `steeringMode` are `"all"` (its `docs/harness.md:445`, `docs/target-api.md:7546`). Jobs that end while the coordinator works are one run already; only one that ends while it is idle starts a run of its own.
 - **You get:** one answer of the coordinator about three finished jobs, and fewer model calls.
 - **Whose idea:** zoes (`zoes:P/orch/decide.go:1140-1142`, `zoes:P/orch/decide.go:1170-1179`).
 - **Where:** `jobs/follow.ts:548-559`.
@@ -93,9 +96,16 @@ Ask him before you take up any of these again. How to set up, check and test is 
 - **Size:** small. **Risk:** low. Little gain while Dream Mode is off, as it is at first (`contract.ts:881`).
 - **Not there yet:** `isDue` looks at the last run's time and never at its error (`dream/dream.ts:65-66`).
 
+### Asked for on 2026-12-31 and not built: a word when a job stands still
+
+- **You would get:** the coordinator hears once when a running job made no progress for 20 minutes.
+- **Why not:** it can't be told for certain, which was the condition. A command that hangs and one that is only long look the same to Pi: a tool that runs. The same holds for one that waits in the heavy lane, a sleep, and a script that calls other tools. What would be left is a model that says nothing for 20 minutes, and that looks the same as one that thinks for long.
+- **What helps instead:** the age of the line of number 5. It says how long ago the agent last said something, and claims no more.
+- **Not there yet:** searched "stall", "stuck" and "no progress" in Schedule, Swarm, Teamwork, Lane and Orchestrator: no hit in their code.
+
 ## Not for now, by Beowulf's decision
 
-On 2026-12-31 Beowulf was asked about these four and decided to build none of them for now. Nothing of them exists in code or on a branch. Each changes a right, a stored form or what is spent, so each needs his yes first.
+On 2026-12-31 Beowulf was asked about these four and decided to build none of them for now; later that day he asked for number 10, which is built. Nothing of the other three exists in code or on a branch. Each changes a right, a stored form or what is spent, so each needs his yes first.
 
 ### 9. Decisions as a section of the memory
 
@@ -108,12 +118,10 @@ On 2026-12-31 Beowulf was asked about these four and decided to build none of th
 
 ### 10. The coordinator may answer a job's question first
 
-- **You get:** fewer questions, where the answer follows from the job's goal.
-- **Whose idea:** zoes (`zoes:P/orch/decide.go:755-767`); permissions stay with a person there (`zoes:P/orch/decide.go:743-752`).
-- **Where:** the step that finds an open question (`jobs/follow.ts:496-499`), the message to the coordinator (`jobs/follow.ts:548-559`), its words (`jobs/text.ts`), and the gate, which holds back a coordinator's calls in a run that no person started (`gate/worker.ts:1-5`).
-- **Size:** medium. **Risk:** high: requests for a permission and decision cards must stay with a person, and an agent's answer must never count as his word. Not looked into: with which call one session's agent could answer another's question at all.
-- **Why it needs you:** an agent would answer in your place. That loosens a right.
-- **Not there yet:** a job whose session asks only turns to "waiting", and the coordinator isn't told (`jobs/follow.ts:498-499`).
+- **State:** built on 2026-12-31 on a way of its own, as Beowulf chose that day: the job's agent asks with `ask_coordinator`, the coordinator answers with `answer_question` or hands it to a person. See "Questions of a job" in the README.
+- **Why not Pi's own requests:** Pi 1.12.0 has no official call for it. `Request`, which answers and declines, lets in people alone (`dist/src/things/request-objects.js:16-17`), and what a session's worker holds covers its own session's requests and can only raise and withdraw. The store behind them has `answerRequest`, but `/v1` doesn't export it and it takes a person's id: it would write an agent's answer down as a person's. So what a job asks by Pi's own question or a decision card still waits for a person alone.
+- **What keeps it safe:** not the kind of the question, which nobody can tell from its words, but that no answer writes anything a permission is read from. Those are `Leave` and `Standing` in `jobs/store.ts`, and only a person's call changes them.
+- **Whose idea:** zoes (`zoes:P/orch/decide.go:755-767`).
 
 ### 11. Work by itself once you have left
 

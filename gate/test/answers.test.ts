@@ -44,6 +44,9 @@ import {
 import { note } from "../../calendar/mark.ts";
 import { BotKind, CoordinatorKind } from "../../contract.ts";
 import { JobStore } from "../../jobs/store.ts";
+import { askPerson, followMatters } from "../../looks/matters.ts";
+import { LookStore } from "../../looks/store.ts";
+import { BotsStore } from "../../src/store.ts";
 import { CallRequest } from "../contract.ts";
 
 type Call = Ctx<PiRoamPrincipal>;
@@ -708,3 +711,70 @@ it("asks when the server fails at the card, and when it doesn't answer", async (
 		assert.deepEqual(await askedBy(one), [NOTES], how);
 	}
 });
+
+/** The session's coordinator asks its person, as its tool ask_person does. */
+const asksPerson = (session: SessionId, matter: string = uuidv7()) =>
+	asServer(async (ctx) => {
+		const { coordinator } = (await (await ctx.get(BotsStore, {})).sessions.of.page({ session }, 1, ctx)).items[0]!;
+		await askPerson({ coordinator, name: "Boss", asker: session }, { matter, what: "May I?", why: "It waits." }, ctx);
+		const { matters } = await ctx.get(LookStore, {});
+		return (await matters.one.page({ coordinator, matter }, 1, ctx)).items[0]!.request;
+	});
+const answersIt = (request: RequestId, who = owner) =>
+	as(who, async (ctx) => {
+		await (await may(request, ctx)).answer({ answer: { text: "Yes." } }, ctx);
+	});
+const bringsIt = () => asServer((ctx) => followMatters(ctx));
+
+it("takes a person's answer to ask_person for his word in the run it starts, and for no more", async () => {
+	const one = await boss(ACT, "Done.", ACT, "Again.");
+	const matter = uuidv7();
+	await answersIt(await asksPerson(one, matter));
+	await bringsIt();
+	// Asked anew at once: the answer that started the run still counts.
+	await asksPerson(one, matter);
+	assert.deepEqual(await askedBy(one), []);
+	await job(one);
+	const again = async () => (await transcript(one)).includes("Again.");
+	assert.deepEqual(await askedBy(one, again), [NOTES, SEND], "the next run");
+});
+
+it("takes no answer to ask_person that Pi doesn't know, beside another's words, dismissed, or under a mark", async () => {
+	const other = await boss("x");
+	const foreign = await asksPerson(other);
+	await answersIt(foreign);
+	const claims: Record<string, (session: SessionId) => Promise<unknown>> = {
+		"a claimed one": (session) => says(session, `ask:${uuidv7()}`),
+		"another session's": (session) => says(session, `ask:${foreign}`),
+		"an open one": async (session) => says(session, `ask:${await asksPerson(session)}`),
+		"a dismissed one": async (session) => {
+			const request = await asksPerson(session);
+			await as(owner, async (ctx) => (await may(request, ctx)).decline({}, ctx));
+			await says(session, `ask:${request}`);
+		},
+		"with a mark": async (session) => {
+			const request = await asksPerson(session);
+			await asServer((ctx) => note(session, "light", ctx));
+			await answersIt(request);
+			await bringsIt();
+		},
+	};
+	for (const [name, claim] of Object.entries(claims)) {
+		const one = await boss(ACT, "Done.");
+		await claim(one);
+		assert.deepEqual(await askedBy(one), [NOTES, SEND], name);
+	}
+	const mixed = await boss(callAnswer("bash", { command: "true" }), ACT, "Done.");
+	const request = await asksPerson(mixed);
+	await job(mixed);
+	await comes("the call", async () => (await open(mixed, CallRequest.name))[0]);
+	await answersIt(request);
+	await says(mixed, `ask:${request}`, "steer");
+	assert.deepEqual(await askedBy(mixed), ["bash", NOTES, SEND], "beside a job's news");
+});
+const says = (session: SessionId, requestId: string, whenBusy = "followUp") =>
+	asServer(async (ctx) => {
+		const author = { kind: "plugin", plugin: "beowulf.bots", name: "Bots" };
+		const message = { text: "They answered: Yes.", author, requestId, whenBusy } as never;
+		await (await ctx.get(SessionControl, { session })).send(message, ctx);
+	});

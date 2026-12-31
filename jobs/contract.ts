@@ -7,6 +7,7 @@ import {
 	method,
 	nul,
 	obj,
+	oneOf,
 	PersonId,
 	Server,
 	Session,
@@ -15,7 +16,8 @@ import {
 	str,
 	union,
 } from "@earendil-works/pi-roam/v1";
-import { JobId, JobReport } from "../contract.ts";
+import { ModelChoice } from "@earendil-works/pi-roam/v1/harness";
+import { Grant, JobId, JobModel, JobReport, RequestIdSchema, STANDING, StandingKinds } from "../contract.ts";
 import { botsPlugin } from "../plugin.ts";
 
 export const BACK_NOTE_MAX = 4_000;
@@ -75,6 +77,73 @@ export const JobChanges = botsPlugin.remote("job-changes", {
 	methods: { read: method(obj({}), Changes) },
 });
 
+/** What the agent of a running job last said of where it stands. */
+export const Progress = obj({ text: str(), at: EpochMs });
+export type Progress = Static<typeof Progress>;
+
+/** For people; null where nothing was said, the job isn't at work, or the reader may not read its session's words. */
+export const JobProgress = botsPlugin.remote("job-progress", {
+	version: 1,
+	params: { job: JobId },
+	hostAddress: () => Server(),
+	admission: obj({}),
+	state: { progress: union([Progress, nul()]) },
+});
+
+/** What a job works with, beside what it is to do. */
+export const Terms = obj({
+	/** Null: what new sessions of the project start with. */
+	model: union([JobModel, nul()]),
+	/** What the coordinator said the job needs: approving the job allows it. */
+	needs: StandingKinds,
+	/** What people are still to be asked, or are asked now. */
+	asks: StandingKinds,
+	/** The open request for it. */
+	request: union([RequestIdSchema, nul()]),
+	/** What people allowed this very job. */
+	allowed: arr(obj({ kind: oneOf(...STANDING), by: Grant })),
+});
+export type Terms = Static<typeof Terms>;
+
+/** For people alone: no agent holds it. Null for who doesn't see the job's project. */
+export const JobTerms = botsPlugin.remote("job-terms", {
+	version: 1,
+	params: { job: JobId },
+	hostAddress: () => Server(),
+	admission: obj({}),
+	state: { terms: union([Terms, nul()]) },
+	methods: {
+		/** For who is Editor in the project, while the job waits for its approval. */
+		setModel: method(obj({ model: union([ModelChoice, nul()]) })),
+		/** For who is Editor in the project, from when the job begins until it is closed: this job may do these for its own work. */
+		allow: method(obj({ needs: StandingKinds })),
+	},
+});
+
+/** A question of a job's agent as people see it. */
+export const QuestionSeen = obj({
+	...{ number: int({ min: 1 }), question: str(), choices: arr(str()), advice: str(), at: EpochMs },
+	state: oneOf("coordinator", "person", "answered", "unanswered", "over"),
+	/** The open or settled request, where a person was asked. */
+	request: union([RequestIdSchema, nul()]),
+	answer: union([obj({ by: oneOf("coordinator", "person"), name: str(), text: str(), at: EpochMs }), nul()]),
+});
+export type QuestionSeen = Static<typeof QuestionSeen>;
+
+/** For people alone. */
+export const JobQuestions = botsPlugin.remote("job-questions", {
+	version: 1,
+	params: { job: JobId },
+	hostAddress: () => Server(),
+	admission: obj({}),
+	state: {
+		/** The first one first; none for who may not read the words of the job's session. */
+		questions: arr(QuestionSeen),
+		/** The requests that still wait for a person, for who sees the project; null for who doesn't. */
+		waiting: union([arr(RequestIdSchema), nul()]),
+	},
+});
+
 /** For a session's worker alone: a run of its main conversation was stopped, so its job, if it has one, is stopped too. */
 export const JobRun = botsPlugin.remote("job-run", {
 	version: 1,
@@ -86,7 +155,7 @@ export const JobRun = botsPlugin.remote("job-run", {
 
 /** For the server alone, on the worker of a job's session. */
 export const JobSession = botsPlugin.remote("job-session", {
-	version: 3,
+	version: 4,
 	params: { session: SessionId },
 	hostAddress: ({ session }) => Session({ session }),
 	admission: obj({}),
@@ -97,10 +166,14 @@ export const JobSession = botsPlugin.remote("job-session", {
 		 * `isDrop`: also what else waits in line there, such as another plugin's message, which a Stop leaves for the next run.
 		 */
 		stop: method(obj({ at: int({ min: 1 }), isDrop: bool() }), obj({ left: arr(str()) })),
+		/** Ends the run that the message of session `from` with `requestId` started alone, or takes it out of the line. */
+		endMessage: method(obj({ from: SessionId, requestId: str({ min: 1 }) })),
 		/** Whether a person wrote or answered in the session after `at`, or had a message in line as it was stopped since. */
 		wrote: method(obj({ at: int({ min: 0 }) }), bool()),
 		/** Whether the message sent with `requestId` still waits for the main agent to read it. */
 		isQueued: method(obj({ requestId: str({ min: 1 }) }), bool()),
+		/** Whether the goal of `job` ever reached the session. */
+		hasGoal: method(obj({ job: JobId }), bool()),
 		/** Whether the message that `person` sent with `requestId` ever reached the session. */
 		hasGot: method(obj({ person: PersonId, requestId: str({ min: 1 }) }), bool()),
 	},

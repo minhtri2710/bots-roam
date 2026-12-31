@@ -72,8 +72,9 @@ import {
 	REF_MAX,
 	SUBAGENTS_OWN,
 	WHY_HELD,
+	WHY_MANY,
 } from "./contract.ts";
-import { areTheirs, forget, isMade, keep, runInputs } from "./origin.ts";
+import { forget, isMade, keep, runInputs, theirsAlone } from "./origin.ts";
 import { shownOf } from "./shown.ts";
 
 const of = (name: string, verbs: readonly string[]) => verbs.map((verb) => agentTool(name, verb));
@@ -96,12 +97,17 @@ const FREE: ReadonlyMap<string, readonly string[]> = new Map([
 			...["ask", "ask_elevation", "request"],
 		]),
 	],
-	[BotKind.name, of(BotKind.name, ["memory", "roles", "report", "propose_profile"])],
+	[
+		BotKind.name,
+		of(BotKind.name, ["memory", "roles", "report", "progress", "ask_leave", "ask_coordinator", "propose_profile"]),
+	],
 	[
 		CoordinatorKind.name,
 		of(CoordinatorKind.name, [
 			...["remember", "memory", "propose_profile", "list", "inspect", "open_job", "jobs", "close_job"],
 			...["look_at", "ask_person", "remember_person", "pause_bot", "check_removal", "calendar", "wait_for"],
+			// The server takes it for an open question of a job this session opened, and as an agent's word alone.
+			"answer_question",
 		]),
 	],
 ]);
@@ -199,11 +205,11 @@ const isFree = ({ name, arguments: args }: { name: string; arguments: object }, 
 		? name === "reply"
 		: [FREE, READS].some((passing) => passing.get(from)?.includes(name) === true) &&
 			!(name === INBOX && "inbox" in args);
-/** The arguments an INBOX that nobody was asked about was let pass with. */
+/** The arguments an INBOX, or a message to a job's session, that nobody was asked about was let pass with. */
 const PASSED = "bots.passed";
 const ASKED = "bots.asked";
-/** `from`: whose tool it was then; not there where nobody could tell. */
-type Asked = { request: RequestId; shown: string; from?: string };
+/** `from`: whose tool it was then; not there where nobody could tell. `isMany`: a message too many to a job's session. */
+type Asked = { request: RequestId; shown: string; from?: string; isMany?: true };
 
 /** The tools that do less in a run no person started. */
 const TOLD: ReadonlySet<string> = new Set(
@@ -212,12 +218,12 @@ const TOLD: ReadonlySet<string> = new Set(
 const STARTED = "bots.started-by";
 const PAGE = 100;
 
-/** Whose messages are in the run, by kind, and the people and their messages; what isn't plainly somebody's counts as "other". */
+/** Whose messages are in the run, by kind, the people, and the messages of people and, with null, of plugins; what isn't plainly somebody's counts as "other". */
 export async function authorsOf(
 	api: HookApi,
 	context: Context,
-): Promise<{ kinds: ReadonlySet<string>; persons: PersonId[]; entries: ReadonlyMap<EntryId, PersonId> }> {
-	const entries = new Map<EntryId, PersonId>();
+): Promise<{ kinds: ReadonlySet<string>; persons: PersonId[]; entries: ReadonlyMap<EntryId, PersonId | null> }> {
+	const entries = new Map<EntryId, PersonId | null>();
 	const kinds = new Set<string>();
 	const persons = new Set<PersonId>();
 	const first = (await api.snapshot(LiveDoc, api.conversationId, context))?.run?.first;
@@ -229,6 +235,7 @@ export async function authorsOf(
 			const author = inputAuthor(entry);
 			if (author === undefined) continue;
 			kinds.add(entry.kind === INPUT_ENTRY ? author.kind : "other");
+			if (author.kind === "plugin") entries.set(entry.id, null);
 			if (author.kind !== "person") continue;
 			persons.add(author.person);
 			entries.set(entry.id, author.person);
@@ -243,9 +250,9 @@ export async function authorsOf(
  * approval of what such a run made. In doubt, none.
  */
 async function peopleAlone(open: Asks["open"], api: HookApi, context: Context): Promise<PersonId[]> {
-	const { kinds, persons, entries } = await authorsOf(api, context);
-	if (kinds.size !== 1 || !kinds.has("person")) return [];
-	return (await areTheirs(open, api.conversationId, entries, context)) ? persons : [];
+	const { kinds, entries } = await authorsOf(api, context);
+	if (kinds.size === 0 || [...kinds].some((kind) => kind !== "person" && kind !== "plugin")) return [];
+	return theirsAlone(open, api.conversationId, entries, context);
 }
 
 /** What lasts: once the session has a mark each call waits, for good. An open_job is made to wait by the server. */
@@ -342,6 +349,20 @@ const gate = (asks: Asks) => {
 		afterTool: async (call, result, api, context) => {
 			if (isMade(call) && !result.isError && (await peopleAlone(asks.open, api, context)).length > 0)
 				await keep(asks.open, context);
+			// Also after an error: the message may have gone.
+			if (call.name === SEND) {
+				const passed = await api.memo<string>(PASSED, context);
+				const asked = await api.memo<Asked>(ASKED, context);
+				if (passed !== undefined || asked?.isMany === true)
+					await chord(
+						async (ctx) =>
+							(await ctx.get(Gate, {})).messaged(
+								{ session: otherOf(call.arguments), call: String(api.taskId) },
+								ctx,
+							),
+						context,
+					);
+			}
 			if (call.name !== ANSWER || result.isError) return undefined;
 			try {
 				await chord(
@@ -377,10 +398,30 @@ const heldBy =
 		const afterEvents = mark === "full" || (mark === "light" && lasts);
 		if (isFreeNow && !afterEvents) return undefined;
 		const asked = await api.memo<Asked>(ASKED, context);
+		let isMany = asked?.isMany === true;
 		// What lasts among them needs no place in LASTS: under either mark all of them wait, as they did.
 		if (asked === undefined && mark === null && from !== undefined) {
 			if (PLANS.get(from)?.includes(call.name)) return undefined;
 			if (isForPeople(call, from) && (await peopleAlone(open, api, context)).length > 0) return undefined;
+			if (call.name === SEND && from === MessagesKind.name && isMain(api.conversationId)) {
+				const now = shownOf(call.arguments);
+				// Looked at again after a restart: it is counted once.
+				if ((await api.memo<string>(PASSED, context)) === now) return undefined;
+				const session = otherOf(call.arguments);
+				const may = await chord(
+					async (ctx) => (await ctx.get(Gate, {})).messages({ session, call: String(api.taskId) }, ctx),
+					context,
+				);
+				if (may === "yes") {
+					await api.memo(PASSED, now, context);
+					return undefined;
+				}
+				if (may === "wait")
+					return {
+						block: "You messaged this job very often, and a person was asked about the next message: unless they say yes, none goes there for up to an hour. Go on without it.",
+					};
+				isMany = may === "many";
+			}
 		}
 		const holds = await chord(async (ctx) => (await ctx.get(Gate, {})).holds({}, ctx), context);
 		// One that was asked about waits for its answer, also when the coordinator was let go since.
@@ -397,8 +438,15 @@ const heldBy =
 		if (shown.length > CALL_MAX || call.name.length > 200)
 			return { block: `This call is too long to show a person whole (${shown.length} characters).` };
 		const settled = asked && (await api.readSignal(RequestSettled, asked.request, context));
-		if (settled?.kind === "value")
-			return settled.value.status === "resolved" ? undefined : { block: refusal(settled.value.status) };
+		if (settled?.kind === "value") {
+			if (settled.value.status !== "resolved") return { block: refusal(settled.value.status) };
+			if (isMany) {
+				const allowed = { request: asked!.request, session: otherOf(call.arguments) };
+				if (!(await chord(async (ctx) => (await ctx.get(Approver, {})).goesOn(allowed, ctx), context)))
+					return { block: "The job was stopped or closed while a person was asked, so the message wasn't sent." };
+			}
+			return undefined;
+		}
 		const gated = { conversationId: api.conversationId, callId: call.id, taskId: api.taskId };
 		const whose: { from: string } | Record<never, never> = from === undefined ? {} : { from };
 		let receipt: Awaited<ReturnType<typeof raiseAsAgents>>;
@@ -406,7 +454,7 @@ const heldBy =
 			const isPlain = from === undefined || call.name !== CONFIGURE || isMain(api.conversationId);
 			const its = !isPlain && (await isSubagent(api.conversationId, context)) ? { from: SUBAGENTS_OWN } : {};
 			const input = { tool: call.name, arguments: shown, ...(isPlain ? whose : its) };
-			const reasons = [WHY_HELD];
+			const reasons = [isMany ? WHY_MANY : WHY_HELD];
 			if (mark !== null && call.name === SEND) reasons[0] = WHY_PASSED_ON;
 			else if (mark !== null) reasons[0] = await whyAfterEvents(call.arguments, context);
 			if (mark === "full" && !holds) reasons.push(WAY_OUT);
@@ -416,7 +464,12 @@ const heldBy =
 			if (asked === undefined) throw error;
 			return { sleep: { signals: [RequestSettled.key(asked.request)] } };
 		}
-		if (asked === undefined) await api.memo<Asked>(ASKED, { request: receipt.request, shown, ...whose }, context);
+		if (asked === undefined)
+			await api.memo<Asked>(
+				ASKED,
+				{ request: receipt.request, shown, ...whose, ...(isMany && { isMany }) },
+				context,
+			);
 		if (receipt.status !== "open" && receipt.status !== "resolved") return { block: refusal(receipt.status) };
 		return { sleep: { signals: [RequestSettled.key(receipt.request)] } };
 	};
@@ -463,7 +516,7 @@ export function gateWorker(host: FacetHost<PiRoamPrincipal>): void {
 	contribute(host, botsPlugin.id("shown"), (part) => {
 		const name = ownExtension("shown");
 		/** The tools of the calls held so far, and the one whose arguments decide whether it is. */
-		const held = new Set([INBOX]);
+		const held = new Set([INBOX, SEND]);
 		const extension = () => {
 			const check = defineExtension({ name, wraps: [...held].map(asShown) });
 			checks.add(check);

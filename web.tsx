@@ -16,7 +16,17 @@ import { messages as calendarMessages } from "./calendar/messages.ts";
 import { GreetingEntry } from "./chat/contract.ts";
 import { GreetingView } from "./chat/greeting.tsx";
 import { messages as chatMessages } from "./chat/messages.ts";
-import { BotKind, BotsApp, CoordinatorKind, JobRequest, messages, ProfileRequest, SettingsKind } from "./contract.ts";
+import {
+	BotKind,
+	BotsApp,
+	CoordinatorKind,
+	JobRequest,
+	LeaveRequest,
+	messages,
+	ProfileRequest,
+	QuestionRequest,
+	SettingsKind,
+} from "./contract.ts";
 import { Door, OpenDoor } from "./door/door.tsx";
 import { messages as doorMessages, vietnamese as doorVietnamese } from "./door/messages.ts";
 import { CallRequest } from "./gate/contract.ts";
@@ -42,6 +52,7 @@ import { BotsAppView, botsRoute } from "./view/app.tsx";
 import { BotSettings, CoordinatorSettings } from "./view/bot.tsx";
 import { BOT_READ, COORDINATOR_READ } from "./view/data.ts";
 import { vietnamese, messages as viewMessages } from "./view/messages.ts";
+import { QuestionDescription, QuestionForm } from "./view/questions.tsx";
 import { RAIL_ACTIONS } from "./view/rail.tsx";
 import { REMEMBER_TOOLS, rememberCard } from "./view/remembered.tsx";
 import { messages as rememberedMessages } from "./view/remembered-messages.ts";
@@ -50,6 +61,8 @@ import {
 	CallForm,
 	JobDescription,
 	JobForm,
+	LeaveDescription,
+	LeaveForm,
 	ProfileDescription,
 	ProfileForm,
 } from "./view/requests.tsx";
@@ -90,6 +103,12 @@ export default defineFacet((host, self) => {
 	command(self, MoveUp);
 	command(self, MoveDown);
 	requestForm(self, JobRequest, ofBots(JobForm), { icon: SmartToyIcon, description: JobDescription });
+	requestForm(self, LeaveRequest, ofBots(LeaveForm), { icon: SmartToyIcon, description: LeaveDescription });
+	requestForm(self, QuestionRequest, ofBots(QuestionForm), {
+		icon: SmartToyIcon,
+		description: QuestionDescription,
+		keepDraft: true,
+	});
 	requestForm(self, ProfileRequest, ofBots(ProfileForm), { icon: SmartToyIcon, description: ProfileDescription });
 	requestForm(self, PersonRequest, ofBots(AskForm), {
 		icon: SmartToyIcon,
