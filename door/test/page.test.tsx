@@ -266,6 +266,23 @@ for (const viewport of [
 		assert.equal(location.href, href);
 	});
 
+/** Presses until it took: Pi draws a question's choices anew when any request changes, also under the press. */
+async function pressed(at: ComponentPage, find: () => HTMLElement | null, took: () => boolean) {
+	await waitFor(
+		async () => {
+			if (took()) return;
+			const one = find();
+			assert.ok(one, "drawn");
+			await at.user.click(one).catch((error: Error) => {
+				if (!/ landed on |left the page before the press/.test(error.message)) throw error;
+			});
+			await at.loaded();
+			assert.ok(took(), "the press took");
+		},
+		{ timeout: 30_000 },
+	);
+}
+
 it("answers over the chat what a job waits for, by its choices", async () => {
 	const at = await doorPage();
 	const asker = await newSession(at.team, "Otto's");
@@ -278,8 +295,13 @@ it("answers over the chat what a job waits for, by its choices", async () => {
 	await at.user.click(await (await part(at, "Needs you")).findByRole("button", { name: "Answer" }));
 	const sheet = await over(at);
 	await sheet.findByText("Which bank?");
-	await at.user.click(await sheet.findByRole("radio", { name: "The new one" }));
-	await at.user.click(sheet.getByRole("button", { name: "Submit" }));
+	const choice = () => sheet.queryByRole("radio", { name: "The new one" });
+	await pressed(at, choice, () => choice()?.getAttribute("aria-checked") === "true");
+	await pressed(
+		at,
+		() => sheet.queryByRole("button", { name: "Submit" }),
+		() => answers(at).length > 0,
+	);
 	await overGone(at);
 	assert.deepEqual(answers(at), [{ text: "The new one" }]);
 });
