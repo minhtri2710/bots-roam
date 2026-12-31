@@ -5,7 +5,14 @@ import { it } from "node:test";
 
 /** What web.tsx takes from a file with components and gives Pi as it is: it draws no button of its own. */
 const BARE = [
-	...["AskDescription", "CallDescription", "JobDescription", "LeaveDescription", "ProfileDescription"],
+	...[
+		"AskDescription",
+		"CallDescription",
+		"JobDescription",
+		"LeaveDescription",
+		"ProfileDescription",
+		"QuestionDescription",
+	],
 	...["SideName", "StrayClicks"],
 	...["BotSide", "MoveDown", "MoveUp", "OpenDoor", "RAIL_ACTIONS", "REMEMBER_TOOLS", "SETTINGS_READ"],
 ];

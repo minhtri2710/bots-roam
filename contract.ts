@@ -32,7 +32,7 @@ import { Project } from "@earendil-works/pi-roam/v1/coding";
 import { ModelChoice } from "@earendil-works/pi-roam/v1/harness";
 import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import { LOOK_AT, LookedAt, REF_MAX } from "./gate/contract.ts";
-import { Asked, Looks, Mute, PersonAsk } from "./looks/contract.ts";
+import { ANSWER_MAX, Asked, CHOICES_MAX, Looks, Mute, PersonAsk } from "./looks/contract.ts";
 import { messages } from "./messages.ts";
 import { botsPlugin } from "./plugin.ts";
 import { WaitAnswer, WaitAsk, WaitCancel, Waits } from "./waits/contract.ts";
@@ -607,8 +607,39 @@ export const ProfileRequest = botsPlugin.request("profile", {
 			? "A person agreed to the proposed text. It was applied unless the bot changed meanwhile."
 			: undefined,
 });
+/** What a job's agent may ask its coordinator. `advice`: what it would do itself. */
+export const QUESTION = {
+	question: str({ min: 1, max: 2_000 }),
+	choices: opt(arr(str({ min: 1, max: 200 }), { max: CHOICES_MAX })),
+	advice: opt(str({ max: 1_000 })),
+};
+/** So long a coordinator has for a job's question before it goes to a person. */
+export const QUESTION_MS = 600_000;
+/** So many questions of one job go to its coordinator within an hour; each further one goes to a person. */
+export const QUESTIONS_AN_HOUR = 10;
+/**
+ * Why a question went to a person. `handed`: the coordinator said so. `away`: it is paused, or its session let it go.
+ * `marked`: one of the two sessions has a calendar's mark. `late`, `many`: past the two limits above.
+ */
+export const HANDED = ["none", "handed", "away", "marked", "late", "many"] as const;
+/** What a job's agent asks and its coordinator didn't answer. The answer allows the job nothing. */
+export const QuestionRequest = botsPlugin.request("job-question", {
+	version: 1,
+	input: obj({
+		...{ job: JobId, project: str(), title: JOB.title, question: QUESTION.question },
+		...{ choices: arr(str()), advice: str(), handed: oneOf(...HANDED) },
+	}),
+	answer: obj({ choice: opt(str({ max: 200 })), text: opt(str({ max: ANSWER_MAX })) }),
+	answeredBy: { atLeast: editor },
+	raisedBy: "agents",
+	title: messages.message("requestQuestion"),
+	describe: ({ project, title, question }) => `A job in ${project} (${title}) asks: ${question}`,
+	waiting: "Waiting for a person to answer a job's question",
+	// The job's agent is told by the plugin.
+	notice: false,
+});
 /** What a session asks people while it goes on: no job waits for it, and it keeps no session from resting. */
-export const ASIDE: readonly string[] = [ProfileRequest.name, LeaveRequest.name];
+export const ASIDE: readonly string[] = [ProfileRequest.name, LeaveRequest.name, QuestionRequest.name];
 
 const FOLLOW = {
 	state: {
@@ -690,12 +721,14 @@ export const BotKind = BotKindV5.evolve((e) =>
 					obj({ needs: StandingKinds }),
 					obj({ asked: StandingKinds, allowed: StandingKinds, declined: StandingKinds }),
 				),
+				/** For the same: one question to the job's coordinator, or to a person where that one can't answer. */
+				askCoordinator: method(obj(QUESTION), obj({ number: int({ min: 1 }) })),
 			},
 		})
 		.changeTick("work", {
 			gives: [
 				...["read", "changeMemory", "setRole", "removeRole", "ownJob", "report", "propose"],
-				...["progress", "askLeave"],
+				...["progress", "askLeave", "askCoordinator"],
 			] as const,
 		})
 		.changeTick("read", { gives: [...SHARED_READS, "roles", "jobSettings", "standing"] })
@@ -863,10 +896,33 @@ const CoordinatorKindV8 = CoordinatorKindV7.evolve((e) =>
  * `needs`: what a person is asked to allow this job, where its project doesn't allow it in advance. It allows nothing.
  */
 export const CoordinatorKind = CoordinatorKindV8.evolve((e) =>
-	e.args(
-		"openJob",
-		obj({ project: WorkspaceId, ...JOB, byPerson: opt(bool()), model: opt(ModelChoice), needs: opt(StandingKinds) }),
-	),
+	e
+		.addMembers({
+			methods: {
+				/**
+				 * For the agents of a session that took it on: answers question `number` of a job of its own, once, as an agent's
+				 * word. Without `answer` a person is asked. `to`: who has it now.
+				 */
+				answerQuestion: method(
+					obj({ job: JobId, number: int({ min: 1 }), answer: opt(str({ min: 1, max: ANSWER_MAX })) }),
+					obj({ to: oneOf("job", "person") }),
+				),
+			},
+		})
+		.args(
+			"openJob",
+			obj({
+				...{ project: WorkspaceId, ...JOB, byPerson: opt(bool()) },
+				...{ model: opt(ModelChoice), needs: opt(StandingKinds) },
+			}),
+		)
+		.changeTick("work", {
+			gives: [
+				...["read", "changeMemory", "overview", "inspect", "openJob", "seeJobs", "closeOwnJob", "propose"],
+				...["askPerson", "lookAt", "aboutPerson", "rememberPerson", "pauseBot", "checkRemoval", "removeProject"],
+				...["waitFor", "answerQuestion"],
+			] as const,
+		}),
 );
 
 /**

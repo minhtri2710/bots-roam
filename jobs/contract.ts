@@ -120,6 +120,30 @@ export const JobTerms = botsPlugin.remote("job-terms", {
 	},
 });
 
+/** A question of a job's agent as people see it. */
+export const QuestionSeen = obj({
+	...{ number: int({ min: 1 }), question: str(), choices: arr(str()), advice: str(), at: EpochMs },
+	state: oneOf("coordinator", "person", "answered", "unanswered", "over"),
+	/** The open or settled request, where a person was asked. */
+	request: union([RequestIdSchema, nul()]),
+	answer: union([obj({ by: oneOf("coordinator", "person"), name: str(), text: str(), at: EpochMs }), nul()]),
+});
+export type QuestionSeen = Static<typeof QuestionSeen>;
+
+/** For people alone. */
+export const JobQuestions = botsPlugin.remote("job-questions", {
+	version: 1,
+	params: { job: JobId },
+	hostAddress: () => Server(),
+	admission: obj({}),
+	state: {
+		/** The first one first; none for who may not read the words of the job's session. */
+		questions: arr(QuestionSeen),
+		/** The requests that still wait for a person, for who sees the project; null for who doesn't. */
+		waiting: union([arr(RequestIdSchema), nul()]),
+	},
+});
+
 /** For a session's worker alone: a run of its main conversation was stopped, so its job, if it has one, is stopped too. */
 export const JobRun = botsPlugin.remote("job-run", {
 	version: 1,

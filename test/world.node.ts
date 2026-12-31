@@ -161,6 +161,17 @@ export async function needLeave(id: string, kinds: StandingKind[]): Promise<void
 	await asServer(async (ctx) => (await ctx.get(JobStore, {})).need({ id, kinds }, ctx));
 }
 
+/** The job at work asks this; `answer`: what its coordinator answered. */
+export async function askQuestion(id: string, question: string, answer?: string): Promise<void> {
+	await asServer(async (ctx) => {
+		const store = await ctx.get(JobStore, {});
+		const { number } = (await store.question({ id, question, choices: [], advice: "" }, ctx))!;
+		if (answer === undefined) return;
+		const by = { by: "coordinator", name: "Otto", text: answer, at: Date.now() as EpochMs } as const;
+		await store.questionStep({ id, number, from: ["coordinator"], to: { state: "answered", answer: by } }, ctx);
+	});
+}
+
 /** Looks at the job as Bots' loop does, which nobody wakes for a job stored here. */
 export async function lookAtJob(id: string): Promise<void> {
 	await asServer((ctx) => followJob(id, caseServer().host, ctx));

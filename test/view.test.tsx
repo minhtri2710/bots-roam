@@ -38,6 +38,7 @@ import { BotsAppView, type BotsRoute, botsRoute } from "../view/app.tsx";
 import { dreamsIdle, lookOf } from "../view/data.ts";
 import { JobsPart } from "../view/jobs.tsx";
 import { lookFrom } from "../view/look.ts";
+import { QuestionForm } from "../view/questions.tsx";
 import { RAIL_ACTIONS } from "../view/rail.tsx";
 import { JobForm, LeaveForm, ProfileForm } from "../view/requests.tsx";
 import { Settings } from "../view/settings.tsx";
@@ -47,6 +48,7 @@ import {
 	ask,
 	askCall,
 	askJob,
+	askQuestion,
 	dreamt,
 	editBot,
 	editCoordinator,
@@ -1676,6 +1678,33 @@ it("shows on a job's row what it asks to be allowed, and allows it, and more, wi
 	await at.user.click(await button(at, "Details"));
 	await at.user.click(await button(at, "Open and edit its pull request"));
 	await at.screen.findByText(/^Allowed for this job: Open and edit its pull request/);
+});
+
+it("shows on a job's row what waits for its coordinator, and under Details what that one answered, as an agent's", async () => {
+	const at = await world();
+	const session = await at.session("Fix the cart");
+	const job = await newJob(await at.otto(), "Job new", { state: "running", session, openedAt: Date.now() as never });
+	await askQuestion(job, "Tabs or spaces?", "Tabs.");
+	await askQuestion(job, "Which folder?");
+	await opened(at, at.inShop);
+	await at.screen.findByText("Which folder?");
+	await at.screen.findByText(/^Waits for its coordinator's answer:/);
+	assert.equal(at.screen.queryByText("Tabs or spaces?") === null, true);
+	await at.user.click(await button(at, "Details"));
+	await at.screen.findByText("Tabs or spaces?");
+	await at.screen.findByText("Answered by the coordinator Otto, an agent");
+	await at.screen.findByText("Tabs.");
+});
+
+it("takes no answer to a job's question that is over", async () => {
+	const at = await world();
+	const session = await at.session("Fix the cart");
+	const job = await newJob(await at.otto(), "Job new", { state: "running", session, openedAt: Date.now() as never });
+	const said = { project: "Shop", title: "Job new", question: "Tabs or spaces?", choices: ["Tabs"], advice: "Tabs." };
+	const props = formProps<Parameters<typeof QuestionForm>[0]>({ job, ...said, handed: "handed" }, []);
+	at.render(<QuestionForm {...props} request={"over" as never} />);
+	await at.screen.findByText(/^The job no longer waits for this answer/);
+	assert.equal(((await button(at, "Tabs")) as HTMLButtonElement).disabled, true);
 });
 
 it("offers no yes on a job's question that is over", async () => {

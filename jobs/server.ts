@@ -47,6 +47,7 @@ import {
 	NO_STANDING,
 	PROGRESS_MAX,
 	type Proposal,
+	QUESTION_MS,
 	REPORT_MAX,
 	STANDING,
 	type STANDING_RULES,
@@ -70,6 +71,7 @@ import {
 	JobBack,
 	JobChanges,
 	JobProgress,
+	JobQuestions,
 	JobRun,
 	JobTerms,
 	MAY_RUN,
@@ -97,10 +99,12 @@ import {
 	mayEdit,
 	noteWords,
 	openRequest,
+	questionsOf,
 	standingFor,
 	stillGiven,
 	stopStep,
 	tellBrake,
+	whyHanded,
 } from "./follow.ts";
 import { messages } from "./messages.ts";
 import { offeredIn } from "./model.ts";
@@ -113,6 +117,7 @@ import {
 	type JobRow,
 	JobStore,
 	type Leave,
+	type Question,
 	serveJobStore,
 } from "./store.ts";
 import { saidOf, wordsOf } from "./words.ts";
@@ -394,6 +399,12 @@ export function botMembers(
 			ring();
 			return said;
 		},
+		askCoordinator: async (said: Asking, ctx: Call) => {
+			if (own === "") throw refused("only the session of a job asks its coordinator");
+			const number = await runtime.value.host.root((root) => takeQuestion(own, said, root), ctx);
+			ring();
+			return { number };
+		},
 		propose: async (draft: Draft, ctx: Call) =>
 			runtime.value.host.root(async (root) => {
 				const home = await homeOf(thing, root);
@@ -552,6 +563,27 @@ export function coordinatorMembers(
 				if (job?.coordinator !== thing) throw refused("there is no such job: take one from jobs");
 				return close(args, { kind: "agent", session }, store, root, job);
 			}, ctx),
+		answerQuestion: async (
+			{ job: id, number, answer }: { job: string; number: number; answer?: string },
+			ctx: Call,
+		): Promise<{ to: "job" | "person" }> =>
+			asServer(async (root) => {
+				const session = await holding(root);
+				const job = (await store.jobs.one.page({ id }, 1, root)).items[0];
+				if (job?.coordinator !== thing || job.asker !== session || job.session === null)
+					throw refused("this session has no such job: take one from jobs");
+				const why = await whyHanded(job, root);
+				const text = answer?.trim() ?? "";
+				const isAnswered = why === "none" && text !== "";
+				const by = { by: "coordinator", name: job.coordinatorName, text, at: epochNow() } as const;
+				const to = isAnswered
+					? ({ state: "answered", answer: by, untold: true } as const)
+					: ({ state: "person", handed: why === "none" ? "handed" : why } as const);
+				if ((await store.questionStep({ id, number, from: ["coordinator"], to }, root)) === null)
+					throw refused("that question isn't yours any more: it was answered, a person has it, or its job ended");
+				ring();
+				return { to: isAnswered ? "job" : "person" };
+			}, ctx),
 		propose: async ({ project, ...draft }: { project?: WorkspaceId } & Draft, ctx: Call) =>
 			asServer(async (root) => {
 				const session = await holding(root);
@@ -644,6 +676,21 @@ export async function takeProgress(session: SessionId, said: string, ctx: Call):
 		throw refused("this session has read a calendar's words, so its progress is shown nowhere: go on without it");
 	if (job === undefined || !(await store.setProgress({ id: job.id, text }, ctx)))
 		throw refused("only a job at work says where it stands");
+}
+
+type Asking = { question: string; choices?: string[]; advice?: string };
+/** Stores what the agent of the job's session asks; its number. */
+export async function takeQuestion(
+	session: SessionId,
+	{ question, choices = [], advice = "" }: Asking,
+	ctx: Call,
+): Promise<number> {
+	if (titled(question) === "") throw refused("write the question");
+	const store = await storeOf(ctx);
+	const job = (await store.jobs.ofSession.page({ session }, 1, ctx)).items[0];
+	const asked = job && (await store.question({ id: job.id, question, choices, advice }, ctx));
+	if (asked == null) throw refused("only a job at work asks its coordinator");
+	return asked.number;
 }
 
 /** Has people asked whether the job of `session` may do `needs`: not again for what they allowed or declined. */
@@ -866,6 +913,57 @@ export function serveJobs(host: FacetHost<PiRoamPrincipal>): void {
 		peopleOnly,
 	);
 	host.serve(
+		JobQuestions,
+		({ job: id }, principal, _admitted, own) => {
+			const caller = callerOfPrincipal(principal);
+			const store = own.get(JobStore, {});
+			const runtime = own.registry(ServerRuntime) as unknown as Runtime;
+			const one = own.liveQuery(store.jobs.one, { id }, { first: 1 });
+			const asked = own.liveQuery(store.questions.of, { id }, { first: EVERY });
+			const stored = own.derive([one, asked], ([job, all]): [JobRow | null, Question[]] => [
+				job.rows[0] ?? null,
+				[...all.rows],
+			]);
+			const seesProject = async (job: JobRow, held: Holds, server: Server, live: Context) =>
+				Object.hasOwn((await givenAt(held, server, job.project, caller, live)) ?? {}, job.project);
+			return {
+				questions: own.follow(
+					attachHeld(
+						() => runtime.value.host,
+						stored,
+						async ([job, all], held, server, live) => {
+							if (job === null || job.session === null || all.length === 0) return [];
+							const { session, asker } = job;
+							if (!(await seesProject(job, held, server, live))) return [];
+							if (await isHidden(job, { host: runtime.value.host, caller, held, server, live })) return [];
+							const isShown = await runtime.value.host.root(
+								async (root) => (await mayStandOutside(session, root)) && (await mayStandOutside(asker, root)),
+								live,
+							);
+							if (!isShown) return [];
+							return all.map(({ number, question, choices, advice, at, state, request, answer }) => ({
+								...{ number, question, choices, advice, at, state, request, answer },
+							}));
+						},
+						undefined,
+						marksOf(own),
+					),
+				),
+				waiting: own.follow(
+					attachHeld(
+						() => runtime.value.host,
+						stored,
+						async ([job, all], held, server, live) =>
+							job !== null && (await seesProject(job, held, server, live))
+								? all.flatMap(({ state, request }) => (state === "person" && request !== null ? [request] : []))
+								: null,
+					),
+				),
+			};
+		},
+		peopleOnly,
+	);
+	host.serve(
 		JobTerms,
 		({ job: id }, principal, _admitted, own) => {
 			const caller = callerOfPrincipal(principal);
@@ -1003,12 +1101,23 @@ export function serveJobs(host: FacetHost<PiRoamPrincipal>): void {
 					};
 					const isJobDue = async (job: JobRow) => {
 						if (job.state === "asked") return isDue(job.request);
+						let waits = false;
+						for (const one of isGoing(job) ? await questionsOf(job.id, ctx) : []) {
+							if (one.untold || (one.state === "person" && one.request === null)) return isDue(null);
+							if (one.state === "coordinator" && (!one.sent || Date.now() - one.at > QUESTION_MS))
+								return isDue(null);
+							if (one.state !== "person" || one.request === null) continue;
+							if (!(await isUnanswered(one.request, ctx))) return isDue(null);
+							waiting.push(one.request);
+							waits = true;
+						}
 						const leave = await leaveOf(job.id, ctx);
 						const asks = leave?.open?.request ?? null;
-						const waits = asks !== null && (await isUnanswered(asks, ctx));
-						if (waits) waiting.push(asks);
-						// Answered, or still to be asked or told.
-						if (!waits && leave !== undefined && (asks !== null || (isGoing(job) && isAsking(leave))))
+						if (asks !== null && (await isUnanswered(asks, ctx))) {
+							waiting.push(asks);
+							waits = true;
+						} else if (leave !== undefined && (asks !== null || (isGoing(job) && isAsking(leave))))
+							// Answered, or still to be asked or told.
 							return isDue(null);
 						if (
 							waits &&

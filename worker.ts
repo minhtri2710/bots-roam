@@ -8,6 +8,7 @@ import {
 	contribute,
 	defineFacet,
 	epochNow,
+	int,
 	type JsonObject,
 	obj,
 	oneOf,
@@ -49,6 +50,7 @@ import {
 	PROFILE,
 	PROGRESS_MAX,
 	PROPOSAL_WHY_MAX,
+	QUESTION,
 	REMOVE,
 	REPORT_MAX,
 	Removal,
@@ -59,6 +61,7 @@ import {
 import { dreamWorker } from "./dream/worker.ts";
 import { approvedBy, gateWorker, lookAtTool, startedBy } from "./gate/worker.ts";
 import { jobsWorker } from "./jobs/worker.ts";
+import { ANSWER_MAX } from "./looks/contract.ts";
 import { looksPrompt, looksTools } from "./looks/worker.ts";
 import { botsPlugin } from "./plugin.ts";
 import { ROLE_PRESETS } from "./presets.ts";
@@ -106,7 +109,9 @@ export default defineFacet((host) => {
 					readMemory(BotKind, bot),
 					...roleTools(held, session),
 					proposeProfile(held),
-					...(work?.ownJob.value ? [reportTool(held), progressTool(held), leaveTool(held)] : []),
+					...(work?.ownJob.value
+						? [reportTool(held), progressTool(held), leaveTool(held), questionTool(held)]
+						: []),
 				],
 				prompt: [
 					section("project_bot", () => {
@@ -392,6 +397,24 @@ function leaveTool({ thing }: HeldThing<typeof BotKind>) {
 	});
 }
 
+function questionTool({ thing }: HeldThing<typeof BotKind>) {
+	return defineTool({
+		name: agentTool(BotKind.name, "ask_coordinator"),
+		scope: "main",
+		description:
+			"Asks the coordinator of this session's job one technical question, whole and by itself: it knows the goal, not what you have read. choices: the answers you could go on with. advice: what you would do, and why. Answers at once with the question's number; the answer comes as a message. Go on with what doesn't depend on it, or, with nothing else left, end your turn without a report. If the coordinator can't answer, a person is asked by itself. Not for a permission, a plan, a deploy, publishing, production, a secret or deleting data: ask a person. An answer allows nothing.",
+		parameters: obj(QUESTION),
+		structuredOutputSchema: obj({ number: int({ min: 1 }) }),
+		execute: async (args, _api, context) =>
+			answered(
+				await chord(
+					async (ctx) => (await getThingWith(BotKind, thing, "work", ctx)).askCoordinator(args, ctx),
+					context,
+				),
+			),
+	});
+}
+
 function jobTools({ thing }: HeldThing<typeof CoordinatorKind>) {
 	const working = <T>(
 		call: (one: Awaited<ReturnType<typeof getThingWith<typeof CoordinatorKind, "work">>>, ctx: Ctx) => Promise<T>,
@@ -454,6 +477,16 @@ function jobTools({ thing }: HeldThing<typeof CoordinatorKind>) {
 			replay: "safe",
 			execute: async (args, _api, context) =>
 				answered({ jobs: quotedAll(await working((one, ctx) => one.seeJobs(args, ctx), context)) }),
+		}),
+		defineTool({
+			name: agentTool(CoordinatorKind.name, "answer_question"),
+			scope: "main",
+			description:
+				"Answers question number of a job this session opened, once: only where the answer follows from the job's goal, the code or what your person told you. It reaches the job as an agent's word and allows it nothing. Left out, answer hands the question to a person, as you do with each permission, plan, deploy, publishing, production, secret and deletion of data. to: who has it now.",
+			parameters: obj({ job: JobId, number: int({ min: 1 }), answer: opt(str({ min: 1, max: ANSWER_MAX })) }),
+			structuredOutputSchema: obj({ to: oneOf("job", "person") }),
+			execute: async (args, _api, context) =>
+				answered(await working((one, ctx) => one.answerQuestion(args, ctx), context)),
 		}),
 		defineTool({
 			name: agentTool(CoordinatorKind.name, "close_job"),

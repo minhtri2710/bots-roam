@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+- A job's agent can ask its coordinator a technical question. The coordinator answers without your yes, or leaves it to you; if it can't, or
+  doesn't within 10 minutes, the question comes to your Inbox by itself. The job's row shows the questions and who answered. No answer
+  allows the job anything.
 - One job can be allowed to push its own branch, open and merge its own pull request and clean up after the merge, with one yes: in its
   approval, or, where it began without one, in a single question in the Inbox or on its row while it goes on with the rest. Only a person
   with Editor can allow it, and it ends with the job.

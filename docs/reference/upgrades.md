@@ -12,7 +12,7 @@ This page lists what Bots could learn from the five projects, and how far each p
 | 4, 6, 8 | not begun |
 | 5. A running job says where it stands | done |
 | 7. Jobs that end together make one message | not needed: Pi does it |
-| 10. The coordinator answers a job's question first | wanted by Beowulf, stopped: Pi has no official way |
+| 10. The coordinator answers a job's question first | done, on a way of its own |
 | 9, 11, 12 | not begun; Beowulf decided on 2026-12-31 not to build them for now |
 
 On the same day he asked for part of it after all: numbers 5, 7 and 10 were looked at again, and what became of each stands there. Ask him before you take up any of the others. How to set up, check and test is in the README under "Develop". Faults that are known and not mended, here and in the plugins beside Bots, are in [open points](open-points.md).
@@ -105,7 +105,7 @@ On the same day he asked for part of it after all: numbers 5, 7 and 10 were look
 
 ## Not for now, by Beowulf's decision
 
-On 2026-12-31 Beowulf was asked about these four and decided to build none of them for now; later that day he asked for number 10, which Pi doesn't allow yet. Nothing of them exists in code or on a branch. Each changes a right, a stored form or what is spent, so each needs his yes first.
+On 2026-12-31 Beowulf was asked about these four and decided to build none of them for now; later that day he asked for number 10, which is built. Nothing of the other three exists in code or on a branch. Each changes a right, a stored form or what is spent, so each needs his yes first.
 
 ### 9. Decisions as a section of the memory
 
@@ -118,13 +118,10 @@ On 2026-12-31 Beowulf was asked about these four and decided to build none of th
 
 ### 10. The coordinator may answer a job's question first
 
-- **State:** stopped on 2026-12-31, nothing built. Pi 1.12.0 has no official call for it: `Request`, which answers and declines, lets in people alone (`dist/src/things/request-objects.js:16-17` and its `admit`), and what a session's worker holds, `SessionRequests` and `SessionRequestWrites`, covers its own session's requests and can only raise and withdraw (the same file, `admitSessionWorker`). The store behind them has `answerRequest`, but `/v1` doesn't export it and it takes a person's id: using it would write an agent's answer down as a person's. **Missing in Pi:** a call by which a plugin's server answers a request as an agent, marked so, refused for permissions and once somebody has answered.
-- **You get:** fewer questions, where the answer follows from the job's goal.
-- **Whose idea:** zoes (`zoes:P/orch/decide.go:755-767`); permissions stay with a person there (`zoes:P/orch/decide.go:743-752`).
-- **Where:** the step that finds an open question (`jobs/follow.ts:496-499`), the message to the coordinator (`jobs/follow.ts:548-559`), its words (`jobs/text.ts`), and the gate, which holds back a coordinator's calls in a run that no person started (`gate/worker.ts:1-5`).
-- **Size:** medium. **Risk:** high: requests for a permission and decision cards must stay with a person, and an agent's answer must never count as his word. Not looked into: with which call one session's agent could answer another's question at all.
-- **Why it needs you:** an agent would answer in your place. That loosens a right.
-- **Not there yet:** a job whose session asks only turns to "waiting", and the coordinator isn't told (`jobs/follow.ts:498-499`).
+- **State:** built on 2026-12-31 on a way of its own, as Beowulf chose that day: the job's agent asks with `ask_coordinator`, the coordinator answers with `answer_question` or hands it to a person. See "Questions of a job" in the README.
+- **Why not Pi's own requests:** Pi 1.12.0 has no official call for it. `Request`, which answers and declines, lets in people alone (`dist/src/things/request-objects.js:16-17`), and what a session's worker holds covers its own session's requests and can only raise and withdraw. The store behind them has `answerRequest`, but `/v1` doesn't export it and it takes a person's id: it would write an agent's answer down as a person's. So what a job asks by Pi's own question or a decision card still waits for a person alone.
+- **What keeps it safe:** not the kind of the question, which nobody can tell from its words, but that no answer writes anything a permission is read from. Those are `Leave` and `Standing` in `jobs/store.ts`, and only a person's call changes them.
+- **Whose idea:** zoes (`zoes:P/orch/decide.go:755-767`).
 
 ### 11. Work by itself once you have left
 

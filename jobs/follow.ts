@@ -41,6 +41,8 @@ import {
 	NO_STANDING,
 	ProfileRequest,
 	type Proposal,
+	QUESTION_MS,
+	QuestionRequest,
 	REPORT_MAX,
 	STANDING_RULES,
 	type Standing,
@@ -63,13 +65,25 @@ import {
 	isAsking,
 	isGoing,
 	isLeftFull,
+	isOpen,
 	type JobRow,
 	JobStore,
 	type Leave,
 	type ProposalRow,
+	type Question,
 	type Step,
 } from "./store.ts";
-import { asksFor, brakeText, goalText, leaveText, newsText, retryText } from "./text.ts";
+import {
+	answeredText,
+	asksFor,
+	brakeText,
+	goalText,
+	leaveText,
+	newsText,
+	questionText,
+	retryText,
+	WHY_HANDED,
+} from "./text.ts";
 
 const PLUGIN = { kind: "plugin", plugin: botsPlugin.name } as const;
 const AUTHOR = { ...PLUGIN, name: "Bots" } as const;
@@ -252,6 +266,8 @@ export async function followJob(id: string, host: Server, ctx: Call, since = epo
 	}
 	if (job !== undefined && job.state !== "asked" && job.state !== "opening") await followLeave(job, host, ctx);
 	job = await now();
+	if (job !== undefined && isGoing(job)) await followQuestions(job, host, ctx);
+	job = await now();
 	if (job?.state === "running" || job?.state === "waiting") {
 		const back = await lastBack(id, ctx);
 		// Sent back just now: the next look sends the note.
@@ -263,6 +279,94 @@ export async function followJob(id: string, host: Server, ctx: Call, since = epo
 	job = await now();
 	if (job !== undefined && job.tell > 0) await tell(job, ctx);
 	if (job !== undefined && job.todo !== "none") await finish(job, host, ctx, since);
+}
+
+/** The job's questions, the first one first. */
+export const questionsOf = async (id: string, ctx: Call): Promise<Question[]> => {
+	const { questions } = await ctx.get(JobStore, {});
+	return allOf((options) => questions.of.page({ id }, PAGE, ctx, options));
+};
+
+/** Why the coordinator can't answer the job now; `none`: it can. */
+export async function whyHanded(job: JobRow, ctx: Call): Promise<Question["handed"]> {
+	if (!(await holds(job, ctx)) || !(await isSeen(job, ctx)) || (await pausedAt(job.coordinator, true, ctx)))
+		return "away";
+	const isMarked = (await markOf(job.asker, ctx)) !== null || (await markOf(job.session!, ctx)) !== null;
+	return isMarked ? "marked" : "none";
+}
+
+/** Brings each question of the job at work to its coordinator, or to a person, and the answer back. */
+async function followQuestions({ id }: JobRow, host: Server, ctx: Call): Promise<void> {
+	const store = await ctx.get(JobStore, {});
+	for (const one of await questionsOf(id, ctx)) {
+		if (!isOpen(one) && !one.untold) continue;
+		const job = (await store.jobs.one.page({ id }, 1, ctx)).items[0];
+		if (job === undefined || !isGoing(job) || job.session === null) return;
+		await followQuestion(one, { ...job, session: job.session }, host, ctx);
+	}
+}
+
+async function followQuestion(
+	one: Question,
+	job: JobRow & { session: SessionId },
+	host: Server,
+	ctx: Call,
+): Promise<void> {
+	const { id, session, asker } = job;
+	const { number } = one;
+	const store = await ctx.get(JobStore, {});
+	const step = (to: Partial<Question>) => store.questionStep({ id, number, from: [one.state], to }, ctx);
+	let now: Question | null = one;
+	if (now.state === "coordinator") {
+		const why = await whyHanded(job, ctx);
+		const handed = why === "none" && Date.now() - now.at > QUESTION_MS ? "late" : why;
+		if (handed !== "none") now = await step({ state: "person", handed });
+		else if (!now.sent) {
+			await note(asker, await markOf(session, ctx), ctx);
+			await send(asker, questionText(job, now), `${id}:question:${number}`, ctx);
+			now = await step({ sent: true });
+		}
+	}
+	if (now?.state === "person") {
+		if (now.request === null) {
+			const { question, choices, advice, handed } = now;
+			const isMarked = (await markOf(asker, ctx)) !== null || (await markOf(session, ctx)) !== null;
+			const why = `${WHY_HANDED[handed]} The answer allows the job nothing.`;
+			const { request } = await raiseAsServer(
+				await ctx.get(Things, {}),
+				QuestionRequest,
+				{
+					workspace: job.project,
+					input: { job: id, project: job.projectName, title: job.title, question, choices, advice, handed },
+					why: isMarked ? `${why}\n${WHY_PASSED_ON}` : why,
+					by: { kind: "agent", session },
+					// Asked again after a crash, it is the same request.
+					key: `${id}:question:${number}`,
+				},
+				ctx,
+			);
+			await store.questionStep({ id, number, from: ["person"], to: { request } }, ctx);
+			return;
+		}
+		const outcome = (await ctx.get(RequestOutcomeOf, { request: now.request })).outcome.value;
+		if (outcome.kind === "open") return;
+		const person = outcome.kind === "resolved" ? outcome.answers[0]?.person : undefined;
+		const said = outcome.kind === "resolved" ? (outcome.result as { choice?: string; text?: string }) : {};
+		const text = [said.choice, said.text].filter(Boolean).join("\n");
+		const by = person === undefined || text === "" ? null : await grantOf(person, host, ctx);
+		const answer = by && ({ by: "person", name: by.name, text, at: by.at } as const);
+		const to = { state: answer === null ? "unanswered" : "answered", answer, untold: true } as const;
+		now = await store.questionStep({ id, number, from: ["person"], to }, ctx);
+	}
+	if (now?.untold !== true) return;
+	if (now.answer?.by === "coordinator") await note(session, await markOf(asker, ctx), ctx);
+	await send(session, answeredText(now), `${id}:answer:${number}`, ctx, "steer");
+	const told = { untold: false, toldAt: epochNow() };
+	await store.questionStep({ id, number, from: [now.state], to: told }, ctx);
+	const after = (await store.jobs.one.page({ id }, 1, ctx)).items[0];
+	// Stopped or reported meanwhile: what the message started ends.
+	if (after === undefined || !isGoing(after))
+		await endWork(session, after?.stopAt ?? after?.changedAt ?? epochNow(), ctx);
 }
 
 /** Asks people for what the job at work needs, takes their answer, and tells its agent. */
@@ -689,19 +793,24 @@ async function followRun(job: JobRow, host: Server, ctx: Call, last?: Back): Pro
 		return;
 	}
 	const leave = await leaveOf(id, ctx);
-	const toldAt = leave?.toldAt ?? 0;
+	const questions = await questionsOf(id, ctx);
+	const toldAt = Math.max(leave?.toldAt ?? 0, ...questions.map((one) => one.toldAt ?? 0));
 	// What it was told starts its next run in a moment.
 	const isWoken = answeredAt <= toldAt && Date.now() - toldAt < ANSWER_MS;
 	const hasRested = run === "idle" && busy === 0 && answeredAt !== 0 && !isWoken;
-	const rests = hasRested && !(isFresh && answeredAt <= job.changedAt) && leave !== undefined && isAsking(leave);
-	const asked = rests ? "open" : await askedBy(session!, answeredAt, host, ctx);
 	const isBefore = isFresh && answeredAt <= job.changedAt;
+	const rests = hasRested && !isBefore;
+	const isWithPeople = (leave !== undefined && isAsking(leave)) || questions.some(({ state }) => state === "person");
+	const asked = rests && isWithPeople ? "open" : await askedBy(session!, answeredAt, host, ctx);
+	// It needs no person then: the page says that it waits for its coordinator.
+	const waitsForAgent = rests && questions.some((one) => one.state === "coordinator" || one.untold);
 	if (asked === "open") {
 		if (state !== "waiting") await step({ state: "waiting" });
 	} else if (
 		busy > 0 ||
 		run === "busy" ||
 		isBefore ||
+		waitsForAgent ||
 		(run === "idle" && (answeredAt === 0 || isWoken || asked === "answered"))
 	) {
 		if (state !== "running") await step({ state: "running" });

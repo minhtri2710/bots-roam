@@ -26,6 +26,7 @@ import {
 	JobsForMe,
 	LeaveRequest,
 	ProfileRequest,
+	QuestionRequest,
 } from "../contract.ts";
 import { botsNow, type Call, type Row, sessionsOf } from "../dream/places.ts";
 import { CallRequest } from "../gate/contract.ts";
@@ -93,9 +94,14 @@ const at = (workspace: WorkspaceId, app: string, piece: readonly string[] = []) 
 /** The Bots app, whose list has all that waits. */
 export const LIST_PATH = `/?app=${BotsApp}`;
 
-const OURS: readonly string[] = [JobRequest, LeaveRequest, ProfileRequest, CallRequest, PersonRequest].map(
-	({ name }) => name,
-);
+const OURS: readonly string[] = [
+	JobRequest,
+	LeaveRequest,
+	QuestionRequest,
+	ProfileRequest,
+	CallRequest,
+	PersonRequest,
+].map(({ name }) => name);
 const ENDED = { failed: "A job failed", stopped: "A job stopped", reported: "A job is reported" } as const;
 const isEnded = (job: Job): job is Job & { state: keyof typeof ENDED } => Object.hasOwn(ENDED, job.state);
 
@@ -146,7 +152,8 @@ const asPerson = <A>(host: Server, person: PersonId, act: (ctx: Call) => Promise
 function fromOf({ type, conversation, workspace, input }: RequestView): From {
 	// Where a session itself is the place, it is the one that asks.
 	const sessions = [workspace as unknown as SessionId, ...(conversation === undefined ? [] : [conversation.session])];
-	if (type === JobRequest.name || type === LeaveRequest.name) return { sessions, job: (input as { job: string }).job };
+	if (type === JobRequest.name || type === LeaveRequest.name || type === QuestionRequest.name)
+		return { sessions, job: (input as { job: string }).job };
 	if (type === PersonRequest.name) return { sessions, matter: (input as { matter: string }).matter };
 	if (type === ProfileRequest.name) {
 		const { proposal, thing } = input as { proposal: string; thing: { id: ThingId } };

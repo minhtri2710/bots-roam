@@ -61,6 +61,7 @@ import {
 	type Profile,
 	ProfileRequest,
 	ProfileV1,
+	QuestionRequest,
 	RailBots,
 	type RoleSet,
 	Settings,
@@ -294,7 +295,9 @@ export default defineFacet((host, self) => {
 	serveBringer(host);
 	serveLookalikes(host);
 	// A plugin adds its request types in one call.
-	serveRequestTypes(self, [JobRequest, LeaveRequest, ProfileRequest, CallRequest, PersonRequest]);
+	serveRequestTypes(self, [
+		...[JobRequest, LeaveRequest, QuestionRequest, ProfileRequest, CallRequest, PersonRequest],
+	]);
 	serveLooks(host);
 	serveWaits(host);
 	serveRemind(host);

@@ -96,12 +96,17 @@ const FREE: ReadonlyMap<string, readonly string[]> = new Map([
 			...["ask", "ask_elevation", "request"],
 		]),
 	],
-	[BotKind.name, of(BotKind.name, ["memory", "roles", "report", "progress", "ask_leave", "propose_profile"])],
+	[
+		BotKind.name,
+		of(BotKind.name, ["memory", "roles", "report", "progress", "ask_leave", "ask_coordinator", "propose_profile"]),
+	],
 	[
 		CoordinatorKind.name,
 		of(CoordinatorKind.name, [
 			...["remember", "memory", "propose_profile", "list", "inspect", "open_job", "jobs", "close_job"],
 			...["look_at", "ask_person", "remember_person", "pause_bot", "check_removal", "calendar", "wait_for"],
+			// The server takes it for an open question of a job this session opened, and as an agent's word alone.
+			"answer_question",
 		]),
 	],
 ]);

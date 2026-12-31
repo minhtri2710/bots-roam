@@ -34,6 +34,7 @@ const en = {
 	textRemembered: "The memory still says this. Remove the entry first, then forget it.",
 	requestJob: "Open a job",
 	requestLeave: "Allow a job more",
+	requestQuestion: "Answer a job's question",
 	requestProfile: "Change a bot's role or soul",
 	requestCall: "Allow one call",
 	requestAsk: "A coordinator asks you",

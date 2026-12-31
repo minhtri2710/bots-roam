@@ -81,6 +81,20 @@ any more; sent back, it asks anew. Its agent can ask for more in the same way
 - What you decline isn't asked again for that job; you can still allow it on the row.
 - What was allowed can't be taken back while the job is at work: stop or drop the job.
 
+<a id="questions-of-a-job"></a>**Questions of a job**: a job's agent asks its coordinator first about a technical matter that the goal and the code leave
+open (`beowulf__bots__bot__ask_coordinator`), with the answers it could go on with and what it would do itself. Meanwhile it goes on
+with the rest, or rests, and the job's row says that it waits for its coordinator. The question wakes the coordinator, which answers without
+your yes (`beowulf__bots__coordinator__answer_question`), only where the answer follows from the goal, the code or what you told it, or
+leaves the question to a person. Then it is in Pi's Inbox, and your answer goes to the job.
+
+- A person is asked by itself when the coordinator is paused or its session let it go, when either session has read a calendar, after 10 minutes
+  without an answer, and from the 11th question of one job within an hour on.
+- Each question is answered once, and is over when the job reports, stops or is closed. Under Details the job's row shows all of them, with who answered, to
+  who can open the job's session.
+- **No answer on this way allows a job anything**, neither the coordinator's nor yours: it changes no permission that Bots keeps. The coordinator's
+  is told to the job as an agent's word. The agents are told to leave permissions, plans, deploys, production, secrets and deleting
+  data to people; nothing sorts the questions by their words, which could be got round. An agent that takes an answer for more than it is, nothing stops: see below.
+
 Everything else has no switch and needs your yes to that very job: a deploy, publishing, a tag or release, anything in production, a
 force-push, deleting anything else, changing a secret or a setting. So does a push or merge that by itself starts one of these.
 **All of this is an instruction to the job's agent, not a wall**: nothing stops an agent that doesn't keep to it. What must never
