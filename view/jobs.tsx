@@ -17,7 +17,7 @@ import {
 } from "@earendil-works/pi-roam/v1/web";
 import { TimeAgo } from "@earendil-works/pi-roam/v1/web/sessions";
 import { useContext, useState } from "react";
-import { type Ask, BotKind, BotsApp, JOB_MODES, JOBS_MAX, type Job } from "../contract.ts";
+import { type Ask, BotKind, BotsApp, JOB_MODES, type Job } from "../contract.ts";
 import { Few } from "../door/fold.tsx";
 import { BACK_UNSENT, isBackUnsent, MAY_RUN, ONLY_THERE } from "../jobs/contract.ts";
 import { Changed } from "./changed.tsx";
@@ -149,18 +149,6 @@ function JobRules({ held }: { readonly held: BotHeld }) {
 					value={mode}
 					{...(save && { onPick: (value: typeof mode) => save({ mode: value, max }) })}
 				/>
-				{mode === "off" ? null : (
-					<PickRow
-						label={t("jobsMax")}
-						options={Array.from({ length: JOBS_MAX }, (_, at) => String(at + 1)).map((value) => ({
-							value,
-							label: value,
-						}))}
-						presentation="dropdown"
-						value={String(max)}
-						{...(save && { onPick: (value: string) => save({ mode, max: Number(value) }) })}
-					/>
-				)}
 			</RowList>
 			{action.error === undefined ? null : <ErrorLine text={action.error} />}
 		</>

@@ -307,10 +307,7 @@ const newJob = (boss: Boss, { app, bot, name }: App, title = "Fix it", asker = b
 		const store = await ctx.get(JobStore, {});
 		const names = { coordinatorName: "Goat", projectName: name };
 		const job = { bot, coordinator: boss.coordinator, project: app, asker, ...names, title };
-		const { id } = await store.ask(
-			{ job: { ...job, goal: "Do it.", doneWhen: "Done." }, state: "asked", max: 9 },
-			ctx,
-		);
+		const { id } = await store.ask({ job: { ...job, goal: "Do it.", doneWhen: "Done." }, state: "asked" }, ctx);
 		// Without a request of its own the loop of the jobs would ask for it.
 		await store.step({ id, from: ["asked"], to: { state: "failed", why: "not-made", openedAt: epochNow() } }, ctx);
 		return id;

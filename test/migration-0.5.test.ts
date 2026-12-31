@@ -120,7 +120,7 @@ for (const [version, commit] of [
 			const add = async (title: string, to: nowJobs.Step) => {
 				const of = { bot, project, projectName: "App", coordinator, coordinatorName: "Goat", asker, title };
 				const job = { ...of, goal: "Make it right.", doneWhen: "The tests pass." };
-				const { id } = await store.ask({ job, state: "opening", max: 9 }, ctx);
+				const { id } = await store.ask({ job, state: "opening", max: 9 } as never, ctx);
 				await store.step({ id, from: ["opening"], to }, ctx);
 				return id;
 			};

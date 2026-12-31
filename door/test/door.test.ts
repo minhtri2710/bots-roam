@@ -94,7 +94,7 @@ const add = ({ project, bot }: typeof shop, title: string, to: Step) =>
 			...{ bot, coordinator: goat.coordinator, coordinatorName: "Goat", project, projectName: "P" },
 			...{ asker: goat.session, title, goal: "A goal.", doneWhen: "It is met." },
 		};
-		const { id } = await store.ask({ job, state: "opening", max: 9 }, ctx);
+		const { id } = await store.ask({ job, state: "opening" }, ctx);
 		await store.step({ id, from: ["opening"], to }, ctx);
 		return id;
 	});

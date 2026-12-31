@@ -86,14 +86,14 @@ for (const [version, commit] of Object.entries(RELEASED))
 				goal: "Go.",
 				doneWhen: "Done.",
 			};
-			const { id } = await store.ask({ job, state: "asked", max: 1 }, ctx);
+			const { id } = await store.ask({ job, state: "asked" }, ctx);
 			const said = (summary: string) => ({ outcome: "done", summary, evidence: "12 passed" }) as const;
 			const first = await store.step(
 				{ id, from: ["asked"], to: { state: "reported", session, report: said("First.") } },
 				ctx,
 			);
 			const { changedAt: reportedAt } = first!;
-			const back = { id, reportedAt, note: "Again.", person: owner.person, name: "Ann", max: 1 };
+			const back = { id, reportedAt, note: "Again.", person: owner.person, name: "Ann" };
 			assert.equal(await store.sendBack(back, ctx), "sent");
 			await store.backSent({ id, reportedAt }, ctx);
 			// A report's time is part of its note's key: not in the same millisecond.

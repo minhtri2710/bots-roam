@@ -47,7 +47,7 @@ import { standingNow } from "../src/place.ts";
 import { BotsStore } from "../src/store.ts";
 import { stopNow } from "../stopall/store.ts";
 import { BACK_UNSENT, isBackUnsent, JobSession, STOPPED_IN_SESSION } from "./contract.ts";
-import { allOf, type Back, isGoing, type JobRow, JobStore, type ProposalRow, type Step } from "./store.ts";
+import { allOf, type Back, isGoing, isLeftFull, type JobRow, JobStore, type ProposalRow, type Step } from "./store.ts";
 import { goalText, newsText, retryText } from "./text.ts";
 
 const PLUGIN = { kind: "plugin", plugin: botsPlugin.name } as const;
@@ -177,6 +177,7 @@ export async function followJob(id: string, host: Server, ctx: Call, since = epo
 		return;
 	}
 	if (job.state === "asked") await followRequest(job, ctx);
+	else if (isLeftFull(job)) await goOnFull(job, ctx);
 	job = await now();
 	if (job?.state === "opening") await open(job, ctx);
 	const unsent = job && (await lastBack(id, ctx));
@@ -248,9 +249,16 @@ async function followRequest(job: JobRow, ctx: Call): Promise<void> {
 		if (mode !== "on") await held.setJobs({ mode: "on", max }, ctx);
 	}
 	if (await hinder(job, ctx)) return;
-	const { max } = (await jobSettingsOf(project, bot, ctx)).jobSettings.value;
-	const begun = await store.begin({ id, max, ...(person !== undefined && { approvedBy: person }) }, ctx);
-	if (begun === "full") await step({ state: "failed", why: "full" }, true);
+	await store.begin({ id, ...(person !== undefined && { approvedBy: person }) }, ctx);
+}
+
+/** Opens one an older version left `full`, once nothing hinders it. What else its approval set was set then. */
+async function goOnFull(job: JobRow, ctx: Call): Promise<void> {
+	if (job.request === null || (await hindrance(job, ctx)) !== null) return;
+	const outcome = (await ctx.get(RequestOutcomeOf, { request: job.request })).outcome.value;
+	const person = outcome.kind === "resolved" ? outcome.answers[0]?.person : undefined;
+	if (person === undefined) return;
+	await (await ctx.get(JobStore, {})).begin({ id: job.id, approvedBy: person }, ctx);
 }
 
 /** Ends a job that may not be opened any more. */

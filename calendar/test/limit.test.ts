@@ -121,7 +121,7 @@ const newJob = ({ project, bot, coordinator, asker }: Shop, session: SessionId |
 		const of = { bot, project, projectName: "Shop", coordinator, coordinatorName: "Goat", asker };
 		const store = await ctx.get(JobStore, {});
 		const job = { ...of, title, goal: "G.", doneWhen: "D." };
-		const { id } = await store.ask({ job, state: "opening", max: 99 }, ctx);
+		const { id } = await store.ask({ job, state: "opening" }, ctx);
 		await store.step({ id, from: ["opening"], to: { session, ...to } as never }, ctx);
 		return id;
 	});

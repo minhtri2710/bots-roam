@@ -1605,7 +1605,7 @@ it("marks who reads or is told what a job's session said or its asker wrote", as
 			const said = { title: "Fix the cart", goal: "G.", doneWhen: "D." };
 			const ids = { bot, coordinator: by.coordinator, project, asker: by.session };
 			const store = await ctx.get(JobStore, {});
-			const { id } = await store.ask({ job: { ...ids, ...names, ...said }, state: "opening", max: 3 }, ctx);
+			const { id } = await store.ask({ job: { ...ids, ...names, ...said }, state: "opening" }, ctx);
 			const to = { state: "reported", why: "none", detail: "", report, session: work.session } as const;
 			await store.step({ id, from: ["opening"], to, tell }, ctx);
 			return id;

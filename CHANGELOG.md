@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+- Any number of jobs may be open in one project: the limit of 1 to 3 and its setting are gone. A job you approved that didn't open
+  because "Too many jobs were open" opens by itself after the update; drop it before if you don't want it any more.
+- A job's agent is told to look which other sessions work in the project before it changes files, and to agree with them by
+  message who does what and whose work is merged first.
 - A coordinator may have any number of jobs open and open any number a day: the limits of 6 open and 20 in 24 hours are gone, also
   for **Send back**. The lists of jobs closed in the last 24 hours show all of them, no longer only the last 50.
 - Notices on your devices can tell of every question that waits for you, not only those of coordinators and jobs: **Every question

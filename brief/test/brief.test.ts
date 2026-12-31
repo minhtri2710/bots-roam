@@ -172,7 +172,7 @@ async function newJob(boss: Boss, project: WorkspaceId, title: string, to: Step,
 		const of = { bot, project, projectName: "Shop", coordinator: boss.coordinator, coordinatorName: "Goat" };
 		const job = { ...of, asker: boss.session, title, goal: "A goal.", doneWhen: "It is met." };
 		const store = await ctx.get(JobStore, {});
-		const { id } = await store.ask({ job, state: "opening", max: 99 }, ctx);
+		const { id } = await store.ask({ job, state: "opening" }, ctx);
 		await store.step({ id, from: ["opening"], to: { ...to, ...(session && { session }) } }, ctx);
 		return id;
 	});

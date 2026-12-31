@@ -142,7 +142,7 @@ export async function newJob({ projectName, project, bot, ...of }: JobOf, title:
 			const store = await ctx.get(JobStore, {});
 			const said = { goal: "Make the cart fast.", doneWhen: "The cart opens within a second." };
 			const job = { ...of, bot, project, projectName, title, ...said };
-			const { id } = await store.ask({ job, state: "asked", max: 99 }, ctx);
+			const { id } = await store.ask({ job, state: "asked" }, ctx);
 			if (to.state === "asked") await followJob(id, caseServer().host, ctx);
 			else await store.step({ id, from: ["asked"], to }, ctx);
 			return id;
@@ -166,7 +166,7 @@ export async function stepJob(id: string, to: Step): Promise<void> {
 /** Sends the reported job back as `person`. */
 export async function sendBackAs(person: PersonId, id: string, reportedAt: EpochMs, note: string): Promise<void> {
 	await asServer(async (ctx) => {
-		await (await ctx.get(JobStore, {})).sendBack({ id, reportedAt, note, person, name: "Bo", max: 99 }, ctx);
+		await (await ctx.get(JobStore, {})).sendBack({ id, reportedAt, note, person, name: "Bo" }, ctx);
 	});
 }
 
@@ -175,7 +175,7 @@ export async function sendBackToNobody(id: string, person: PersonId, note: strin
 	await asServer(async (ctx) => {
 		const store = await ctx.get(JobStore, {});
 		const { changedAt: reportedAt, project, session } = (await store.jobs.one.page({ id }, 1, ctx)).items[0]!;
-		await store.sendBack({ id, reportedAt, note, person, name: "Ann", max: 99 }, ctx);
+		await store.sendBack({ id, reportedAt, note, person, name: "Ann" }, ctx);
 		const at = withTicks(await ctx.get(Workspace, { workspace: project }), "move")!;
 		await at.removeWorkspace({ workspace: session as unknown as WorkspaceId }, ctx);
 		await followJob(id, caseServer().host, ctx);

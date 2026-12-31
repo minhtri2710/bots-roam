@@ -92,7 +92,7 @@ async function world(script: string[], model = TEST_MODEL_PROVIDER, provide = te
 					...{ bot: idOf(BotKind, row!)!, coordinator, coordinatorName: "Goat", project, projectName: "Shop" },
 					...{ asker: session, title, goal: "Make the cart right.", doneWhen: "The cart tests pass." },
 				};
-				const { id } = await store.ask({ job, state: "opening", max: 9 }, ctx);
+				const { id } = await store.ask({ job, state: "opening" }, ctx);
 				await store.step({ id, from: ["opening"], to }, ctx);
 			};
 			await add("Speed up the cart", { state: "failed", why: "run-failed", detail: "The model did not answer." });

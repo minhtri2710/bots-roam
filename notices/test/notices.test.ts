@@ -196,7 +196,7 @@ async function newJob(
 			...{ ...shop, projectName: "Shop", coordinator: talk.coordinator, coordinatorName: "Goat" },
 			...{ asker: talk.session, title, goal: "Make it fast.", doneWhen: "It opens at once." },
 		};
-		const { id } = await store.ask({ job, state: "asked", max: 99 }, ctx);
+		const { id } = await store.ask({ job, state: "asked" }, ctx);
 		if (to === undefined) await followJob(id, t.host, ctx);
 		else await store.step({ id, from: ["asked"], to }, ctx);
 		return own ? id : (await store.jobs.one.page({ id }, 1, ctx)).items[0]!.request;
@@ -1165,7 +1165,7 @@ it("keeps the mark of Stop all work to the job it kept from opening, and tells o
 
 	// Nothing opens it again: neither the loop, nor an approval, nor a Stop.
 	await follow(first);
-	assert.equal(await asServer(async (ctx) => (await ctx.get(JobStore, {})).begin({ id: first, max: 99 }, ctx)), null);
+	assert.equal(await asServer(async (ctx) => (await ctx.get(JobStore, {})).begin({ id: first }, ctx)), null);
 	await assert.rejects(
 		as(owner, async (ctx) => {
 			const bot = await ctx.get(BotKind.contract, { workspace: shop.project, thing: shop.bot });

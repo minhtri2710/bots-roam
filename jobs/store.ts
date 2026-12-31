@@ -185,14 +185,14 @@ export const JobStore = botsPlugin.local("job-store", {
 		backs: queries(Back, { of: obj({ id: JobId }) }),
 		/**
 		 * From `reported`, as it was at `reportedAt`, to `running`; `sent` too when the same was sent before. `changed`: it is no
-		 * longer that report. `stopped`: all work was stopped since `stops` was read. `full`: the project has `max` others open.
+		 * longer that report. `stopped`: all work was stopped since `stops` was read.
 		 */
 		sendBack: method(
 			obj({
-				...{ id: JobId, reportedAt: EpochMs, note: str(), person: PersonId, name: str(), max: int() },
+				...{ id: JobId, reportedAt: EpochMs, note: str(), person: PersonId, name: str() },
 				stops: opt(int()),
 			}),
-			oneOf("sent", "changed", "stopped", "full"),
+			oneOf("sent", "changed", "stopped"),
 		),
 		/** How often all work was stopped. */
 		stops: method(obj({}), int()),
@@ -202,10 +202,10 @@ export const JobStore = botsPlugin.local("job-store", {
 		backSent: method(obj({ id: JobId, reportedAt: EpochMs })),
 		/** That note never reached the session, and won't: the job ended first. Its row says so from now on. */
 		backUnsent: method(obj({ id: JobId, reportedAt: EpochMs })),
-		/** Refused beyond the project's cap, and for a session that works on a job itself. `max`: that cap. */
-		ask: method(obj({ job: obj(ASKED), state: oneOf("asked", "opening"), max: int() }), JobRow),
-		/** From `asked` to `opening`: null when it isn't asked any more, `full` when the project has `max` opened ones. */
-		begin: method(obj({ id: JobId, max: int(), approvedBy: opt(PersonId) }), union([JobRow, nul(), oneOf("full")])),
+		/** Refused for a session that works on a job itself. */
+		ask: method(obj({ job: obj(ASKED), state: oneOf("asked", "opening") }), JobRow),
+		/** To `opening`, from `asked` or from what an older version left `full`; null when it is neither any more. */
+		begin: method(obj({ id: JobId, approvedBy: opt(PersonId) }), union([JobRow, nul()])),
 		/**
 		 * Changes a job in one of the states `from`; null when it is in none of them. `tell`: the coordinator is told. `back`:
 		 * the `reportedAt` of the last report sent back that the caller knew of (null: none); null too when there is another.
@@ -347,9 +347,9 @@ const ofSession = ({ session }: { session: SessionId }) => query(Jobs).where((ro
 /** Whether a note it was sent back with is still sent. */
 export const isGoing = ({ state }: Pick<JobRow, "state">): boolean => state === "running" || state === "waiting";
 
-/** One that failed before it was opened takes no place: only a person or its coordinator still has to see it. */
-const takesPlace = ({ state, session, closed }: JobRow) =>
-	closed === null && state !== "closed" && !(state === "failed" && session === null);
+/** Whether a person approved it, but an older version didn't open it, as the project had as many open as it might. */
+export const isLeftFull = ({ state, why }: Pick<JobRow, "state" | "why">): boolean =>
+	state === "failed" && why === "full";
 
 export function serveJobStore(host: FacetHost<PiRoamPrincipal>): void {
 	host.serve(JobStore, (_params, self) => {
@@ -424,19 +424,10 @@ export function serveJobStore(host: FacetHost<PiRoamPrincipal>): void {
 					all: (_args: Record<never, never>) => query(Proposals),
 				},
 			),
-			ask: ({ job, state, max }, ctx) =>
+			ask: ({ job, state }, ctx) =>
 				self.tx(async (tx) => {
-					const { bot, asker } = job;
-					for await (const _own of tx.rows(jobs, ofSession({ session: asker })))
+					for await (const _own of tx.rows(jobs, ofSession({ session: job.asker })))
 						throw invalid("args", "bots: a job's session can't open jobs");
-					let inProject = 0;
-					for await (const { row } of tx.rows(jobs, ofBot({ bot, closed: false })))
-						if (takesPlace(row)) inProject++;
-					if (inProject >= max)
-						throw invalid(
-							"args",
-							`bots: this project may have ${max} open at a time and has ${inProject}: close one first (one that is reported stays open until it is accepted or dropped)`,
-						);
 					const at = epochNow();
 					return put(tx, {
 						...job,
@@ -446,15 +437,11 @@ export function serveJobStore(host: FacetHost<PiRoamPrincipal>): void {
 						...{ rev: 0, tell: 0, askedAt: at, changedAt: at },
 					});
 				}, ctx),
-			begin: ({ id, max, approvedBy = null }, ctx) =>
+			begin: ({ id, approvedBy = null }, ctx) =>
 				self.tx(async (tx) => {
 					const now = (await tx.get(jobs, { id }))?.row;
-					if (now?.state !== "asked") return null;
-					let opened = 0;
-					for await (const { row } of tx.rows(jobs, ofBot({ bot: now.bot, closed: false })))
-						if (row.state !== "asked" && takesPlace(row)) opened++;
-					if (opened >= max) return "full";
-					const row = await change(tx, id, ["asked"], { state: "opening" });
+					if (now === undefined || (now.state !== "asked" && !isLeftFull(now))) return null;
+					const row = await change(tx, id, [now.state], { state: "opening", why: "none", detail: "" });
 					return row && put(tx, { ...row, approvedBy });
 				}, ctx),
 			backs: self.queries(backs, { map: ({ row }) => row, reads: ["row"] }, { of: backsOf }),
@@ -464,7 +451,7 @@ export function serveJobStore(host: FacetHost<PiRoamPrincipal>): void {
 					tx.put(stops, { ...ALL, times: ((await tx.get(stops, ALL))?.times ?? 0) + 1 });
 					return null;
 				}, ctx),
-			sendBack: ({ max, stops: known, ...back }, ctx) =>
+			sendBack: ({ stops: known, ...back }, ctx) =>
 				self.tx(async (tx) => {
 					const { id, reportedAt, note, person } = back;
 					const before = (await tx.get(backs, { id, reportedAt }))?.row;
@@ -472,11 +459,7 @@ export function serveJobStore(host: FacetHost<PiRoamPrincipal>): void {
 					const now = (await tx.get(jobs, { id }))?.row;
 					if (now?.state !== "reported" || now.changedAt !== reportedAt || now.report === null) return "changed";
 					if (known !== undefined && known !== ((await tx.get(stops, ALL))?.times ?? 0)) return "stopped";
-					const { bot, coordinator, report } = now;
-					let others = 0;
-					for await (const { row } of tx.rows(jobs, ofBot({ bot, closed: false })))
-						if (row.id !== id && row.state !== "asked" && takesPlace(row)) others++;
-					if (others >= max) return "full";
+					const { coordinator, report } = now;
 					const at = epochNow();
 					tx.put(backs, { id, reportedAt, coordinator, at, row: { ...back, report, at, sent: false } });
 					await change(tx, id, ["reported"], {

@@ -27,7 +27,6 @@ const en = {
 	backStopping: "Its work is still being stopped. Try again in a moment.",
 	backChanged:
 		"The job changed since you opened this, so nothing was sent. Copy your note, close this and look again.",
-	backFull: "The project has as many open jobs as it may have. Close one first.",
 };
 const vi: typeof en = {
 	sendBack: "Trả lại",
@@ -54,7 +53,6 @@ const vi: typeof en = {
 	backOff: "Dự án này đang tắt việc. Hãy bật lên trước, rồi trả lại việc.",
 	backStopping: "Việc này vẫn đang được dừng. Hãy thử lại sau giây lát.",
 	backChanged: "Việc đã thay đổi từ khi bạn mở, nên chưa gửi gì. Hãy chép lại ghi chú, đóng khung này và xem lại.",
-	backFull: "Dự án đã có đủ số việc được mở cùng lúc. Hãy đóng bớt một việc trước.",
 };
 
 export const messages = botsPlugin.messages<typeof en, "jobs">({ en, vi }, "jobs");

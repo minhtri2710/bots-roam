@@ -359,7 +359,7 @@ it("gives the id of a Private session to nobody who can't open it, and lets them
 		const jobs = await ctx.get(JobStore, {});
 		const names = { projectName: "App", coordinatorName: "Goat", title: "Fix", goal: "Fix it.", doneWhen: "Fixed." };
 		const job = { bot, project, coordinator, asker: hidden, ...names };
-		const { id: made } = await jobs.ask({ job, state: "asked", max: 5 }, ctx);
+		const { id: made } = await jobs.ask({ job, state: "asked" }, ctx);
 		const closed = { outcome: "dropped", by: { kind: "agent", session: hidden }, note: "" } as const;
 		await jobs.step({ id: made, from: ["asked"], to: { state: "closed", session: hidden, closed } }, ctx);
 		const text = { role: "", soul: "" };

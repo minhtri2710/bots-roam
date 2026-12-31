@@ -101,7 +101,7 @@ for (const language of ["vi", "en"] as const)
 						...{ bot: idOf(BotKind, bot!)!, coordinator, coordinatorName: "Goat", project, projectName: "Shop" },
 						...{ asker: session, title, goal: "Make the cart right.", doneWhen: "The cart tests pass." },
 					};
-					const { id } = await store.ask({ job, state: "opening", max: 99 }, ctx);
+					const { id } = await store.ask({ job, state: "opening" }, ctx);
 					await store.step({ id, from: ["opening"], to }, ctx);
 				};
 				await add("Speed up the cart", { state: "failed", why: "run-failed" });
