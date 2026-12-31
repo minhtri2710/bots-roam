@@ -337,10 +337,22 @@ async function open(job: JobRow, ctx: Call): Promise<void> {
 	const { id, project, title, mark } = job;
 	const step = (to: Step, tell = false) => store.step({ id, from: ["opening"], to, tell }, ctx);
 	// It may have gone out just before the server stopped: its agent is at work by what it was told then.
-	if (job.session !== null && (await hasGoal(id, job.session, ctx))) {
-		await step({ state: "running", openedAt: epochNow() });
-		return;
-	}
+	if (job.session !== null)
+		try {
+			if (await hasGoal(id, job.session, ctx)) {
+				await step({ state: "running", openedAt: epochNow() });
+				return;
+			}
+		} catch (error) {
+			ctx.abortSignal?.throwIfAborted();
+			// Nobody knows whether it has the goal, so nobody is asked; it counts as a try, and a pause ends it all the same.
+			if (await hinder(job, ctx)) return;
+			const tries = job.tries + 1;
+			if (tries >= TRIES_MAX)
+				await step({ state: "failed", why: "not-made", detail: messageOf(error), tries }, true);
+			else await step({ tries });
+			return;
+		}
 	if ((await goesOn(job, ctx)) === null) return;
 	if (job.tries >= TRIES_MAX) {
 		await step({ state: "failed", why: "not-made" }, true);

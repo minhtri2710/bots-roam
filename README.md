@@ -69,7 +69,7 @@ happen without you belongs behind a lock outside Pi, such as branch protection o
 
 - Take a switch back, and each job that was asked for under it and hasn't begun asks. One at work isn't told, nor one
   you send back: stop it, or say so in your note. A second try is told what is still allowed of what it was given; what was allowed since
-  counts for later jobs only.
+  counts for later jobs only. If the job's own session has read words from a calendar by then, it is told that nothing is allowed in advance.
 - Any change of who may open jobs switches all five off.
 - The switches count for a job you approve in the Inbox too, besides what its goal names; the request lists them.
 - If a coordinator opens more than 10 jobs within an hour in runs that no person started, in all projects together, each further one asks for

@@ -46,7 +46,7 @@ const inAdvance = (given: Standing): string[] =>
 	STANDING.flatMap((kind) => {
 		const grant = given[kind];
 		if (grant === null) return [];
-		return `  - ${MAY[kind]} (allowed by ${said(grant.name.slice(0, NAME_MAX)) || "a person"} on ${new Date(grant.at).toISOString().slice(0, 10)})`;
+		return `  - ${MAY[kind]} (allowed by ${line(grant.name) === "" ? "a person" : said(grant.name.slice(0, NAME_MAX))} on ${new Date(grant.at).toISOString().slice(0, 10)})`;
 	});
 
 /** By the server's record of who approved the job and what people allowed, never by what its goal, an agent's words, says. */

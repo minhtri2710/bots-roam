@@ -76,7 +76,7 @@ import { StopAll, type StopShown } from "../../stopall/contract.ts";
 import { StopStore } from "../../stopall/store.ts";
 import { takenNames } from "../../test/taken.ts";
 import { readChanges } from "../changes.ts";
-import { BACK_UNSENT, type Changes, JobBack, JobChanges, JobProgress, MAY_RUN } from "../contract.ts";
+import { BACK_UNSENT, type Changes, JobBack, JobChanges, JobProgress, JobSession, MAY_RUN } from "../contract.ts";
 import {
 	followJob,
 	followProposal,
@@ -3805,6 +3805,17 @@ it("lets only a person with Editor allow anything in advance, and only while job
 	assert.deepEqual(await standingOf(project), NO_STANDING);
 });
 
+/** Looks at a stored job, which the loop wasn't told of, until it fits. */
+async function looked(id: string, fits: (row: JobRow) => boolean): Promise<JobRow> {
+	for (let n = 0; n < 40; n++) {
+		await asServer((ctx) => followJob(id, t.host, ctx));
+		const row = (await rowOf(id))!;
+		if (fits(row)) return row;
+		await sleep(50);
+	}
+	assert.fail(JSON.stringify(await rowOf(id)));
+}
+
 it("asks for a job that hasn't begun once something allowed in advance is taken back", async () => {
 	const boss = await newCoordinator();
 	for (const rule of ["merge", "unattended"] as const) {
@@ -3817,8 +3828,8 @@ it("asks for a job that hasn't begun once something allowed in advance is taken 
 			return (await ctx.get(JobStore, {})).ask({ job, state: "opening", given }, ctx);
 		});
 		await allow(project, rule, false);
-		await asServer((ctx) => followJob(id, t.host, ctx));
-		await respond(await requested(id), "approve");
+		await respond((await looked(id, ({ request }) => request !== null)).request!, "approve");
+		await looked(id, ({ state }) => state === "running");
 		assert.match(await goalOf(id), /A person read the goal and approved this job\. Of push/);
 		assert.equal((await rowOf(id))!.approvedBy, owner.person);
 	}
@@ -3841,8 +3852,7 @@ it("asks also where what was taken back was allowed anew before the job began", 
 	const { id } = await storedUnder(boss, project);
 	await allow(project, "merge", false);
 	await allow(project, "merge");
-	await asServer((ctx) => followJob(id, t.host, ctx));
-	await requested(id);
+	await looked(id, ({ request }) => request !== null);
 	await closeOwn(boss, id, "dropped");
 });
 
@@ -3868,14 +3878,53 @@ it("goes on with a job whose goal went out before the server stopped, and tells 
 		});
 		await allow(project, "push", false);
 		await asServer((ctx) => followJob(row.id, t.host, ctx));
+		if (isSent) assert.equal((await rowOf(row.id))!.state, "running");
 		if (!isSent) {
-			await respond(await requested(row.id), "approve");
+			await respond((await looked(row.id, ({ request }) => request !== null)).request!, "approve");
+			await looked(row.id, ({ state }) => state === "running");
 			assert.doesNotMatch(await goalOf(row.id), MAY.push);
 			continue;
 		}
-		await becomes(row.id, "stopped");
 		assert.equal((await rowOf(row.id))!.request, null);
+		await hears(session, "Did it.");
 		assert.equal(count(await transcript(session), `opened for job ${row.id}`), 1);
+	}
+});
+
+it("gives up an opening whose session doesn't say whether it got the goal, and lets a pause end it at once", async () => {
+	const boss = await newCoordinator();
+	for (const isPaused of [false, true]) {
+		const project = await newProject(["Did it."], ON);
+		const { id } = await storedUnder(boss, project);
+		await asServer(async (ctx) => {
+			const args = { workspace: project.app, name: "Fix the cart", input: { shared: true }, by: by() };
+			const made = sessionOf(
+				(await makeWorkspace(await ctx.get(Things, {}), SessionWorkspace, args, ctx)).workspace,
+			);
+			const store = await ctx.get(JobStore, {});
+			await store.stand({ id, given: NO_STANDING }, ctx);
+			await store.step({ id, from: ["opening"], to: { session: made } }, ctx);
+		});
+		if (isPaused) await editBot(project, (bot, ctx) => bot.pause({ paused: true }, ctx));
+		const look = () =>
+			asServer((ctx) => {
+				const mute = new Proxy(ctx, {
+					get: (of, name) => {
+						const own = Reflect.get(of, name, of);
+						if (typeof own !== "function") return own;
+						if (name !== "get") return own.bind(of);
+						return (what: { name: string }, ...more: unknown[]) =>
+							what.name === JobSession.name
+								? Promise.reject(new Error("No answer."))
+								: own.call(of, what, ...more);
+					},
+				});
+				return followJob(id, t.host, mute);
+			});
+		for (let n = 0; n < (isPaused ? 1 : 3); n++) await look();
+		const row = (await rowOf(id))!;
+		assert.deepEqual([row.state, row.why, row.request], ["failed", isPaused ? "paused" : "not-made", null]);
+		await editBot(project, (bot, ctx) => bot.closeJob({ job: id, outcome: "dropped" }, ctx));
 	}
 });
 
