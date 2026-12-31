@@ -39,7 +39,7 @@ import { dreamsIdle, lookOf } from "../view/data.ts";
 import { JobsPart } from "../view/jobs.tsx";
 import { lookFrom } from "../view/look.ts";
 import { RAIL_ACTIONS } from "../view/rail.tsx";
-import { JobForm, ProfileForm } from "../view/requests.tsx";
+import { JobForm, LeaveForm, ProfileForm } from "../view/requests.tsx";
 import { Settings } from "../view/settings.tsx";
 import { unfollowed } from "./unfollowed.ts";
 import {
@@ -56,6 +56,7 @@ import {
 	lookAtJob,
 	memoryOf,
 	moveSession,
+	needLeave,
 	newCoordinator,
 	newJob,
 	newProject,
@@ -1657,6 +1658,35 @@ it("offers the model on a job's request to who may answer it, and says where non
 	await drawJob(at, await newJob(await at.otto(), "Job new", { state: "asked" }), []);
 	await at.screen.findByText("Model of the job");
 	await at.screen.findByText("None was asked for: it runs on what new sessions of this project start with.");
+});
+
+it("shows on a job's row what it asks to be allowed, and allows it, and more, with a press", async () => {
+	const at = await world();
+	const session = await at.session("Fix the cart");
+	const job = await newJob(await at.otto(), "Job new", { state: "running", session, openedAt: Date.now() as never });
+	await needLeave(job, ["push", "merge"]);
+	await opened(at, at.inShop);
+	await at.screen.findByText(
+		"Asks to be allowed: Push the job's own branch; Merge its pull request once the checks are green for that very commit.",
+	);
+	await at.user.click(await button(at, "Allow for this job"));
+	await at.screen.findByText(/^Allowed for this job: Push the job's own branch \(.+\)\.$/);
+	await at.screen.findByText(/^Allowed for this job: Merge its pull request/);
+	assert.equal(at.screen.queryByText(/^Asks to be allowed/) === null, true);
+	await at.user.click(await button(at, "Details"));
+	await at.user.click(await button(at, "Open and edit its pull request"));
+	await at.screen.findByText(/^Allowed for this job: Open and edit its pull request/);
+});
+
+it("offers no yes on a job's question that is over", async () => {
+	const at = await world();
+	const session = await at.session("Fix the cart");
+	const job = await newJob(await at.otto(), "Job new", { state: "running", session, openedAt: Date.now() as never });
+	const input = { job, workspace: at.shop.project, bot: at.shop.bot, project: "Shop", title: "Job new", goal: "Go." };
+	const props = formProps<Parameters<typeof LeaveForm>[0]>({ ...input, needs: ["push"] }, []);
+	at.render(<LeaveForm {...props} request={"over" as never} />);
+	await at.screen.findByText(/^The job no longer asks for this/);
+	assert.equal(((await button(at, "Allow for this job")) as HTMLButtonElement).disabled, true);
 });
 
 /** The form of a proposed text for Mara, as her session's agent asks. */

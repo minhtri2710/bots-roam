@@ -13,7 +13,6 @@ import {
 	type FacetHost,
 	type Host,
 	invalid,
-	Person,
 	type PersonId,
 	type PiRoamPrincipal,
 	type RequestId,
@@ -49,8 +48,10 @@ import {
 	PROGRESS_MAX,
 	type Proposal,
 	REPORT_MAX,
+	STANDING,
 	type STANDING_RULES,
 	type Standing,
+	type StandingKind,
 } from "../contract.ts";
 import { heldBot, locationOf, rowNow, settingsAt } from "../dream/places.ts";
 import { botsPlugin } from "../plugin.ts";
@@ -82,6 +83,7 @@ import {
 	endStopped,
 	followJob,
 	followProposal,
+	grantOf,
 	hindrance,
 	holds,
 	homeOf,
@@ -91,16 +93,28 @@ import {
 	jobSettingsOf,
 	lastAnswer,
 	lastBack,
+	leaveOf,
 	mayEdit,
 	noteWords,
 	openRequest,
 	standingFor,
+	stillGiven,
 	stopStep,
 	tellBrake,
 } from "./follow.ts";
 import { messages } from "./messages.ts";
 import { offeredIn } from "./model.ts";
-import { allOf, type Back, isLeftFull, type JobRow, JobStore, serveJobStore } from "./store.ts";
+import {
+	allOf,
+	type Back,
+	isAsking,
+	isGoing,
+	isLeftFull,
+	type JobRow,
+	JobStore,
+	type Leave,
+	serveJobStore,
+} from "./store.ts";
 import { saidOf, wordsOf } from "./words.ts";
 
 type Call = Ctx<PiRoamPrincipal>;
@@ -340,14 +354,8 @@ export function botMembers(
 			if (caller.kind !== "person") throw refused("only a person allows something in advance or takes it back");
 			if (on && settings.value.value.mode !== "on")
 				throw refused("jobs ask first in this project: let coordinators open them first");
-			const { person } = caller;
-			const name = await runtime.value.host.root(
-				async (root) => (await root.get(Person, { person })).info.value.name,
-				ctx,
-				// Only the person and the owners may read it.
-				{ principal: { kind: "person", person, name: "" } },
-			);
-			const grant = { person, name, at: epochNow() };
+			const { host } = runtime.value;
+			const grant = await host.root((root) => grantOf(caller.person, host, root), ctx);
 			return standing.update((now) => ({ ...now, [rule]: on ? (now[rule] ?? grant) : null }), ctx);
 		},
 		stopJob: async ({ job: id }: { job: string }, ctx: Call) => {
@@ -379,6 +387,12 @@ export function botMembers(
 			if (own === "") throw refused("only the session of a job says where it stands");
 			await runtime.value.host.root((root) => takeProgress(own, text, root), ctx);
 			return null;
+		},
+		askLeave: async ({ needs }: { needs: StandingKind[] }, ctx: Call) => {
+			if (own === "") throw refused("only the session of a job asks for what it may do");
+			const said = await runtime.value.host.root((root) => takeNeeds(own, needs, root), ctx);
+			ring();
+			return said;
 		},
 		propose: async (draft: Draft, ctx: Call) =>
 			runtime.value.host.root(async (root) => {
@@ -437,6 +451,7 @@ export function coordinatorMembers(
 				project,
 				byPerson,
 				model: choice,
+				needs,
 				...said
 			}: {
 				project: WorkspaceId;
@@ -445,6 +460,7 @@ export function coordinatorMembers(
 				doneWhen: string;
 				byPerson?: boolean;
 				model?: ModelChoice;
+				needs?: StandingKind[];
 			},
 			ctx: Call,
 		) =>
@@ -466,7 +482,10 @@ export function coordinatorMembers(
 				const coordinatorName = (await heldBot(me, root)).name.value;
 				const projectName = (await root.get(Workspace, { workspace: project })).info.value.name;
 				const job = { bot, coordinator: thing, coordinatorName, project, projectName, asker, ...said, title };
-				const { id, state } = await store.ask({ job, state: wanted, given, ...(model && { model }) }, root);
+				const { id, state } = await store.ask(
+					{ job, state: wanted, given, ...(model && { model }), ...(needs && { needs }) },
+					root,
+				);
 				ring();
 				return { job: id, state: state === "opening" ? state : ("asked" as const) };
 			}, ctx),
@@ -627,6 +646,23 @@ export async function takeProgress(session: SessionId, said: string, ctx: Call):
 		throw refused("only a job at work says where it stands");
 }
 
+/** Has people asked whether the job of `session` may do `needs`: not again for what they allowed or declined. */
+export async function takeNeeds(session: SessionId, needs: readonly StandingKind[], ctx: Call) {
+	const store = await storeOf(ctx);
+	const job = (await store.jobs.ofSession.page({ session }, 1, ctx)).items[0];
+	if (needs.length === 0) throw refused("name what the job needs");
+	if (job === undefined || !isGoing(job)) throw refused("only a job at work asks for what it may do");
+	const given = await stillGiven(job, ctx);
+	const leave = await leaveOf(job.id, ctx);
+	const of = (fits: (kind: StandingKind) => boolean) => STANDING.filter((kind) => needs.includes(kind) && fits(kind));
+	const isAllowed = (kind: StandingKind) => (given[kind] ?? leave?.allowed[kind] ?? null) !== null;
+	const isDeclined = (kind: StandingKind) => !isAllowed(kind) && leave?.refused.includes(kind) === true;
+	const asked = of((kind) => !isAllowed(kind) && !isDeclined(kind));
+	if (asked.length > 0 && !(await store.need({ id: job.id, kinds: asked }, ctx)))
+		throw refused("only a job at work asks for what it may do");
+	return { asked, allowed: of(isAllowed), declined: of(isDeclined) };
+}
+
 /** Stores the note a person sends a reported job back with; refused with why it can't go on. */
 export async function takeBack({ id, person, ...said }: Pressed, ctx: Call): Promise<void> {
 	const store = await storeOf(ctx);
@@ -679,6 +715,16 @@ async function changesOf(job: JobRow, caller: Caller, keep: MachineKeep, root: C
 		root,
 	);
 }
+
+const shownLeave = (leave: Leave | null) => ({
+	needs: leave?.needs ?? [],
+	asks: leave?.asks ?? [],
+	request: leave?.open?.request ?? null,
+	allowed: STANDING.flatMap((kind) => {
+		const by = leave?.allowed[kind] ?? null;
+		return by === null ? [] : { kind, by };
+	}),
+});
 
 const NEEDS: readonly JobRow["state"][] = ["waiting", "failed", "stopped", "reported"];
 
@@ -827,10 +873,15 @@ export function serveJobs(host: FacetHost<PiRoamPrincipal>): void {
 			const runtime = own.registry(ServerRuntime) as unknown as Runtime;
 			const one = own.liveQuery(store.jobs.one, { id }, { first: 1 });
 			const models = own.liveQuery(store.model.of, { id }, { first: 1 });
-			const stored = own.derive([one, models], ([job, model]): [JobRow | null, JobModel | null] => [
-				job.rows[0] ?? null,
-				model.rows[0] ?? null,
-			]);
+			const leaves = own.liveQuery(store.leave.of, { id }, { first: 1 });
+			const stored = own.derive(
+				[one, models, leaves],
+				([job, model, leave]): [JobRow | null, JobModel | null, Leave | null] => [
+					job.rows[0] ?? null,
+					model.rows[0] ?? null,
+					leave.rows[0] ?? null,
+				],
+			);
 			/** The job, for a caller who is Editor in its project. */
 			const edited = async (root: Call): Promise<JobRow> => {
 				const job = (await store.jobs.one.page({ id }, 1, root)).items[0];
@@ -847,13 +898,24 @@ export function serveJobs(host: FacetHost<PiRoamPrincipal>): void {
 					attachHeld(
 						() => runtime.value.host,
 						stored,
-						async ([job, model], held, server, live) => {
+						async ([job, model, leave], held, server, live) => {
 							if (job === null) return null;
 							const at = await givenAt(held, server, job.project, caller, live);
-							return at !== undefined && Object.hasOwn(at, job.project) ? { model } : null;
+							return at !== undefined && Object.hasOwn(at, job.project) ? { model, ...shownLeave(leave) } : null;
 						},
 					),
 				),
+				allow: async ({ needs }, ctx) => {
+					const { host } = runtime.value;
+					await host.root(async (root) => {
+						const { person } = principal as Extract<PiRoamPrincipal, { kind: "person" }>;
+						await edited(root);
+						if (!(await store.allow({ id, kinds: needs, by: await grantOf(person, host, root) }, root)))
+							throw notBack("only a job that has begun and isn't over can be allowed more", "allowOver");
+					}, ctx);
+					ring();
+					return null;
+				},
 				setModel: async ({ model: choice }, ctx) => {
 					await runtime.value.host.root(async (root) => {
 						const { project } = await edited(root);
@@ -939,6 +1001,19 @@ export function serveJobs(host: FacetHost<PiRoamPrincipal>): void {
 					};
 					const isJobDue = async (job: JobRow) => {
 						if (job.state === "asked") return isDue(job.request);
+						const leave = await leaveOf(job.id, ctx);
+						const asks = leave?.open?.request ?? null;
+						const waits = asks !== null && (await isUnanswered(asks, ctx));
+						if (waits) waiting.push(asks);
+						// Answered, or still to be asked or told.
+						if (!waits && leave !== undefined && (asks !== null || (isGoing(job) && isAsking(leave))))
+							return isDue(null);
+						if (
+							waits &&
+							job.state === "waiting" &&
+							(await openRequest(job.session!, runtime.value.host, ctx).catch(() => null)) === null
+						)
+							return all;
 						if (job.state === "waiting") {
 							// A session that can't be read is looked at, which says why.
 							const request = await openRequest(job.session!, runtime.value.host, ctx).catch(() => null);

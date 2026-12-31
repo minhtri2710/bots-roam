@@ -69,6 +69,17 @@ Only a person with Editor in the project can change them, never an agent. The pa
 | Delete its own branch and worktree | once that pull request is merged |
 | Start jobs that no person asked for | also a job a coordinator opens after a schedule, a look or another job's report begins at once |
 
+<a id="allowed-for-one-job"></a>**Allowed for one job**: the first four of these can also be allowed for a single job. A coordinator says as it opens a job
+which of them the goal needs. What the project doesn't allow in advance people are asked in one question: with the job's own
+approval where it asks first, else in Pi's Inbox while the job is at work already. Until somebody answers, the job does what needs no
+permission; with nothing else left it waits, and goes on by itself after the answer. Its agent can ask for more in the same way
+(`beowulf__bots__bot__ask_leave`), and on the job's row under Details you can allow it more unasked.
+
+- Only a person with Editor in the project allows it. What an agent writes, in the goal too, allows nothing, also where it says that you agreed.
+- It is for that job's own work alone and ends once the job is closed. The row shows who allowed what, and when.
+- What you decline isn't asked again for that job; you can still allow it on the row.
+- What was allowed can't be taken back while the job is at work: stop or drop the job.
+
 Everything else has no switch and needs your yes to that very job: a deploy, publishing, a tag or release, anything in production, a
 force-push, deleting anything else, changing a secret or a setting. So does a push or merge that by itself starts one of these.
 **All of this is an instruction to the job's agent, not a wall**: nothing stops an agent that doesn't keep to it. What must never

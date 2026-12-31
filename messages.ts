@@ -33,6 +33,7 @@ const en = {
 	textGone: "This text is no longer kept there.",
 	textRemembered: "The memory still says this. Remove the entry first, then forget it.",
 	requestJob: "Open a job",
+	requestLeave: "Allow a job more",
 	requestProfile: "Change a bot's role or soul",
 	requestCall: "Allow one call",
 	requestAsk: "A coordinator asks you",

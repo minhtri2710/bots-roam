@@ -405,6 +405,8 @@ export const NO_STANDING: Standing = {
 	...{ push: null, pullRequest: null, merge: null, cleanUp: null },
 	unattended: null,
 };
+/** Some of what a job may be allowed; what has no kind here needs a goal that names it and a person's approval of the job. */
+export const StandingKinds = arr(oneOf(...STANDING));
 /** So many jobs may a coordinator open by itself within `BRAKE_MS`; then each further one asks, for as long. */
 export const BRAKE_JOBS = 10;
 export const BRAKE_MS = 3_600_000;
@@ -564,6 +566,22 @@ export const JobRequest = botsPlugin.request("job", {
 	// The coordinator is told of a decline only, by the plugin.
 	notice: false,
 });
+/** May this one job do these, for its own work? Raised for a job that began without its approval, or that needs more. */
+export const LeaveRequest = botsPlugin.request("job-leave", {
+	version: 1,
+	input: obj({
+		...{ job: JobId, workspace: WorkspaceId, bot: BotId, project: str(), title: JOB.title, goal: JOB.goal },
+		needs: StandingKinds,
+	}),
+	answer: obj({}),
+	answeredBy: { atLeast: editor },
+	raisedBy: "agents",
+	title: messages.message("requestLeave"),
+	describe: ({ project, title }) => `A job in ${project} asks to be allowed more: ${title}`,
+	waiting: "Waiting for a person to allow a job more",
+	// The job's agent is told by the plugin.
+	notice: false,
+});
 /**
  * Apply this text to a bot? An answer applies it, unless the bot's `proposal` is another one by then or the bot
  * changed: `proposal` on the thing says what came of it.
@@ -665,12 +683,17 @@ export const BotKind = BotKindV5.evolve((e) =>
 				setStanding: method(obj({ rule: oneOf(...STANDING_RULES), on: bool() })),
 				/** For the agents of a job's session, while it is at work: one line on where it stands. */
 				progress: method(obj({ text: str() })),
+				/** For the agents of a job's session, while it is at work: people are asked to allow this job more. It allows nothing. */
+				askLeave: method(
+					obj({ needs: StandingKinds }),
+					obj({ asked: StandingKinds, allowed: StandingKinds, declined: StandingKinds }),
+				),
 			},
 		})
 		.changeTick("work", {
 			gives: [
 				...["read", "changeMemory", "setRole", "removeRole", "ownJob", "report", "propose"],
-				"progress",
+				...["progress", "askLeave"],
 			] as const,
 		})
 		.changeTick("read", { gives: [...SHARED_READS, "roles", "jobSettings", "standing"] })
@@ -833,9 +856,15 @@ const CoordinatorKindV8 = CoordinatorKindV7.evolve((e) =>
 		.method("rememberPerson", obj({ person: PersonId, edit: MemoryEdit }), MemoryAnswer),
 );
 
-/** `model`: what the job's session runs on from its first run; left out, what new sessions of the project start with. */
+/**
+ * `model`: what the job's session runs on from its first run; left out, what new sessions of the project start with.
+ * `needs`: what a person is asked to allow this job, where its project doesn't allow it in advance. It allows nothing.
+ */
 export const CoordinatorKind = CoordinatorKindV8.evolve((e) =>
-	e.args("openJob", obj({ project: WorkspaceId, ...JOB, byPerson: opt(bool()), model: opt(ModelChoice) })),
+	e.args(
+		"openJob",
+		obj({ project: WorkspaceId, ...JOB, byPerson: opt(bool()), model: opt(ModelChoice), needs: opt(StandingKinds) }),
+	),
 );
 
 /**

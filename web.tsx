@@ -16,7 +16,16 @@ import { messages as calendarMessages } from "./calendar/messages.ts";
 import { GreetingEntry } from "./chat/contract.ts";
 import { GreetingView } from "./chat/greeting.tsx";
 import { messages as chatMessages } from "./chat/messages.ts";
-import { BotKind, BotsApp, CoordinatorKind, JobRequest, messages, ProfileRequest, SettingsKind } from "./contract.ts";
+import {
+	BotKind,
+	BotsApp,
+	CoordinatorKind,
+	JobRequest,
+	LeaveRequest,
+	messages,
+	ProfileRequest,
+	SettingsKind,
+} from "./contract.ts";
 import { Door, OpenDoor } from "./door/door.tsx";
 import { messages as doorMessages, vietnamese as doorVietnamese } from "./door/messages.ts";
 import { CallRequest } from "./gate/contract.ts";
@@ -50,6 +59,8 @@ import {
 	CallForm,
 	JobDescription,
 	JobForm,
+	LeaveDescription,
+	LeaveForm,
 	ProfileDescription,
 	ProfileForm,
 } from "./view/requests.tsx";
@@ -90,6 +101,7 @@ export default defineFacet((host, self) => {
 	command(self, MoveUp);
 	command(self, MoveDown);
 	requestForm(self, JobRequest, ofBots(JobForm), { icon: SmartToyIcon, description: JobDescription });
+	requestForm(self, LeaveRequest, ofBots(LeaveForm), { icon: SmartToyIcon, description: LeaveDescription });
 	requestForm(self, ProfileRequest, ofBots(ProfileForm), { icon: SmartToyIcon, description: ProfileDescription });
 	requestForm(self, PersonRequest, ofBots(AskForm), {
 		icon: SmartToyIcon,

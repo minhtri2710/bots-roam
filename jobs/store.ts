@@ -37,6 +37,7 @@ import {
 	BRAKE_JOBS,
 	BRAKE_MS,
 	CoordinatorId,
+	Grant,
 	JOB,
 	JOB_STATES,
 	JOB_WHYS,
@@ -48,7 +49,10 @@ import {
 	PROPOSALS_A_DAY,
 	Proposal,
 	RequestIdSchema,
+	STANDING,
 	Standing,
+	type StandingKind,
+	StandingKinds,
 } from "../contract.ts";
 import { botsPlugin } from "../plugin.ts";
 import { BACK_UNSENT, isBackUnsent } from "./contract.ts";
@@ -172,6 +176,34 @@ export type Back = Static<typeof Back>;
  */
 const JobStanding = obj({ given: Standing, isSent: bool() });
 
+const GrantOrNull = union([Grant, nul()]);
+/** What one job needs, and what people said to that. It goes once the job is closed. */
+export const Leave = obj({
+	/** What the coordinator said it needs. */
+	needs: StandingKinds,
+	/** What is still to be asked, what `open` asks included. */
+	asks: StandingKinds,
+	/** Declined by a person: not asked again. */
+	refused: StandingKinds,
+	allowed: obj({ push: GrantOrNull, pullRequest: GrantOrNull, merge: GrantOrNull, cleanUp: GrantOrNull }),
+	/** The question as it is asked, stored before it is raised; `round` counts them. */
+	open: union([obj({ kinds: StandingKinds, request: RequestOrNull }), nul()]),
+	round: int({ min: 0 }),
+	/** Raised by each answer its agent has to hear of; `toldAt`: when it last heard of one. */
+	rev: int({ min: 0 }),
+	untold: bool(),
+	toldAt: TimeOrNull,
+});
+export type Leave = Static<typeof Leave>;
+const NO_LEAVE: Leave = {
+	...{ needs: [], asks: [], refused: [], open: null, round: 0, rev: 0, untold: false, toldAt: null },
+	allowed: { push: null, pullRequest: null, merge: null, cleanUp: null },
+};
+/** Whether people are still asked, or its agent is still to hear what they said: until then its run may rest. */
+export const isAsking = ({ asks, untold }: Leave): boolean => asks.length > 0 || untold;
+const without = (all: readonly StandingKind[], these: readonly StandingKind[]) =>
+	all.filter((one) => !these.includes(one));
+
 /** The jobs a coordinator opened by itself of late. Until `until` each further one asks. */
 const Brake = obj({
 	coordinator: CoordinatorId,
@@ -230,17 +262,35 @@ export const JobStore = botsPlugin.local("job-store", {
 		 * many of its coordinator within the hour is `asked` all the same.
 		 */
 		ask: method(
-			obj({ job: obj(ASKED), state: oneOf("asked", "opening"), given: opt(Standing), model: opt(JobModel) }),
+			obj({
+				job: obj(ASKED),
+				state: oneOf("asked", "opening"),
+				given: opt(Standing),
+				model: opt(JobModel),
+				needs: opt(StandingKinds),
+			}),
 			JobRow,
 		),
+		/** None where nothing was asked for the job, or once it is closed. */
+		leave: queries(Leave, { of: obj({ id: JobId }) }),
+		/** People are to be asked these too; false: the job isn't at work. */
+		need: method(obj({ id: JobId, kinds: StandingKinds }), bool()),
+		/** Begins the next question with all that is to be asked, or answers the one begun; null: there is nothing to ask. */
+		askLeave: method(obj({ id: JobId }), union([Leave, nul()])),
+		leaveAsked: method(obj({ id: JobId, round: int(), request: RequestIdSchema })),
+		/** How question `round` ended. `by`: who allowed it; null: `isRefused`, a person declined, else nobody answered. */
+		leaveSettled: method(obj({ id: JobId, round: int(), by: GrantOrNull, isRefused: bool() })),
+		/** A person allows the job these; false: it hasn't begun, or is closed. */
+		allow: method(obj({ id: JobId, kinds: StandingKinds, by: Grant }), bool()),
+		leaveTold: method(obj({ id: JobId, rev: int() })),
 		/** The model its session is made with; none: what new sessions of the project start with. */
 		model: queries(JobModel, { of: obj({ id: JobId }) }),
 		/** False: the job no longer waits for its approval. */
 		setModel: method(obj({ id: JobId, model: union([JobModel, nul()]) }), bool()),
 		/** What was allowed in advance when it was asked for, or what its agent was told; null: nothing is kept. */
 		standing: method(obj({ id: JobId }), union([JobStanding, nul()])),
-		/** Keeps what its agent is about to be told. */
-		stand: method(obj({ id: JobId, given: Standing })),
+		/** Keeps what its agent is about to be told, and has people asked for what else it needs, which it answers. */
+		stand: method(obj({ id: JobId, given: Standing }), Leave),
 		/** What a job at work last said of where it stands; gone once it is at work no more. */
 		progress: queries(obj({ id: JobId, text: str(), at: EpochMs }), { of: obj({ id: JobId }) }),
 		/** False: the job isn't at work. */
@@ -248,8 +298,8 @@ export const JobStore = botsPlugin.local("job-store", {
 		/** The brakes that nobody was told of yet. */
 		brakes: queries(Brake, { untold: obj({}) }),
 		brakeTold: method(obj({ coordinator: CoordinatorId, until: EpochMs })),
-		/** To `opening`, from `asked` or from what an older version left `full`; null when it is neither any more. */
-		begin: method(obj({ id: JobId, approvedBy: opt(PersonId) }), union([JobRow, nul()])),
+		/** `by`: the approval, which allows what the job needs. To `opening`, from `asked` or from what an older version left `full`; null when it is neither any more. */
+		begin: method(obj({ id: JobId, approvedBy: opt(PersonId), by: opt(Grant) }), union([JobRow, nul()])),
 		/**
 		 * Changes a job in one of the states `from`; null when it is in none of them. `tell`: the coordinator is told. `back`:
 		 * the `reportedAt` of the last report sent back that the caller knew of (null: none); null too when there is another.
@@ -381,6 +431,12 @@ const Models = botsPlugin.table("jobs-model", {
 	columns: { id: str(), row: json(JobModel, { version: 1 }) },
 	key: ["id"],
 });
+/** Apart from the row too: an older version tells the job's agent nothing of it. */
+const Leaves = botsPlugin.table("jobs-leave", {
+	version: 1,
+	columns: { id: str(), row: json(Leave, { version: 1 }) },
+	key: ["id"],
+});
 const AT_WORK: readonly JobRow["state"][] = ["running", "waiting"];
 const Brakes = botsPlugin.table("jobs-brake", {
 	version: 1,
@@ -431,6 +487,19 @@ export function serveJobStore(host: FacetHost<PiRoamPrincipal>): void {
 		const brakes = self.table(Brakes);
 		const progresses = self.table(Progresses);
 		const models = self.table(Models);
+		const leaves = self.table(Leaves);
+		const leaveOf = async (tx: Tx, id: string) => (await tx.get(leaves, { id }))?.row ?? NO_LEAVE;
+		const allowedBy = (now: Leave, kinds: readonly StandingKind[], by: Grant): Leave => ({
+			...now,
+			allowed: {
+				...now.allowed,
+				...Object.fromEntries(kinds.map((kind) => [kind, now.allowed[kind] ?? by])),
+			},
+			asks: without(now.asks, kinds),
+			refused: without(now.refused, kinds),
+			// What it still asks of them is allowed by now: the question is over.
+			open: now.open !== null && without(now.open.kinds, kinds).length === 0 ? null : now.open,
+		});
 		/** Counts a job that `asker` opens by itself; false where it is one too many. */
 		const mayOpenAlone = async (tx: Tx, { coordinator, asker }: Pick<JobRow, "coordinator" | "asker">) => {
 			const at = epochNow();
@@ -459,6 +528,8 @@ export function serveJobStore(host: FacetHost<PiRoamPrincipal>): void {
 			// What was allowed in advance counts no more: a person decides on this job.
 			if (to.state === "asked") tx.delete(standings, { id });
 			if (to.state !== undefined && !AT_WORK.includes(to.state)) tx.delete(progresses, { id });
+			// What people allowed it ends with it.
+			if (to.state === "closed" || to.closed) tx.delete(leaves, { id });
 			const rev = now.rev + 1;
 			// A step nobody is told of leaves nothing to tell of the state before it.
 			const news = tell ? rev : to.state === undefined ? now.tell : 0;
@@ -511,7 +582,7 @@ export function serveJobStore(host: FacetHost<PiRoamPrincipal>): void {
 					all: (_args: Record<never, never>) => query(Proposals),
 				},
 			),
-			ask: ({ job, state: wanted, given = NO_STANDING, model }, ctx) =>
+			ask: ({ job, state: wanted, given = NO_STANDING, model, needs = [] }, ctx) =>
 				self.tx(async (tx) => {
 					for await (const _own of tx.rows(jobs, ofSession({ session: job.asker })))
 						throw invalid("args", "bots: a job's session can't open jobs");
@@ -521,6 +592,8 @@ export function serveJobStore(host: FacetHost<PiRoamPrincipal>): void {
 					const state = isAlone && !(await mayOpenAlone(tx, job)) ? "asked" : wanted;
 					if (state === "opening") tx.put(standings, { id, row: { given, isSent: false } });
 					if (model !== undefined) tx.put(models, { id, row: model });
+					if (needs.length > 0)
+						tx.put(leaves, { id, row: { ...NO_LEAVE, needs: STANDING.filter((kind) => needs.includes(kind)) } });
 					return put(tx, {
 						...job,
 						...{ id, mark: uuidv7(), state, session: null, request: null, report: null },
@@ -545,8 +618,77 @@ export function serveJobStore(host: FacetHost<PiRoamPrincipal>): void {
 				}, ctx),
 			standing: ({ id }, ctx) => self.tx(async (tx) => (await tx.get(standings, { id }))?.row ?? null, ctx),
 			stand: ({ id, given }, ctx) =>
-				self.tx((tx) => {
+				self.tx(async (tx) => {
 					tx.put(standings, { id, row: { given, isSent: true } });
+					const now = await leaveOf(tx, id);
+					const asks = now.needs.filter((kind) => given[kind] === null && now.allowed[kind] === null);
+					const row = { ...now, asks, untold: false };
+					if (now !== NO_LEAVE) tx.put(leaves, { id, row });
+					return row;
+				}, ctx),
+			leave: self.queries(
+				leaves,
+				{ map: ({ row }) => row, reads: ["row"] },
+				{ of: ({ id }: { id: string }) => query(Leaves).where((row) => eq(row.id, id)) },
+			),
+			need: ({ id, kinds }, ctx) =>
+				self.tx(async (tx) => {
+					const state = (await tx.get(jobs, { id }))?.row.state;
+					if (state === undefined || !AT_WORK.includes(state)) return false;
+					const now = await leaveOf(tx, id);
+					const asks = STANDING.filter(
+						(kind) =>
+							now.asks.includes(kind) ||
+							(kinds.includes(kind) && now.allowed[kind] === null && !now.refused.includes(kind)),
+					);
+					tx.put(leaves, { id, row: { ...now, asks } });
+					return true;
+				}, ctx),
+			askLeave: ({ id }, ctx) =>
+				self.tx(async (tx) => {
+					const now = await leaveOf(tx, id);
+					if (now.open !== null) return now;
+					if (now.asks.length === 0) return null;
+					const row = { ...now, open: { kinds: now.asks, request: null }, round: now.round + 1 };
+					tx.put(leaves, { id, row });
+					return row;
+				}, ctx),
+			leaveAsked: ({ id, round, request }, ctx) =>
+				self.tx(async (tx) => {
+					const now = await leaveOf(tx, id);
+					if (now.open !== null && now.round === round)
+						tx.put(leaves, { id, row: { ...now, open: { ...now.open, request } } });
+					return null;
+				}, ctx),
+			leaveSettled: ({ id, round, by, isRefused }, ctx) =>
+				self.tx(async (tx) => {
+					const now = await leaveOf(tx, id);
+					if (now.open === null || now.round !== round) return null;
+					const { kinds } = now.open;
+					const left = kinds.filter((kind) => now.allowed[kind] === null);
+					const row =
+						by !== null
+							? allowedBy(now, kinds, by)
+							: {
+									...{ ...now, asks: without(now.asks, kinds) },
+									refused: isRefused ? [...without(now.refused, left), ...left] : now.refused,
+								};
+					tx.put(leaves, { id, row: { ...row, open: null, rev: now.rev + 1, untold: true } });
+					return null;
+				}, ctx),
+			allow: ({ id, kinds, by }, ctx) =>
+				self.tx(async (tx) => {
+					const job = (await tx.get(jobs, { id }))?.row;
+					if (job === undefined || !["opening", ...AT_WORK, "reported"].includes(job.state)) return false;
+					const now = await leaveOf(tx, id);
+					if (kinds.every((kind) => now.allowed[kind] !== null)) return true;
+					tx.put(leaves, { id, row: { ...allowedBy(now, kinds, by), rev: now.rev + 1, untold: true } });
+					return true;
+				}, ctx),
+			leaveTold: ({ id, rev }, ctx) =>
+				self.tx(async (tx) => {
+					const now = await leaveOf(tx, id);
+					if (now.untold) tx.put(leaves, { id, row: { ...now, untold: now.rev !== rev, toldAt: epochNow() } });
 					return null;
 				}, ctx),
 			progress: self.queries(
@@ -572,11 +714,14 @@ export function serveJobStore(host: FacetHost<PiRoamPrincipal>): void {
 					if (now?.until === until) tx.put(brakes, { coordinator, untold: false, row: { ...now, told: true } });
 					return null;
 				}, ctx),
-			begin: ({ id, approvedBy = null }, ctx) =>
+			begin: ({ id, approvedBy = null, by }, ctx) =>
 				self.tx(async (tx) => {
 					const now = (await tx.get(jobs, { id }))?.row;
 					if (now === undefined || (now.state !== "asked" && !isLeftFull(now))) return null;
 					const row = await change(tx, id, [now.state], { state: "opening", why: "none", detail: "" });
+					const leave = await leaveOf(tx, id);
+					if (row !== null && by !== undefined && leave.needs.length > 0)
+						tx.put(leaves, { id, row: allowedBy(leave, leave.needs, by) });
 					return row && put(tx, { ...row, approvedBy });
 				}, ctx),
 			backs: self.queries(backs, { map: ({ row }) => row, reads: ["row"] }, { of: backsOf }),
@@ -689,6 +834,7 @@ export function serveJobStore(host: FacetHost<PiRoamPrincipal>): void {
 						tx.delete(standings, { id });
 						tx.delete(progresses, { id });
 						tx.delete(models, { id });
+						tx.delete(leaves, { id });
 						for await (const { reportedAt } of tx.rows(backs, backsOf({ id })))
 							tx.delete(backs, { id, reportedAt });
 					}

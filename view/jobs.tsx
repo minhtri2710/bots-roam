@@ -288,7 +288,7 @@ export function JobRow({
 			{job.detail.includes(MAY_RUN) ? <p className={styles.quiet}>{t("mayRun")}</p> : null}
 			{job.hidden ? <p className={styles.quiet}>{t("jobHidden")}</p> : null}
 			<ProgressLine job={job} />
-			{state === "closed" ? null : <TermsLine job={job} />}
+			{state === "closed" ? null : <TermsLine job={job} open={open} />}
 			<Changed job={job} />
 			<BackUnsent job={job} />
 			{report === null ? null : (

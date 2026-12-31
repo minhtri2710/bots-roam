@@ -42,6 +42,7 @@ import {
 	type RoleSet,
 	type SettingsEdit,
 	SettingsKind,
+	type StandingKind,
 } from "../contract.ts";
 import { DreamStore } from "../dream/store.ts";
 import { CallRequest } from "../gate/contract.ts";
@@ -153,6 +154,11 @@ export async function newJob({ projectName, project, bot, ...of }: JobOf, title:
 /** The job's agent says where it stands. */
 export async function sayProgress(id: string, text: string): Promise<void> {
 	await asServer(async (ctx) => (await ctx.get(JobStore, {})).setProgress({ id, text }, ctx));
+}
+
+/** The job at work needs these, which people are asked for at the next look. */
+export async function needLeave(id: string, kinds: StandingKind[]): Promise<void> {
+	await asServer(async (ctx) => (await ctx.get(JobStore, {})).need({ id, kinds }, ctx));
 }
 
 /** Looks at the job as Bots' loop does, which nobody wakes for a job stored here. */

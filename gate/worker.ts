@@ -96,7 +96,7 @@ const FREE: ReadonlyMap<string, readonly string[]> = new Map([
 			...["ask", "ask_elevation", "request"],
 		]),
 	],
-	[BotKind.name, of(BotKind.name, ["memory", "roles", "report", "progress", "propose_profile"])],
+	[BotKind.name, of(BotKind.name, ["memory", "roles", "report", "progress", "ask_leave", "propose_profile"])],
 	[
 		CoordinatorKind.name,
 		of(CoordinatorKind.name, [

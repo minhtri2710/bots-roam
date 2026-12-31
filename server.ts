@@ -53,6 +53,7 @@ import {
 	JobSettings,
 	type KeptText,
 	KeptV1,
+	LeaveRequest,
 	type Look,
 	type Memory,
 	type MemoryEdit,
@@ -293,7 +294,7 @@ export default defineFacet((host, self) => {
 	serveBringer(host);
 	serveLookalikes(host);
 	// A plugin adds its request types in one call.
-	serveRequestTypes(self, [JobRequest, ProfileRequest, CallRequest, PersonRequest]);
+	serveRequestTypes(self, [JobRequest, LeaveRequest, ProfileRequest, CallRequest, PersonRequest]);
 	serveLooks(host);
 	serveWaits(host);
 	serveRemind(host);

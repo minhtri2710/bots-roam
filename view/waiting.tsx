@@ -3,7 +3,7 @@
 import { RequestInbox } from "@earendil-works/pi-roam/v1";
 import { useAction, useHeld } from "@earendil-works/pi-roam/v1/web";
 import { createContext, type ReactNode, useContext, useEffect, useMemo, useState } from "react";
-import { type Ask, AsksForMe, type Job, ProfileRequest } from "../contract.ts";
+import { type Ask, AsksForMe, type Job, LeaveRequest, ProfileRequest } from "../contract.ts";
 
 type Asked = {
 	readonly sessions: ReadonlySet<string>;
@@ -21,10 +21,12 @@ const MARKS = ["marks"] as const;
 export const useWaiting = (): ReadonlySet<string> => (useContext(Waiting) ?? NONE).sessions;
 /** The open requests themselves, the newest first. */
 export const useRequests = (): readonly Ask[] => (useContext(Waiting) ?? NONE).requests;
-/** The question a job waits for: the first its session asked. No job waits for its proposals. */
+/** The question a job waits for: the first its session asked. No job waits for its proposals; what it may do is asked by itself. */
 export const questionOf = ({ state, session: its }: Job, all: readonly Ask[]): Ask | undefined =>
 	state === "waiting" && its !== null
-		? all.findLast(({ type, session }) => session === its && type !== ProfileRequest.name)
+		? all.findLast(
+				({ type, session }) => session === its && type !== ProfileRequest.name && type !== LeaveRequest.name,
+			)
 		: undefined;
 /** Whether the Inbox couldn't be read. */
 export const useInboxUnread = (): boolean => (useContext(Waiting) ?? NONE).unread;

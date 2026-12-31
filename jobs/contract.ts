@@ -7,6 +7,7 @@ import {
 	method,
 	nul,
 	obj,
+	oneOf,
 	PersonId,
 	Server,
 	Session,
@@ -16,7 +17,7 @@ import {
 	union,
 } from "@earendil-works/pi-roam/v1";
 import { ModelChoice } from "@earendil-works/pi-roam/v1/harness";
-import { JobId, JobModel, JobReport } from "../contract.ts";
+import { Grant, JobId, JobModel, JobReport, RequestIdSchema, STANDING, StandingKinds } from "../contract.ts";
 import { botsPlugin } from "../plugin.ts";
 
 export const BACK_NOTE_MAX = 4_000;
@@ -93,6 +94,14 @@ export const JobProgress = botsPlugin.remote("job-progress", {
 export const Terms = obj({
 	/** Null: what new sessions of the project start with. */
 	model: union([JobModel, nul()]),
+	/** What the coordinator said the job needs: approving the job allows it. */
+	needs: StandingKinds,
+	/** What people are still to be asked, or are asked now. */
+	asks: StandingKinds,
+	/** The open request for it. */
+	request: union([RequestIdSchema, nul()]),
+	/** What people allowed this very job. */
+	allowed: arr(obj({ kind: oneOf(...STANDING), by: Grant })),
 });
 export type Terms = Static<typeof Terms>;
 
@@ -106,6 +115,8 @@ export const JobTerms = botsPlugin.remote("job-terms", {
 	methods: {
 		/** For who is Editor in the project, while the job waits for its approval. */
 		setModel: method(obj({ model: union([ModelChoice, nul()]) })),
+		/** For who is Editor in the project, from when the job begins until it is closed: this job may do these for its own work. */
+		allow: method(obj({ needs: StandingKinds })),
 	},
 });
 

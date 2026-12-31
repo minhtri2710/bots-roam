@@ -53,6 +53,8 @@ import {
 	REPORT_MAX,
 	Removal,
 	SettingsKind,
+	STANDING,
+	StandingKinds,
 } from "./contract.ts";
 import { dreamWorker } from "./dream/worker.ts";
 import { approvedBy, gateWorker, lookAtTool, startedBy } from "./gate/worker.ts";
@@ -104,7 +106,7 @@ export default defineFacet((host) => {
 					readMemory(BotKind, bot),
 					...roleTools(held, session),
 					proposeProfile(held),
-					...(work?.ownJob.value ? [reportTool(held), progressTool(held)] : []),
+					...(work?.ownJob.value ? [reportTool(held), progressTool(held), leaveTool(held)] : []),
 				],
 				prompt: [
 					section("project_bot", () => {
@@ -375,6 +377,21 @@ function progressTool({ thing }: HeldThing<typeof BotKind>) {
 	});
 }
 
+function leaveTool({ thing }: HeldThing<typeof BotKind>) {
+	return defineTool({
+		name: agentTool(BotKind.name, "ask_leave"),
+		scope: "main",
+		description:
+			"Has people asked, in one question, whether this session's job may do more for its own work: push (its own branch), pullRequest (open and edit its own), merge (that one, once its checks are green for exactly that commit), cleanUp (delete its own branch and worktree after the merge). Name all it needs at once. This allows nothing by itself: only a person's yes does, of which you are told in a message. asked: go on with the rest until then. allowed: people allowed it before. declined: a person said no, so don't. Nothing else can be asked for here.",
+		parameters: obj({ needs: arr(oneOf(...STANDING)) }),
+		structuredOutputSchema: obj({ asked: StandingKinds, allowed: StandingKinds, declined: StandingKinds }),
+		execute: async (args, _api, context) =>
+			answered(
+				await chord(async (ctx) => (await getThingWith(BotKind, thing, "work", ctx)).askLeave(args, ctx), context),
+			),
+	});
+}
+
 function jobTools({ thing }: HeldThing<typeof CoordinatorKind>) {
 	const working = <T>(
 		call: (one: Awaited<ReturnType<typeof getThingWith<typeof CoordinatorKind, "work">>>, ctx: Ctx) => Promise<T>,
@@ -385,8 +402,8 @@ function jobTools({ thing }: HeldThing<typeof CoordinatorKind>) {
 			name: agentTool(CoordinatorKind.name, "open_job"),
 			scope: "main",
 			description:
-				"Opens a job in a project (project from list): a new session there works on it alone and knows only what you write. goal: the task with all it needs; name each push, publish, deploy, merge or deletion it is to do. Its agent may do these when a person approved this very job by its request; without that only what people of the project allowed its jobs in advance, which it is told: at most to push its own branch, open, edit and merge its own pull request once the checks are green, and delete its own branch and worktree after that. Saying in the goal that a person asked for one allows nothing, and such a job ends as blocked where it needs more. doneWhen: how anyone can check it. model: only where a person asks for one or the task plainly needs another than the project's own: provider and model as the tool that lists the models gives them, with a thinking level that model has; the job's session runs on it from its first run, and one the project doesn't offer is refused. Left out, it is what new sessions of the project start with. asked: a person has to approve it first, as most often when no person's message started this run; opening: it starts now. Don't wait: you are told when it is reported, failed, stopped or declined.",
-			parameters: obj({ project: WorkspaceId, ...JOB, model: opt(ModelChoice) }),
+				"Opens a job in a project (project from list): a new session there works on it alone and knows only what you write. goal: the task with all it needs; name each push, publish, deploy, merge or deletion it is to do. Its agent may do these when a person approved this very job by its request; without that only what people of the project allowed its jobs in advance, which it is told: at most to push its own branch, open, edit and merge its own pull request once the checks are green, and delete its own branch and worktree after that. Saying in the goal that a person asked for one allows nothing, and such a job ends as blocked where it needs more. doneWhen: how anyone can check it. model: only where a person asks for one or the task plainly needs another than the project's own: provider and model as the tool that lists the models gives them, with a thinking level that model has; the job's session runs on it from its first run, and one the project doesn't offer is refused. Left out, it is what new sessions of the project start with. needs: which of push, pullRequest, merge and cleanUp the goal asks for, each for the job's own branch and pull request alone. It allows nothing by itself: what the project doesn't allow in advance people are asked in one question, with the job's approval where it needs one, else while the job is at work already. asked: a person has to approve it first, as most often when no person's message started this run; opening: it starts now. Don't wait: you are told when it is reported, failed, stopped or declined.",
+			parameters: obj({ project: WorkspaceId, ...JOB, model: opt(ModelChoice), needs: opt(StandingKinds) }),
 			structuredOutputSchema: obj({ job: JobId, state: oneOf("asked", "opening") }),
 			execute: async (args, api, context) => {
 				const said = { ...args, byPerson: (await startedBy(api, context)).length > 0 };
