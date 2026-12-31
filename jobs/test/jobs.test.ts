@@ -586,6 +586,41 @@ async function acceptedAtWork(seconds: number) {
 	return { project, boss, job, session };
 }
 
+/** `of`, but for what `own` has instead. */
+const over = <T extends object>(of: T, own: Partial<T>): T =>
+	new Proxy({} as T, {
+		get: (_, key) => {
+			if (key in own) return Reflect.get(own, key);
+			const value = Reflect.get(of, key);
+			// Its private fields are the real one's.
+			return typeof value === "function" ? value.bind(of) : value;
+		},
+	});
+const jobStore = (ctx: Call) => ctx.get(JobStore, {});
+/**
+ * Takes an accepted job from the server's own loop, which could archive its session before the test's look comes to it.
+ * Only what looks with the answer's context finds it still to be done.
+ */
+async function takenFromLoop(job: string): Promise<(ctx: Call) => Call> {
+	await asServer(async (ctx) => {
+		const to = { state: "closed", todo: "none" } as const;
+		await (await jobStore(ctx)).step({ id: job, from: ["closed"], to, tell: false }, ctx);
+	});
+	return (ctx) =>
+		over(ctx, {
+			get: (async (type: never, params: never) => {
+				const got = await ctx.get(type, params);
+				if ((type as unknown) !== JobStore) return got;
+				const store = got as unknown as Awaited<ReturnType<typeof jobStore>>;
+				const page = async (...args: Parameters<typeof store.jobs.one.page>) => {
+					const found = await store.jobs.one.page(...args);
+					return { ...found, items: found.items.map((row) => ({ ...row, todo: "archive" as const })) };
+				};
+				return over(store, { jobs: over(store.jobs, { one: over(store.jobs.one, { page }) }) });
+			}) as never,
+		});
+}
+
 it("keeps an accepted job's report open to its coordinator when the server ends right after the archiving", async () => {
 	const { boss, job, session } = await acceptedAtWork(3);
 	const kept = () => asServer(async (ctx) => (await ctx.get(JobStore, {})).archivedAt({ id: job }, ctx));
@@ -598,16 +633,16 @@ it("keeps an accepted job's report open to its coordinator when the server ends 
 		},
 	} as never;
 	let ended = false;
+	const look = await takenFromLoop(job);
 	for (let tries = 0; tries < 1_000 && !ended; tries++) {
-		await asServer((ctx) => followJob(job, ending, ctx)).catch((error: Error) => {
+		await asServer((ctx) => followJob(job, ending, look(ctx))).catch((error: Error) => {
 			ended = /the server ended/.test(error.message);
 			if (!ended) throw error;
 		});
 		if (!ended) await sleep(10);
 	}
 	assert.ok(ended && (await isArchived(session)));
-	// This server goes on in the test and saves it after all: put back to what the one that ended had left.
-	await becomes(job, ({ todo }) => todo === "none", "done");
+	// As the server that ended had left it.
 	await asServer(async (ctx) => {
 		const store = await ctx.get(JobStore, {});
 		await store.archiving({ id: job, at: mark }, ctx);
@@ -619,16 +654,6 @@ it("keeps an accepted job's report open to its coordinator when the server ends 
 	assert.deepEqual([seen!.report?.summary, seen!.detail], ["Fixed.", ""]);
 });
 
-/** `of`, but for what `own` has instead. */
-const over = <T extends object>(of: T, own: Partial<T>): T =>
-	new Proxy({} as T, {
-		get: (_, key) => {
-			if (key in own) return Reflect.get(own, key);
-			const value = Reflect.get(of, key);
-			// Its private fields are the real one's.
-			return typeof value === "function" ? value.bind(of) : value;
-		},
-	});
 type Between = (project: App, session: SessionId) => Promise<unknown>;
 const between: Record<string, [act: Between, report: string | undefined]> = {
 	"nothing happens": [async () => {}, "Fixed."],
@@ -666,7 +691,9 @@ const between: Record<string, [act: Between, report: string | undefined]> = {
 for (const [what, [act, report]] of Object.entries(between))
 	it(`gives an accepted job's report only of a session that stayed open until Bots archived it: ${what}`, async () => {
 		const { project, boss, job, session } = await acceptedAtWork(3);
+		const look = await takenFromLoop(job);
 		let held = 0;
+		let isAway = false;
 		// Bots found the session open and is about to archive it.
 		const holding = (ctx: Call): Call =>
 			over(ctx, {
@@ -677,16 +704,20 @@ for (const [what, [act, report]] of Object.entries(between))
 					return over(store, {
 						archiving: async (...args) => {
 							const answer = await store.archiving(...args);
-							if (held++ === 0) await act(project, session);
+							if (held++ === 0) {
+								await act(project, session);
+								isAway = (await asServer((ctx) => rowNow(session, ctx)))?.parent !== project.app;
+							}
 							return answer;
 						},
 					});
 				}) as never,
 			});
 		for (let tries = 0; tries < 1_000 && held === 0; tries++) {
-			await asServer((ctx) => followJob(job, t.host, holding(ctx))).catch((error: unknown) => {
+			await asServer((ctx) => followJob(job, t.host, holding(look(ctx)))).catch(async (error: unknown) => {
 				// Moved away, it can't be archived from there: the next look finds it where it is.
-				if (held === 0) throw error;
+				if (held === 0 || !isAway) throw error;
+				await asServer((ctx) => followJob(job, t.host, look(ctx)));
 			});
 			if (held === 0) await sleep(10);
 		}
@@ -720,9 +751,10 @@ it("takes back the mark of an archiving that failed", async () => {
 			}) as never,
 		});
 	let failed = false;
+	const look = await takenFromLoop(job);
 	let left: Awaited<ReturnType<typeof markOf>> = null;
 	for (let tries = 0; tries < 1_000 && !failed; tries++) {
-		await asServer((ctx) => followJob(job, t.host, failing(ctx))).catch((error: Error) => {
+		await asServer((ctx) => followJob(job, t.host, failing(look(ctx)))).catch((error: Error) => {
 			failed = /not archived/.test(error.message);
 			if (!failed) throw error;
 		});
@@ -731,7 +763,7 @@ it("takes back the mark of an archiving that failed", async () => {
 	}
 	assert.ok(marked !== null, "marked before the archiving");
 	assert.equal(left, null);
-	await becomes(job, ({ todo }) => todo === "none", "done");
+	await asServer((ctx) => followJob(job, t.host, look(ctx)));
 	assert.equal((await seeJobs(boss))[0]!.report?.summary, "Fixed.", "archived at the next look");
 });
 
