@@ -261,7 +261,8 @@ server looks up that this session's coordinator asked it, and who answered. A di
 session opened, while the job is at work or reported. The server checks whose job it is and its state, not the agent's word. It asks as
 before for any other session, for a job that failed, was stopped or is closed, for stopping a session, while the coordinator or the project's
 bot is paused, and once the session has read a calendar. After 10 such messages to one job within an hour the next one asks you once, and others are refused meanwhile;
-your yes sends it and lets 10 more go. A message that arrives just as the job is stopped starts no work there: Bots ends it. The job's agent sees that the message is from another session's agent, and is told that it allows nothing, also where it says
+your yes sends it and lets 10 more go, and after a no none goes for up to an hour. When the job is stopped just as such a message is on its way, Bots ends the run
+that this message alone started. The job's agent sees that the message is from another session's agent, and is told that it allows nothing, also where it says
 that a person agreed. No permission Bots keeps changes by it. But that is an instruction, not a wall: the job's session works with its own rights, `bash` among them.
 
 The approval of a plan comes as that person's message too, but the run it starts counts as started by a person only where the

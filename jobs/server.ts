@@ -387,7 +387,11 @@ export function botMembers(
 			if (own === "") throw refused("only the session of a job reports on it");
 			const { host: server } = runtime.value;
 			await server.root(async (root) => {
-				await takeLeaveAnswer(own, server, root);
+				// Its report counts also where that can't be read.
+				await takeLeaveAnswer(own, server, root).catch((error: unknown) => {
+					root.abortSignal?.throwIfAborted();
+					reportError("bots: reading an answer before a report", error, root);
+				});
 				await takeReport(own, { outcome, summary, evidence }, root);
 			}, ctx);
 			ring();

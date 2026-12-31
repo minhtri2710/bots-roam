@@ -67,7 +67,7 @@ export const Gate = botsPlugin.remote("gate", {
 		 */
 		messages: method(obj({ session: SessionId, call: str({ max: 200 }) }), oneOf("yes", "no", "many", "wait")),
 		/** Such a message was sent: ends what it started where the job was stopped or closed meanwhile. */
-		messaged: method(obj({ session: SessionId })),
+		messaged: method(obj({ session: SessionId, call: str({ max: 200 }) })),
 		/** The title of a job of the session's coordinator, for the person who is asked about it; null: it has no such job. */
 		jobTitle: method(obj({ job: str({ max: 200 }) }), union([str(), nul()])),
 	},

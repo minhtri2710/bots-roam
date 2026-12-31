@@ -238,6 +238,27 @@ export function serveJobSession(host: FacetHost<PiRoamPrincipal>): void {
 						}),
 					};
 				},
+				endMessage: async ({ from, requestId }, ctx) => {
+					const open = await opened(ctx);
+					await open.ready(ctx);
+					const found = await open.durable.commit(async (tx) => {
+						for (const { id } of await conversationsOf(tx)) {
+							const message = await tx.submissionByRequest(id, `inputs:agent:${from}:${requestId}`);
+							if (message === undefined) continue;
+							const { items } = await tx.doc(InboxDoc, id);
+							const { run } = await tx.doc(LiveDoc, id);
+							return {
+								...{ id, message: message.id, isQueued: items.some((item) => item.id === message.id) },
+								// With anybody else's message in it, the run is theirs too.
+								isAlone: run?.inputs.length === 1 && run.inputs[0] === message.id,
+							};
+						}
+						return undefined;
+					}, ctx);
+					if (found?.isQueued) await open.durable.abortSubmission(found.message, ctx, found.id);
+					else if (found?.isAlone) await stop(open, found.id, ctx);
+					return null;
+				},
 				wrote: async ({ at }, ctx) => {
 					const open = await opened(ctx);
 					await open.ready(ctx);

@@ -355,7 +355,11 @@ const gate = (asks: Asks) => {
 				const asked = await api.memo<Asked>(ASKED, context);
 				if (passed !== undefined || asked?.isMany === true)
 					await chord(
-						async (ctx) => (await ctx.get(Gate, {})).messaged({ session: otherOf(call.arguments) }, ctx),
+						async (ctx) =>
+							(await ctx.get(Gate, {})).messaged(
+								{ session: otherOf(call.arguments), call: String(api.taskId) },
+								ctx,
+							),
 						context,
 					);
 			}
@@ -414,7 +418,7 @@ const heldBy =
 				}
 				if (may === "wait")
 					return {
-						block: "You messaged this job very often, and a person was asked about the next message: don't send another to it until they said yes, or within the hour.",
+						block: "You messaged this job very often, and a person was asked about the next message: unless they say yes, none goes there for up to an hour. Go on without it.",
 					};
 				isMany = may === "many";
 			}

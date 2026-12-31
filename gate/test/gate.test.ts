@@ -1747,10 +1747,39 @@ it("ends what a message starts in a job that was stopped while it was on its way
 	const { session } = to;
 	assert.equal(await asWorker(async (ctx) => (await ctx.get(Gate, {})).messages({ session, call: "1" }, ctx)), "yes");
 	await stops(id);
-	await news(to as Boss, one);
+	await arrives(to, one, `a2a:${one.session}:1`);
 	await comes(to, "News.");
-	await asWorker(async (ctx) => (await ctx.get(Gate, {})).messaged({ session }, ctx));
+	await asWorker(async (ctx) => (await ctx.get(Gate, {})).messaged({ session, call: "1" }, ctx));
 	await sleep(4_000);
 	assert.equal(existsSync(file), false);
 	assert.doesNotMatch(await transcript(to as Boss), /Finished/);
+});
+const arrives = (to: Worker, from: Boss, requestId: string) =>
+	asServer(async (ctx) => {
+		const author = { kind: "agent", session: from.session, name: "Other" };
+		const message = { text: "News.", author, requestId, whenBusy: "steer" } as never;
+		await (await ctx.get(SessionControl, { session: to.session })).send(message, ctx);
+	});
+
+it("leaves alone what others started in a stopped job's session, when the message that waited is answered", async () => {
+	for (const yes of [true, false]) {
+		const file = at(`others-${yes}`);
+		const to = await inApp(callAnswer("bash", { command: `sleep 3; touch ${file}` }), "Finished.");
+		const one = await boss(each([sendTo(to, "One more.")]), "Done.");
+		const id = await jobOf(one, to);
+		await asServer(async (ctx) => {
+			const store = await ctx.get(JobStore, {});
+			for (let sent = 0; sent < MESSAGES_AN_HOUR; sent++) await store.message({ id, call: `before ${sent}` }, ctx);
+		});
+		await news(one);
+		const [asked] = await held(one);
+		await stops(id);
+		await arrives(to, await boss("x"), uuidv7());
+		await comes(to, "News.");
+		await reply(asked!, yes);
+		await hears(one, "Done.");
+		await comes(to, "Finished.");
+		assert.equal(existsSync(file), true);
+		assert.doesNotMatch(await transcript(to as Boss), /One more/);
+	}
 });

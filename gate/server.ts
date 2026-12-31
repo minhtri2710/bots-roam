@@ -4,7 +4,6 @@ import {
 	type Ctx,
 	constant,
 	deny,
-	epochNow,
 	type FacetHost,
 	forbidden,
 	invalid,
@@ -31,7 +30,7 @@ import { MachineConnections, reachMachine } from "@earendil-works/pi-roam/v1/ser
 import { nearestDefaults } from "@earendil-works/pi-roam/v1/server/sessions";
 import type { CoordinatorId } from "../contract.ts";
 import { JobSession } from "../jobs/contract.ts";
-import { endWork, hindrance, holds, isSeen } from "../jobs/follow.ts";
+import { hindrance, holds, isSeen } from "../jobs/follow.ts";
 import { JobStore } from "../jobs/store.ts";
 import { wordsOf } from "../jobs/words.ts";
 import { PersonRequest } from "../looks/contract.ts";
@@ -69,17 +68,16 @@ export function serveGate(host: FacetHost<PiRoamPrincipal>): void {
 						return why === null || why === "off" ? jobs.message({ id: job.id, call }, root) : "no";
 					}, ctx);
 				},
-				messaged: async ({ session: to }, ctx) => {
+				messaged: async ({ session: to, call }, ctx) => {
 					if (principal.kind !== "worker") throw forbidden("bots: a session's worker asks this");
 					const { session } = principal;
 					await runtime.value.host.root(async (root) => {
 						const jobs = await root.get(JobStore, {});
 						const job = (await jobs.jobs.ofSession.page({ session: to }, 1, root)).items[0];
 						if (job?.asker !== session || (await jobs.takesMessages({ id: job.id }, root))) return;
-						// What a person started there since the stop is theirs.
-						const at = job.stopAt ?? job.changedAt;
-						if (await (await root.get(JobSession, { session: to })).wrote({ at }, root)) return;
-						await endWork(to, epochNow(), root);
+						// As Agent to agent names what this call sent: nothing is there under it when it sent nothing.
+						const message = { from: session, requestId: `a2a:${session}:${call}` };
+						await (await root.get(JobSession, { session: to })).endMessage(message, root);
 					}, ctx);
 					return null;
 				},
