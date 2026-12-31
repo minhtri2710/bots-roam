@@ -6,6 +6,7 @@
 import {
 	admin,
 	arr,
+	attention,
 	bool,
 	EpochMs,
 	editor,
@@ -630,6 +631,14 @@ export const RailBots = botsPlugin.selection("rail-bots", {
 	kinds: [BotKind],
 	depth: "below",
 	sort: [{ by: "name", dir: "asc" }],
+});
+
+/** The sessions at work below a place. */
+export const WorkingSessions = botsPlugin.selection("working-sessions", {
+	kinds: [SessionWorkspace],
+	depth: "below",
+	where: attention("working"),
+	sort: [{ by: "touchedAt", dir: "desc" }],
 });
 
 const CoordinatorKindV2 = CoordinatorKindV1.evolve(

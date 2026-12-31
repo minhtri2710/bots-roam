@@ -381,8 +381,19 @@ the request to open a job and the lines on failed dreams are also in Vietnamese,
 
 ### In the coding rail
 
-Below the pins the rail has the bots under the heading "Bots": the coordinators with a larger face, then the projects' bots by
-name, until you arrange them. Without a bot nothing is there, no heading either.
+Each project has one line, its own in the tree, and that line shows its bot:
+
+- **The face** stands where the folder was. With the mouse on it, or the focus, it is the arrow that folds the project. On a
+  phone the arrow is always there, and the face is at the end of the line.
+- **A word** at the end says how the bot is: "Needs you", "Working", "Waits", "Opening", "Stopping" or "Paused". If none is
+  true, the bot's name is there where it isn't the project's. Hover it for the whole, such as which job.
+- **A press** opens the project, as before. Its bot's chat is one press away in the group "Bots" for a bot that is pinned, in a
+  section or needs you; for the others open "Bots of projects" there first.
+
+Above the tree, under the heading "Bots", are the coordinators with a larger face, the bots you pinned or put into sections, and
+the projects' bots that need you. A bot with a job at work is there too while its project's line isn't in sight, in a folded
+place or further down than the tree has read. The others are folded under "Bots of projects". Without a bot nothing is there, no
+heading either. A coordinator's session has its own line in the tree besides: Pi has no way for a plugin to leave a line out.
 
 - **The name** of a project's bot has the project beside it where the two differ.
 - **The line** below a name says the first of these that is true: needs you, and for what; what it works on, a job with the
@@ -400,8 +411,8 @@ name, until you arrange them. Without a bot nothing is there, no heading either.
   bot and one of a bot that has no row here. Beside its chat each is named, under "Running" or, when it needs you, under "Needs
   you". A coordinator without a chat you can open has no such number: its line says that, or lets you start one. The sheet names
   its jobs too.
-- More than 3 coordinators or 5 bots are folded. A bot or coordinator that needs you or has a job
-  at work isn't. The rail reads 50 bots at a time; such a bot further down the list is below those shown.
+- More than 3 coordinators are folded, but none that needs you or has a job at work. The rail reads 50 bots at a time; one
+  further down the list that needs you is there all the same.
 - **Arrange them** with "..." at the end of a row, by hover or Tab, and always there on a phone, where it opens a sheet: Pin,
   Move up and Move down, New section, Move to a section and Take out of it. "Whole page" there opens the bot in the Bots app.
   With a mouse, drag a bot beside another or onto the name of a section. With the focus on a bot, Alt+Up and Alt+Down move it

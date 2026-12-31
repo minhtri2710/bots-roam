@@ -67,6 +67,7 @@ const PROJECTS = [
 	["Data", "Dot", "Counts things", look("#8b5cf6", "round", "neutral")],
 	["Tools", "Tess", "Sharpens the tools", look("#cb7428", "triangle", "proud")],
 	["Zoo", "Zed", "Feeds the animals", look("#e152b0", "capsule", "shy")],
+	["Docs", "Docs", "Writes the guides", look("#4b9fd5", "round", "happy")],
 ] as const;
 
 type Call = Ctx<PiRoamPrincipal>;
@@ -162,6 +163,13 @@ async function world(as: "owner" | "Gia" = "owner", empty = false) {
 const names = `[...document.querySelectorAll("${GROUP} [data-rail-bot]")].map((e) => e.dataset.railBot)`;
 const lineOf = (name: string) =>
 	`document.querySelector(${JSON.stringify(`${GROUP} [data-rail-bot="${name}"] [data-rail-line]`)})?.textContent`;
+/** The project's own row in the tree. */
+const treeSays = (project: string) =>
+	`[...document.querySelectorAll("[data-coding-places] [data-coding-item]")].find((e) => e.querySelector("[data-coding-row-name]")?.textContent === ${JSON.stringify(project)})?.querySelector("[data-rail-says]")?.textContent`;
+const unfold = async ({ b }: Pick<Awaited<ReturnType<typeof world>>, "b">) => {
+	await b.click(`${GROUP} [data-rail-fold] button`);
+	await b.wait(`${names}.length === ${PROJECTS.length + 2}`);
+};
 
 it("shows the bots in the rail and in the phone's drawer, light and dark", { skip, timeout: 170_000 }, async () => {
 	const { p, b, notes, goat, total, cart, path } = await world();
@@ -185,8 +193,13 @@ it("shows the bots in the rail and in the phone's drawer, light and dark", { ski
 				await b.wait("document.body.textContent.includes('Start of conversation')");
 				await open(size);
 				await b.wait(`${lineOf("Ivo")} === "Needs you: Fix the cart"`);
-				await b.wait(`${lineOf("Mara")} === "Working on Fix the total"`);
 				await b.wait(`${lineOf("Goat")} === "2 jobs at work"`);
+				await b.wait(`${treeSays("Shop")} === "Working" && ${treeSays("Website")} === "Needs you"`);
+				await b.wait(`${treeSays("Tools")} === "Paused"`);
+				await b.wait(`${names}.slice(2).sort().join() === "Dot,Ivo"`);
+				await shot(`${size}-${scheme}`);
+				await unfold({ b });
+				await b.wait(`${lineOf("Mara")} === "Working on Fix the total"`);
 				await b.wait(`${lineOf("Bea")} === "Last done: Write the launch post"`);
 				assert.equal(
 					await b.evaluate(
@@ -207,11 +220,6 @@ it("shows the bots in the rail and in the phone's drawer, light and dark", { ski
 					`document.querySelector('${GROUP} [data-rail-bot="Mara"] [data-rail-line]').clientWidth`,
 				);
 				assert.ok(width > 100, `the job's title is seen: ${width}`);
-				await shot(`${size}-${scheme}`);
-				const few = await b.evaluate<string[]>(names);
-				await b.click(`${GROUP} [data-rail-fold] button`);
-				await b.wait(`${names}.length === 10`);
-				assert.ok(few.length < 10);
 				await b.wait(`${lineOf("Tess")} === "Paused"`);
 				await shot(`${size}-${scheme}-all`);
 
@@ -265,6 +273,7 @@ it("arranges the bots with the mouse, and shows the same on the phone", { skip, 
 		await b.size(VIEWPORTS[0][1]);
 		await p.open(path(notes));
 		await b.wait(`${lineOf("Ivo")} === "Needs you: Fix the cart"`);
+		await unfold({ b });
 		await openMenu("Goat");
 		await pick("pin");
 		await b.wait(`${listed("Pinned")} === "Goat"`);
@@ -330,6 +339,8 @@ it(
 		const moves = `[...document.querySelectorAll("${GROUP} [data-bot-avatar]")].filter((e) => getComputedStyle(e).animationName !== "none").length`;
 		try {
 			await p.open(path(notes));
+			await b.wait(`${lineOf("Goat")} === "2 jobs at work"`);
+			await unfold({ b });
 			await b.wait(`${lineOf("Mara")} === "Working on Fix the total"`);
 			await media("no-preference");
 			assert.ok((await b.evaluate<number>(moves)) > 0);
@@ -445,6 +456,7 @@ it(
 		const { p, b, projects, total, path } = await world("Gia");
 		try {
 			await p.open(path(total!, projects!.get("Shop")!.project));
+			await b.click(`${GROUP} [data-rail-fold] button`);
 			await b.wait(`${lineOf("Mara")} === "Working on Fix the total"`);
 			assert.deepEqual(await b.evaluate(names), ["Mara"]);
 			await b.screenshot(join(SHOTS, "rail-1280-one-project.png"));

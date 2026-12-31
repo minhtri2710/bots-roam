@@ -238,6 +238,10 @@ export async function editBot(of: Bot, edit: Static<typeof ProfileEdit>) {
 	return asServer(async (ctx) => (await botAt(of, ctx)).editProfile(edit, ctx));
 }
 
+export async function pauseBot(of: Bot): Promise<void> {
+	await asServer(async (ctx) => (await botAt(of, ctx)).pause({ paused: true }, ctx));
+}
+
 const coordinatorAt = async (workspace: WorkspaceId, thing: CoordinatorId, ctx: Call) =>
 	withTicks(await ctx.get(CoordinatorKind.contract, { workspace, thing }), "edit")!;
 

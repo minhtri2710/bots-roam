@@ -64,6 +64,7 @@ import {
 	Settings,
 	SettingsKind,
 	type SettingsV1,
+	WorkingSessions,
 } from "./contract.ts";
 import { serveDoor } from "./door/server.ts";
 import { dreamGone, dreamMembers, serveDreams } from "./dream/server.ts";
@@ -77,6 +78,7 @@ import { looksGone, looksMembers, serveLooks } from "./looks/server.ts";
 import { serveNotices } from "./notices/server.ts";
 import { botsPlugin } from "./plugin.ts";
 import { isPreset } from "./presets.ts";
+import { serveRail } from "./rail/server.ts";
 import { serveRemind } from "./remind/server.ts";
 import { serveAsks } from "./src/asks.ts";
 import { changeMemory, forgetText, isMark, type Kept, NO_MEMORY, undoMemory } from "./src/memory.ts";
@@ -276,7 +278,8 @@ async function checkSession(
 
 export default defineFacet((host, self) => {
 	serveStore(host);
-	serveSelections(host, [BotProjects, BotSessions, RailBots, AllNamed]);
+	serveSelections(host, [BotProjects, BotSessions, RailBots, WorkingSessions, AllNamed]);
+	serveRail(host);
 	serveProjectBots(host);
 	serveDreams(host);
 	serveJobs(host);

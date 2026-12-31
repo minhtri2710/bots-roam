@@ -8,7 +8,7 @@ import {
 	SmartToyIcon,
 	thingPage,
 } from "@earendil-works/pi-roam/v1/web";
-import { CodingRailActions, CodingRailSections } from "@earendil-works/pi-roam/v1/web/coding";
+import { CodingRailActions, CodingRailRows, CodingRailSections } from "@earendil-works/pi-roam/v1/web/coding";
 import { entryRenderer, SessionParts, sidePart, toolCard } from "@earendil-works/pi-roam/v1/web/transcript";
 import { BriefEntry } from "./brief/contract.ts";
 import { BriefEntryView } from "./brief/view.tsx";
@@ -32,6 +32,7 @@ import { botsPlugin } from "./plugin.ts";
 import { MoveDown, MoveUp } from "./rail/arranging.tsx";
 import { messages as railMessages } from "./rail/messages.ts";
 import { BotsRail } from "./rail/rail.tsx";
+import { PROJECT_ROWS } from "./rail/tree.tsx";
 import { messages as remindMessages } from "./remind/messages.ts";
 import { messages as sideMessages } from "./side/messages.ts";
 import { BotSide, BotSideView, HeaderButton, SideName, sideRoute, TitleButton } from "./side/side.tsx";
@@ -85,6 +86,7 @@ export default defineFacet((host, self) => {
 		// Below the pins, above the places.
 		{ slot: "body", part: botsPlugin.id("rail"), order: 20, component: ofBots(BotsRail) },
 	]);
+	self.contribute(CodingRailRows, [PROJECT_ROWS]);
 	self.contribute(CodingRailActions, RAIL_ACTIONS);
 	// A row listens for them itself: they mean the bot that has the focus.
 	command(self, MoveUp);

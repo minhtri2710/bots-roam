@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+- In the coding rail each project has one line instead of two: its line in the tree has its bot's face and says in a word whether
+  it needs you, works or is paused. Above are the coordinators, the bots you pinned or put into sections, and those that need you;
+  the others are folded under "Bots of projects". Pins, sections and their order stay as they were. The rail is in Vietnamese too.
 - Any number of jobs may be open in one project: the limit of 1 to 3 and its setting are gone. A job you approved that didn't open
   because "Too many jobs were open" opens by itself after the update; drop it before if you don't want it any more.
 - A job's agent is told to look which other sessions work in the project before it changes files, and to agree with them by
