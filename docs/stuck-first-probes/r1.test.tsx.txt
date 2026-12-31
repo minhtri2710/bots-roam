@@ -1,0 +1,124 @@
+// The order of the jobs under "Needs you", and that a press there never lands on another job than the reader meant, on a page
+// of a real browser with a real server.
+import assert from "node:assert/strict";
+import { it } from "node:test";
+import { type ComponentPage, componentPage } from "@earendil-works/pi-roam/v1/testing/component";
+import { waitFor, within } from "@testing-library/dom";
+import type { Step } from "../../jobs/store.ts";
+import { ask, newCoordinator, newJob, newProject, newSession, newWorktree, moveSession, stepJob } from "../../test/world.node.ts";
+import { NeedsYou } from "../needs.tsx";
+import { BotKind, JobsForMe } from "../../contract.ts";
+import { JobChanges } from "../../jobs/contract.ts";
+import { ofBots, StrayClicks } from "../stray.tsx";
+import { WaitingSessions } from "../waiting.tsx";
+
+const MINUTE = 60_000;
+/** Longer than a list keeps still after a press. */
+const APART = 800;
+/** Longer than a press is dropped after its rows moved. */
+const NOTICED = 450;
+const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
+const reported = (outcome: "done" | "blocked"): Step => ({
+	state: "reported",
+	report: { outcome, summary: "See there.", evidence: "" },
+});
+const DONE = reported("done");
+const FAILED: Step = { state: "failed", why: "run-failed" };
+const ACCEPTED: Step = { state: "closed", closed: { outcome: "accepted", by: { kind: "plugin" }, note: "" } };
+const Needs = ofBots(() => (
+	<WaitingSessions>
+		<StrayClicks />
+		<NeedsYou />
+	</WaitingSessions>
+));
+
+async function world(...jobs: [title: string, to: Step, agoMinutes: number][]) {
+	const at = await componentPage({ as: "owner" });
+	const asker = await newSession(at.team, "Otto's");
+	const coordinator = await newCoordinator(at.team, "Otto", [asker]);
+	const shop = await newProject(at.team, "Shop");
+	const ids: Record<string, string> = {};
+	for (const [title, to, ago] of jobs)
+		ids[title] = await newJob({ ...shop, asker, coordinator, coordinatorName: "Otto" }, title, to, ago * MINUTE);
+	at.render(<Needs />);
+	await at.screen.findByRole("region", { name: "Needs you" });
+	await at.loaded();
+	return { at, ids, shop };
+}
+const rows = () => [...document.querySelectorAll<HTMLElement>("[data-bot-job]")];
+const titles = () => rows().map((row) => row.querySelector("a")!.textContent!);
+const shows = (...all: string[]) => waitFor(() => assert.deepEqual(titles(), all));
+const rowOf = (title: string) => rows()[titles().indexOf(title)]!;
+const details = (title: string) => rowOf(title).querySelector<HTMLElement>("button[aria-expanded]")!;
+const opened = () => titles().filter((title) => details(title).ariaExpanded === "true");
+const middle = (of: Element) => {
+	const { x, y, width, height } = of.getBoundingClientRect();
+	return { x: x + width / 2, y: y + height / 2 };
+};
+async function press({ user }: ComponentPage) {
+	await user.mouse.down();
+	await user.mouse.up();
+}
+
+
+const say = (...all: unknown[]) => { throw new Error("PROBE " + all.map((x) => typeof x === "string" ? x : JSON.stringify(x)).join(" | ")); };
+const pressables = () => rows().flatMap((row) => [...row.querySelectorAll<HTMLElement>("a, button")].map((e) => ({ e, row: row.querySelector("a")!.textContent!, words: e.textContent! })));
+const accepts = (at: ComponentPage) => at.calls.log.filter(({ method }) => method === "closeJob").length;
+const button = (title: string, words: RegExp) => [...rowOf(title).querySelectorAll<HTMLElement>("button")].find((e) => words.test(e.textContent!))!;
+
+for (const delay of [0, 700])
+it("R1 late growth " + delay, async () => {
+	const { at, ids, shop } = await world(["A", DONE, 9], ["B", DONE, 8], ["C", DONE, 7], ["X", { state: "running" }, 1]);
+	const session = await newSession(shop.project, "Work");
+	await moveSession(session, await newWorktree(at.team, "Shop"));
+	await stepJob(ids.X!, { session } as Step);
+	await wait(1000);
+	const held = delay > 0 ? at.calls.hold(JobChanges, "read") : undefined;
+	void held?.made.then(() => setTimeout(() => held.release(), delay));
+	const log: unknown[] = [];
+	let shown = 0, last = "", dim = true, maps: Map<string, DOMRect> | undefined;
+	const wrong = new Set<string>();
+	void stepJob(ids.X!, FAILED);
+	const t0 = performance.now();
+	while (performance.now() - t0 < 3000) {
+		await new Promise(requestAnimationFrame);
+		if (shown === 0 && titles()[0] === "X") shown = performance.now();
+		if (shown === 0) continue;
+		const now = Math.round(performance.now() - shown);
+		const y = Math.round(details("A").getBoundingClientRect().y);
+		const isDim = Number(getComputedStyle(details("A")).opacity) < 1;
+		const line = y + " " + isDim;
+		if (line !== last) log.push([now, "A at " + y, isDim ? "dim" : "clear"]);
+		if (!isDim && maps === undefined) maps = new Map(pressables().map(({ e, row, words }) => [row + ":" + words, e.getBoundingClientRect()]));
+		last = line;
+	}
+	for (const [was, r] of maps!) for (let y = r.top + 2; y < r.bottom - 1; y += 3) for (let x = r.left + 3; x < r.right - 2; x += 6) {
+		const hit = document.elementFromPoint(x, y)?.closest("a, button");
+		const to = hit && hit.closest("[data-bot-job]")?.querySelector("a")?.textContent + ":" + hit.textContent;
+		if (hit && to !== was) wrong.add(was + " -> " + to);
+	}
+	say("delay", delay, log, [...wrong]);
+});
+it("R2 a press on another job after a late line", async () => {
+	const { at, ids, shop } = await world(["A", DONE, 9], ["B", DONE, 8], ["X", { state: "running" }, 1]);
+	const session = await newSession(shop.project, "Work");
+	await moveSession(session, await newWorktree(at.team, "Shop"));
+	await stepJob(ids.X!, { session } as Step);
+	await wait(1000);
+	const held = at.calls.hold(JobChanges, "read");
+	await stepJob(ids.X!, FAILED);
+	await shows("X", "A", "B");
+	await wait(600);
+	const r = rowOf("A").querySelector("a")!.getBoundingClientRect();
+	const before = details("A").getBoundingClientRect().y;
+	const points = [2, 6, 10, 14].map((dy) => ({ x: r.left + Math.min(20, r.width / 2), y: r.top + dy }));
+	const under = () => points.map(({ x, y }) => { const h = document.elementFromPoint(x, y)?.closest("a, button"); return h ? h.closest("[data-bot-job]")!.querySelector("a")!.textContent + ":" + h.textContent : "-"; });
+	const was = under();
+	held.release();
+	await waitFor(() => assert.notEqual(details("A").getBoundingClientRect().y, before));
+	const is = under();
+	const hit = is.findIndex((one, i) => was[i]!.startsWith("A:") && one !== was[i] && one !== "-");
+	let acted: unknown = "none to press";
+	if (hit !== -1) { await at.user.mouse.move(points[hit]!); await press(at); await wait(300); acted = [accepts(at), titles(), location.pathname]; }
+	say("was", was, "is", is, "shift", details("A").isConnected ? 1 : 0, "pressed", hit === -1 ? "" : is[hit]!, acted);
+});

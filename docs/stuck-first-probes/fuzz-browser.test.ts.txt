@@ -1,0 +1,185 @@
+// Presses under "Needs you" while its jobs come, go and change their places, in a real browser on a real server: in the
+// coordinator's sheet, at 1280 with a mouse and at 380 with a finger. Runs with PI_ROAM_BROWSER_TESTS=1 and CHROMIUM_BIN.
+// node --import @earendil-works/pi-roam/v1/testing/register --test view/test/needs-browser.test.ts
+import assert from "node:assert/strict";
+import { mkdir } from "node:fs/promises";
+import { join } from "node:path";
+import { it } from "node:test";
+import { setTimeout as sleep } from "node:timers/promises";
+import { fileURLToPath } from "node:url";
+import {
+	type Ctx,
+	BACKGROUND_CONTEXT as context,
+	type FolderPath,
+	idOf,
+	type PiRoamPrincipal,
+	sessionOf,
+	ThingsList,
+	until,
+} from "@earendil-works/pi-roam/v1";
+import { Project } from "@earendil-works/pi-roam/v1/coding";
+import { ThisDevice } from "@earendil-works/pi-roam/v1/environments";
+import { makeThing, makeWorkspace, OneThing, Things } from "@earendil-works/pi-roam/v1/server";
+import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
+import { DESKTOP, openPage, owner, PHONE, TEST_MODEL_PROVIDER, testModelProvider } from "@earendil-works/pi-roam/v1/testing";
+import { BotKind, CoordinatorKind } from "../../contract.ts";
+import { JobStore, type Step } from "../../jobs/store.ts";
+
+const ROOT = fileURLToPath(new URL("../../", import.meta.url));
+const SHOTS = process.env.PI_ROAM_SHOTS ?? "/tmp/pi-roam-shots/";
+const skip =
+	process.env.PI_ROAM_BROWSER_TESTS === "1" && process.env.CHROMIUM_BIN !== undefined
+		? false
+		: "needs PI_ROAM_BROWSER_TESTS=1 and CHROMIUM_BIN";
+const NAMES = ["A", "B", "C", "D", "E", "F"] as const;
+type Name = (typeof NAMES)[number];
+const FAILED: Step = { state: "failed", why: "run-failed" };
+const ACCEPTED: Step = { state: "closed", closed: { outcome: "accepted", by: { kind: "plugin" }, note: "" } };
+/** Longer than the list keeps still after a press, and than one is dropped after its rows moved. */
+const REST = 800;
+
+async function world(viewport: typeof DESKTOP) {
+	const p = await openPage({ plugins: [ROOT, TEST_MODEL_PROVIDER], as: owner, viewport }, context);
+	const asServer = <A>(act: (ctx: Ctx<PiRoamPrincipal>) => Promise<A>) => p.server.host.root(act, context);
+	const workspace = await asServer(async (ctx) => (await ctx.get(Things, {})).pi({}, ctx));
+	await testModelProvider(p.server, { workspace, by: p.as, script: [] }, context);
+	const by = { kind: "person", person: p.as.person } as const;
+	const folder = join(p.server.home, "shop");
+	await mkdir(folder);
+	const ids = await asServer(async (ctx) => {
+		const things = await ctx.get(Things, {});
+		const pi = await things.pi({}, ctx);
+		const { thing } = await ctx.get(OneThing, { kind: ThisDevice.name });
+		const machine = await until(thing, (id) => id !== "", ctx);
+		const input = { machine, folder: folder as FolderPath } as never;
+		const { workspace: project } = await makeWorkspace(
+			things,
+			Project,
+			{ workspace: pi, name: "Shop", input, by },
+			ctx,
+		);
+		const bots = await ctx.get(ThingsList, { workspace: project, kind: BotKind.name, from: "" });
+		const [row] = (await until(bots.list, (now) => now.rows.length > 0, ctx)).rows;
+		const { thing: coordinator } = await makeThing(
+			things,
+			CoordinatorKind,
+			{ workspace: pi, name: "Goat", input: {}, by },
+			ctx,
+		);
+		const chat = await makeWorkspace(things, SessionWorkspace, { workspace: pi, name: "Goat's", input: {}, by }, ctx);
+		const store = await ctx.get(JobStore, {});
+		const made = {} as Record<Name, string>;
+		for (const name of NAMES) {
+			const job = {
+				...{ bot: idOf(BotKind, row!)!, coordinator, coordinatorName: "Goat", project, projectName: "Shop" },
+				...{ asker: sessionOf(chat.workspace), title: `Job ${name}`, goal: "G.", doneWhen: "D." },
+			};
+			const { id } = await store.ask({ job, state: "opening", max: 9 }, ctx);
+			const report = { outcome: "done", summary: "Done.", evidence: "" } as const;
+			await store.step({ id, from: ["opening"], to: { state: "reported", report } }, ctx);
+			made[name] = id;
+			await sleep(5);
+		}
+		return made;
+	});
+	const step = (name: Name, to: Step) =>
+		asServer(async (ctx) => {
+			await (await ctx.get(JobStore, {})).step({ id: ids[name], from: ["reported", "failed", "running", "waiting", "stopped"], to }, ctx);
+		});
+	const stateOf = (name: Name) =>
+		asServer(
+			async (ctx) => (await (await ctx.get(JobStore, {})).jobs.one.page({ id: ids[name] }, 1, ctx)).items[0]!.state,
+		);
+	return { p, b: p.browser, ids, step, stateOf };
+}
+
+for (const [size, viewport] of [
+	["380", { ...PHONE, width: 380 }],
+] as const)
+	it(
+		`presses the job that was meant, whatever the list does meanwhile, at ${size}`,
+		{ skip, timeout: 150_000 },
+		async () => {
+			const { p, b, ids, step, stateOf } = await world(viewport);
+			try {
+				const isPhone = size === "380";
+				const ROW = "[data-door-sheet] [data-bot-job]";
+				const order = () =>
+					b.evaluate<string>(
+						`[...document.querySelectorAll("${ROW}")].map((e) => e.querySelector("p").textContent.slice(4)).join("")`,
+					);
+				const lists = async (all: string) => {
+					await b.wait(
+						`[...document.querySelectorAll("${ROW}")].map((e) => e.querySelector("p").textContent.slice(4)).join("") === "${all}"`,
+					);
+				};
+				const button = (name: Name, words: string) =>
+					`[...document.querySelectorAll('[data-door-sheet] [data-bot-job="${ids[name]}"] button')].find((e) => /^${words}/.test(e.textContent))`;
+				const isOpen = (name: Name) =>
+					b.evaluate<boolean>(`${button(name, "(Details|Fewer)")}?.ariaExpanded === "true"`);
+				const placeOf = async (name: Name, words: string) => {
+					await b.evaluate(`${button(name, words)}.scrollIntoView({ block: "center" })`);
+					await sleep(100);
+					return b.evaluate<{ x: number; y: number }>(
+						`(() => { const r = ${button(name, words)}.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`,
+					);
+				};
+				type Point = { x: number; y: number };
+				const down = (at: Point, clickCount = 1) =>
+					isPhone
+						? b.call("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [at] })
+						: b.call("Input.dispatchMouseEvent", {
+								type: "mousePressed",
+								...at,
+								button: "left",
+								buttons: 1,
+								clickCount,
+							});
+				const up = (at: Point, clickCount = 1) =>
+					isPhone
+						? b.call("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] })
+						: b.call("Input.dispatchMouseEvent", { type: "mouseReleased", ...at, button: "left", clickCount });
+
+				await p.open("/");
+				await b.wait("document.querySelector('[data-door-badge]') !== null");
+				await b.click("[data-door]");
+				await b.wait("document.querySelector('[data-door-sheet]') !== null");
+				// On a phone the lists may be folded into one line.
+				const folded = "[data-door-sheet] h3 button[aria-expanded=false]";
+				if (await b.evaluate(`document.querySelector("${folded}") !== null`)) await b.click(folded);
+								await sleep(REST);
+
+
+await b.evaluate(`(() => {
+  const name = (x, y) => { const h = document.elementFromPoint(x, y); const e = h?.closest("a, button"); if (!e) return "- " + h?.tagName + " " + String(h?.className).slice(0, 40) + " in " + (h?.closest("[data-bot-job]")?.querySelector("p").textContent ?? "no row"); const r = e?.closest("[data-bot-job]"); return r ? r.querySelector("p").textContent.slice(4) + ":" + e.textContent : "-"; };
+  window.__at = undefined; window.__hist = []; window.__down = undefined; window.__out = [];
+  const tick = () => { if (window.__at) { window.__hist.push([performance.now(), name(window.__at.x, window.__at.y)]); if (window.__hist.length > 200) window.__hist.shift(); } requestAnimationFrame(tick); }; tick();
+  window.addEventListener("pointerdown", (e) => { const e2 = e.target.closest?.("a, button"); const r = e2?.closest("[data-bot-job]"); window.__down = { at: e.timeStamp, on: r ? r.querySelector("p").textContent.slice(4) + ":" + e2.textContent : "-", was: window.__hist.filter(([t]) => t > e.timeStamp - 330 && t <= e.timeStamp).map(([, n]) => n), ages: window.__hist.filter(([t], i, all) => i === 0 || all[i - 1][1] !== all[i][1]).map(([t, n]) => Math.round(e.timeStamp - t) + ' ms before: ' + n).slice(-4) }; window.__downs = (window.__downs ?? 0) + 1; }, true);
+  window.addEventListener("click", (e) => { if (!e.isTrusted) return; const e2 = e.target.closest?.("a, button"); const r = e2?.closest("[data-bot-job]"); if (!r) return; const on = r.querySelector("p").textContent.slice(4) + ":" + e2.textContent; window.__clicks = (window.__clicks ?? 0) + 1; const d = window.__down; window.__pend = { on, d }; }, true);
+  const list = document.querySelector("[data-door-sheet] [data-bot-job]").parentElement;
+  list.addEventListener("click", () => { const p = window.__pend; if (!p) return; window.__taken = (window.__taken ?? 0) + 1; if (p.on !== p.d.on || p.d.was.some((n) => n !== p.on)) window.__out.push([p.on, p.d.on, p.d.ages]); });
+})()`);
+const pick = <X,>(all: readonly X[]) => all[Math.floor(Math.random() * all.length)]!;
+const TO: Step[] = [FAILED, { state: "waiting" }, { state: "running" }, { state: "reported", report: { outcome: "done", summary: "Done.", evidence: "" } }, { state: "reported", report: { outcome: "blocked", summary: "It can't go on before somebody says which of the two carts is meant, the old or the new one. ".repeat(2), evidence: "" } }];
+const end = Date.now() + 100_000;
+let on = true;
+const churn = (async () => { while (on) { await sleep(200 + Math.random() * 1600); await step(pick(NAMES), pick(TO)); if (Math.random() < 0.3) await step(pick(NAMES), pick(TO)); } })();
+let tries = 0;
+while (Date.now() < end) {
+	const place = await b.evaluate<Point | null>(`(() => { const all = [...document.querySelectorAll("${ROW} button")].filter((e) => /^(Details|Fewer)/.test(e.textContent)); const e = all[Math.floor(Math.random() * all.length)]; if (!e) return null; e.scrollIntoView({ block: "center" }); const r = e.getBoundingClientRect(); window.__hist = []; return (window.__at = { x: r.x + r.width / 2, y: r.y + r.height / 2 }); })()`);
+	if (place === null) { await sleep(200); continue; }
+	await sleep(350 + Math.random() * 300);
+	await down(place);
+	await sleep(pick([50, 100, 200, 450]));
+	await up(place);
+	tries++;
+	await sleep(100 + Math.random() * 500);
+}
+on = false;
+await churn;
+throw new Error("PROBE " + JSON.stringify(await b.evaluate("({ downs: window.__downs, clicks: window.__clicks, taken: window.__taken, wrong: window.__out.length, some: window.__out.slice(0, 8), last: window.__hist.length, sheets: document.querySelectorAll('[data-sheet-frame]').length })")) + " tries " + tries);
+			} finally {
+				await p.close(context);
+			}
+		},
+	);
