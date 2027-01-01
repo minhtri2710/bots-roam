@@ -441,7 +441,7 @@ const treeSays = (name: string, word: string | undefined) =>
 	waitFor(() => assert.equal(treeOf(name).querySelector("[data-rail-says]")?.textContent, word));
 
 it("shows a failed job once while Today is loading", async () => {
-	const { at, by, shop } = await world();
+	const { at, by, shop, chat } = await world();
 	await newJob(by, "Fix the total", { state: "failed", why: "run-failed" });
 	const { icon: Icon, line: Line } = PROJECT_ROWS;
 	const row = rowIn(shop.project);
@@ -457,6 +457,8 @@ it("shows a failed job once while Today is loading", async () => {
 	await at.loaded();
 	assert.equal(treeOf("Shop").querySelector("[data-rail-says]")?.textContent, "Needs you");
 	assert.deepEqual(names(), ["Otto"]);
+	const [place, to] = await opens(shop.project);
+	assert.deepEqual([place.workspace, to?.piece], [chat, SIDE_PIECE]);
 });
 
 it("shows in a project's own row its bot's face and in a word how it is", async () => {

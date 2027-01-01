@@ -95,7 +95,7 @@ export function BotsRail(props: RailProps) {
 	return <RailWithToday {...props} today={lists} />;
 }
 
-type TodayRead = Pick<Jobs, "running" | "done"> | undefined;
+type TodayRead = Jobs | undefined;
 
 export function RailWithToday({ today, ...props }: RailProps & { today: TodayRead }) {
 	return (
@@ -136,7 +136,6 @@ function Titled({ children }: { readonly children: ReactNode }) {
 type Jobs = {
 	readonly running: readonly Job[];
 	readonly done: readonly Job[];
-	readonly talks: readonly Talk[];
 };
 
 function Bots({ root, model, today }: RailProps & { today: TodayRead }) {
@@ -154,7 +153,7 @@ function Bots({ root, model, today }: RailProps & { today: TodayRead }) {
 	const chief = chiefOf(talks, picked);
 	const waits: Waits = { count: needs.length + asks.length, isUnread: unread !== undefined };
 	const waitsAt = (coordinator: CoordinatorId) => (coordinator === chief ? waits : undefined);
-	const jobs = today === undefined ? undefined : { running: lists.running, done, talks };
+	const jobs = today === undefined ? undefined : { running: lists.running, done };
 	const asked = [...new Set(requests.flatMap(({ session }) => session ?? []))];
 	const asking = asked.flatMap((session) => places.get(session) ?? []);
 	const waited = new Set<WorkspaceId>([
@@ -189,7 +188,7 @@ function Bots({ root, model, today }: RailProps & { today: TodayRead }) {
 			: isGuest
 				? there.get(project)
 				: undefined;
-	const facts = { jobs, needs, asking, requests };
+	const facts = { jobs, needs, asking, requests, talks: told.kind === "loading" ? undefined : talks };
 	const tree = useTree(facts, workingIn, isReading ? undefined : [...open.values()]);
 	type Chat = { project: WorkspaceId; tell: (lead: Lead | undefined) => void };
 	const [chat, setChat] = useState<Chat>();
@@ -305,6 +304,7 @@ function Bots({ root, model, today }: RailProps & { today: TodayRead }) {
 }
 
 type Known = {
+	readonly talks: readonly Talk[] | undefined;
 	readonly needs: readonly Job[];
 	readonly jobs: Jobs | undefined;
 	readonly asking: readonly Asking[];
@@ -584,16 +584,19 @@ function useLead(project: WorkspaceId, known: Known) {
 		const { job } = from;
 		if (!job.hidden && job.session !== null) return inChat(job.session);
 		// A job without a session its reader can open is in the view beside the bot's chat, else beside its coordinator's.
-		const asker = jobs?.talks.find((one) => one.coordinator === job.coordinator && one.session !== null);
+		const asker = known.talks?.find((one) => one.coordinator === job.coordinator && one.session !== null);
 		return inChat(last ?? asker?.session ?? undefined, true);
 	};
+	const fallback = state && "job" in state.from && (state.from.job.hidden || state.from.job.session === null);
 	const line: Line | undefined =
 		state ?? (isRead && working !== undefined ? { text: t("workingOn", working.name) } : undefined);
 	return {
 		line,
 		lead: state === undefined ? inChat(at ?? last) : leadOf(state),
 		/** Nothing better is known yet. */
-		isPending: need === undefined && !isRead,
+		isPending: fallback
+			? list.kind === "loading" || (last === undefined && known.talks === undefined)
+			: need === undefined && !isRead,
 		isWorking: working !== undefined || jobs?.running.find((one) => one.project === project)?.state === "running",
 		inInbox: state !== undefined && "request" in state.from,
 	};
