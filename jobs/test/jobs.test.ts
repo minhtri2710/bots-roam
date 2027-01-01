@@ -3100,6 +3100,11 @@ it("lets nobody but an owner press Stop all work, see it or press Go on: no agen
 	assert.equal(await isPausedNow(project), true);
 	assert.equal((await stopSeen())!.lifted, false);
 	await goOn();
+	// She could answer for every later project here too.
+	await asPerson(owner, async (ctx) => {
+		const party = { kind: "person", person: admin.person } as const;
+		await withTicks(await ctx.get(Workspace, { workspace: pi }), "share")!.unsetRole({ party }, ctx);
+	});
 	await closeOwn(boss, job, "dropped");
 });
 
