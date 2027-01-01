@@ -35,7 +35,7 @@ import {
 } from "@earendil-works/pi-roam/v1/testing";
 import { fauxAssistantMessage, fauxToolCall } from "@earendil-works/pi-roam/v1/worker";
 import type { HeldThing } from "@earendil-works/pi-roam/v1/worker/harness";
-import { type BotId, BotKind, CoordinatorKind } from "../contract.ts";
+import { type BotId, BotKind, CoordinatorKind, NAME_MAX } from "../contract.ts";
 import { ROLE_PRESETS } from "../presets.ts";
 
 type Call = Ctx<PiRoamPrincipal>;
@@ -295,6 +295,11 @@ it("tells the others what a session with a role asks for, and the session itself
 	assert.ok(own.includes(prompt), own);
 	await script(`return await ${B}leave_role({})`);
 	await follows<unknown[]>("roles", (roles) => roles.length === 1);
+});
+
+it("tells an agent how long a role it proposes may be", async () => {
+	const { text } = await script(`return await api("${B.slice("tools.".length)}propose_profile")`);
+	assert.ok(text.includes(`${NAME_MAX} characters at most`), text);
 });
 
 it("lets an agent set only a preset as it is, and not in place of a person's role", async () => {
