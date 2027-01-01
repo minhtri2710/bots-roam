@@ -38,7 +38,7 @@ import { type BotHeld, isStopping } from "./data.ts";
 import { ListedJobs } from "./listed.ts";
 import { messages, type Words } from "./messages.ts";
 import { useOver } from "./over.tsx";
-import { InboxLink, Part, type Unready, Waiting } from "./parts.tsx";
+import { InboxLink, Part, UnnamedLink, type Unready, Waiting } from "./parts.tsx";
 import { ProgressLine } from "./progress.tsx";
 import { QuestionsLine } from "./questions.tsx";
 import { QuietLine } from "./quiet.tsx";
@@ -332,6 +332,7 @@ export function JobRow({
 						{t("openRequest")}
 					</InboxLink>
 				) : null}
+				{live && state === "waiting" && asks?.named === false ? <UnnamedLink ask={asks} /> : null}
 				{unproven ? openSession : null}
 				{edit !== undefined && DONE.includes(state) ? (
 					<Button

@@ -15,7 +15,7 @@ import {
 	withAbortSignal,
 	withTicks,
 } from "@earendil-works/pi-roam/v1";
-import type { ConversationKey, ModelChoice } from "@earendil-works/pi-roam/v1/harness";
+import { Things } from "@earendil-works/pi-roam/v1/server";
 import { AgentKind, type SessionSummary, SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import {
 	type BotId,
@@ -28,6 +28,7 @@ import {
 	SettingsKind,
 } from "../contract.ts";
 import { botsPlugin } from "../plugin.ts";
+import { DreamStore } from "./store.ts";
 
 export type Call = Ctx<PiRoamPrincipal>;
 
@@ -139,8 +140,13 @@ export async function rowNow(session: SessionId, ctx: Call): Promise<Row | undef
 	}
 }
 
-/** The bot's sessions that aren't archived, the last active first. */
+/** The bot's sessions that aren't archived, the last active first. Never the Dream session, wherever a person moved it. */
 export async function sessionsOf(bot: Bot, ctx: Call): Promise<Row[]> {
+	const dreams = await (await ctx.get(DreamStore, {})).dreamSession({}, ctx);
+	return (await itsSessions(bot, ctx)).filter(({ session }) => session !== dreams);
+}
+
+async function itsSessions(bot: Bot, ctx: Call): Promise<Row[]> {
 	if (!bot.coordinator)
 		return (await rowsOf(BotSessions.name, bot.workspace, ctx)).map(({ row, summary, ...rest }) => ({
 			...rest,
@@ -175,7 +181,19 @@ export async function settingsAt(workspace: WorkspaceId, ctx: Call): Promise<Set
 	return held?.settings.value ?? FIRST_SETTINGS;
 }
 
-async function agentOf(session: SessionId, ctx: Call) {
+/** Pi itself, by its own id: only pages and Selections take `PI_WORKSPACE`. */
+export const piOf = async (ctx: Call): Promise<WorkspaceId> => (await ctx.get(Things, {})).pi({}, ctx);
+
+/**
+ * Dream Mode at `workspace`: how often, how much and with which model is set in Pi alone, for every bot. A place's own
+ * settings only switch it off there; what else older versions kept in them counts no more.
+ */
+export async function dreamAt(workspace: WorkspaceId, ctx: Call): Promise<Settings["dream"]> {
+	const { dream } = await settingsAt(await piOf(ctx), ctx);
+	return { ...dream, on: dream.on && (await settingsAt(workspace, ctx)).dream.on };
+}
+
+export async function agentOf(session: SessionId, ctx: Call) {
 	const { list } = await ctx.get(ThingsList, { workspace: session, kind: AgentKind.name, from: "" });
 	const rows = await list.watch(ctx);
 	const thing = rows.value.rows.map((row) => idOf(AgentKind, row)).find((id) => id !== undefined);
@@ -186,11 +204,3 @@ async function agentOf(session: SessionId, ctx: Call) {
 /** Where `session`'s main conversation works; null: nowhere. */
 export const locationOf = async (session: SessionId, ctx: Call) =>
 	(await agentOf(session, ctx))?.location.value ?? null;
-
-/** `session`'s main conversation if it runs on `model`: its worker loads no other models. */
-export async function mainOn(session: SessionId, model: ModelChoice, ctx: Call): Promise<ConversationKey | null> {
-	const agent = await agentOf(session, ctx);
-	if (agent === null) return null;
-	const own = agent.model.value;
-	return own?.provider === model.provider && own.model === model.model ? agent.main.value : null;
-}

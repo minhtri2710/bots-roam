@@ -152,6 +152,11 @@ export async function newJob({ projectName, project, bot, ...of }: JobOf, title:
 	);
 }
 
+/** Bots' own look at the job, which raises what it asks people. */
+export async function followOnce(id: string): Promise<void> {
+	await asServer((ctx) => followJob(id, caseServer().host, ctx));
+}
+
 /** The job's agent says where it stands. */
 export async function sayProgress(id: string, text: string): Promise<void> {
 	await asServer(async (ctx) => (await ctx.get(JobStore, {})).setProgress({ id, text }, ctx));
@@ -273,6 +278,10 @@ export async function editBot(of: Bot, edit: Static<typeof ProfileEdit>) {
 /** Coordinators may open jobs there without a person's yes. */
 export async function letJobsBegin(of: Bot) {
 	return asServer(async (ctx) => (await botAt(of, ctx)).setJobs({ mode: "on", max: 1 }, ctx));
+}
+
+export async function pauseBot(of: Bot): Promise<void> {
+	await asServer(async (ctx) => (await botAt(of, ctx)).pause({ paused: true }, ctx));
 }
 
 const coordinatorAt = async (workspace: WorkspaceId, thing: CoordinatorId, ctx: Call) =>

@@ -13,7 +13,7 @@ This page describes another project, not Bots. Nothing here is a feature of this
 
 ## Purpose
 
-A plugin for the app "bb", not for Pi Roam (`package.json:19-22`). It gives every project a bot with memory, adds coordinators above projects, and one tool with which agents speak to the person and to each other (`README.md:3` (README)). Of the five it is the closest to Bots in its idea.
+A plugin for the app "bb", not for Pi Roam (`package.json:19-22`). It gives every project a bot with memory, adds coordinators above projects, and one tool with which agents speak to the person and to each other (`README.md:3` (README)). Of all projects read it is the closest to Bots in its idea.
 
 ## Main parts and data flow
 

@@ -164,6 +164,9 @@ function fromOf({ type, conversation, workspace, input }: RequestView): From {
 	return { sessions };
 }
 
+/** The job a request is about. */
+export const jobOf = (view: RequestView): string | undefined => fromOf(view).job;
+
 function ofRequest(view: RequestView): Matter {
 	const { request, conversation, workspace, raisedAt, description } = view;
 	const session = conversation?.session;

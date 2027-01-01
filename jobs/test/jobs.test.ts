@@ -76,6 +76,7 @@ import { Today } from "../../door/contract.ts";
 import { archiveIdle } from "../../dream/archive.ts";
 import { DreamWork } from "../../dream/contract.ts";
 import { rowNow, rowsOf } from "../../dream/places.ts";
+import { Gate } from "../../gate/contract.ts";
 import { BotsStore } from "../../src/store.ts";
 import { StopAll, type StopShown } from "../../stopall/contract.ts";
 import { StopStore } from "../../stopall/store.ts";
@@ -585,6 +586,41 @@ async function acceptedAtWork(seconds: number) {
 	return { project, boss, job, session };
 }
 
+/** `of`, but for what `own` has instead. */
+const over = <T extends object>(of: T, own: Partial<T>): T =>
+	new Proxy({} as T, {
+		get: (_, key) => {
+			if (key in own) return Reflect.get(own, key);
+			const value = Reflect.get(of, key);
+			// Its private fields are the real one's.
+			return typeof value === "function" ? value.bind(of) : value;
+		},
+	});
+const jobStore = (ctx: Call) => ctx.get(JobStore, {});
+/**
+ * Takes an accepted job from the server's own loop, which could archive its session before the test's look comes to it.
+ * Only what looks with the answer's context finds it still to be done.
+ */
+async function takenFromLoop(job: string): Promise<(ctx: Call) => Call> {
+	await asServer(async (ctx) => {
+		const to = { state: "closed", todo: "none" } as const;
+		await (await jobStore(ctx)).step({ id: job, from: ["closed"], to, tell: false }, ctx);
+	});
+	return (ctx) =>
+		over(ctx, {
+			get: (async (type: never, params: never) => {
+				const got = await ctx.get(type, params);
+				if ((type as unknown) !== JobStore) return got;
+				const store = got as unknown as Awaited<ReturnType<typeof jobStore>>;
+				const page = async (...args: Parameters<typeof store.jobs.one.page>) => {
+					const found = await store.jobs.one.page(...args);
+					return { ...found, items: found.items.map((row) => ({ ...row, todo: "archive" as const })) };
+				};
+				return over(store, { jobs: over(store.jobs, { one: over(store.jobs.one, { page }) }) });
+			}) as never,
+		});
+}
+
 it("keeps an accepted job's report open to its coordinator when the server ends right after the archiving", async () => {
 	const { boss, job, session } = await acceptedAtWork(3);
 	const kept = () => asServer(async (ctx) => (await ctx.get(JobStore, {})).archivedAt({ id: job }, ctx));
@@ -597,16 +633,16 @@ it("keeps an accepted job's report open to its coordinator when the server ends 
 		},
 	} as never;
 	let ended = false;
+	const look = await takenFromLoop(job);
 	for (let tries = 0; tries < 1_000 && !ended; tries++) {
-		await asServer((ctx) => followJob(job, ending, ctx)).catch((error: Error) => {
+		await asServer((ctx) => followJob(job, ending, look(ctx))).catch((error: Error) => {
 			ended = /the server ended/.test(error.message);
 			if (!ended) throw error;
 		});
 		if (!ended) await sleep(10);
 	}
 	assert.ok(ended && (await isArchived(session)));
-	// This server goes on in the test and saves it after all: put back to what the one that ended had left.
-	await becomes(job, ({ todo }) => todo === "none", "done");
+	// As the server that ended had left it.
 	await asServer(async (ctx) => {
 		const store = await ctx.get(JobStore, {});
 		await store.archiving({ id: job, at: mark }, ctx);
@@ -618,16 +654,6 @@ it("keeps an accepted job's report open to its coordinator when the server ends 
 	assert.deepEqual([seen!.report?.summary, seen!.detail], ["Fixed.", ""]);
 });
 
-/** `of`, but for what `own` has instead. */
-const over = <T extends object>(of: T, own: Partial<T>): T =>
-	new Proxy({} as T, {
-		get: (_, key) => {
-			if (key in own) return Reflect.get(own, key);
-			const value = Reflect.get(of, key);
-			// Its private fields are the real one's.
-			return typeof value === "function" ? value.bind(of) : value;
-		},
-	});
 type Between = (project: App, session: SessionId) => Promise<unknown>;
 const between: Record<string, [act: Between, report: string | undefined]> = {
 	"nothing happens": [async () => {}, "Fixed."],
@@ -665,7 +691,9 @@ const between: Record<string, [act: Between, report: string | undefined]> = {
 for (const [what, [act, report]] of Object.entries(between))
 	it(`gives an accepted job's report only of a session that stayed open until Bots archived it: ${what}`, async () => {
 		const { project, boss, job, session } = await acceptedAtWork(3);
+		const look = await takenFromLoop(job);
 		let held = 0;
+		let isAway = false;
 		// Bots found the session open and is about to archive it.
 		const holding = (ctx: Call): Call =>
 			over(ctx, {
@@ -676,16 +704,20 @@ for (const [what, [act, report]] of Object.entries(between))
 					return over(store, {
 						archiving: async (...args) => {
 							const answer = await store.archiving(...args);
-							if (held++ === 0) await act(project, session);
+							if (held++ === 0) {
+								await act(project, session);
+								isAway = (await asServer((ctx) => rowNow(session, ctx)))?.parent !== project.app;
+							}
 							return answer;
 						},
 					});
 				}) as never,
 			});
 		for (let tries = 0; tries < 1_000 && held === 0; tries++) {
-			await asServer((ctx) => followJob(job, t.host, holding(ctx))).catch((error: unknown) => {
+			await asServer((ctx) => followJob(job, t.host, holding(look(ctx)))).catch(async (error: unknown) => {
 				// Moved away, it can't be archived from there: the next look finds it where it is.
-				if (held === 0) throw error;
+				if (held === 0 || !isAway) throw error;
+				await asServer((ctx) => followJob(job, t.host, look(ctx)));
 			});
 			if (held === 0) await sleep(10);
 		}
@@ -719,9 +751,10 @@ it("takes back the mark of an archiving that failed", async () => {
 			}) as never,
 		});
 	let failed = false;
+	const look = await takenFromLoop(job);
 	let left: Awaited<ReturnType<typeof markOf>> = null;
 	for (let tries = 0; tries < 1_000 && !failed; tries++) {
-		await asServer((ctx) => followJob(job, t.host, failing(ctx))).catch((error: Error) => {
+		await asServer((ctx) => followJob(job, t.host, failing(look(ctx)))).catch((error: Error) => {
 			failed = /not archived/.test(error.message);
 			if (!failed) throw error;
 		});
@@ -730,7 +763,7 @@ it("takes back the mark of an archiving that failed", async () => {
 	}
 	assert.ok(marked !== null, "marked before the archiving");
 	assert.equal(left, null);
-	await becomes(job, ({ todo }) => todo === "none", "done");
+	await asServer((ctx) => followJob(job, t.host, look(ctx)));
 	assert.equal((await seeJobs(boss))[0]!.report?.summary, "Fixed.", "archived at the next look");
 });
 
@@ -1698,6 +1731,132 @@ it("a Stop alone, also of all work, leaves another plugin's message in line for 
 		await hears(session, "A reminder.");
 		await closeOwn(boss, job, "dropped");
 	}
+});
+
+/** A message of another session's agent, as Agent to agent sends it. */
+const sendLate = (session: SessionId, from: Boss, text: string, requestId: string) =>
+	asServer(async (ctx) => {
+		const author = { kind: "agent", session: from.session, name: "Goat" };
+		const message = { text, author, requestId, whenBusy: "followUp" };
+		await (await ctx.get(SessionControl, { session })).send(message as never, ctx);
+	});
+
+it("answers what others sent behind a late message of a stopped job, and archives the session once it is dropped", async () => {
+	const boss = await newCoordinator();
+	const other = await newCoordinator();
+	const [first, file] = [beatFile(), beatFile()];
+	const project = await newProject([beating(first), beating(file), "The next one's answer."], ON);
+	const { job } = await openJob(boss, project);
+	const session = (await becomes(job, "running")).session!;
+	await beats(first);
+	await stopJob(project, job);
+	await becomes(job, "stopped");
+	await sendLate(session, boss, "A late message.", `a2a:${boss.session}:1`);
+	await beats(file);
+	await sendLate(session, other, "Behind.", "behind");
+	assert.equal(await inLine(session), 1);
+	await asAgent(boss.session, async (ctx) => (await ctx.get(Gate, {})).messaged({ session, call: "1" }, ctx));
+	await hears(session, "The next one's answer.");
+	await endsAt(file);
+	assert.equal(await inLine(session), 0);
+	await closeOwn(boss, job, "dropped");
+	await becomes(job, isDone, "done with");
+	assert.equal(await isArchived(session), true);
+});
+
+/** A stopped job with a late message at work, which runs `word`, and a reminder in line behind it. */
+async function lateWithReminder(word?: string) {
+	const boss = await newCoordinator();
+	const [first, late, next] = [beatFile(), beatFile(), beatFile()];
+	const project = await newProject([beating(first), beating(late, word), beating(next), "End."], ON);
+	const { job } = await openJob(boss, project);
+	const session = (await becomes(job, "running")).session!;
+	await beats(first);
+	await stopJob(project, job);
+	await becomes(job, "stopped");
+	await sendLate(session, boss, "A late message.", `a2a:${boss.session}:1`);
+	await beats(late);
+	await say(session, SCHEDULE, "A reminder.");
+	assert.equal(await inLine(session), 1);
+	const endLate = () =>
+		asAgent(boss.session, async (ctx) => (await ctx.get(Gate, {})).messaged({ session, call: "1" }, ctx));
+	return { boss, job, session, next, endLate };
+}
+
+it("leaves in line what a person's Stop left there, also while that Stop is still ending the late message", async () => {
+	const { boss, job, session, next, endLate } = await lateWithReminder("stubborn");
+	const stop = abortMain(session);
+	await sleep(300);
+	const ended = endLate();
+	await sleep(500);
+	await writeFile(join(stubborn, "let-go"), "");
+	await Promise.all([stop, ended]).finally(() => rm(join(stubborn, "let-go"), { force: true }));
+	assert.equal(await inLine(session), 1);
+	await isStill(session, next);
+	await closeOwn(boss, job, "dropped");
+});
+
+for (const wait of [50, 100, 150])
+	it(`Stop all work ends what goes on behind a late message, pressed ${wait} ms after that began to end`, async () => {
+		const { boss, job, session, next, endLate } = await lateWithReminder();
+		const ended = endLate();
+		await sleep(wait);
+		await stopAll();
+		await ended;
+		await allEnded();
+		await isStill(session, next);
+		await goOn();
+		await stopSeen((now) => now === null);
+		await closeOwn(boss, job, "dropped");
+	});
+
+it("Stop all work leaves a person's own run alone in an accepted job's session, also while a late message is taken out of its line", async () => {
+	const boss = await newCoordinator();
+	const own = beatFile();
+	const report = code(`return await ${B}report({ outcome: "done", summary: "So.", evidence: "Ran it." })`);
+	const { job, session } = await helped(boss, report, "All done.", beating(own), "End.");
+	await write(session, "Report now.");
+	await becomes(job, "reported");
+	await hears(session, "All done.");
+	await closeOwn(boss, job, "accepted");
+	await becomes(job, "closed");
+	await write(session, "Do this for me.");
+	await beats(own);
+	await sendLate(session, boss, "A late message.", `a2a:${boss.session}:1`);
+	const ended = asAgent(boss.session, async (ctx) => (await ctx.get(Gate, {})).messaged({ session, call: "1" }, ctx));
+	await sleep(30);
+	await stopAll();
+	await ended;
+	assert.equal(await inLine(session), 0);
+	const before = await sizeOf(own);
+	await sleep(1500);
+	assert.ok((await sizeOf(own)) > before, "the person's run was ended");
+	await abortMain(session);
+	await goOn();
+	await stopSeen((now) => now === null);
+});
+
+it("ends each of two late messages of a stopped job, the second in line behind the first", async () => {
+	const boss = await newCoordinator();
+	const [first, ...late] = [beatFile(), beatFile(), beatFile()];
+	const project = await newProject([beating(first), ...late.map((file) => beating(file)), "Late."], ON);
+	const { job } = await openJob(boss, project);
+	const session = (await becomes(job, "running")).session!;
+	await beats(first);
+	await stopJob(project, job);
+	await becomes(job, "stopped");
+	for (const [at, file] of late.entries()) {
+		await sendLate(session, boss, "A late message.", `a2a:${boss.session}:${at}`);
+		if (at === 0) await beats(file);
+	}
+	for (const at of late.keys())
+		await asAgent(boss.session, async (ctx) =>
+			(await ctx.get(Gate, {})).messaged({ session, call: String(at) }, ctx),
+		);
+	await isStill(session, ...late);
+	assert.equal(await inLine(session), 0);
+	assert.equal(count(await transcript(session), "Late."), 0);
+	await closeOwn(boss, job, "dropped");
 });
 
 /** How many messages wait in the main agent's line. */

@@ -15,7 +15,7 @@ const BARE = [
 		"QuietDescription",
 	],
 	...["SideName", "StrayClicks"],
-	...["BotSide", "MoveDown", "MoveUp", "OpenDoor", "RAIL_ACTIONS", "REMEMBER_TOOLS", "SETTINGS_READ"],
+	...["BotSide", "MoveDown", "MoveUp", "OpenDoor", "PROJECT_ROWS", "RAIL_ACTIONS", "REMEMBER_TOOLS", "SETTINGS_READ"],
 ];
 
 it("marks every component of the plugin as a part of Bots", () => {

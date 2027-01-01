@@ -85,7 +85,8 @@ button.chat[aria-disabled="true"] {
 	font-weight: 600;
 }
 
-.line[data-needs]::before {
+.line[data-needs]::before,
+.treeLine[data-needs]::before {
 	display: inline-block;
 	margin-inline-end: 0.4em;
 	inline-size: 0.5em;
@@ -97,6 +98,25 @@ button.chat[aria-disabled="true"] {
 
 .time {
 	flex: none;
+}
+
+/* At the end of a project's row in the tree. */
+.treeLine[data-needs] {
+	color: var(--semantic-color-text-primary);
+	font-weight: 600;
+}
+
+.treeFace {
+	display: none;
+	margin-inline-start: 0.4em;
+	vertical-align: middle;
+}
+
+/* There the row's start has the arrow that folds it, always, where a mouse finds the face. */
+@media (hover: none) {
+	.treeFace {
+		display: inline-block;
+	}
 }
 
 /* Its words start where the faces do. */

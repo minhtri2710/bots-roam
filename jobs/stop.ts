@@ -34,7 +34,7 @@ import {
 	SessionHarness,
 	SessionSettings,
 } from "@earendil-works/pi-roam/v1/worker/harness";
-import { stopConversation } from "@earendil-works/pi-roam/v1/worker/sessions";
+import { StopsDoc, stopConversation } from "@earendil-works/pi-roam/v1/worker/sessions";
 import { botsPlugin } from "../plugin.ts";
 import { JobSession } from "./contract.ts";
 
@@ -207,9 +207,10 @@ async function endWork(
 
 /**
  * Ends the run that the message `request` alone started, or takes it out of the line. Not by Pi's Stop, which ends whatever
- * runs by then and withdraws what others have in line: that stays there for the next run.
+ * runs by then and withdraws what others have in line: that is answered in a run of its own.
  */
 async function endMessage(open: OpenHarness, request: string, ctx: Context): Promise<void> {
+	let ended: { readonly id: ConversationId; readonly stops: number; readonly isStopped: boolean } | undefined;
 	// The run may go on under another task, and the message may leave the line, between a look and what follows it.
 	for (let round = 0; round < ROUNDS_MAX; round++) {
 		const found = await open.durable.commit(async (tx) => {
@@ -219,16 +220,41 @@ async function endMessage(open: OpenHarness, request: string, ctx: Context): Pro
 				const { items } = await tx.doc(InboxDoc, id);
 				if (items.some((item) => item.id === message)) return { id, queued: message };
 				const { run } = await tx.doc(LiveDoc, id);
-				// With anybody else's message in it, the run is theirs too.
-				if (run?.inputs.length === 1 && run.inputs[0] === message) return { id, task: run.taskId };
+				if (run === undefined || !run.inputs.includes(message)) continue;
+				// With anybody else's message in it, the run is theirs too; `goOn` puts in none.
+				const inputs = await Promise.all(run.inputs.map((input) => tx.submission(input)));
+				if (inputs.some((input) => input?.id !== message && input?.type !== "continue")) continue;
+				const { count: stops, run: last } = await tx.doc(StopsDoc, id);
+				// Pi counts a Stop before it ends the run: this one's may be under way.
+				const isStopped = last !== undefined && last.id === (last.kind === "task" ? run.taskId : run.inputs[0]);
+				return { id, task: run.taskId, stops, isStopped };
 			}
 			return undefined;
 		}, ctx);
-		if (found === undefined) return;
+		if (found === undefined) break;
 		if (found.queued !== undefined) await open.durable.abortSubmission(found.queued, ctx, found.id);
-		else if (found.task !== undefined) await open.durable.abortTask(found.task, ctx);
+		else {
+			ended ??= found;
+			await open.durable.abortTask(found.task, ctx);
+		}
 		await sleep(LOOK_MS, ctx);
 	}
+	if (ended?.isStopped === false) await goOn(open, ended.id, ended.stops, ctx);
+}
+
+/**
+ * Has what others left in line answered, which no run does by itself. Not after another Stop, counted past `stops`: what that
+ * one left there waits for the next run. To Pi the new run continues the ended one: `workOf` counts it from that one's first
+ * message, so a stop of all work pressed between the two ends it.
+ */
+async function goOn(open: OpenHarness, id: ConversationId, stops: number, ctx: Context): Promise<void> {
+	const conversation = await open.durable.conversation(id, ctx);
+	await open.durable.commit(async (tx) => {
+		if ((await tx.doc(LiveDoc, id)).run !== undefined || (await tx.doc(StopsDoc, id)).count !== stops) return;
+		const { items } = await tx.doc(InboxDoc, id);
+		if (items.some((item) => item.mode !== "write" && !isOwn(item.entry)))
+			await conversation?.admit(tx, { type: "continue" });
+	}, ctx);
 }
 
 /** Whether a message ever reached the session; `request`: its author and its id, as Pi writes them. */

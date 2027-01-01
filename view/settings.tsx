@@ -15,6 +15,7 @@ import {
 	useMakeState,
 	useMessages,
 	useOverriddenStart,
+	useWorkspace,
 } from "@earendil-works/pi-roam/v1/web";
 import { ModelPicker, useSessionModels } from "@earendil-works/pi-roam/v1/web/providers";
 import { BriefSettings } from "../brief/settings.tsx";
@@ -30,6 +31,7 @@ import { NoticeSettings } from "../notices/section.tsx";
 import { messages } from "./messages.ts";
 
 export const SETTINGS_READ = ["settings"] as const;
+const INFO = ["info"] as const;
 type Props = ThingSettingsProps<typeof SettingsKind, typeof SETTINGS_READ>;
 
 const EVERY = [6, 12, 24, 72, 168];
@@ -51,6 +53,16 @@ export function Settings({ held, readOnly, workspace }: Props) {
 	const links = useLinks();
 	const models = useSessionModels(workspace, "new");
 	const { paused, looks, retries, quietJobs, dream, archive } = held.data.settings;
+	// Dream Mode is set in Pi for every bot; other places only switch it off for theirs.
+	const place = useWorkspace(workspace, INFO);
+	const isPi = place.kind === "ready" && place.held.data.info.parent === null;
+	const isAway =
+		dream.model !== null &&
+		models.kind === "ready" &&
+		!models.rows.some(
+			({ provider, models: its }) =>
+				provider === dream.model?.provider && its.some(({ model }) => model === dream.model?.model),
+		);
 	const set = readOnly ? undefined : held.can.edit?.set;
 	const save = set && ((next: Static<typeof SettingsEdit>) => void action.run((ctx: Context) => set(next, ctx)));
 	return (
@@ -131,12 +143,12 @@ export function Settings({ held, readOnly, workspace }: Props) {
 			<RowList>
 				<SwitchRow
 					checked={dream.on}
-					description={t("dreamModeLine")}
+					description={t(isPi ? "dreamModeLine" : "dreamHereLine")}
 					disabled={action.pending}
 					label={t("dreamMode")}
 					{...(save && { onChange: (on: boolean) => save({ dream: { on } }) })}
 				/>
-				{dream.on ? (
+				{isPi && dream.on ? (
 					<PickRow
 						label={t("every")}
 						options={withNow(EVERY, dream.everyHours).map((value) => ({
@@ -147,31 +159,36 @@ export function Settings({ held, readOnly, workspace }: Props) {
 						{...(save && { onPick: (value: string) => save({ dream: { everyHours: Number(value) } }) })}
 					/>
 				) : null}
-				<PickRow
-					label={t("tokens")}
-					options={withNow(TOKENS, dream.maxTokens).map((value) => ({
-						value,
-						label: t("tokenCount", Number(value)),
-					}))}
-					value={String(dream.maxTokens)}
-					{...(save && { onPick: (value: string) => save({ dream: { maxTokens: Number(value) } }) })}
-				/>
-				<SwitchRow
-					checked={dream.model === null}
-					description={t("defaultModelLine")}
-					disabled={action.pending || dream.model === null}
-					label={t("defaultModel")}
-					{...(save && { onChange: () => save({ dream: { model: null } }) })}
-				/>
-				<ModelPicker
-					models={models.kind === "ready" ? models.rows : undefined}
-					value={dream.model}
-					variant="rows"
-					{...(save && {
-						onChange: (model: SettingsData["dream"]["model"]) => save({ dream: { model } }),
-					})}
-				/>
+				{isPi ? (
+					<>
+						<PickRow
+							label={t("tokens")}
+							options={withNow(TOKENS, dream.maxTokens).map((value) => ({
+								value,
+								label: t("tokenCount", Number(value)),
+							}))}
+							value={String(dream.maxTokens)}
+							{...(save && { onPick: (value: string) => save({ dream: { maxTokens: Number(value) } }) })}
+						/>
+						<SwitchRow
+							checked={dream.model === null}
+							description={t("defaultModelLine")}
+							disabled={action.pending || dream.model === null}
+							label={t("defaultModel")}
+							{...(save && { onChange: () => save({ dream: { model: null } }) })}
+						/>
+						<ModelPicker
+							models={models.kind === "ready" ? models.rows : undefined}
+							value={dream.model}
+							variant="rows"
+							{...(save && {
+								onChange: (model: SettingsData["dream"]["model"]) => save({ dream: { model } }),
+							})}
+						/>
+					</>
+				) : null}
 			</RowList>
+			{isPi && isAway ? <ErrorLine text={t("modelAway")} /> : null}
 			<RowHeading>{t("archive")}</RowHeading>
 			<RowList>
 				<SwitchRow
@@ -223,6 +240,11 @@ function MakeCopy({ from, ...props }: MakeFormProps & { from: NonNullable<MakeFo
 
 function MakeForm({ onState, start }: MakeFormProps & { start: SettingsData }) {
 	const { t } = useMessages(messages);
-	useMakeState(onState, () => ({ kind: "ready", input: { settings: start } }), [start]);
+	// Dream Mode on here means: as in Pi.
+	useMakeState(
+		onState,
+		() => ({ kind: "ready", input: { settings: { ...start, dream: { ...start.dream, on: true } } } }),
+		[start],
+	);
 	return <RowNote>{t("makeSettings")}</RowNote>;
 }

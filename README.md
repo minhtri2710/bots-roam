@@ -224,10 +224,13 @@ the run and who says yes must be allowed to archive the project; a yes from anyo
 press Restore in Pi's Archive.
 
 **The settings** are the thing "Bots" in Pi; what runs by itself and the notices are off at first, but for the one retry of
-a job that failed, which is on. Changing them needs Admin. A project may have its own, which then apply there instead.
+a job that failed, which is on. Changing them needs Admin. A project may have its own, which then apply there instead; of Dream
+Mode they have only the switch.
 
 **Dream Mode** reads, at an interval or on "Dream now", what was said in a bot's sessions since the last time, asks a model
-once what is worth keeping, and changes the memory. It has no tools, never changes an entry a person wrote, and never reads
+once what is worth keeping, and changes the memory. How often, how much it reads and with which model is set in Pi's own Bots
+settings, for every bot; a project's own settings can only switch it off there. Off in Pi, no bot dreams by itself. "Dream now"
+works with the switch off too, on the same model. It has no tools, never changes an entry a person wrote, and never reads
 Private sessions. If a session it read is made Private, moved or archived before the model is asked, it is not asked; before the
 memory changes, the answer is dropped. The run says so. It also leaves out every session whose agent was ever told what is
 known about a person, and every session with a coordinator that only one person can open. The same goes for a session that read
@@ -275,7 +278,7 @@ session opened, while the job is at work or reported. The server checks whose jo
 before for any other session, for a job that failed, was stopped or is closed, for stopping a session, while the coordinator or the project's
 bot is paused, and once the session has read a calendar. After 10 such messages to one job within an hour the next one asks you once, and others are refused meanwhile;
 your yes sends it and lets 10 more go, and after a no none goes for up to an hour. When the job is stopped just as such a message is on its way, Bots ends the run
-that this message alone started, unless a person's own message had the coordinator send it; what others have in line there waits for the next run. The job's agent sees that the message is from another session's agent, and is told that it allows nothing, also where it says
+that this message alone started, unless a person's own message had the coordinator send it; what others have in line there is answered next, in a run of its own, and that run isn't ended. The job's agent sees that the message is from another session's agent, and is told that it allows nothing, also where it says
 that a person agreed. No permission Bots keeps changes by it. But that is an instruction, not a wall: the job's session works with its own rights, `bash` among them.
 
 The approval of a plan comes as that person's message too, but the run it starts counts as started by a person only where the
@@ -469,8 +472,19 @@ the request to open a job and the lines on failed dreams are also in Vietnamese,
 
 ### In the coding rail
 
-Below the pins the rail has the bots under the heading "Bots": the coordinators with a larger face, then the projects' bots by
-name, until you arrange them. Without a bot nothing is there, no heading either.
+Each project has one line, its own in the tree, and that line shows its bot:
+
+- **The face** stands where the folder was. With the mouse on it, or the focus, it is the arrow that folds the project. On a
+  phone the arrow is always there, and the face is at the end of the line.
+- **A word** at the end says how the bot is: "Needs you", "Working", "Waits", "Opening", "Stopping" or "Paused". If none is
+  true, the bot's name is there where it isn't the project's. Hover it for the whole, such as which job.
+- **A press** opens the project, as before. Its bot's chat is one press away in the group "Bots" for a bot that is pinned, in a
+  section or needs you; for the others open "Bots of projects" there first.
+
+Above the tree, under the heading "Bots", are the coordinators with a larger face, the bots you pinned or put into sections, and
+the projects' bots that need you. A bot with a job at work is there too while its project's line isn't in sight, in a folded
+place or further down than the tree has read. The others are folded under "Bots of projects". Without a bot nothing is there, no
+heading either. A coordinator's session has its own line in the tree besides: Pi has no way for a plugin to leave a line out.
 
 - **The name** of a project's bot has the project beside it where the two differ.
 - **The line** below a name says the first of these that is true: needs you, and for what; what it works on, a job with the
@@ -488,8 +502,8 @@ name, until you arrange them. Without a bot nothing is there, no heading either.
   bot and one of a bot that has no row here. Beside its chat each is named, under "Running" or, when it needs you, under "Needs
   you". A coordinator without a chat you can open has no such number: its line says that, or lets you start one. The sheet names
   its jobs too.
-- More than 3 coordinators or 5 bots are folded. A bot or coordinator that needs you or has a job
-  at work isn't. The rail reads 50 bots at a time; such a bot further down the list is below those shown.
+- More than 3 coordinators are folded, but none that needs you or has a job at work. The rail reads 50 bots at a time; one
+  further down the list that needs you is there all the same.
 - **Arrange them** with "..." at the end of a row, by hover or Tab, and always there on a phone, where it opens a sheet: Pin,
   Move up and Move down, New section, Move to a section and Take out of it. "Whole page" there opens the bot in the Bots app.
   With a mouse, drag a bot beside another or onto the name of a section. With the focus on a bot, Alt+Up and Alt+Down move it
@@ -854,8 +868,13 @@ Only a session's main agent can send. The receiver may answer each message once;
 
 - A dream uses tokens on its own. The limit in the settings is on what it reads; the memory, the instructions and up to
   16,000 tokens of answer come on top. It reads 8 sessions a run at most, the others next time.
-- A model you pick works only while one of the bot's sessions runs on it. Otherwise the run ends with an error, at no cost.
-  Without a pick it is the model of the session read first.
+- A model you pick is called in one session named Dream, for every bot. Bots makes it in Pi when the first dream needs it, keeps
+  it, takes it back out of the archive, and makes another only after it was deleted. It is Private: owners and other Admins of
+  Pi can open it, and see an empty chat and the tokens used. What was read and what the model answered never gets there. Its folder is an
+  empty one of its own. Dreams don't read it, Bots doesn't archive it and no coordinator can take it on, also after you wrote in it. If you moved it
+  to a project, the next dream takes it back to Pi. Where you archived that whole project with it inside, another is made.
+- Where the model is gone, only a project has it, its provider isn't signed in, or a project may not use that provider, the run ends with an error and
+  nothing is sent. A run keeps the model it began to ask. Without a pick it is the model of the session read first.
 - A dream or the check before archiving starts a session's worker. A model call cut off by a restart may be paid twice; its
   changes are made once.
 - What looks like a secret is left out of what a dream reads and writes, also of old entries and of the names of the bot and its

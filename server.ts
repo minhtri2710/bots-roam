@@ -70,9 +70,11 @@ import {
 	type SettingsV1,
 	SettingsV2,
 	Standing,
+	WorkingSessions,
 } from "./contract.ts";
 import { serveDoor } from "./door/server.ts";
 import { dreamGone, dreamMembers, serveDreams } from "./dream/server.ts";
+import { DreamStore } from "./dream/store.ts";
 import { CallRequest } from "./gate/contract.ts";
 import { AllNamed, serveLookalikes } from "./gate/lookalikes.ts";
 import { removeMembers } from "./gate/remove.ts";
@@ -84,6 +86,7 @@ import { looksGone, looksMembers, serveLooks } from "./looks/server.ts";
 import { serveNotices } from "./notices/server.ts";
 import { botsPlugin } from "./plugin.ts";
 import { isPreset } from "./presets.ts";
+import { serveRail } from "./rail/server.ts";
 import { serveRemind } from "./remind/server.ts";
 import { serveAsks } from "./src/asks.ts";
 import { changeMemory, forgetText, isMark, type Kept, NO_MEMORY, undoMemory } from "./src/memory.ts";
@@ -292,11 +295,14 @@ async function checkSession(
 	if (kind !== SessionWorkspace.name || !answer || !(await standing(host, thing, session, ctx)).below)
 		throw refused(new Error("there is no such session here"));
 	if (!answer.ticks.includes("rename")) throw refused(new Error("you need to be Editor of the session"));
+	if ((await host.root(async (root) => (await root.get(DreamStore, {})).dreamSession({}, root), ctx)) === session)
+		throw refused(new Error("the Dream session is for Dream Mode alone"));
 }
 
 export default defineFacet((host, self) => {
 	serveStore(host);
-	serveSelections(host, [BotProjects, BotSessions, RailBots, AllNamed]);
+	serveSelections(host, [BotProjects, BotSessions, RailBots, WorkingSessions, AllNamed]);
+	serveRail(host);
 	serveProjectBots(host);
 	serveDreams(host);
 	serveJobs(host);

@@ -21,10 +21,10 @@ const MARKS = ["marks"] as const;
 export const useWaiting = (): ReadonlySet<string> => (useContext(Waiting) ?? NONE).sessions;
 /** The open requests themselves, the newest first. */
 export const useRequests = (): readonly Ask[] => (useContext(Waiting) ?? NONE).requests;
-/** The question a job waits for: the first its session asked. No job waits for its proposals; what it may do is asked by itself. */
-export const questionOf = ({ state, session: its }: Job, all: readonly Ask[]): Ask | undefined =>
+/** The question a job waits for: the first that its session asked, or that Bots asked for the job. No job waits for its proposals. */
+export const questionOf = ({ id, state, session: its }: Job, all: readonly Ask[]): Ask | undefined =>
 	state === "waiting" && its !== null
-		? all.findLast(({ type, session }) => session === its && !ASIDE.includes(type))
+		? all.findLast(({ type, session, job }) => job === id || (session === its && !ASIDE.includes(type)))
 		: undefined;
 /** Whether the Inbox couldn't be read. */
 export const useInboxUnread = (): boolean => (useContext(Waiting) ?? NONE).unread;

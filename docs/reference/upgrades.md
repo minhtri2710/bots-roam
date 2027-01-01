@@ -1,6 +1,6 @@
 # Upgrades for Bots, ranked
 
-This page lists what Bots could learn from the five projects, and how far each point is. What the plugin does today is in the README.
+This page lists what Bots could learn from the six projects, and how far each point is. What the plugin does today is in the README.
 
 **Work on Bots is paused since 2026-12-31, by Beowulf's decision.** To go on, start here:
 
@@ -20,6 +20,7 @@ On the same day he asked for part of it after all: numbers 5, 7 and 10 were look
 
 - It follows from the [comparison](comparison.md) and uses the same prefixes. Bots is read at commit `a879b2e`, so line numbers and "Not there yet" are of that commit; look the place up again with `git show a879b2e:<file>`.
 - Order: what a person gains against work and risk. Sizes are estimates. **Small**: up to about 40 lines and a test. **Medium**: up to about 200.
+- Numbers 13 to 17 come from [goat](goat.md), were added later on 2026-12-31 and are **not begun**. They stand after 12 so that no number changes, not by rank.
 - "Not there yet" says what was searched in the whole repository without `node_modules`, and what was read.
 - Left out because it was being built then, and done since: notices for every waiting question (`c2c8d9b`), folding the lists on the phone (`7173dda`), a permission gate that asks less (`daa3310`). Left out because it was decided or waiting at that time: the Vietnamese texts (a pull request is open), an unread dot in the rail, Allow from a notice, a number on the app icon, withdrawing a dropped job's request, suggested replies.
 
@@ -143,6 +144,54 @@ On 2026-12-31 Beowulf was asked about these four and decided to build none of th
 - **Size:** medium. **Risk:** medium: it has to say plainly when Schedule is missing, and a pause has to hold these too.
 - **Why it needs you:** each schedule calls a model regularly, and Bots would lean on another plugin.
 - **Not there yet:** searched "schedule" in `side/`, `view/` and `door/`: no hit in a page.
+
+## Added from goat, not begun
+
+Each says first what Bots, Pi or a plugin beside it has already, so that nothing is built twice. What is said of Pi is of the version installed on 2026-12-31.
+
+### 13. A job that has gone quiet tells you
+
+- **State:** not begun. Nothing of it is in this version. It is the same wish as [a word when a job stands still](#asked-for-on-2026-12-31-and-not-built-a-word-when-a-job-stands-still) above, which was looked at and left, as Pi can't tell a command that hangs from one that is only long. goat doesn't solve that either. It says only what is certain, to the person and not the bot. Whether that is enough is Beowulf's to decide.
+- **You get:** "nothing new from this job for 20 minutes", once for each quiet stretch, with Stop and Wait.
+- **Whose idea:** goat (`goat:C/host-bot/src/bot/watchdog.rs:3-8`, `goat:C/host-bot/src/bot/watchdog.rs:728-732`).
+- **There already:** a job that ends without a report is tried once more and then told (`jobs/follow.ts:382-385`); one that waits for an answer is shown. Searched "stall", "stuck", "watchdog" and "no progress" in Swarm, Teamwork, Orchestrator, Schedule, Lane, Utils and Claude Code: nothing that watches an agent's work.
+- **Where:** beside the step that follows a running job (`jobs/follow.ts:480-499`), and a kind of notice in `notices/matters.ts`.
+- **Size:** medium. **Risk:** medium: a false alarm for each long test run, unless a tool at work is left out. Not looked into: where Pi gives the time of a session's last step.
+
+### 14. A result the coordinator passed over comes back once
+
+- **State:** not begun. Most of it is there, so the gain is small.
+- **You get:** the coordinator is woken once more for reported jobs it neither closed nor told you about.
+- **Whose idea:** goat (`goat:C/host-ports/src/bot/held_results.rs:3-11`).
+- **There already:** the job stays under "Needs you", a notice comes after 10 minutes (`notices/matters.ts:35`), and the brief names it (`brief/brief.ts:41`). Pi puts messages that wait in line into one run (its `docs/harness.md:445-446`), which is most of number 7 as well; only a job that ends while the coordinator is idle starts a run of its own.
+- **Where:** `jobs/follow.ts:548-559`, with an id of its own for the second message.
+- **Size:** small. **Risk:** low, but each time costs a run of the model.
+
+### 15. A brake on many new jobs in a short time
+
+- **State:** not begun. **Needs Beowulf's yes:** he had the limits on a coordinator's jobs taken out on the same day (`f09f80b`), and this must not bring them back by another door.
+- **You get:** a coordinator that has lost its way stops opening jobs for a while. What you ask for yourself always passes.
+- **Whose idea:** goat, 12 new ones in 10 minutes, then 30 minutes of pause (`goat:C/host-ports/src/bot/work_ledger/mod.rs:47-49`, `goat:C/host-ports/src/bot/work_ledger/lanes.rs:189-204`).
+- **There already:** a job opens without a yes only where the project allows it and a person's message started the run; any other waits to be approved (`jobs/server.ts:402` at `f09f80b`). So what a brake would stop today is mostly a pile of requests, not of work.
+- **Where:** `openJob` in `jobs/server.ts`. **Size:** small. **Risk:** low in code; the numbers are a guess until it has happened once.
+
+### 16. What you stopped stays stopped for a day
+
+- **State:** not begun.
+- **You get:** the coordinator can't open again what you stopped or declined, unless you say so.
+- **Whose idea:** goat (`goat:C/host-bot/src/bot/work_ledger.rs:13-18`), which also lets a second request for the same work join the first.
+- **There already:** two sentences to the coordinator, after a No (`jobs/text.ts:73`) and after a Stop (`jobs/text.ts:92-93`). Nothing enforces them.
+- **Where:** `openJob` in `jobs/server.ts`, from the closed jobs.
+- **Size:** small to medium. **Risk:** medium: what is "the same"? goat takes the title, and another title gets past it.
+
+### 17. A job on the machine that has room
+
+- **State:** not begun. **Needs Beowulf's yes:** it decides where code runs and which logins it uses.
+- **You get:** heavy work goes to a machine that is free, not always to the one of the project.
+- **Whose idea:** goat, which recommends and gives reasons (`goat:C/fleet/src/placement.rs:262-275`, `goat:C/fleet/src/placement.rs:446-463`).
+- **There already:** Pi runs a session on another machine over SSH and says of each whether it is ready (its `plugins/environments/contract.ts:26`); how busy one is I didn't find there. The Lane plugin keeps heavy commands in line, one at a time on each machine.
+- **Where:** where a job's session is made (`jobs/follow.ts:294-296`), a choice in `open_job`, and a line on the request that names the machine.
+- **Size:** large. **Risk:** high: the project's folder, branch and sign-ins have to be on the other machine. A first step without risk: let `open_job` name a machine, and a person approves it. And when it isn't known whether a job started, don't start it elsewhere (`goat:C/fleet/src/placement.rs:1-4`).
 
 ## What became of the first three
 

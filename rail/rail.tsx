@@ -1,8 +1,16 @@
-// The bots in the coding app's rail: those its reader pinned and put into sections of their own, then the other coordinators
-// and the other projects' bots. All of it is what the door and the Bots app read too, each as
+// The bots in the coding app's rail: those its reader pinned and put into sections of their own, then the other coordinators.
+// Of the other projects' bots those that need the reader; the rest are folded, for each project has its row in the tree below,
+// with its bot's face (`tree.tsx`). All of it is what the door and the Bots app read too, each as
 // its reader may see it: an arrangement names bots, and each one named is read like any other.
 import { Button } from "@earendil-works/elanor-react";
-import { type EpochMs, idOf, type SessionId, sessionOf, type WorkspaceId } from "@earendil-works/pi-roam/v1";
+import {
+	type EpochMs,
+	idOf,
+	type RequestId,
+	type SessionId,
+	sessionOf,
+	type WorkspaceId,
+} from "@earendil-works/pi-roam/v1";
 import { CodingApp } from "@earendil-works/pi-roam/v1/coding";
 import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import {
@@ -44,6 +52,7 @@ import {
 	type Job,
 	type Look,
 	RailBots,
+	WorkingSessions,
 } from "../contract.ts";
 import { chiefOf, Picked, type Talk, Talks, Today, talkKey } from "../door/contract.ts";
 import { useDoneToday } from "../door/done.ts";
@@ -57,8 +66,10 @@ import { isUnnamed, useRequests, useWaiting, WaitingSessions } from "../view/wai
 import { groupOf, inOrder, PINNED, REST, thingOf } from "./arrange.ts";
 import { Arranging, GroupHead, InGroup, useArranging, useMoves } from "./arranging.tsx";
 import type { ArrangedBot } from "./contract.ts";
+import { Faces } from "./faces.ts";
 import { messages, type Words } from "./messages.ts";
 import styles from "./rail.module.css";
+import { type Shown, useDrawn, useTellTree } from "./tree.tsx";
 
 type RailProps = ComponentProps<CodingRailSection["component"]>;
 type Model = RailProps["model"];
@@ -67,6 +78,7 @@ type Model = RailProps["model"];
 const SCREEN = { screen: botsPlugin.id("rail") } as const;
 const TALKS = ["talks"] as const;
 const TODAY = ["running", "done"] as const;
+const FACES = ["faces"] as const;
 const PROFILE = ["profile", "paused"] as const;
 const NAME = ["name"] as const;
 const ACTIVITY = ["activity"] as const;
@@ -75,7 +87,6 @@ const TO_BOTS = { kind: "app", app: BotsApp } as const;
 const TO_CODING = { kind: "app", app: CodingApp } as const;
 const MOST = 99;
 const FEW_COORDINATORS = 3;
-const FEW_BOTS = 5;
 
 export function BotsRail(props: RailProps) {
 	return (
@@ -90,6 +101,13 @@ export function BotsRail(props: RailProps) {
 }
 
 const CountRow = createContext<(by: number) => void>(() => {});
+function useCounted(): void {
+	const countRow = useContext(CountRow);
+	useLayoutEffect(() => {
+		countRow(1);
+		return () => countRow(-1);
+	}, [countRow]);
+}
 
 /** The group's heading, once it has a row or a section. The rail's own `title` would also stand where there is no bot. */
 function Titled({ children }: { readonly children: ReactNode }) {
@@ -132,11 +150,17 @@ function Bots({ root, model }: RailProps) {
 	const jobs = today.kind === "loading" ? undefined : { running: lists.running, done, needs, talks };
 	const asked = [...new Set(requests.flatMap(({ session }) => session ?? []))];
 	const asking = asked.flatMap((session) => places.get(session) ?? []);
-	const busy = new Set<WorkspaceId>([
-		...asking.map(({ project }) => project),
-		...[...needs, ...lists.running].map(({ project }) => project),
+	const waited = new Set<WorkspaceId>([
+		...[...asking, ...needs].map(({ project }) => project),
 		...requests.map((one) => one.workspace),
 	]);
+	const working = lists.running.map(({ project }) => project);
+	const busy = new Set([...waited, ...working]);
+	const drawn = useDrawn();
+	const level = model.source.useLevel(root, model.rootPath);
+	// What works has its row in the tree, unless that is in a folded place. Before there is a tree nobody knows.
+	const lost = level.kind === "loading" ? [] : working.filter((project) => !drawn[project]);
+	useTree(root, { jobs, asking, requests });
 	const isBusy = (one: ArrangedBot) =>
 		"bot" in one
 			? busy.has(one.project)
@@ -190,9 +214,84 @@ function Bots({ root, model }: RailProps) {
 			))}
 			{now.pinned.length + now.sections.length === 0 ? null : <GroupHead group={REST} />}
 			<Coordinators jobs={jobs} model={model} talks={talks} waitsAt={waitsAt} />
-			<BotsBelow asking={asking} jobs={jobs} model={model} busy={busy} path={model.rootPath} workspace={root} />
+			<BotsBelow
+				asking={asking}
+				jobs={jobs}
+				model={model}
+				out={new Set([...waited, ...lost])}
+				path={model.rootPath}
+				workspace={root}
+			/>
 		</>
 	);
+}
+
+type Known = {
+	readonly jobs: Jobs | undefined;
+	readonly asking: readonly Asking[];
+	readonly requests: ReturnType<typeof useRequests>;
+};
+/** What is told of a project's bot before all else: it needs its reader, or has a job. `short`: in a word. */
+type State = Pick<Line, "text" | "needs" | "at"> & {
+	readonly short: string;
+	readonly from: { readonly job: Job } | { readonly session: SessionId } | { readonly request: RequestId };
+};
+
+function needOf(project: WorkspaceId, { jobs, asking, requests }: Known, t: Words): State | undefined {
+	const needs = { short: t("needs"), needs: true } as const;
+	const failed = jobs?.needs.find((job) => job.project === project);
+	if (failed !== undefined) return { ...needs, text: t("needsFor", failed.title), from: { job: failed } };
+	const asks = asking.find((one) => one.project === project);
+	if (asks !== undefined) {
+		const text = isUnnamed(asks.session, requests) ? t("needs") : t("needsFor", asks.name);
+		return { ...needs, text, from: { session: asks.session } };
+	}
+	// Of the project itself: it is answered in the Inbox, for it has no session that shows it.
+	const own = requests.find((one) => one.workspace === project && one.session === null);
+	return own && { ...needs, text: t("needs"), from: { request: own.request } };
+}
+
+const SHORT = { stopping: "stoppingNow", waits: "waitsNow", opening: "openingNow", workingOn: "working" } as const;
+
+function jobOf(project: WorkspaceId, { jobs }: Known, t: Words): State | undefined {
+	const job = jobs?.running.find((one) => one.project === project);
+	if (job === undefined) return undefined;
+	const says = saysOf(job);
+	return { text: t(says, job.title), short: t(SHORT[says]), at: sinceOf(job), from: { job } };
+}
+
+/** Tells the tree's rows what they show of their bots. */
+function useTree(root: WorkspaceId, known: Known): void {
+	const { t } = useMessages(messages);
+	const told = useHeld(Faces, {}, FACES);
+	const sessions = useSelection(WorkingSessions, { workspace: root, ...SCREEN });
+	const atWork = sessions.kind === "ready" ? sessions.rows : [];
+	const shown = (told.kind === "ready" ? told.held.data.faces : []).map((face): [WorkspaceId, Shown] => {
+		const { project, bot, name, paused } = face;
+		const state = needOf(project, known, t) ?? jobOf(project, known, t);
+		const session = atWork.find(({ parent }) => parent === project);
+		const job = known.jobs?.running.find((one) => one.project === project);
+		const [says, whole] =
+			state !== undefined
+				? [state.short, state.text]
+				: session !== undefined
+					? [t("working"), t("workingOn", session.name)]
+					: paused
+						? [t("paused"), t("paused")]
+						: ["", ""];
+		return [
+			project,
+			{
+				name,
+				look: lookOf(bot, face),
+				says,
+				whole,
+				needs: state?.needs === true,
+				working: session !== undefined || job?.state === "running",
+			},
+		];
+	});
+	useTellTree(told.kind === "loading" ? "loading" : Object.fromEntries(shown));
 }
 
 /** What waits for the reader over all projects. `isUnread`: some of it couldn't be read. */
@@ -238,7 +337,9 @@ function Coordinators({
 						waits={waitsAt(own[0]!.coordinator)}
 					/>
 				))}
-				<Fold all={all} left={rows.length - few.length} setAll={setAll} />
+				{rows.length > few.length ? (
+					<Fold all={all} label={t("more", String(rows.length - few.length))} setAll={setAll} />
+				) : null}
 			</ul>
 		</InGroup>
 	);
@@ -324,13 +425,13 @@ type BelowProps = {
 	readonly path: readonly WorkspaceId[];
 	readonly jobs: Jobs | undefined;
 	readonly model: Model;
-	/** The projects in which something waits for the reader or a job is at work. */
-	readonly busy: ReadonlySet<WorkspaceId>;
+	/** The projects whose bots aren't folded. */
+	readonly out: ReadonlySet<WorkspaceId>;
 	readonly asking: readonly Asking[];
 };
 
 /** The bots of the projects below a place; where the reader isn't in that place, those of the places in it that they are in. */
-function BotsBelow({ workspace, path, asking, busy, jobs, model }: BelowProps) {
+function BotsBelow({ workspace, path, asking, out, jobs, model }: BelowProps) {
 	const { t } = useMessages(messages);
 	const { now } = useArranging();
 	const list = useSelection(RailBots, { workspace, ...SCREEN });
@@ -349,7 +450,7 @@ function BotsBelow({ workspace, path, asking, busy, jobs, model }: BelowProps) {
 							jobs={jobs}
 							key={child.workspace}
 							model={model}
-							busy={busy}
+							out={out}
 							path={[...path, child.workspace]}
 							workspace={child.workspace}
 						/>
@@ -363,11 +464,11 @@ function BotsBelow({ workspace, path, asking, busy, jobs, model }: BelowProps) {
 	);
 	if (rows.length === 0 && !moreAfter) return null;
 	const refs = rows.map(({ kind, row, parent }) => ({ bot: idOf(BotKind, { kind, thing: row })!, project: parent }));
-	const shown = all ? rows : rows.filter(({ parent }, at) => at < FEW_BOTS || busy.has(parent));
-	// Jobs and requests come whole, and say which bots are busy: of those not read yet only these are looked up.
+	const few = rows.filter(({ parent }) => out.has(parent));
+	const shown = all ? rows : few;
+	// Jobs and requests come whole, and say which bots aren't folded: of those not read yet only these are looked up.
 	const read = new Set(list.rows.map(({ parent }) => parent));
-	const beyond = moreAfter ? [...busy].filter((project) => !read.has(project)) : [];
-	const left = rows.length - rows.filter(({ parent }, at) => at < FEW_BOTS || busy.has(parent)).length;
+	const beyond = moreAfter ? [...out].filter((project) => !read.has(project)) : [];
 	return (
 		<InGroup value={{ id: REST, shown: refs }}>
 			<ul aria-label={t("bots")} className={styles.list}>
@@ -401,7 +502,9 @@ function BotsBelow({ workspace, path, asking, busy, jobs, model }: BelowProps) {
 						</Button>
 					</li>
 				) : null}
-				<Fold all={all} left={left} more={moreAfter} setAll={setAll} />
+				{rows.length > few.length || moreAfter ? (
+					<Fold all={all} label={t("ofProjects", `${rows.length}${moreAfter ? "+" : ""}`)} setAll={setAll} />
+				) : null}
 			</ul>
 		</InGroup>
 	);
@@ -470,27 +573,22 @@ function BotRow({ bot, project, name, asking, jobs, model }: BotProps & { readon
 		const asker = jobs?.talks.find((one) => one.coordinator === job.coordinator && one.session !== null);
 		return { beside: true, session: last ?? asker?.session ?? undefined };
 	};
+	const leadsTo = ({ from }: State) => {
+		if ("job" in from) return whereIs(from.job);
+		if ("session" in from) return from;
+		const to = { ...TO_CODING, piece: ["~inbox", from.request] };
+		return { href: links.href({ kind: "workspace", workspace: project }, to) };
+	};
 	const working = sessions.find(({ attention }) => attention === "working");
 	const running = jobs?.running.find(its);
 
 	const line = (): Line | undefined => {
-		const failed = jobs?.needs.find(its);
-		if (failed !== undefined) return { text: t("needsFor", failed.title), needs: true, ...whereIs(failed) };
-		const asks = asking.find((one) => one.project === project);
-		if (asks !== undefined) {
-			const text = isUnnamed(asks.session, requests) ? t("needs") : t("needsFor", asks.name);
-			return { text, needs: true, session: asks.session };
-		}
-		// Of the project itself: it is answered in the Inbox, for it has no session that shows it.
-		const request = requests.find((one) => one.workspace === project && one.session === null);
-		if (request !== undefined) {
-			const to = { ...TO_CODING, piece: ["~inbox", request.request] };
-			return { text: t("needs"), needs: true, href: links.href({ kind: "workspace", workspace: project }, to) };
-		}
+		const known = { jobs, asking, requests };
+		const need = needOf(project, known, t);
+		if (need !== undefined) return { ...need, ...leadsTo(need) };
 		if (data === undefined || jobs === undefined || list.kind === "loading") return undefined;
-		if (running !== undefined) {
-			return { text: t(saysOf(running), running.title), at: sinceOf(running), ...whereIs(running) };
-		}
+		const works = jobOf(project, known, t);
+		if (works !== undefined) return { ...works, ...leadsTo(works) };
 		if (working !== undefined) return { text: t("workingOn", working.name), session: sessionOf(working.row) };
 		return restOf({ paused, done: jobs.done.find(isDone(its)), role: data.profile.role }, t);
 	};
@@ -576,11 +674,7 @@ function Row({
 	const moves = useMoves(one, name, openPage);
 	const at = useRef<HTMLLIElement>(null);
 	useTellRail(at, waits !== undefined);
-	const countRow = useContext(CountRow);
-	useLayoutEffect(() => {
-		countRow(1);
-		return () => countRow(-1);
-	}, [countRow]);
+	useCounted();
 	const count = waits?.count ?? 0;
 	const number = count > MOST ? `${MOST}+` : String(count);
 	const link = {
@@ -646,24 +740,22 @@ function Row({
 	);
 }
 
-/** `left`: how many rows are folded. `more`: and some that aren't read yet. */
+/** `label`: what it opens. */
 function Fold({
 	all,
-	left,
-	more = false,
+	label,
 	setAll,
 }: {
 	readonly all: boolean;
-	readonly left: number;
-	readonly more?: boolean;
+	readonly label: string;
 	readonly setAll: (all: boolean) => void;
 }) {
 	const { t } = useMessages(messages);
-	if (left <= 0 && !more) return null;
+	useCounted();
 	return (
 		<li className={styles.fold} data-rail-fold="">
 			<Button aria-expanded={all} hierarchy="tertiary" onClick={() => setAll(!all)}>
-				{all ? t("less") : t("more", more ? `${left}+` : String(left))}
+				{all ? t("less") : label}
 			</Button>
 		</li>
 	);

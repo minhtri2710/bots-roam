@@ -54,6 +54,7 @@ import {
 	dreamt,
 	editBot,
 	editCoordinator,
+	followOnce,
 	type JobOf,
 	jobNow,
 	letJobsBegin,
@@ -1403,6 +1404,24 @@ it("leaves out only the question a job waits for, not what else its session asks
 	needs.getByText("Job wait");
 });
 
+it("counts a job once that waits for what it asks people itself, and has its answer on the job's row", async () => {
+	const at = await world();
+	const session = await at.session("Fix the cart");
+	const job = await newJob(await at.otto(), "Job wait", { state: "running", session, openedAt: Date.now() as never });
+	await needLeave(job, ["push"]);
+	await followOnce(job);
+	await stepJob(job, { state: "waiting" });
+	await opened(at);
+	const needs = await region(at, "Needs you");
+	await needs.findByText("Job wait");
+	await waitFor(() => assert.equal(needs.getAllByRole("listitem").length, 1));
+	await needs.findByRole("button", { name: "Answer" });
+	// What its session asks besides is another matter.
+	await askCall(session, "bash");
+	await waitFor(() => assert.equal(needs.getAllByRole("listitem").length, 2));
+	needs.getByText("A coordinator wants to use bash");
+});
+
 it("shows five of all that needs the reader, and the rest with a press", async () => {
 	const at = await world();
 	const otto = await at.otto();
@@ -1896,8 +1915,9 @@ it("sends only the setting that was changed, not the ones beside it", async () =
 		can: { edit: { set: async (next: unknown) => void sent.push(next) } },
 	};
 	at.render(
-		<Settings {...({ held, readOnly: false, workspace: at.team } as unknown as Parameters<typeof Settings>[0])} />,
+		<Settings {...({ held, readOnly: false, workspace: at.pi } as unknown as Parameters<typeof Settings>[0])} />,
 	);
+	await at.screen.findByRole("switch", { name: /^Use the model of/ });
 	for (const name of [
 		...[/^Pause every bot/, /^Look at projects/, /^Try a failed job/, /^Tell me when a job/],
 		...[/^Dream Mode/, /^Use the model of/, /^Archive idle sessions/],
@@ -1929,7 +1949,7 @@ it("hides the settings that count only while their part is on, and keeps what th
 		};
 		const held = { data: { settings }, can: { edit: { set: async (next: unknown) => void sent.push(next) } } };
 		at.render(
-			<Settings {...({ held, readOnly: false, workspace: at.team } as unknown as Parameters<typeof Settings>[0])} />,
+			<Settings {...({ held, readOnly: false, workspace: at.pi } as unknown as Parameters<typeof Settings>[0])} />,
 		);
 	};
 	const only = [/^Look every/, /^How often/, /^Idle for/];
@@ -1938,13 +1958,32 @@ it("hides the settings that count only while their part is on, and keeps what th
 	await at.loaded();
 	for (const text of only) assert.equal(at.screen.queryByText(text), null, String(text));
 	// Notices keep to these too, and Dream now to those.
-	for (const text of ["Most wakes a day", "Quiet from", "Quiet until", "Most it reads in one run"])
-		at.screen.getByText(text);
+	for (const text of ["Most wakes a day", "Quiet from", "Quiet until"]) at.screen.getByText(text);
+	await at.screen.findByText("Most it reads in one run");
 	at.screen.getByRole("switch", { name: /^Use the model of/ });
 	draw(true);
 	for (const text of only) await at.screen.findByText(text);
 	for (const text of ["3 hours", "3 days", "14 days"]) assert.ok(at.screen.getAllByText(text).length > 0, text);
 	assert.deepEqual(sent, []);
+});
+
+it("has only the switch of Dream Mode outside Pi", async () => {
+	const at = await componentPage();
+	const sent: unknown[] = [];
+	const dream = { ...FIRST_SETTINGS.dream, on: true, model: { provider: "p", model: "m" } };
+	const held = {
+		data: { settings: { ...FIRST_SETTINGS, dream } },
+		can: { edit: { set: async (next: unknown) => void sent.push(next) } },
+	};
+	at.render(
+		<Settings {...({ held, readOnly: false, workspace: at.team } as unknown as Parameters<typeof Settings>[0])} />,
+	);
+	await at.screen.findByText(/^Counts only while Dream Mode is on in Global/);
+	await at.loaded();
+	for (const text of [/^How often/, /^Most it reads/, /^Use the model of/, /^This model can't be used/])
+		assert.equal(at.screen.queryByText(text), null, String(text));
+	await at.user.click(at.screen.getByRole("switch", { name: /^Dream Mode/ }));
+	await waitFor(() => assert.deepEqual(sent, [{ dream: { on: false } }]));
 });
 
 it("reads its piece of the address, and offers the rail's items where they apply", () => {
