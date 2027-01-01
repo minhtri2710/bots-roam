@@ -13,14 +13,13 @@ import {
 	type RequestId,
 	reportError,
 	type SessionId,
-	SessionRequestWrites,
 	sleep,
 	uuidv7,
 	type Watchable,
 	withAbortSignal,
 	withCancel,
 } from "@earendil-works/pi-roam/v1";
-import { callerOfPrincipal, RequestOutcomeOf, ServerRuntime } from "@earendil-works/pi-roam/v1/server";
+import { callerOfPrincipal, ServerRuntime } from "@earendil-works/pi-roam/v1/server";
 import { markOf, mayStandOutside } from "../calendar/mark.ts";
 import { WHY_PASSED_ON } from "../calendar/text.ts";
 import { QuietRequest } from "../contract.ts";
@@ -28,6 +27,7 @@ import { rowNow, settingsAt } from "../dream/places.ts";
 import { botsPlugin } from "../plugin.ts";
 import { peopleOnly } from "../src/people.ts";
 import { attachHeld, givenAt } from "../src/roles.ts";
+import { mainOf, outcomeOf, raiseAt, withdrawAt } from "./asked.ts";
 import { JobPulse, JobQuiet, type Pulse } from "./contract.ts";
 import { answered, endStopped, leaveOf, mayEdit, openRequests, pausedAt, questionsOf, stopStep } from "./follow.ts";
 import { type Quiet, QuietStore, serveQuietStore } from "./quiet-store.ts";
@@ -49,11 +49,6 @@ const ASKED_MS = 5_000;
 const GAP_MS = 150_000;
 const PULSE_MS = 10_000;
 const PAGE = 100;
-/**
- * Pi lets a server's own request be withdrawn by nobody, so it is raised on the way of the session's worker, which needs a
- * task to wake with the answer. This is none: Pi takes no number this large for a task's. To go once `Things` can withdraw.
- */
-const NO_TASK = "9007199254740993";
 
 const storeOf = (ctx: Call) => ctx.get(QuietStore, {});
 const jobOf = async (id: string, ctx: Call) =>
@@ -89,9 +84,6 @@ async function pulseOf(session: SessionId, ctx: Call): Promise<Pulse | undefined
 	}
 }
 
-const asWorker = <A>(session: SessionId, host: Server, act: (own: Call) => Promise<A>, ctx: Call): Promise<A> =>
-	host.root(act, ctx, { principal: { kind: "worker", session } });
-
 const openIn = async (session: SessionId, host: Server, ctx: Call): Promise<RequestId[]> =>
 	(await openRequests(session, host, ctx))
 		.filter(({ type }) => type === QuietRequest.name)
@@ -103,33 +95,16 @@ async function tell(job: AtWork, { telling, quietMs, doing }: Quiet, host: Serve
 	// To Pi it is another one once the session has another main conversation.
 	const [open] = await openIn(session, host, ctx);
 	if (open !== undefined) return open;
-	const main = (await rowNow(session, ctx))?.summary?.main;
-	if (main === undefined) throw new Error(`the session of job ${id} has no main agent`);
+	const conversation = await mainOf(session, ctx);
 	const progress = (await (await ctx.get(JobStore, {})).progress.of.page({ id }, 1, ctx)).items[0];
 	const said = progress !== undefined && (await mayStandOutside(session, ctx)) ? progress.text : "";
 	const minutes = Math.floor(quietMs / MINUTE_MS);
 	const isMarked = (await markOf(asker, ctx)) !== null || (await markOf(session, ctx)) !== null;
-	const { request } = await asWorker(
-		session,
-		host,
-		async (own) =>
-			(await own.get(SessionRequestWrites, { session })).raise(
-				{
-					type: QuietRequest.name,
-					input: { job: id, project: projectName, title, minutes, doing, said },
-					// What there is to say stands in the form, in the reader's language.
-					why: isMarked ? WHY_PASSED_ON : "",
-					origin: { conversation: main, toolCall: telling! },
-					invocation: NO_TASK,
-				},
-				own,
-			),
-		ctx,
-	);
-	return request;
+	const input = { job: id, project: projectName, title, minutes, doing, said };
+	// What there is to say stands in the form, in the reader's language.
+	const why = isMarked ? WHY_PASSED_ON : "";
+	return raiseAt(session, { type: QuietRequest.name, input, why, conversation, call: telling! }, host, ctx);
 }
-
-const outcomeOf = async (request: RequestId, ctx: Call) => (await ctx.get(RequestOutcomeOf, { request })).outcome.value;
 
 /** Whether `request` was answered with Stop by who may; then the job is stopped, as by the Stop on its row. */
 async function stopFor(request: RequestId, job: JobRow | undefined, ctx: Call): Promise<boolean> {
@@ -159,13 +134,7 @@ async function takeBack(row: Quiet, job: JobRow | undefined, host: Server, ctx: 
 	if ((await rowNow(session, ctx)) !== undefined) {
 		// Raised just before the server stopped: asked again it says which one that is.
 		if (request === null && job !== undefined) request = await tell({ ...job, session }, row, host, ctx);
-		for (const open of await openIn(session, host, ctx))
-			await asWorker(
-				session,
-				host,
-				async (own) => (await own.get(SessionRequestWrites, { session })).withdraw({ request: open }, own),
-				ctx,
-			);
+		for (const open of await openIn(session, host, ctx)) await withdrawAt(session, open, host, ctx);
 	}
 	if (request !== null && job !== undefined) await stopFor(request, job, ctx);
 }

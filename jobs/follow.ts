@@ -37,15 +37,14 @@ import {
 	type CoordinatorId,
 	type Grant,
 	JobRequest,
-	LeaveRequest,
 	NO_STANDING,
 	ProfileRequest,
 	type Proposal,
 	QUESTION_MS,
-	QuestionRequest,
 	REPORT_MAX,
 	STANDING_RULES,
 	type Standing,
+	type StandingKind,
 } from "../contract.ts";
 import { DreamWork } from "../dream/contract.ts";
 import { isPaused } from "../dream/dream.ts";
@@ -56,6 +55,8 @@ import { standingNow } from "../src/place.ts";
 import { BotsStore } from "../src/store.ts";
 import { line } from "../src/words.ts";
 import { stopNow } from "../stopall/store.ts";
+import { askPeople, dropAsked, outcomeOf, takeBackAsked } from "./asked.ts";
+import { type Asked, AskedStore, leaveKey, questionKey } from "./asked-store.ts";
 import { BACK_UNSENT, isBackUnsent, JobSession, STOPPED_IN_SESSION } from "./contract.ts";
 import { offeredIn } from "./model.ts";
 import {
@@ -331,32 +332,26 @@ async function followQuestion(
 		if (now.request === null) {
 			const { question, choices, advice, handed } = now;
 			const isMarked = (await markOf(asker, ctx)) !== null || (await markOf(session, ctx)) !== null;
-			const why = `${WHY_HANDED[handed]} The answer allows the job nothing.`;
-			const { request } = await raiseAsServer(
-				await ctx.get(Things, {}),
-				QuestionRequest,
-				{
-					workspace: job.project,
-					input: { job: id, project: job.projectName, title: job.title, question, choices, advice, handed },
-					why: isMarked ? `${why}\n${WHY_PASSED_ON}` : why,
-					by: { kind: "agent", session },
-					// Asked again after a crash, it is the same request.
-					key: `${id}:question:${number}`,
-				},
-				ctx,
-			);
+			const said = `${WHY_HANDED[handed]} The answer allows the job nothing.`;
+			const why = isMarked ? `${said}\n${WHY_PASSED_ON}` : said;
+			const input = { job: id, project: job.projectName, title: job.title, question, choices, advice, handed };
+			const ask = { kind: "question", key: questionKey(id, number), job: id, session, number, input, why } as const;
+			const request = await askPeople(ask, host, ctx);
 			await store.questionStep({ id, number, from: ["person"], to: { request } }, ctx);
 			return;
 		}
-		const outcome = (await ctx.get(RequestOutcomeOf, { request: now.request })).outcome.value;
-		if (outcome.kind === "open") return;
-		const person = outcome.kind === "resolved" ? outcome.answers[0]?.person : undefined;
-		const said = outcome.kind === "resolved" ? (outcome.result as { choice?: string; text?: string }) : {};
-		const text = [said.choice, said.text].filter(Boolean).join("\n");
-		const by = person === undefined || text === "" ? null : await grantOf(person, host, ctx);
-		const answer = by && ({ by: "person", name: by.name, text, at: by.at } as const);
+		const reply = await replyTo(now.request, job, host, ctx);
+		if (reply.kind === "open") return;
+		if (reply.kind === "outsider") {
+			// Who may not answer for the project closed it: its Editors are asked anew.
+			await store.questionStep({ id, number, from: ["person"], to: { request: null } }, ctx);
+			await forgetAsked(questionKey(id, number), id, ctx);
+			return;
+		}
+		const answer = answerIn(reply);
 		const to = { state: answer === null ? "unanswered" : "answered", answer, untold: true } as const;
 		now = await store.questionStep({ id, number, from: ["person"], to }, ctx);
+		await forgetAsked(questionKey(id, number), id, ctx);
 	}
 	if (now?.untold !== true) return;
 	if (now.answer?.by === "coordinator") await note(session, await markOf(asker, ctx), ctx);
@@ -367,6 +362,89 @@ async function followQuestion(
 	// Stopped or reported meanwhile: what the message started ends.
 	if (after === undefined || !isGoing(after))
 		await endWork(session, after?.stopAt ?? after?.changedAt ?? epochNow(), ctx);
+}
+
+/** `none`: nobody answered it, and nobody can any more. `outsider`: somebody did who isn't Editor in the project. */
+type Reply =
+	| { readonly kind: "open" | "none" | "outsider" | "declined" }
+	| { readonly kind: "yes"; readonly by: Grant; readonly result: unknown };
+/** What became of a request about the job. It is answered at the job's session, which may have Editors of its own. */
+async function replyTo(request: RequestId, job: JobRow, host: Server, ctx: Call): Promise<Reply> {
+	const outcome = await outcomeOf(request, ctx);
+	if (outcome.kind === "open") return { kind: "open" };
+	if (outcome.kind !== "resolved" && outcome.kind !== "declined") return { kind: "none" };
+	const person = outcome.kind === "resolved" ? outcome.answers[0]?.person : outcome.by;
+	// Removed since: nothing says any more who it was.
+	if (person === undefined) return { kind: "none" };
+	if (!(await mayEdit(person, job.bot, job.project, ctx))) return { kind: "outsider" };
+	if (outcome.kind === "declined") return { kind: "declined" };
+	return { kind: "yes", by: await grantOf(person, host, ctx), result: outcome.result };
+}
+
+/** The answer to a question of a job; null: none was given. */
+function answerIn(reply: Reply): Question["answer"] {
+	if (reply.kind !== "yes") return null;
+	const { choice, text } = reply.result as { choice?: string; text?: string };
+	const said = [choice, text].filter(Boolean).join("\n");
+	return said === "" ? null : { by: "person", name: reply.by.name, text: said, at: reply.by.at };
+}
+
+const askedFor = async (job: string, ctx: Call): Promise<Asked[]> => {
+	const { asked } = await ctx.get(AskedStore, {});
+	return allOf((options) => asked.ofJob.page({ job }, PAGE, ctx, options));
+};
+async function forgetAsked(key: string, job: string, ctx: Call): Promise<void> {
+	for (const row of await askedFor(job, ctx)) if (row.key === key) await dropAsked(row, ctx);
+}
+
+/** Whether the job still waits for the answer. */
+async function isWanted(row: Asked, ctx: Call): Promise<boolean> {
+	if (row.kind === "question")
+		return (await questionsOf(row.job, ctx)).some(({ number, state }) => number === row.number && state === "person");
+	const leave = await leaveOf(row.job, ctx);
+	return leave !== undefined && leave.open !== null && leave.round === row.round;
+}
+
+/**
+ * Takes out of every Inbox what people are asked for a job that no longer asks it: somebody allowed it on its row, or the
+ * job is over. What one of them answered before that still counts. `job`: of that one alone.
+ */
+export async function closeAsked(host: Server, ctx: Call, job?: string): Promise<void> {
+	const { asked } = await ctx.get(AskedStore, {});
+	const all = () => allOf((options) => asked.all.page({}, PAGE, ctx, options));
+	for (const row of job === undefined ? await all() : await askedFor(job, ctx)) {
+		try {
+			if (!(await isWanted(row, ctx))) await closeOne(row, host, ctx);
+		} catch (error) {
+			ctx.abortSignal?.throwIfAborted();
+			reportError(`bots: closing what was asked for job ${row.job}`, error, ctx);
+		}
+	}
+}
+
+async function closeOne(row: Asked, host: Server, ctx: Call): Promise<void> {
+	const request = await takeBackAsked(row, host, ctx);
+	const store = await ctx.get(JobStore, {});
+	const job = (await store.jobs.one.page({ id: row.job }, 1, ctx)).items[0];
+	if (request !== null && job !== undefined) {
+		const reply = await replyTo(request, job, host, ctx);
+		if (reply.kind === "open") return;
+		const answer = row.kind === "question" ? answerIn(reply) : null;
+		if (row.kind === "leave") await takeLeave(row.job, row.round, row.input.needs, reply, ctx);
+		else if (answer !== null) {
+			// The job is over, so its agent hears nothing of it; its row shows what was said.
+			const to = { state: "answered", answer, untold: false } as const;
+			await store.questionStep({ id: row.job, number: row.number, from: ["over"], to }, ctx);
+		}
+	}
+	await dropAsked(row, ctx);
+}
+
+/** Stores what came of question `round` of the job, which asked for `kinds`. */
+async function takeLeave(id: string, round: number, kinds: StandingKind[], reply: Reply, ctx: Call): Promise<void> {
+	const by = reply.kind === "yes" ? reply.by : null;
+	const isRefused = reply.kind === "declined";
+	await (await ctx.get(JobStore, {})).leaveSettled({ id, round, kinds, by, isRefused }, ctx);
 }
 
 /** Asks people for what the job at work needs, takes their answer, and tells its agent. */
@@ -394,21 +472,12 @@ async function followLeave(followed: JobRow, host: Server, ctx: Call): Promise<v
 	if (asked?.open == null || asked.open.request !== null) return;
 	const { project, bot, title, goal, projectName, asker } = job;
 	const isMarked = (await markOf(asker, ctx)) !== null || (await markOf(session, ctx)) !== null;
-	const why = `For its own work alone, until it is closed: ${asksFor(asked.open.kinds)}.`;
-	const { request } = await raiseAsServer(
-		await ctx.get(Things, {}),
-		LeaveRequest,
-		{
-			workspace: project,
-			input: { job: id, workspace: project, bot, project: projectName, title, goal, needs: asked.open.kinds },
-			why: isMarked ? `${why}\n${WHY_PASSED_ON}` : why,
-			by: { kind: "agent", session },
-			// Asked again after a crash, it is the same request.
-			key: `${id}:leave:${asked.round}`,
-		},
-		ctx,
-	);
-	await store.leaveAsked({ id, round: asked.round, request }, ctx);
+	const { round } = asked;
+	const said = `For its own work alone, until it is closed: ${asksFor(asked.open.kinds)}.`;
+	const why = isMarked ? `${said}\n${WHY_PASSED_ON}` : said;
+	const input = { job: id, workspace: project, bot, project: projectName, title, goal, needs: asked.open.kinds };
+	const ask = { kind: "leave", key: leaveKey(id, round), job: id, session, round, input, why } as const;
+	await store.leaveAsked({ id, round, request: await askPeople(ask, host, ctx) }, ctx);
 }
 
 /** Takes the answer that came to what the session's job asks for: once the job is reported nobody looks for it. */
@@ -418,19 +487,15 @@ export async function takeLeaveAnswer(session: SessionId, host: Server, ctx: Cal
 	if (job !== undefined && leave !== undefined) await settleLeave(job, leave, host, ctx);
 }
 
-async function settleLeave(
-	{ id, project, bot }: JobRow,
-	{ open, round }: Leave,
-	host: Server,
-	ctx: Call,
-): Promise<void> {
+async function settleLeave(job: JobRow, { open, round }: Leave, host: Server, ctx: Call): Promise<void> {
 	if (open === null || open.request === null) return;
-	const outcome = (await ctx.get(RequestOutcomeOf, { request: open.request })).outcome.value;
-	if (outcome.kind === "open") return;
-	const person = outcome.kind === "resolved" ? outcome.answers[0]?.person : undefined;
-	const may = person !== undefined && (await mayEdit(person, bot, project, ctx));
-	const by = may ? await grantOf(person, host, ctx) : null;
-	await (await ctx.get(JobStore, {})).leaveSettled({ id, round, by, isRefused: outcome.kind === "declined" }, ctx);
+	const { id } = job;
+	const reply = await replyTo(open.request, job, host, ctx);
+	if (reply.kind === "open") return;
+	// Who may not answer for the project closed it: its Editors are asked anew.
+	if (reply.kind === "outsider") await (await ctx.get(JobStore, {})).leaveAnew({ id, round }, ctx);
+	else await takeLeave(id, round, open.kinds, reply, ctx);
+	await forgetAsked(leaveKey(id, round), id, ctx);
 }
 
 async function followRequest(job: JobRow, host: Server, ctx: Call): Promise<void> {

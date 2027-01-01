@@ -13,7 +13,7 @@ import styles from "./view.module.css";
 
 type QuestionProps = RequestFormProps<Static<typeof QuestionRequest.input>, Static<typeof QuestionRequest.answer>>;
 const QUESTIONS = ["questions"] as const;
-const WAITING = ["waiting"] as const;
+const BOTH = ["questions", "waiting"] as const;
 
 /** The open ones; with `open` all, each with its answer and whose that is. Nothing for who can't open the job's session. */
 export function QuestionsLine({ job, open }: { readonly job: Job; readonly open: boolean }) {
@@ -66,19 +66,25 @@ export function QuestionDescription({ input }: Pick<QuestionProps, "input">) {
 	return t("questionRequest", input.project, written(input.title), written(input.question));
 }
 
-/** Once the job is over, it asks for nothing any more. */
+/** Bots closes the request once the job is over; one that an older version raised stays, and says so. */
 export function QuestionForm(form: QuestionProps) {
 	const { t } = useMessages(messages);
-	const { input, canAnswer, request } = form;
-	const hold = useHeld(JobQuestions, canAnswer ? { job: input.job } : undefined, WAITING);
-	const waiting = hold.kind === "ready" ? hold.held.data.waiting : undefined;
-	const stale = waiting !== undefined && waiting?.includes(request) !== true;
+	const { input, canAnswer, pending, refreshing, request } = form;
+	const hold = useHeld(JobQuestions, canAnswer ? { job: input.job } : undefined, BOTH);
+	const now = hold.kind === "ready" ? hold.held.data : undefined;
+	const mayAnswer = now?.waiting?.includes(request) === true;
+	// Raised just now, and the job doesn't name it yet.
+	const isComing = now?.questions.some(
+		(one) => one.state === "person" && one.request === null && one.question === input.question,
+	);
+	// The job takes an answer before this page hears that it was sent.
+	const stale = now !== undefined && !mayAnswer && !isComing && !pending && !refreshing;
 	return (
 		<AnswerForm
 			choices={input.choices}
 			declines={t("noAnswer")}
 			form={form}
-			isOff={waiting === undefined || stale}
+			isOff={!mayAnswer}
 			line={t("questionLine")}
 		>
 			<p className={styles.text}>{written(input.question)}</p>

@@ -317,8 +317,13 @@ export const JobStore = botsPlugin.local("job-store", {
 		/** Begins the next question with all that is to be asked, or answers the one begun; null: there is nothing to ask. */
 		askLeave: method(obj({ id: JobId }), union([Leave, nul()])),
 		leaveAsked: method(obj({ id: JobId, round: int(), request: RequestIdSchema })),
-		/** How question `round` ended. `by`: who allowed it; null: `isRefused`, a person declined, else nobody answered. */
-		leaveSettled: method(obj({ id: JobId, round: int(), by: GrantOrNull, isRefused: bool() })),
+		/**
+		 * How question `round`, for `kinds`, ended. `by`: who allowed it; null: `isRefused`, a person declined, else nobody
+		 * answered. What a person said counts also where the job had stopped asking by then.
+		 */
+		leaveSettled: method(obj({ id: JobId, round: int(), kinds: StandingKinds, by: GrantOrNull, isRefused: bool() })),
+		/** Question `round` ended without an answer that counts: the next one asks the same. */
+		leaveAnew: method(obj({ id: JobId, round: int() })),
 		/** A person allows the job these; false: it hasn't begun, or is closed. */
 		allow: method(obj({ id: JobId, kinds: StandingKinds, by: Grant }), bool()),
 		leaveTold: method(obj({ id: JobId, rev: int() })),
@@ -579,16 +584,18 @@ export function serveJobStore(host: FacetHost<PiRoamPrincipal>): void {
 			return row;
 		};
 		const leaveOf = async (tx: Tx, id: string) => (await tx.get(leaves, { id }))?.row ?? NO_LEAVE;
+		/** A question that asks for none of `asks` is over. */
+		const withAsks = (now: Leave, asks: StandingKind[]): Leave => ({
+			...{ ...now, asks },
+			open: now.open?.kinds.some((kind) => asks.includes(kind)) ? now.open : null,
+		});
 		const allowedBy = (now: Leave, kinds: readonly StandingKind[], by: Grant): Leave => ({
-			...now,
+			...withAsks(now, without(now.asks, kinds)),
 			allowed: {
 				...now.allowed,
 				...Object.fromEntries(kinds.map((kind) => [kind, now.allowed[kind] ?? by])),
 			},
-			asks: without(now.asks, kinds),
 			refused: without(now.refused, kinds),
-			// What it still asks of them is allowed by now: the question is over.
-			open: now.open !== null && without(now.open.kinds, kinds).length === 0 ? null : now.open,
 		});
 		/** Counts a job that `asker` opens by itself; false where it is one too many. */
 		const mayOpenAlone = async (tx: Tx, { coordinator, asker }: Pick<JobRow, "coordinator" | "asker">) => {
@@ -763,20 +770,31 @@ export function serveJobStore(host: FacetHost<PiRoamPrincipal>): void {
 						tx.put(leaves, { id, row: { ...now, open: { ...now.open, request } } });
 					return null;
 				}, ctx),
-			leaveSettled: ({ id, round, by, isRefused }, ctx) =>
+			leaveSettled: ({ id, round, kinds, by, isRefused }, ctx) =>
 				self.tx(async (tx) => {
+					const state = (await tx.get(jobs, { id }))?.row.state;
+					// What was allowed ends with the job: nothing is added to one that is being closed.
+					if (state === undefined || state === "stopping" || state === "closed") return null;
 					const now = await leaveOf(tx, id);
-					if (now.open === null || now.round !== round) return null;
-					const { kinds } = now.open;
+					const isNow = now.open !== null && now.round === round;
 					const left = kinds.filter((kind) => now.allowed[kind] === null);
+					const isNews = by !== null ? left.length > 0 : isRefused && without(left, now.refused).length > 0;
+					if (!isNow && !isNews) return null;
 					const row =
 						by !== null
 							? allowedBy(now, kinds, by)
 							: {
-									...{ ...now, asks: without(now.asks, kinds) },
+									...withAsks(now, without(now.asks, kinds)),
 									refused: isRefused ? [...without(now.refused, left), ...left] : now.refused,
 								};
-					tx.put(leaves, { id, row: { ...row, open: null, rev: now.rev + 1, untold: true } });
+					const open = isNow ? null : row.open;
+					tx.put(leaves, { id, row: { ...row, open, rev: now.rev + 1, untold: true } });
+					return null;
+				}, ctx),
+			leaveAnew: ({ id, round }, ctx) =>
+				self.tx(async (tx) => {
+					const now = await leaveOf(tx, id);
+					if (now.open !== null && now.round === round) tx.put(leaves, { id, row: { ...now, open: null } });
 					return null;
 				}, ctx),
 			allow: ({ id, kinds, by }, ctx) =>
