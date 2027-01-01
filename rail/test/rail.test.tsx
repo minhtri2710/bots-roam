@@ -2,14 +2,18 @@
 // a press leads, and that nothing is told of a place its reader can't open.
 import assert from "node:assert/strict";
 import { it } from "node:test";
-import type { SessionId, WorkspaceId } from "@earendil-works/pi-roam/v1";
+import { BACKGROUND_CONTEXT as context, type SessionId, type WorkspaceId } from "@earendil-works/pi-roam/v1";
+import { Project } from "@earendil-works/pi-roam/v1/coding";
+import { MyPreferences } from "@earendil-works/pi-roam/v1/preferences";
 import {
 	type ComponentPage,
 	type ComponentPageOptions,
 	componentPage,
 } from "@earendil-works/pi-roam/v1/testing/component";
+import { useHeld } from "@earendil-works/pi-roam/v1/web";
 import { type RailRow, SessionFrame } from "@earendil-works/pi-roam/v1/web/coding";
 import { waitFor, within } from "@testing-library/dom";
+import type { BotId } from "../../contract.ts";
 import type { Step } from "../../jobs/store.ts";
 import { SIDE_PIECE } from "../../side/side.tsx";
 import { clockOfPage } from "../../test/clock.ts";
@@ -26,9 +30,13 @@ import {
 	pauseBot,
 	pauseCoordinator,
 	setSettings,
+	shareBotAlone,
 	stepJob,
 } from "../../test/world.node.ts";
-import { BotsRail } from "../rail.tsx";
+import { RAIL_ACTIONS } from "../../view/rail.tsx";
+import { RailArrangement } from "../contract.ts";
+import { Faces } from "../faces.ts";
+import { BotsRail, RailWithToday } from "../rail.tsx";
 import { PROJECT_ROWS } from "../tree.tsx";
 
 const MINUTE = 60_000;
@@ -40,23 +48,21 @@ const NO_TREE = { kind: "unavailable" } as const;
 /** What the group takes of the rail's own model. */
 const MODEL = { rootPath: [], state: { useSelected: () => false }, source: { useLevel: () => NO_TREE } } as never;
 
-function drawFolded(at: ComponentPage, root: WorkspaceId = at.team) {
+function draw(at: ComponentPage, root: WorkspaceId = at.team) {
 	at.render(
 		<section data-group="">
 			<BotsRail model={MODEL} root={root} />
 		</section>,
 	);
 }
-/** With every bot in sight, where some are folded. */
-async function draw(at: ComponentPage, root?: WorkspaceId) {
-	drawFolded(at, root);
-	await unfold(at);
-}
-async function unfold(at: ComponentPage) {
-	await at.loaded();
-	const fold = at.screen.queryByRole("button", { name: /^Bots of projects \(/ });
-	if (fold !== null) await at.user.click(fold);
-}
+type At = { readonly bot: BotId; readonly project: WorkspaceId };
+/** Gives these bots a row whatever they do. */
+const pin = (at: ComponentPage, ...bots: readonly At[]) =>
+	at.host.root(async (ctx) => {
+		const pinned = bots.map(({ bot, project }) => ({ bot, project }));
+		const value = { pinned, sections: [], rest: [] };
+		await (await ctx.get(MyPreferences, { key: RailArrangement.name })).set({ version: 1, value }, ctx);
+	}, context);
 const rowOf = (name: string) => document.querySelector<HTMLElement>(`[data-rail-bot="${name}"]`);
 const lineOf = (name: string) => rowOf(name)?.querySelector("[data-rail-line]")?.textContent;
 const says = (name: string, line: string | undefined) => waitFor(() => assert.equal(lineOf(name), line));
@@ -76,11 +82,17 @@ async function world(options: ComponentPageOptions = {}) {
 	const by = { ...shop, asker: chat, coordinator: otto, coordinatorName: "Otto" };
 	return { at, chat, otto, shop, by };
 }
+/** The same, with Mara pinned. */
+async function pinned(options?: ComponentPageOptions) {
+	const made = await world(options);
+	await pin(made.at, made.shop);
+	return made;
+}
 
 it("takes no room where there is no bot", async () => {
 	const at = await componentPage();
 	await newSession(at.team, "Alone");
-	drawFolded(at);
+	draw(at);
 	await at.loaded();
 	assert.equal(document.querySelector("[data-group]")!.childElementCount, 0);
 });
@@ -88,39 +100,42 @@ it("takes no room where there is no bot", async () => {
 it("has the heading Bots over them, no link, once there is a bot", async () => {
 	const at = await componentPage();
 	await newSession(at.team, "Alone");
-	drawFolded(at);
+	draw(at);
 	await at.loaded();
 	assert.equal(at.screen.queryByRole("heading"), null);
 	await newProject(at.team, "Shop");
+	await at.loaded();
+	assert.equal(at.screen.queryByRole("heading"), null, "its project's row shows it");
+	await newCoordinator(at.team, "Otto");
 	const heading = await at.screen.findByRole("heading", { name: "Bots" });
 	assert.equal(heading.closest("a, button") ?? heading.querySelector("a, button"), null);
-	await unfold(at);
-	assert.ok(heading.compareDocumentPosition(rowOf("Shop")!) & Node.DOCUMENT_POSITION_FOLLOWING);
-	await newCoordinator(at.team, "Otto");
-	await waitFor(() => assert.deepEqual(names(), ["Otto", "Shop"]));
+	await waitFor(() => assert.deepEqual(names(), ["Otto"]));
 	assert.equal(at.screen.getAllByRole("heading").length, 1);
 	assert.ok(heading.compareDocumentPosition(rowOf("Otto")!) & Node.DOCUMENT_POSITION_FOLLOWING);
 });
 
-it("has the coordinators first, with the larger face, then the projects' bots by name", async () => {
-	const { at } = await world();
+it("has a pinned bot and the coordinators, those with the larger face, and no other bot", async () => {
+	const { at } = await pinned();
 	await newProject(at.team, "Atlas");
-	await draw(at);
-	await waitFor(() => assert.deepEqual(names(), ["Otto", "Atlas", "Mara"]));
+	draw(at);
+	await waitFor(() => assert.deepEqual(names(), ["Mara", "Otto"]));
+	await at.loaded();
+	assert.deepEqual(names(), ["Mara", "Otto"]);
+	assert.equal(at.screen.queryByText(/Bots of projects/), null);
 	const size = (name: string) => rowOf(name)!.querySelector("[data-bot-avatar]")!.getBoundingClientRect().width;
 	assert.ok(size("Otto") > size("Mara"));
 });
 
 it("says a bot's project beside its name where the two differ", async () => {
-	const { at } = await world();
-	await newProject(at.team, "Atlas");
-	await draw(at);
+	const { at, shop } = await world();
+	await pin(at, shop, await newProject(at.team, "Atlas"));
+	draw(at);
 	const nameOf = (name: string) => rowOf(name)?.querySelector<HTMLElement>("[data-rail-chat] [title]")?.textContent;
 	await waitFor(() => assert.deepEqual(["Mara", "Atlas", "Otto"].map(nameOf), ["Mara · Shop", "Atlas", "Otto"]));
 });
 
 it("cuts a long bot name off so that its project stays readable", async () => {
-	const { at, shop } = await world();
+	const { at, shop } = await pinned();
 	const name = "Looks after every customer and follows each order in the country";
 	await editBot({ workspace: shop.project, bot: shop.bot }, { rev: 1, name });
 	at.render(
@@ -128,7 +143,6 @@ it("cuts a long bot name off so that its project stays readable", async () => {
 			<BotsRail model={MODEL} root={at.team} />
 		</section>,
 	);
-	await unfold(at);
 	const project = await at.screen.findByText("· Shop");
 	const whole = project.closest("[title]")!;
 	assert.equal(whole.textContent, `${name} · Shop`);
@@ -143,8 +157,8 @@ it("cuts a long bot name off so that its project stays readable", async () => {
 });
 
 it("says of a project's bot the first that is true: needs you, works, paused, last done, its role", async () => {
-	const { at, by, shop } = await world();
-	await draw(at);
+	const { at, by, shop } = await pinned();
+	draw(at);
 	await says("Mara", "Keeper of the shop");
 	await newJob(by, "Old prices", closed("accepted"), 5 * MINUTE);
 	await newJob(by, "Not wanted", closed("dropped"));
@@ -173,19 +187,19 @@ it("says of a project's bot the first that is true: needs you, works, paused, la
 });
 
 it("says what was last done for 24 hours, also on a page that stays open", async () => {
-	const { at, by } = await world();
+	const { at, by } = await pinned();
 	await newJob(by, "Old prices", closed("accepted"), 23 * 60 * MINUTE);
 	const later = clockOfPage();
-	await draw(at);
+	draw(at);
 	await says("Mara", "Last done: Old prices");
 	later(60 * MINUTE);
 	await says("Mara", "Keeper of the shop");
 });
 
 it("says that a session works, by its name, where no job does", async () => {
-	const { at, shop } = await world();
+	const { at, shop } = await pinned();
 	const row = (await newSession(shop.project, "Fix the cart")) as unknown as WorkspaceId;
-	await draw(at);
+	draw(at);
 	await says("Mara", "Keeper of the shop");
 	await at.things.setFacts({ row, kind: "pi.sessions.session", attention: "working", summary: undefined } as never);
 	await says("Mara", "Working on Fix the cart");
@@ -194,7 +208,7 @@ it("says that a session works, by its name, where no job does", async () => {
 
 it("says of a coordinator what is true of it, and names nothing it isn't doing", async () => {
 	const { at, by, chat, otto } = await world();
-	await draw(at);
+	draw(at);
 	await says("Otto", undefined);
 	await editCoordinator(at.team, otto, { rev: 0, role: "Looks after all" });
 	await says("Otto", "Looks after all");
@@ -209,7 +223,7 @@ it("says of a coordinator what is true of it, and names nothing it isn't doing",
 it("opens the coordinator's session: the one picked in the door, else its first, and starts one where it has none", async () => {
 	const { at, chat } = await world();
 	await newCoordinator(at.team, "Ann");
-	await draw(at);
+	draw(at);
 	await leadsTo("Otto", chat);
 	await says("Ann", "Press to start a chat");
 	assert.equal(linkOf("Ann"), undefined);
@@ -222,7 +236,7 @@ it("opens the coordinator's session: the one picked in the door, else its first,
 it("starts another chat once the one it started was archived, and one alone however often it is pressed", async () => {
 	const { at } = await world();
 	await newCoordinator(at.team, "Ann");
-	await draw(at);
+	draw(at);
 	const made = () => at.calls.log.filter(({ method }) => method === "makeWorkspace").length;
 	const press = async () => {
 		await says("Ann", "Press to start a chat");
@@ -244,8 +258,8 @@ it("starts another chat once the one it started was archived, and one alone howe
 });
 
 it("opens the project bot's last active session, and where there is none the project, to start one", async () => {
-	const { at, shop } = await world();
-	await draw(at);
+	const { at, shop } = await pinned();
+	draw(at);
 	await leadsTo("Mara", shop.project);
 	const touch = (session: SessionId, touchedAt: number) =>
 		at.things.setFacts({ row: session, kind: "pi.sessions.session", touchedAt } as never);
@@ -258,13 +272,12 @@ it("opens the project bot's last active session, and where there is none the pro
 });
 
 it("marks the bot whose chat is open by a bar and its name, without the fill of the rail's own row", async () => {
-	const { at, chat } = await world();
+	const { at, chat } = await pinned();
 	const model = {
 		...(MODEL as object),
 		state: { useSelected: ({ workspace }: { workspace: string }) => workspace === chat },
 	} as never;
 	at.render(<BotsRail model={model} root={at.team} />);
-	await unfold(at);
 	const link = (name: string) => rowOf(name)!.querySelector<HTMLElement>("[data-rail-chat]")!;
 	const weight = (name: string) => Number(getComputedStyle(link(name).querySelector("[title]")!).fontWeight);
 	await leadsTo("Otto", chat);
@@ -281,9 +294,9 @@ it("marks the bot whose chat is open by a bar and its name, without the fill of 
 });
 
 it("leads a job without a session its reader can open to the view beside the bot's chat", async () => {
-	const { at, by, shop } = await world();
+	const { at, by, shop } = await pinned();
 	const other = await newSession(shop.project, "Something else");
-	await draw(at);
+	draw(at);
 	await leadsTo("Mara", other);
 	const beside = () => {
 		assert.ok(linkOf("Mara")!.includes(other));
@@ -303,7 +316,7 @@ it("leads a job without a session its reader can open to the view beside the bot
 it("leads a request to open a job to where it is answered", async () => {
 	const { at, by } = await world();
 	const request = await askJob(by, "Fix the total");
-	await draw(at);
+	draw(at);
 	await says("Mara", "Needs you");
 	await leadsTo("Mara", request);
 });
@@ -312,7 +325,7 @@ it("has a bot once, also while it works for a coordinator, whose row counts its 
 	const { at, by, chat } = await world();
 	const session = await newSession(by.project, "Fix the total");
 	await newJob(by, "Fix the total", { state: "running", session, openedAt: Date.now() - 7 * MINUTE } as Step);
-	await draw(at);
+	draw(at);
 	await says("Mara", "Working on Fix the total");
 	await says("Otto", "1 job at work");
 	await leadsTo("Mara", session);
@@ -336,11 +349,11 @@ for (const viewport of [
 		await newJob(by, "Job that failed", { state: "failed", why: "run-failed" });
 		await newJob({ ...by, ...blog }, "Job of Blog", { state: "running" });
 		await newJob({ ...by, ...blog }, "Job that waits", { state: "waiting" });
-		await draw(at);
+		draw(at);
 		await says("Mara", "Needs you: Job that failed");
 		await says("Otto", "4 jobs at work");
 		// From here Mara has no row.
-		await draw(at, blog.project);
+		draw(at, blog.project);
 		await waitFor(() => assert.deepEqual(names(), ["Otto", "Blog"]));
 		await says("Otto", "4 jobs at work");
 		assert.equal(rowOf("Otto")!.querySelector("[data-rail-waits]")!.textContent, "2");
@@ -368,7 +381,7 @@ for (const viewport of [
 it("says of a job that it waits, not that it is worked on", async () => {
 	const { at, by } = await world({ as: "viewer" });
 	const job = await newJob(by, "Fix the total", { state: "waiting" });
-	await draw(at);
+	draw(at);
 	await says("Mara", "Waits for a person: Fix the total");
 	await stepJob(job, { state: "running" });
 	await says("Mara", "Working on Fix the total");
@@ -380,7 +393,7 @@ it("says of a job that was stopped or dropped that it is stopping, until all of 
 	const row = session as unknown as WorkspaceId;
 	await at.things.setFacts({ row, kind: "pi.sessions.session", attention: "working", summary: undefined } as never);
 	const job = await newJob(by, "Fix the total", { state: "running", session });
-	await draw(at);
+	draw(at);
 	await says("Mara", "Working on Fix the total");
 	await stepJob(job, { state: "stopping", why: "run-stopped", stopAt: Date.now() } as Step);
 	await says("Mara", "Stopping Fix the total");
@@ -389,28 +402,28 @@ it("says of a job that was stopped or dropped that it is stopping, until all of 
 	await says("Otto", "1 job at work, 1 job stopping");
 });
 
-it("folds the projects' bots, but none that has a job no row in the tree tells of", async () => {
+it("has a row for a bot that has a job no row in the tree tells of, until it is done", async () => {
 	const { at, by } = await world();
-	const made = [];
-	for (const name of ["A", "B", "C", "D", "E", "F", "Z"]) made.push(await newProject(at.team, name));
-	await newJob({ ...by, ...made.at(-1)! }, "Fix Z", { state: "running" });
-	drawFolded(at);
+	await newProject(at.team, "A");
+	const job = await newJob({ ...by, ...(await newProject(at.team, "Z")) }, "Fix Z", { state: "running" });
+	draw(at);
 	await waitFor(() => assert.deepEqual(names(), ["Otto", "Z"]));
-	await at.loaded();
-	await at.user.click(await at.screen.findByRole("button", { name: "Bots of projects (8)" }));
-	await waitFor(() => assert.deepEqual(names(), ["Otto", "A", "B", "C", "D", "E", "F", "Mara", "Z"]));
-	await at.user.click(await at.screen.findByRole("button", { name: "Show fewer bots" }));
-	assert.deepEqual(names(), ["Otto", "Z"]);
+	await stepJob(job, closed("accepted"));
+	await waitFor(() => assert.deepEqual(names(), ["Otto"]));
 });
 
 /** The group, and below it the rows the tree has of these projects. */
-function drawWithTree(at: ComponentPage, projects: readonly { project: WorkspaceId; projectName: string }[]) {
+function drawWithTree(
+	at: ComponentPage,
+	projects: readonly { project: WorkspaceId; projectName: string }[],
+	kind: "present" | "inert" = "present",
+) {
 	const { icon: Icon, line: Line } = PROJECT_ROWS;
 	at.render(
 		<>
 			<BotsRail model={MODEL} root={at.team} />
 			{projects.map(({ project, projectName }) => {
-				const row = { kind: "workspace", workspace: project, name: projectName } as RailRow;
+				const row = { ...rowIn(project, kind), name: projectName } as RailRow;
 				return (
 					<div data-tree={projectName} key={project}>
 						{Icon && <Icon row={row} />}
@@ -421,9 +434,47 @@ function drawWithTree(at: ComponentPage, projects: readonly { project: Workspace
 		</>,
 	);
 }
+const rowIn = (workspace: WorkspaceId, kind = "present") =>
+	({ kind: "workspace", workspace, workspaceKind: Project.name, presence: { kind } }) as RailRow;
 const treeOf = (name: string) => document.querySelector<HTMLElement>(`[data-tree="${name}"]`)!;
 const treeSays = (name: string, word: string | undefined) =>
 	waitFor(() => assert.equal(treeOf(name).querySelector("[data-rail-says]")?.textContent, word));
+
+it("keeps focus on a pinned chat as Today arrives", async () => {
+	const { at } = await pinned();
+	const show = (ready: boolean) =>
+		at.render(<RailWithToday model={MODEL} root={at.team} today={ready ? { running: [], done: [] } : undefined} />);
+	show(false);
+	await at.loaded();
+	const target = rowOf("Mara")!.querySelector<HTMLElement>("[data-rail-chat]")!;
+	assert.ok(!target.hasAttribute("href"));
+	target.focus();
+	show(true);
+	await at.loaded();
+	assert.ok(linkOf("Mara"));
+	assert.ok(document.activeElement === rowOf("Mara")!.querySelector("[data-rail-chat]"));
+});
+
+it("shows a failed job once while Today is loading", async () => {
+	const { at, by, shop, chat } = await world();
+	await newJob(by, "Fix the total", { state: "failed", why: "run-failed" });
+	const { icon: Icon, line: Line } = PROJECT_ROWS;
+	const row = rowIn(shop.project);
+	at.render(
+		<>
+			<RailWithToday model={MODEL} root={at.team} today={undefined} />
+			<div data-tree="Shop">
+				{Icon && <Icon row={row} />}
+				{Line && <Line row={row} />}
+			</div>
+		</>,
+	);
+	await at.loaded();
+	assert.equal(treeOf("Shop").querySelector("[data-rail-says]")?.textContent, "Needs you");
+	assert.deepEqual(names(), ["Otto"]);
+	const [place, to] = await opens(shop.project);
+	assert.deepEqual([place.workspace, to?.piece], [chat, SIDE_PIECE]);
+});
 
 it("shows in a project's own row its bot's face and in a word how it is", async () => {
 	const { at, by, shop } = await world();
@@ -431,6 +482,7 @@ it("shows in a project's own row its bot's face and in a word how it is", async 
 	drawWithTree(at, [shop, atlas]);
 	await treeSays("Shop", "Mara");
 	await treeSays("Atlas", undefined);
+	assert.equal(treeOf("Shop").querySelector("[title]")!.getAttribute("title"), "Mara: Keeper of the shop");
 	assert.ok(treeOf("Atlas").querySelector("[data-bot-avatar]") !== null);
 	await pauseBot({ workspace: shop.project, bot: shop.bot });
 	await treeSays("Shop", "Paused");
@@ -440,7 +492,8 @@ it("shows in a project's own row its bot's face and in a word how it is", async 
 	await waitFor(() => assert.deepEqual(names(), ["Otto"], "its row in the tree tells of it"));
 	await stepJob(job, { state: "failed", why: "run-failed" });
 	await treeSays("Shop", "Needs you");
-	await waitFor(() => assert.deepEqual(names(), ["Otto", "Mara"], "who needs you is above too"));
+	await at.loaded();
+	assert.deepEqual(names(), ["Otto"], "it says so itself");
 	await setSettings({ paused: true });
 	await treeSays("Atlas", "Paused");
 	await setSettings({ paused: false });
@@ -455,7 +508,9 @@ it("is in Vietnamese too", async () => {
 	await newJob(by, "Fix the total", { state: "failed", why: "run-failed" });
 	drawWithTree(at, [shop]);
 	await treeSays("Shop", "Cần bạn");
+	drawWithTree(at, []);
 	await says("Mara", "Cần bạn: Fix the total");
+	at.screen.getByRole("list", { name: "Bot không có dòng bên dưới" });
 });
 
 it("has a bot at work above while its project's row is folded away", async () => {
@@ -469,14 +524,132 @@ it("has a bot at work above while its project's row is folded away", async () =>
 	await says("Mara", "Working on Fix the total");
 });
 
-it("folds no bot whose session asks its reader something", async () => {
-	const { at } = await world();
-	const made = [];
-	for (const name of ["A", "B", "C", "D", "E", "F", "Z"]) made.push(await newProject(at.team, name));
-	await ask(await newSession(made.at(-1)!.project, "Fix Z"), "Which?");
-	drawFolded(at);
-	await waitFor(() => assert.deepEqual(names(), ["Otto", "Z"]));
-	await says("Z", "Needs you: Fix Z");
+it("has a bot that needs its reader above exactly while no row in the tree says so", async () => {
+	const { at, shop } = await world();
+	await ask(await newSession(shop.project, "Fix the cart"), "Which?");
+	drawWithTree(at, [shop]);
+	await treeSays("Shop", "Needs you");
+	await waitFor(() => assert.deepEqual(names(), ["Otto"]));
+	drawWithTree(at, []);
+	await waitFor(() => assert.deepEqual(names(), ["Otto", "Mara"], "folded away"));
+	await says("Mara", "Needs you: Fix the cart");
+	drawWithTree(at, [shop]);
+	await waitFor(() => assert.deepEqual(names(), ["Otto"]));
+	// On the way to a place the reader is in: such a row has no words.
+	drawWithTree(at, [shop], "inert");
+	await waitFor(() => assert.deepEqual(names(), ["Otto", "Mara"]));
+});
+
+it("has a bot above whose project its reader can't open, which has no menu in the tree", async () => {
+	const { at, shop } = await world({ as: "viewer" });
+	await newProject(at.team, "Atlas");
+	await shareBotAlone(shop, at.person);
+	drawWithTree(at, [shop], "inert");
+	await waitFor(() => assert.deepEqual(names(), ["Otto", "Mara"]));
+	await says("Mara", "Keeper of the shop");
+	assert.ok(treeOf("Shop").querySelector("[data-bot-avatar]") === null, "once alone");
+	await pin(at, shop);
+	await waitFor(() => assert.deepEqual(names(), ["Mara", "Otto"]));
+});
+
+it("has the bot above where the rail is its project's own, which has no row there", async () => {
+	const { at, shop } = await world();
+	draw(at, shop.project);
+	await waitFor(() => assert.ok(names().includes("Mara")));
+	await says("Mara", "Keeper of the shop");
+	await ask(await newSession(shop.project, "Fix the cart"), "Which?");
+	await says("Mara", "Needs you: Fix the cart");
+	assert.equal(names().filter((name) => name === "Mara").length, 1);
+});
+
+it("says in the row of a guest's project that a session works there", async () => {
+	const { at, shop } = await world({ as: "outsider" });
+	const party = { kind: "person", person: at.person } as const;
+	const by = { kind: "plugin", plugin: "test" } as const;
+	const role = { workspace: shop.project, party, role: "viewer", source: { kind: "manual" }, by } as const;
+	await at.things.setRole(role as never);
+	drawWithTree(at, [shop]);
+	await treeSays("Shop", "Mara");
+	const row = (await newSession(shop.project, "Look")) as unknown as WorkspaceId;
+	await at.things.setFacts({ row, kind: "pi.sessions.session", attention: "working", summary: undefined } as never);
+	await treeSays("Shop", "Working");
+	assert.deepEqual(names(), []);
+});
+
+it("tells who can't open a bot's project not that all work there is stopped", async () => {
+	const { at, shop } = await world({ as: "viewer" });
+	const atlas = await newProject(at.team, "Atlas");
+	await shareBotAlone(shop, at.person);
+	await setSettings({ paused: true });
+	const Told = () => {
+		const hold = useHeld(Faces, {}, ["faces"] as const);
+		const faces = hold.kind === "ready" ? hold.held.data.faces : [];
+		return <output>{faces.map(({ project, paused }) => `${project} ${paused}`).join()}</output>;
+	};
+	at.render(<Told />);
+	const told = () => document.querySelector("output")!.textContent!;
+	await waitFor(() => assert.ok(told().includes(`${atlas.project} true`)));
+	assert.ok(told().includes(`${shop.project} false`), told());
+});
+
+const itemsOf = (row: RailRow) => RAIL_ACTIONS.filter((one) => one.appliesTo!(row));
+/** What the item of a project's menu opens. */
+async function opens(project: WorkspaceId) {
+	const opened: unknown[] = [];
+	const chat = itemsOf(rowIn(project)).find(({ id }) => id.endsWith("open-chat"))!;
+	await chat.run(rowIn(project), context, { open: (...to) => void opened.push(...to) });
+	return opened as [{ workspace: string }, { piece?: readonly string[] }];
+}
+
+it("settles superseded chat requests and cancels on unmount", async () => {
+	const { at, shop } = await world();
+	drawWithTree(at, [shop]);
+	await treeSays("Shop", "Mara");
+	const answered: unknown[] = [];
+	for (let i = 0; i < 2; i++) void opens(shop.project).then((result) => answered.push(result));
+	at.render(<div />);
+	await at.loaded();
+	assert.deepEqual(answered, [[], []]);
+});
+
+it("opens from a project's menu its bot's chat, and what waits there", async () => {
+	const { at, by, shop } = await world();
+	const atlas = await newProject(at.team, "Atlas");
+	const ids = () => itemsOf(rowIn(shop.project)).map(({ id }) => id.split(".").at(-1));
+	assert.deepEqual(ids(), ["open-bot"]);
+	drawWithTree(at, [shop, atlas]);
+	await waitFor(() => assert.deepEqual(ids(), ["open-chat", "open-bot", "arrange-bot"]));
+	assert.deepEqual(itemsOf(rowIn(shop.project, "inert")), []);
+	assert.deepEqual(itemsOf(rowIn(at.team)).length, 1, "no bot");
+	const [start] = await opens(shop.project);
+	assert.equal(start.workspace, shop.project);
+	const first = await newSession(shop.project, "First");
+	await waitFor(async () => assert.equal((await opens(shop.project))[0].workspace, first));
+	assert.equal((await opens(atlas.project))[0].workspace, atlas.project);
+	const cart = await newSession(shop.project, "Fix the cart");
+	const touched = { row: first, kind: "pi.sessions.session", touchedAt: Date.now() + MINUTE };
+	await at.things.setFacts(touched as never);
+	await ask(cart, "Which cart?");
+	await treeSays("Shop", "Needs you");
+	assert.equal((await opens(shop.project))[0].workspace, cart);
+	const request = await askJob({ ...by, ...atlas }, "Fix the total");
+	await treeSays("Atlas", "Needs you");
+	const [place, to] = await opens(atlas.project);
+	assert.deepEqual([place.workspace, to.piece], [atlas.project, ["~inbox", request]]);
+});
+
+it("says what a bot did last or is for where its project's menu arranges it", async () => {
+	const { at, by, shop } = await world();
+	drawWithTree(at, [shop]);
+	await treeSays("Shop", "Mara");
+	const open = () =>
+		itemsOf(rowIn(shop.project))
+			.find(({ id }) => id.endsWith("arrange-bot"))!
+			.run(rowIn(shop.project), context, { open: () => {} });
+	await open();
+	within(await at.screen.findByRole("dialog", { name: "Mara" })).getByText("Keeper of the shop");
+	await newJob(by, "Old prices", closed("accepted"));
+	await within(at.screen.getByRole("dialog", { name: "Mara" })).findByText("Last done: Old prices");
 });
 
 it("folds many coordinators, but none that needs its reader or has a job at work", async () => {
@@ -486,13 +659,13 @@ it("folds many coordinators, but none that needs its reader or has a job at work
 	await newCoordinator(at.team, "Zoe", [chat]);
 	await ask(chat, "Which?");
 	await newJob(by, "Fix the total", { state: "running" });
-	await draw(at);
+	draw(at);
 	await waitFor(() => assert.deepEqual(names(), ["A", "B", "C", "Otto", "Zoe", "Mara"]));
 	await at.user.click(await at.screen.findByRole("button", { name: "1 more bot" }));
 	await waitFor(() => assert.deepEqual(names(), ["A", "B", "C", "D", "Otto", "Zoe", "Mara"]));
 });
 
-it("folds no bot that needs its reader or has a job at work, also where the list's first page doesn't have it", async () => {
+it("has every bot that needs its reader or has a job no row tells of, however many projects there are", async () => {
 	const { at, by } = await world();
 	for (let n = 10; n < 62; n++) await newProject(at.team, `P${n}`);
 	const [works, failed, asks, asked] = [
@@ -508,19 +681,15 @@ it("folds no bot that needs its reader or has a job at work, also where the list
 	await newJob({ ...by, ...failed }, "Try it", { state: "failed", why: "run-failed" });
 	await ask(await newSession(asks.project, "Look at it"), "Which?");
 	await askJob({ ...by, ...asked }, "Open it");
-	drawFolded(at);
+	draw(at);
 	const busy = ["Z1", "Z2", "Z3", "Z4"];
 	await waitFor(() => assert.deepEqual([names()[0], names().slice(1).sort()], ["Otto", busy]));
 	await says("Z1", "Working on Fix it");
 	await says("Z2", "Needs you: Try it");
 	await says("Z3", "Needs you: Look at it");
 	await says("Z4", "Needs you");
-	await at.user.click(await at.screen.findByRole("button", { name: "Bots of projects (50+)" }));
-	await waitFor(() => assert.deepEqual([names().length, names().slice(51).sort()], [55, busy]));
-	await at.user.click(await at.screen.findByRole("button", { name: "Show more bots" }));
-	await waitFor(() => assert.deepEqual(names().slice(-6), ["P61", ...busy, "Z5"]));
-	assert.equal(new Set(names()).size, names().length, "each once");
-	assert.equal(names().includes("Elsewhere"), false);
+	await at.loaded();
+	assert.deepEqual(names().length, 5, "each once, and none from elsewhere");
 });
 
 it("says that a session asks which isn't among the project's last fifty", async () => {
@@ -529,7 +698,7 @@ it("says that a session asks which isn't among the project's last fifty", async 
 	await ask(old, "Which cart?");
 	await at.things.setFacts({ row: old, kind: "pi.sessions.session", touchedAt: 1 } as never);
 	for (let n = 0; n < 51; n++) await newSession(shop.project, `Session ${n}`);
-	await draw(at);
+	draw(at);
 	await says("Mara", "Needs you: Fix the cart");
 	await leadsTo("Mara", old);
 });
@@ -539,7 +708,7 @@ it("tells a reader nothing of a project they can't open, nor of a job there", as
 	const secret = await newProject(at.pi, "Secret");
 	await newJob({ ...by, ...secret }, "Hidden job", { state: "running" });
 	await newJob(by, "Fix the total", { state: "running" });
-	await draw(at);
+	draw(at);
 	await says("Mara", "Working on Fix the total");
 	await says("Otto", "1 job at work");
 	await at.loaded();
@@ -550,7 +719,7 @@ it("tells a reader nothing of a project they can't open, nor of a job there", as
 it("tells someone who is in nothing here nothing at all", async () => {
 	const { at, by } = await world({ as: "outsider" });
 	await newJob(by, "Fix the total", { state: "running" });
-	await draw(at);
+	draw(at);
 	await at.loaded();
 	assert.deepEqual(names(), []);
 	assert.doesNotMatch(document.body.textContent!, /Otto|Mara|Fix the total/);

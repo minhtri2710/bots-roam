@@ -58,7 +58,8 @@ const attachFaces = (host: () => Server, caller: Caller) => {
 			const bot = idOf(BotKind, { kind, thing: row as never })!;
 			const project = parent as WorkspaceId;
 			const given = await givenAt(held, server, project, caller, live);
-			if (given === undefined || !Object.hasOwn(given, project) || !Object.hasOwn(given, bot)) return [];
+			if (given === undefined || !Object.hasOwn(given, bot)) return [];
+			const alone = !Object.hasOwn(given, project);
 			const at = { workspace: project, thing: bot };
 			const profile = await held.read(`profile:${bot}`, () => {
 				const ref = server.hold(BotKind.contract, at, live);
@@ -69,8 +70,10 @@ const attachFaces = (host: () => Server, caller: Caller) => {
 				return { ref, member: () => withTicks(ref, "read")!.paused };
 			});
 			if (profile === undefined || paused === undefined) return [];
-			const { look, edited } = profile;
-			return [{ project, bot, name, look, edited, paused: paused || (await pausedAt(project)) }];
+			const { look, edited, role } = profile;
+			// Of a project its reader can't open nothing is told, nor that all work there is stopped.
+			const isPaused = paused || (!alone && (await pausedAt(project)));
+			return [{ project, bot, name, look, edited, role, paused: isPaused, alone }];
 		});
 		return (await Promise.all(faces)).flat();
 	});

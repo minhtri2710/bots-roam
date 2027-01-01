@@ -479,14 +479,16 @@ Each project has one line, its own in the tree, and that line shows its bot:
 - **The face** stands where the folder was. With the mouse on it, or the focus, it is the arrow that folds the project. On a
   phone the arrow is always there, and the face stands after it, before the name.
 - **A word** at the end says how the bot is: "Needs you", "Working", "Waits", "Opening", "Stopping" or "Paused". If none is
-  true, the bot's name is there where it isn't the project's. Hover it for the whole, such as which job.
-- **A press** opens the project, as before. Its bot's chat is one press away in the group "Bots" for a bot that is pinned, in a
-  section or needs you; for the others open "Bots of projects" there first.
+  true, the bot's name is there where it isn't the project's. Hover it, left of "...", for the whole, such as which job.
+- **A press** opens the project, as before.
+- **"..." at its end** has "Bot's chat", which opens where the bot needs you, else its job, else a session at work, else its last
+  active chat; "Bot", its page; and "Arrange bot…", to pin it, put it into a section or take it out again. Under the bot's name
+  you see what it does, did last today or is for, if any.
 
-Above the tree, under the heading "Bots", are the coordinators with a larger face, the bots you pinned or put into sections, and
-the projects' bots that need you. A bot with a job at work is there too while its project's line isn't in sight, in a folded
-place or further down than the tree has read. The others are folded under "Bots of projects". Without a bot nothing is there, no
-heading either. A coordinator's session has its own line in the tree besides: Pi has no way for a plugin to leave a line out.
+Above the tree, under the heading "Bots", are the coordinators with a larger face and the bots you pinned or put into sections.
+A project's bot that needs you or has a job at work is there too, but only while its project's line isn't in sight: in a folded
+place, or further down than the tree has read. So is a bot you may open without its project, whose line then has no menu. Without
+any of them nothing is there, no heading either. A coordinator's session has its own line in the tree besides: Pi has no way for a plugin to leave a line out.
 
 - **The name** of a project's bot has the project beside it where the two differ.
 - **The line** below a name says the first of these that is true: needs you, and for what; what it works on, a job with the
@@ -504,18 +506,16 @@ heading either. A coordinator's session has its own line in the tree besides: Pi
   bot and one of a bot that has no row here. Beside its chat each is named, under "Running" or, when it needs you, under "Needs
   you". A coordinator without a chat you can open has no such number: its line says that, or lets you start one. The sheet names
   its jobs too.
-- More than 3 coordinators are folded, but none that needs you or has a job at work. The rail reads 50 bots at a time; one
-  further down the list that needs you is there all the same.
+- More than 3 coordinators are folded, but none that needs you or has a job at work.
 - **Arrange them** with "..." at the end of a row, by hover or Tab, and always there on a phone, where it opens a sheet: Pin,
-  Move up and Move down, New section, Move to a section and Take out of it. "Whole page" there opens the bot in the Bots app.
+  Move up and Move down, New section, Move to a section and Take out of it. A bot that is there for a while only has no place in an
+  order, and so no Move up and Move down. "Whole page" there opens the bot in the Bots app.
   With a mouse, drag a bot beside another or onto the name of a section. With the focus on a bot, Alt+Up and Alt+Down move it
   inside its list; both keys can be changed in Pi.
 - **A section** has a name of yours, and "..." beside it to rename or remove it. Removing one deletes no bot: they go back to the
-  others. A press on its name folds it; a bot in it that needs you or has a job at work stays there to see until that
+  others, a project's bot to its project's line. A press on its name folds it; a bot in it that needs you or has a job at work stays there to see until that
   is over.
-- Outside pins and sections the coordinators and the projects' bots stay two lists. Those you moved there come first, in your
-  order, the others follow by name. With more than 50 bots, one you moved there that isn't among those read yet comes to its place
-  once "Show more bots" has read as far as it; pins and sections always have theirs.
+- Outside pins and sections the coordinators you moved come first, in your order, and the others follow by name.
 
 The arrangement is yours alone, on all your devices; nobody else's rail changes. It keeps only which bot is where, by id, and the
 names of your sections: a bot you may no longer open, or that is archived, is not shown, and is back at its place once you can
