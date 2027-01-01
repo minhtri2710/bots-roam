@@ -278,8 +278,8 @@ it("tells the others what a session with a role asks for, and the session itself
 	await edit((one, ctx) => one.setRole({ session: sibling, ...reviewer }, ctx));
 	await follows<unknown[]>("roles", (roles) => roles.length === 1);
 	const others = (await say()).get("project_roles")!;
-	assert.match(others, new RegExp(`## Reviewer \\(session ${sibling}\\)\\nBefore landing`));
-	assert.doesNotMatch(others, /You are the Reviewer/);
+	assert.ok(others.includes(`## Reviewer (session ${sibling})\n${reviewer.instruction}`), others);
+	assert.ok(!others.includes(reviewer.prompt));
 	const found = await script(`return await ${B}roles({ name: "reviewer" })`);
 	assert.ok(found.text.includes(sibling), found.text);
 	const network = await script("return await tools.pi__agent_to_agent__messages__list({})");
@@ -289,7 +289,10 @@ it("tells the others what a session with a role asks for, and the session itself
 	const taken = await script(`return await ${B}take_role({ preset: "Critic" })`);
 	assert.equal(taken.isError, false, taken.text);
 	await follows<unknown[]>("roles", (roles) => roles.length === 2);
-	assert.match((await say()).get("project_roles")!, /This session is the project's Critic\.[\s\S]*devil's advocate/);
+	const own = (await say()).get("project_roles")!;
+	const { prompt } = ROLE_PRESETS.find(({ name }) => name === "Critic")!;
+	assert.match(own, /This session is the project's Critic\./);
+	assert.ok(own.includes(prompt), own);
 	await script(`return await ${B}leave_role({})`);
 	await follows<unknown[]>("roles", (roles) => roles.length === 1);
 });
