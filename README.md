@@ -732,7 +732,8 @@ Only a session's main agent can send. The receiver may answer each message once;
 - Once a job is approved, its session is open to everyone in the project, like any session made there.
 - If a job is dropped before it was approved, or a proposal replaced, while its request is still open, the request stays in the
   Inbox: a plugin can't take one back that no session at work raised. Approving it then does nothing. So does what a job at work
-  asked before this version, or while the agents of its session had less than Participant there: the form says that it is over, and
+  asked before this version, or while the agents of its session had less than Participant there,
+  or where of several owners of Pi only some have a role of their own there and no other Editor can be asked: the form says that it is over, and
   declining it takes it out.
 - A job whose session is archived, deleted or made Private is closed as dropped. The coordinator learns only that it can't be
   seen any more.
