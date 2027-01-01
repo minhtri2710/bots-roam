@@ -4,6 +4,8 @@
 
 - A coordinator messages the sessions of its own open jobs without asking you, also in a run that a job's report started. After 10 to one job
   within an hour it asks once. Such a message allows the job nothing.
+- A coordinator's message that reaches a job's session just after the job was stopped ends only the run it started itself. What other
+  agents had in line there is answered next; before, it could wait for ever, and the session of a dropped job then wasn't archived.
 - Your answer to what a coordinator asks you in the Inbox counts as your own message in the run it starts, as an answer to a decision card
   does: what you chose is carried out without a second question.
 - A job's agent can ask its coordinator a technical question. The coordinator answers without your yes, or leaves it to you; if it can't, or

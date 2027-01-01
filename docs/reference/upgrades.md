@@ -148,7 +148,7 @@ Each says first what Bots, Pi or a plugin beside it has already, so that nothing
 
 ### 13. A job that has gone quiet tells you
 
-- **State:** not begun. The branch `feat/standing-permissions` looked at the same idea and left it, as Pi can't tell a command that hangs from one that is only long. goat doesn't solve that either. It says only what is certain, to the person and not the bot. Whether that is enough is Beowulf's to decide.
+- **State:** not begun. Nothing of it is in this version. It is the same wish as [a word when a job stands still](#asked-for-on-2026-12-31-and-not-built-a-word-when-a-job-stands-still) above, which was looked at and left, as Pi can't tell a command that hangs from one that is only long. goat doesn't solve that either. It says only what is certain, to the person and not the bot. Whether that is enough is Beowulf's to decide.
 - **You get:** "nothing new from this job for 20 minutes", once for each quiet stretch, with Stop and Wait.
 - **Whose idea:** goat (`goat:C/host-bot/src/bot/watchdog.rs:3-8`, `goat:C/host-bot/src/bot/watchdog.rs:728-732`).
 - **There already:** a job that ends without a report is tried once more and then told (`jobs/follow.ts:382-385`); one that waits for an answer is shown. Searched "stall", "stuck", "watchdog" and "no progress" in Swarm, Teamwork, Orchestrator, Schedule, Lane, Utils and Claude Code: nothing that watches an agent's work.
