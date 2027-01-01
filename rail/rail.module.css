@@ -100,7 +100,29 @@ button.chat[aria-disabled="true"] {
 	flex: none;
 }
 
-/* At the end of a project's row in the tree. */
+/* At the end of a project's row in the tree. On a phone Pi lets the words there grow over the project's name. */
+.treeLine {
+	display: inline-block;
+	max-inline-size: 100%;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	vertical-align: bottom;
+}
+
+@media (width < 48rem) {
+	.treeLine {
+		max-inline-size: 4.5rem;
+	}
+
+	.treeLine[data-needs] {
+		max-inline-size: 5rem;
+	}
+
+	.treeLine[data-needs]::before {
+		margin-inline-end: 0.1em;
+	}
+}
+
 .treeLine[data-needs] {
 	color: var(--semantic-color-text-primary);
 	font-weight: 600;

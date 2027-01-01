@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+- In the coding rail a project and its bot are one line: "Bots of projects" is gone. The menu of the project's line has "Bot's chat", which
+  opens where the bot needs you, and "Arrange bot…" to pin it or put it into a section. Above stay the coordinators and the bots you
+  arranged; a bot that needs you or has a job at work is there only while its project's line isn't in sight. Pins and sections stay as they
+  were; an order you gave to the bots in "Bots of projects" has no place any more.
+- On a phone a long name of a bot no longer covers the name of its project.
 - On a phone a project's line in the rail has its bot's face at its start, between the arrow and the name, and no longer at its end.
 - A job at work that had nothing new for 20 minutes is in the Inbox of everyone with Editor in its project, and its row says so: for how
   long, and the last thing known. **Stop** ends it as the Stop on its row does, **Keep waiting** leaves you alone for another hour like
@@ -36,8 +41,8 @@
   Dream Mode is off in Pi, a project that had it on no longer dreams by itself.**
 - The settings say when the model picked for Dream Mode can't be used.
 - In the coding rail each project has one line instead of two: its line in the tree has its bot's face and says in a word whether
-  it needs you, works or is paused. Above are the coordinators, the bots you pinned or put into sections, and those that need you;
-  the others are folded under "Bots of projects". Pins, sections and their order stay as they were. The rail is in Vietnamese too.
+  it needs you, works or is paused. Above are the coordinators and the bots you pinned or put into sections. Pins, sections and their order stay as
+  they were. The rail is in Vietnamese too.
 - Any number of jobs may be open in one project: the limit of 1 to 3 and its setting are gone. A job you approved that didn't open
   because "Too many jobs were open" opens by itself after the update; drop it before if you don't want it any more.
 - A job's agent is told to look which other sessions work in the project before it changes files, and to agree with them by
