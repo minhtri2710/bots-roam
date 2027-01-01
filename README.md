@@ -271,7 +271,8 @@ schedule or another agent started that run or wrote into it. A dismissal is no y
 person's message or answer is in, and any other run it comes into asks. What an agent, a job, a schedule or a plugin writes
 counts for nothing, in a card's title and text too. Nor does a card that was withdrawn, that expired or that several people
 answered, an answer in a subagent's conversation, or any answer while the server can't tell. An answer to Pi's own question
-(`pi__things__workspace__ask`) doesn't count either.
+(`pi__things__workspace__ask`) doesn't count either: in the run it starts, these calls and a new job ask again, until you type a message into that run.
+The agent is told to ask with `ask_person` instead.
 
 Your answer to what a coordinator asked with `ask_person` counts in the same way and within the same bounds, for the run it comes into. The
 server looks up that this session's coordinator asked it, and who answered. A dismissed one sends nothing and counts for nothing.
@@ -316,7 +317,17 @@ whole (20,000 characters) is refused. A session that read the calendar asks for 
 
 To check evidence without `bash` its agent has `look_at`: a project's status, log, diff, a commit or file, pull requests,
 runs and checks, each a fixed command that only reads, run on the project's machine in its folder. `gh` has to be signed in
-there for the last three.
+there for the last three. At most 20,000 characters come at once; the answer then says that there is more, and the agent asks for
+the rest from there on, to the end. A pull request comes with the commit it stands at (`headRefOid`).
+
+Where the project's folder holds several repositories, or is none itself, the agent names one by its path in the folder (`repo`);
+without that the error lists those right in the folder. Only a repository that lies in the project's folder itself is taken, with its
+files and its git data: no `..`, no full path, no link or worktree that leads out of the folder.
+
+**A script that waits for your yes** rests and goes on after it, also hours later and after a restart of Pi; what ran before isn't run
+again. Its own time limit (`timeout_ms`) runs on meanwhile: when it is over, the call is dropped, what ran before stays done, and
+the request stays open though a yes to it then runs nothing. When you decline a call, the script ends there unless it catches
+the error, and other calls of it that still wait are dropped in the same way. A coordinator's agent is told to set no limit where a call may wait.
 
 ### Looks
 

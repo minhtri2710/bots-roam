@@ -14,6 +14,7 @@ import {
 	type FolderPath,
 	idOf,
 	type PiRoamPrincipal,
+	Question,
 	Request,
 	type RequestId,
 	type SessionId,
@@ -357,28 +358,53 @@ it("takes a person's answer to a card for his word, whoever started the run that
 	}
 });
 
-it("opens a job at once after such an answer, as after a typed message", async () => {
-	await as(owner, async (ctx) => {
+const jobsOn = () =>
+	as(owner, async (ctx) => {
 		const { list } = await ctx.get(ThingsList, { workspace: app, kind: BotKind.name, from: "" });
 		const [row] = (await until(list, ({ rows }) => rows.length > 0, within("the bot", ctx))).rows;
 		const bot = await ctx.get(BotKind.contract, { workspace: app, thing: idOf(BotKind, row!)! });
 		await withTicks(bot, "edit")!.setJobs({ mode: "on", max: 3 }, ctx);
 	});
-	const args = JSON.stringify({ project: app, title: "After a card", goal: "Do it.", doneWhen: "It is done." });
-	const one = await boss(
-		ASK,
-		"Asked.",
-		code(`return await tools.beowulf__bots__coordinator__open_job(${args})`),
-		"Done.",
-	);
+const opens = (title: string) => {
+	const args = JSON.stringify({ project: app, title, goal: "Do it.", doneWhen: "It is done." });
+	return code(`return await tools.beowulf__bots__coordinator__open_job(${args})`);
+};
+/** Whether people were asked for the job first. */
+async function isAsked(title: string): Promise<boolean> {
+	const { items } = await asServer(async (ctx) => (await ctx.get(JobStore, {})).jobs.open.page({}, 50, ctx));
+	const opened = items.filter((one) => one.title === title);
+	assert.equal(opened.length, 1);
+	return opened[0]!.state === "asked";
+}
+
+it("opens a job at once after such an answer, as after a typed message", async () => {
+	await jobsOn();
+	const one = await boss(ASK, "Asked.", opens("After a card"), "Done.");
 	await job(one);
 	await hears(one, "Asked.");
 	await answers(one);
 	await hears(one, "Done.");
-	const { items } = await asServer(async (ctx) => (await ctx.get(JobStore, {})).jobs.open.page({}, 50, ctx));
-	const opened = items.filter(({ title }) => title === "After a card");
-	assert.equal(opened.length, 1);
-	assert.notEqual(opened[0]!.state, "asked");
+	assert.equal(await isAsked("After a card"), false);
+});
+
+it("takes an answer to Pi's own question for no word, and a message typed into the run that it started for one", async () => {
+	await jobsOn();
+	const one = await boss(
+		code('return await tools.pi__things__workspace__ask({ question: "May I?", why: "It waits." })'),
+		"Asked.",
+		opens("After a question"),
+		callAnswer("bash", { command: "true" }),
+		opens("After a message"),
+		"Done.",
+	);
+	await go(one);
+	await hears(one, "Asked.");
+	const question = await comes("the question", async () => (await open(one, Question.name))[0]);
+	await as(owner, async (ctx) => (await may(question, ctx)).answer({ answer: { text: "Yes." } } as never, ctx));
+	await comes("the call", async () => (await open(one, CallRequest.name))[0]);
+	await go(one);
+	assert.deepEqual(await askedBy(one), ["bash"]);
+	assert.deepEqual([await isAsked("After a question"), await isAsked("After a message")], [true, false]);
 });
 
 it("takes the answer of whoever may type a message there, as it takes his message", async () => {
