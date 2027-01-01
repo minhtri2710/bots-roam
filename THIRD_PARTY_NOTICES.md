@@ -2,10 +2,11 @@
 
 ## bloub
 
-Avatar shapes, chromatic colors, and rest-expression concepts in this plugin are
-compact 2D SVG adaptations of [bloub](https://github.com/jeremy-prt/bloub) by
-Jérémy Perret. The original particle/simulation engine is not included. The star,
-flower, heart and leaf shapes are not from bloub: they were drawn for this plugin.
+From [bloub](https://github.com/jeremy-prt/bloub) by Jérémy Perret, compared at commit
+b4bb3c1, come nine of the avatars' colors (`view/look.ts`, from brown to pink), and the
+choice of the first eight shapes and of the sixteen expressions. Their outlines and eyes
+are drawn for this plugin and take no path or code from bloub; so are the star, flower,
+heart and leaf shapes. The other five colors and the motions aren't in bloub.
 
 MIT License
 
