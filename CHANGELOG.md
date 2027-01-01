@@ -6,7 +6,8 @@
   picks another. Bots this happened to have their own face back after the update. A colour of your own, given to a coordinator as it is
   made, now shows at once.
 - The faces are drawn anew. Each bot keeps its shape, expression, colour and motion, and looks a little different; the expressions can
-  be told apart where they are small, and no eye sticks out of its shape any more.
+  be told apart where they are small, and no eye sticks out of its shape any more. Three shapes are called Round, Blob and Rounded
+  square now.
 - The ready-made roles have new texts. What each may do is unchanged. A session that has such a role already keeps the text it was given:
   take the role away and give it again for the new one.
 - An agent that proposes a role is told that it may have 120 characters.
