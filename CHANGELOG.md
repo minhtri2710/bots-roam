@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+- A job at work that had nothing new for 20 minutes is in the Inbox of everyone with Editor in its project, and its row says so: for how
+  long, and the last thing known. **Stop** ends it as the Stop on its row does, **Keep waiting** leaves you alone for another hour like
+  this. It claims no more than that: a command that hangs and a long one look the same. No job is stopped by itself, no model is asked,
+  and the notice goes by itself once there is something new. The time the machine slept doesn't count. It has a switch in the settings,
+  on at first.
 - A coordinator messages the sessions of its own open jobs without asking you, also in a run that a job's report started. After 10 to one job
   within an hour it asks once. Such a message allows the job nothing.
 - Your answer to what a coordinator asks you in the Inbox counts as your own message in the run it starts, as an answer to a decision card

@@ -89,12 +89,25 @@ leaves the question to a person. Then it is in Pi's Inbox, and your answer goes 
 
 - A person is asked by itself when the coordinator is paused or its session let it go, when either session has read a calendar, after 10 minutes
   without an answer, and from the 11th question of one job within an hour on. At most 5 questions of
-  one job are open at once. Pi can't withdraw a request, so one that is still in your Inbox when the job is over stays there: its form says so.
+  one job are open at once. Bots can't withdraw such a request, so one that is still in your Inbox when the job is over stays there: its form says so.
 - Each question is answered once, and is over when the job reports, stops or is closed. Under Details the job's row shows all of them, with who answered, to
   who can open the job's session.
 - **No answer on this way allows a job anything**, neither the coordinator's nor yours: it changes no permission that Bots keeps. The coordinator's
   is told to the job as an agent's word. The agents are told to leave permissions, plans, deploys, production, secrets and deleting
   data to people; nothing sorts the questions by their words, which could be got round. An agent that takes an answer for more than it is, nothing stops: see below.
+
+<a id="quiet-jobs"></a>**A job with nothing new**: when a job at work had nothing new for 20 minutes, everyone with Editor in its project finds it in
+Pi's Inbox, once, and its row says it too: for how long, and the last thing known, such as the tool that runs or how many commands go first
+in the heavy lane. Whether it hangs Bots can't tell and doesn't say. Nothing is stopped by itself, and no agent is told or can answer.
+
+- New is: text or thinking of a model as it comes, a tool or command that begins or ends, output of a running one, a new turn, and all of that
+  in subagents. A failed model request that is tried again isn't, nor is a program in the background or in a terminal.
+- **Stop** ends the job as the Stop on its row does, for the same people. **Keep waiting** asks again after another hour without anything new.
+- With something new the notice goes by itself, within seconds while it is open. So it does when the job waits for a person or its coordinator,
+  reports, stops or is closed, its bot or coordinator is paused, or the switch in the settings is off.
+- Time counts only while the server looks, each minute: when the machine slept or the server was down, that time doesn't.
+- A long command that prints nothing, such as a build that keeps its output in a file, is told of though all is well. One that
+  hangs but prints something now and then is never told of.
 
 Everything else has no switch and needs your yes to that very job: a deploy, publishing, a tag or release, anything in production, a
 force-push, deleting anything else, changing a secret or a setting. So does a push or merge that by itself starts one of these.

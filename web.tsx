@@ -25,6 +25,7 @@ import {
 	messages,
 	ProfileRequest,
 	QuestionRequest,
+	QuietRequest,
 	SettingsKind,
 } from "./contract.ts";
 import { Door, OpenDoor } from "./door/door.tsx";
@@ -53,6 +54,7 @@ import { BotSettings, CoordinatorSettings } from "./view/bot.tsx";
 import { BOT_READ, COORDINATOR_READ } from "./view/data.ts";
 import { vietnamese, messages as viewMessages } from "./view/messages.ts";
 import { QuestionDescription, QuestionForm } from "./view/questions.tsx";
+import { QuietDescription, QuietForm } from "./view/quiet.tsx";
 import { RAIL_ACTIONS } from "./view/rail.tsx";
 import { REMEMBER_TOOLS, rememberCard } from "./view/remembered.tsx";
 import { messages as rememberedMessages } from "./view/remembered-messages.ts";
@@ -109,6 +111,7 @@ export default defineFacet((host, self) => {
 		description: QuestionDescription,
 		keepDraft: true,
 	});
+	requestForm(self, QuietRequest, ofBots(QuietForm), { icon: SmartToyIcon, description: QuietDescription });
 	requestForm(self, ProfileRequest, ofBots(ProfileForm), { icon: SmartToyIcon, description: ProfileDescription });
 	requestForm(self, PersonRequest, ofBots(AskForm), {
 		icon: SmartToyIcon,

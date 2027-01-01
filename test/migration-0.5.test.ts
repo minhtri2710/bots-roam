@@ -166,7 +166,8 @@ for (const [version, commit] of [
 			...{ stopAt: null, left: "", approvedBy: null },
 			...(job as object),
 		})) as nowJobs.JobRow[];
-		assert.deepEqual(await all({ contract: now, jobs: nowJobs }), { ...stored, jobs });
+		const settingsNow = { ...stored.settings, quietJobs: true };
+		assert.deepEqual(await all({ contract: now, jobs: nowJobs }), { ...stored, settings: settingsNow, jobs });
 		// How a job of before was approved isn't known.
 		for (const job of jobs)
 			for (const text of [goalText(job), retryText(job)]) assert.match(text, /Don't push, publish/);

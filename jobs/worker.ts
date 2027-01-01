@@ -7,10 +7,12 @@ import { HarnessPlugins, SessionHarness, SessionSettings } from "@earendil-works
 import { botsPlugin } from "../plugin.ts";
 import { ownExtension } from "../src/names.ts";
 import { JobRun } from "./contract.ts";
+import { serveJobPulse } from "./pulse.ts";
 import { endLateRun, serveJobSession } from "./stop.ts";
 
 export function jobsWorker(host: FacetHost<PiRoamPrincipal>): void {
 	serveJobSession(host);
+	serveJobPulse(host);
 	contribute(host, botsPlugin.id("job-stops"), (part) => {
 		const session = part.registry(SessionSettings);
 		const harness = part.registry(SessionHarness);

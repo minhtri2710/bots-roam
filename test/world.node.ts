@@ -47,6 +47,7 @@ import {
 import { DreamStore } from "../dream/store.ts";
 import { CallRequest } from "../gate/contract.ts";
 import { followJob, followProposal } from "../jobs/follow.ts";
+import { type Quiet, QuietStore } from "../jobs/quiet-store.ts";
 import { JobStore, type Step } from "../jobs/store.ts";
 import { botsPlugin } from "../plugin.ts";
 import { BotsStore } from "../src/store.ts";
@@ -154,6 +155,15 @@ export async function newJob({ projectName, project, bot, ...of }: JobOf, title:
 /** The job's agent says where it stands. */
 export async function sayProgress(id: string, text: string): Promise<void> {
 	await asServer(async (ctx) => (await ctx.get(JobStore, {})).setProgress({ id, text }, ctx));
+}
+
+/** The job at work had nothing new for so many minutes, as the server's last look left it. */
+export async function beQuiet(id: string, minutes: number, doing: Quiet["doing"]): Promise<void> {
+	const quietMs = minutes * 60_000;
+	const row = { id, mark: "m", doing, quietMs, tellMs: 2 * quietMs, lookedAt: Date.now() as EpochMs };
+	await asServer(async (ctx) =>
+		(await ctx.get(QuietStore, {})).put({ row: { ...row, telling: null, request: null, rev: 1 } }, ctx),
+	);
 }
 
 /** The job at work needs these, which people are asked for at the next look. */

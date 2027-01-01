@@ -640,8 +640,39 @@ export const QuestionRequest = botsPlugin.request("job-question", {
 	// The job's agent is told by the plugin.
 	notice: false,
 });
+/** What a job's agents do at the moment, as far as Pi tells. `lane`: a command waits for its turn in the heavy lane. */
+export const Doing = union([
+	obj({ kind: lit("lane"), ahead: int({ min: 1 }) }),
+	obj({ kind: lit("tool"), name: str() }),
+	obj({ kind: lit("model") }),
+]);
+export type Doing = Static<typeof Doing>;
+/** Tells people that a job at work had nothing new for a while. To decline it is to keep waiting. */
+export const QuietRequest = botsPlugin.request("job-quiet", {
+	version: 1,
+	input: obj({
+		...{ job: JobId, project: str(), title: JOB.title, minutes: int({ min: 1 }), doing: Doing },
+		/** The last line its agent said of where it stands; empty: none, or none that may be told. */
+		said: str(),
+	}),
+	answer: obj({ choice: lit("stop") }),
+	answeredBy: { atLeast: editor },
+	raisedBy: "agents",
+	// Only what a session's worker raised can be withdrawn.
+	workerRaise: true,
+	title: messages.message("requestQuiet"),
+	describe: ({ project, title, minutes }) =>
+		`A job in ${project} has had nothing new for ${minutes} minutes: ${title}`,
+	// No agent is told how it ended, which would start a run.
+	notice: false,
+});
 /** What a session asks people while it goes on: no job waits for it, and it keeps no session from resting. */
-export const ASIDE: readonly string[] = [ProfileRequest.name, LeaveRequest.name, QuestionRequest.name];
+export const ASIDE: readonly string[] = [
+	ProfileRequest.name,
+	LeaveRequest.name,
+	QuestionRequest.name,
+	QuietRequest.name,
+];
 
 const FOLLOW = {
 	state: {
@@ -990,12 +1021,16 @@ const VOICE = { listen: bool(), speak: bool(), language: oneOf(...LANGUAGES) };
  * `paused` pauses every bot there and below, as each bot's own `paused` does it alone. `retries`: how often a job that
  * failed or stopped by itself is tried again.
  */
-export const Settings = obj({
+const SETTINGS_V2 = {
 	...SETTINGS_V1,
 	looks: obj(LOOKS),
 	retries: int({ min: 0, max: 1 }),
 	voice: obj(VOICE),
-});
+};
+export const SettingsV2 = obj(SETTINGS_V2);
+export type SettingsV2 = Static<typeof SettingsV2>;
+/** `quietJobs`: people are told of a job at work that had nothing new for a while. */
+export const Settings = obj({ ...SETTINGS_V2, quietJobs: bool() });
 export type Settings = Static<typeof Settings>;
 const EDIT_V1 = {
 	paused: opt(bool()),
@@ -1009,8 +1044,7 @@ const EDIT_V1 = {
 	),
 	archive: opt(obj({ on: opt(ARCHIVE.on), idleHours: opt(ARCHIVE.idleHours) })),
 };
-/** The fields to change; every other one stays as it is. */
-export const SettingsEdit = obj({
+const EDIT_V2 = {
 	...EDIT_V1,
 	looks: opt(
 		obj({
@@ -1023,7 +1057,9 @@ export const SettingsEdit = obj({
 	),
 	retries: opt(int({ min: 0, max: 1 })),
 	voice: opt(obj({ listen: opt(VOICE.listen), speak: opt(VOICE.speak), language: opt(VOICE.language) })),
-});
+};
+/** The fields to change; every other one stays as it is. */
+export const SettingsEdit = obj({ ...EDIT_V2, quietJobs: opt(bool()) });
 export const FIRST_SETTINGS: Settings = {
 	paused: false,
 	dream: { on: false, everyHours: 24, model: null, maxTokens: 50_000 },
@@ -1031,6 +1067,7 @@ export const FIRST_SETTINGS: Settings = {
 	looks: { on: false, everyMinutes: 30, quietFrom: 22, quietTo: 7, wakesPerDay: 6 },
 	retries: 1,
 	voice: { listen: false, speak: false, language: "en" },
+	quietJobs: true,
 };
 
 const SettingsKindV1 = botsPlugin.thing("settings", {
@@ -1046,6 +1083,9 @@ const SettingsKindV1 = botsPlugin.thing("settings", {
 	},
 	input: obj({ settings: opt(SettingsV1) }),
 });
-export const SettingsKind = SettingsKindV1.evolve((e) => e.state("settings", Settings).args("set", SettingsEdit), {
+const SettingsKindV2 = SettingsKindV1.evolve((e) => e.state("settings", SettingsV2).args("set", obj(EDIT_V2)), {
+	input: obj({ settings: opt(SettingsV2) }),
+});
+export const SettingsKind = SettingsKindV2.evolve((e) => e.state("settings", Settings).args("set", SettingsEdit), {
 	input: obj({ settings: opt(Settings) }),
 });

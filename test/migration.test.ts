@@ -194,8 +194,8 @@ it("keeps everything 0.1.0 stored", { timeout: 300_000 }, async () => {
 	await rm(plugin);
 	await symlink(ROOT, plugin);
 	t = await t.restart(context);
-	const { looks, retries, voice } = now.FIRST_SETTINGS;
-	const settingsNow = { ...before.settings, looks, retries, voice };
+	const { looks, retries, voice, quietJobs } = now.FIRST_SETTINGS;
+	const settingsNow = { ...before.settings, looks, retries, voice, quietJobs };
 	assert.deepEqual(await all({ contract: now, dreams: nowDreams }), { ...before, settings: settingsNow });
 	await asOwner(async (ctx) => {
 		const { project, bot } = projects[0]!;

@@ -150,7 +150,7 @@ export async function isSeen(
 	return below && open && !nested;
 }
 
-const pausedAt = async (thing: string, coordinator: boolean, ctx: Call): Promise<boolean> => {
+export const pausedAt = async (thing: string, coordinator: boolean, ctx: Call): Promise<boolean> => {
 	const workspace = await homeOf(thing, ctx);
 	return workspace === undefined || isPaused({ thing, coordinator, workspace, name: "" } as unknown as Bot, ctx);
 };
