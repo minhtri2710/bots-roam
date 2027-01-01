@@ -103,10 +103,11 @@ it(
 		await edit(first, { look: FIRST });
 		const picked = { ...FIRST, color: FIRST.color.toUpperCase() };
 		assert.deepEqual(await shown(first), picked);
+		const made = await make(OWN_COLOR);
 
 		await run(before);
 		assert.deepEqual(await shown(reworded, old), lookFrom(reworded));
-		assert.deepEqual(await shown(colored, old), OWN_COLOR);
+		for (const one of [colored, made]) assert.deepEqual(await shown(one, old), OWN_COLOR);
 		assert.deepEqual(await shown(first, old), picked);
 		await edit(reworded, words);
 
