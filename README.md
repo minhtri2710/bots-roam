@@ -230,7 +230,8 @@ a job that failed, which is on. Changing them needs Admin. A project may have it
 Mode they have only the switch.
 
 **Dream Mode** reads, at an interval or on "Dream now", what was said in a bot's sessions since the last time, asks a model
-once what is worth keeping, and changes the memory. How often, how much it reads and with which model is set in Pi's own Bots
+once what is worth keeping, and changes the memory. After each dream that failed the next one by itself waits twice as long, 12
+hours at most or the interval where that is longer, until one goes well. How often, how much it reads and with which model is set in Pi's own Bots
 settings, for every bot; a project's own settings can only switch it off there. Off in Pi, no bot dreams by itself. "Dream now"
 works with the switch off too, on the same model. It has no tools, never changes an entry a person wrote, and never reads
 Private sessions. If a session it read is made Private, moved or archived before the model is asked, it is not asked; before the
@@ -339,6 +340,9 @@ is sent and no model is called.
   in its session (`beowulf__bots__coordinator__ask_person`): pick an answer, write one, or dismiss it. Your answer goes back
   to the session. What you have written and not sent is there again when you come back to the question, also after a failed
   send or a turned phone, until the page is loaded again; it stays in your browser's page and shows in no other question.
+  An answer can be taken back for 3 seconds, here and in a job's question. Pi's server keeps it meanwhile and then sends it, also
+  when you have closed the page; a page you leave or hide has it sent at once. If you lost the right to answer by then, or somebody
+  else was first, it isn't sent.
   There is one open request for each matter, and one you dismissed comes back only when the pull request, run or job it is
   about changed. A coordinator asks about 20 matters in 24 hours at most.
 
@@ -481,7 +485,7 @@ Each project has one line, its own in the tree, and that line shows its bot:
 - **A word** at the end says how the bot is: "Needs you", "Working", "Waits", "Opening", "Stopping" or "Paused". If none is
   true, the bot's name is there where it isn't the project's. Hover it, left of "...", for the whole, such as which job.
 - **A press** opens the project, as before.
-- **"..." at its end** has "Bot's chat", which opens where the bot needs you, else its job, else a session at work, else its last
+- **"..." at its end** has "Bot's chat", which opens where the bot needs you, in its session or in the Inbox, else its job, else a session at work, else its last
   active chat; "Bot", its page; and "Arrange bot…", to pin it, put it into a section or take it out again. Under the bot's name
   you see what it does, did last today or is for, if any.
 

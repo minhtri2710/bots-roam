@@ -1,10 +1,9 @@
 # Open points
 
-Faults and limits that were known when work paused on 2026-12-31, and that nobody has mended. The README names the limits a person should know when using Bots; this page is for who goes on building. **Seen** means it happened in a trial, **read** that it follows from the code only.
+Faults and limits that are known and that nobody has mended. The README names the limits a person should know when using Bots; this page is for who goes on building. **Seen** means it happened in a trial, **read** that it follows from the code only.
 
 ## Bots
 
-- **Bot's chat while the Inbox is opening** can choose the last chat before a request or its session's project is known. Waiting for every lookup could leave the menu waiting forever where a session is unavailable. Decide when a lookup is final (`rail/rail.tsx`, `PlaceOf` and `useLead`). (read)
 - **Working sessions**: on a failed list as well as an unavailable one, the rail reads each open project separately. The failure alone doesn't say the reader is a guest. Check the cost and what should still be shown on failure before narrowing the retry (`rail/rail.tsx`, `isGuest`). (read)
 
 - **The order under "Needs you"** isn't finished: [stuck jobs first](stuck-first.md).
