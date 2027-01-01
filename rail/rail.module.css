@@ -106,16 +106,29 @@ button.chat[aria-disabled="true"] {
 	font-weight: 600;
 }
 
-.treeFace {
-	display: none;
-	margin-inline-start: 0.4em;
-	vertical-align: middle;
+/* At the start of a project's row in the tree, in the box Pi gives its icon. */
+.rowFace,
+.rowFace > svg {
+	display: inline-flex;
+	inline-size: 100%;
+	block-size: 100%;
 }
 
-/* There the row's start has the arrow that folds it, always, where a mouse finds the face. */
+/* There Pi draws the arrow that folds the row in the icon's place. Both show here: this leans on how Pi's row is built (its
+ * fold is a button of the icon and the arrow, and the first column of the line's grid), as Pi has no way to ask for it. */
 @media (hover: none) {
-	.treeFace {
-		display: inline-block;
+	div:has(> button[data-coding-fold] > * > .rowFace) {
+		grid-template-columns: auto minmax(0, 1fr) fit-content(40%);
+	}
+
+	button[data-coding-fold]:has(> * > .rowFace) {
+		gap: var(--semantic-dimension-space-gap-x-small);
+		inline-size: auto;
+	}
+
+	button[data-coding-fold] > :has(> .rowFace) {
+		display: inline-flex;
+		order: 1;
 	}
 }
 

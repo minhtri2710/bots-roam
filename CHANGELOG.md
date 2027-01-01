@@ -5,6 +5,7 @@
 - What a job at work asks you, to be allowed more or a question, leaves the Inbox, "Needs you" and the counts by itself once it is settled:
   you allowed it on the job's row, or the job reported, stopped or was closed. An answer you gave before that counts. A request
   that is just being asked no longer says that it is over. One left from an earlier version stays until you decline it.
+- On a phone a project's line in the rail has its bot's face at its start, between the arrow and the name, and no longer at its end.
 - A job at work that had nothing new for 20 minutes is in the Inbox of everyone with Editor in its project, and its row says so: for how
   long, and the last thing known. **Stop** ends it as the Stop on its row does, **Keep waiting** leaves you alone for another hour like
   this. It claims no more than that: a command that hangs and a long one look the same. No job is stopped by itself, no model is asked,

@@ -5,6 +5,7 @@ Faults and limits that were known when work paused on 2026-12-31, and that nobod
 ## Bots
 
 - **The order under "Needs you"** isn't finished: [stuck jobs first](stuck-first.md).
+- **The bot's face after the arrow on a touch screen** leans on how Pi 1.12.0 builds a project's line: `data-coding-fold`, the order of the elements in that button, and the columns of the line's grid (`rail/rail.module.css`, under `hover: none`). If Pi changes them, the face can vanish there or the line can shift. Run `rail/test/browser.test.ts` again after every update of Pi, and take the CSS out once Pi has a way of its own to show both. (read)
 - **A question closes when the phone turns** or the window narrows. The text is kept, the sheet isn't. A mend would start in `door/door.tsx`. (seen)
 - **An answer given on another device** drops the draft on this one without a word. (read)
 - **After a Drop** an answer that still waited in line stays on its card, but the agent never gets it, and nothing says so. (seen)
