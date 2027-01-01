@@ -50,6 +50,8 @@ const linkOf = (name: string) => rowOf(name).querySelector<HTMLElement>("[data-r
 
 /** Opens the menu of a bot or a section and picks. */
 async function pick(at: ComponentPage, name: string, item: string) {
+	// What the last change saved may still move the rows.
+	await at.loaded();
 	await at.user.click(await at.screen.findByRole("button", { name: `Arrange ${name}` }));
 	await at.user.click(await at.screen.findByRole("menuitem", { name: item }));
 	await waitFor(() => assert.ok(at.screen.queryByRole("menu") === null));
