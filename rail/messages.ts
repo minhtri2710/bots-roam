@@ -4,7 +4,7 @@ import { botsPlugin } from "../plugin.ts";
 
 const en = {
 	coordinators: "Coordinators",
-	bots: "Bots of projects",
+	bots: "Bots without a line below",
 	needs: "Needs you",
 	needsFor: (what: string) => `Needs you: ${what}`,
 	workingOn: (what: string) => `Working on ${what}`,
@@ -19,9 +19,9 @@ const en = {
 	jobsStopping: (n: number) => (n === 1 ? "1 job stopping" : `${n} jobs stopping`),
 	paused: "Paused",
 	lastDone: (job: string) => `Last done: ${job}`,
+	chat: "Bot's chat",
+	arrange: "Arrange bot…",
 	more: (n: string) => `${n} more ${n === "1" ? "bot" : "bots"}`,
-	ofProjects: (n: string) => `Bots of projects (${n})`,
-	load: "Show more bots",
 	less: "Show fewer bots",
 
 	pinned: "Pinned",
@@ -48,7 +48,7 @@ const en = {
 
 const vi: CatalogShape<typeof en> = {
 	coordinators: "Điều phối viên",
-	bots: "Bot của các dự án",
+	bots: "Bot không có dòng bên dưới",
 	needs: "Cần bạn",
 	needsFor: (what) => `Cần bạn: ${what}`,
 	workingOn: (what) => `Đang làm ${what}`,
@@ -63,9 +63,9 @@ const vi: CatalogShape<typeof en> = {
 	jobsStopping: (n) => `${n} việc đang dừng`,
 	paused: "Tạm dừng",
 	lastDone: (job) => `Vừa xong: ${job}`,
+	chat: "Chat của bot",
+	arrange: "Sắp xếp bot…",
 	more: (n) => `${n} bot khác`,
-	ofProjects: (n) => `Bot của các dự án (${n})`,
-	load: "Hiện thêm bot",
 	less: "Ẩn bớt bot",
 
 	pinned: "Đã ghim",

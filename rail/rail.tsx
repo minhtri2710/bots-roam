@@ -1,6 +1,6 @@
 // The bots in the coding app's rail: those its reader pinned and put into sections of their own, then the other coordinators.
-// Of the other projects' bots those that need the reader; the rest are folded, for each project has its row in the tree below,
-// with its bot's face (`tree.tsx`). All of it is what the door and the Bots app read too, each as
+// Any other project's bot has its project's row in the tree below (`tree.tsx`), and one here only while that row can't tell
+// what its reader should know. All of it is what the door and the Bots app read too, each as
 // its reader may see it: an arrangement names bots, and each one named is read like any other.
 import { Button } from "@earendil-works/elanor-react";
 import {
@@ -12,9 +12,8 @@ import {
 	type WorkspaceId,
 } from "@earendil-works/pi-roam/v1";
 import { CodingApp } from "@earendil-works/pi-roam/v1/coding";
-import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import {
-	useAction,
+	type Destination,
 	useHeld,
 	useLinks,
 	useLocate,
@@ -51,7 +50,6 @@ import {
 	CoordinatorKind,
 	type Job,
 	type Look,
-	RailBots,
 	WorkingSessions,
 } from "../contract.ts";
 import { chiefOf, Picked, type Talk, Talks, Today, talkKey } from "../door/contract.ts";
@@ -64,9 +62,10 @@ import { lookFrom } from "../view/look.ts";
 import { useNeeds } from "../view/needs.tsx";
 import { isUnnamed, useRequests, useWaiting, WaitingSessions } from "../view/waiting.tsx";
 import { groupOf, inOrder, PINNED, REST, thingOf } from "./arrange.ts";
-import { Arranging, GroupHead, InGroup, useArranging, useMoves } from "./arranging.tsx";
+import { ArrangeSheet, Arranging, GroupHead, InGroup, useArranging, useMoves } from "./arranging.tsx";
 import type { ArrangedBot } from "./contract.ts";
-import { Faces } from "./faces.ts";
+import { type Face, Faces } from "./faces.ts";
+import { type Lead, useAnswerMenus } from "./menu.ts";
 import { messages, type Words } from "./messages.ts";
 import styles from "./rail.module.css";
 import { type Shown, useDrawn, useTellTree } from "./tree.tsx";
@@ -152,15 +151,32 @@ function Bots({ root, model }: RailProps) {
 	const asking = asked.flatMap((session) => places.get(session) ?? []);
 	const waited = new Set<WorkspaceId>([
 		...[...asking, ...needs].map(({ project }) => project),
-		...requests.map((one) => one.workspace),
+		...requests.flatMap(({ session, workspace }) => (session === null ? [workspace] : [])),
 	]);
 	const working = lists.running.map(({ project }) => project);
 	const busy = new Set([...waited, ...working]);
+	const faces = useHeld(Faces, {}, FACES);
+	const known = faces.kind === "ready" ? faces.held.data.faces : [];
+	const alone = known.flatMap(({ alone, bot, project }) => (alone ? [{ bot, project }] : []));
+	const open = new Map(known.flatMap((face) => (face.alone ? [] : [[face.project, face]])));
 	const drawn = useDrawn();
+	const isReading = faces.kind === "loading";
+	const isUntold = (project: WorkspaceId) => !drawn[project] || !(isReading || open.has(project));
 	const level = model.source.useLevel(root, model.rootPath);
-	// What works has its row in the tree, unless that is in a folded place. Before there is a tree nobody knows.
-	const lost = level.kind === "loading" ? [] : working.filter((project) => !drawn[project]);
-	useTree(root, { jobs, asking, requests });
+	// What works can wait for the tree, which mostly tells of it; who needs the reader can't.
+	const atWork = level.kind === "loading" || isReading ? [] : working;
+	const untold = new Set([...waited, ...atWork].filter(isUntold));
+	for (const { project } of alone) untold.delete(project);
+	const others = alone.filter(({ bot }) => groupOf(now, bot) === REST);
+	const tree = useTree(root, { jobs, asking, requests }, isReading ? undefined : [...open.values()]);
+	const [chat, setChat] = useState<{ readonly project: WorkspaceId; readonly tell: (lead: Lead) => void }>();
+	const [arranged, arrange] = useState<WorkspaceId>();
+	useAnswerMenus({
+		has: (project) => open.has(project),
+		chat: (project) => new Promise((tell) => setChat({ project, tell })),
+		arrange,
+	});
+	const sheet = arranged === undefined ? undefined : tree.get(arranged);
 	const isBusy = (one: ArrangedBot) =>
 		"bot" in one
 			? busy.has(one.project)
@@ -214,14 +230,36 @@ function Bots({ root, model }: RailProps) {
 			))}
 			{now.pinned.length + now.sections.length === 0 ? null : <GroupHead group={REST} />}
 			<Coordinators jobs={jobs} model={model} talks={talks} waitsAt={waitsAt} />
-			<BotsBelow
-				asking={asking}
-				jobs={jobs}
-				model={model}
-				out={new Set([...waited, ...lost])}
-				path={model.rootPath}
-				workspace={root}
-			/>
+			{others.length + untold.size === 0 ? null : (
+				<InGroup value={{ id: REST, passing: true }}>
+					<ul aria-label={t("bots")} className={styles.list}>
+						{others.map(row)}
+						{[...untold].map((project) => (
+							<UntoldBot asking={asking} jobs={jobs} key={project} model={model} project={project} root={root} />
+						))}
+					</ul>
+				</InGroup>
+			)}
+			{chat === undefined ? null : (
+				<FindChat
+					asking={asking}
+					jobs={jobs}
+					key={chat.project}
+					onFound={(lead) => {
+						chat.tell(lead);
+						setChat(undefined);
+					}}
+					project={chat.project}
+				/>
+			)}
+			{sheet === undefined ? null : (
+				<ArrangeSheet
+					line={sheet.whole}
+					name={sheet.name}
+					onClose={() => arrange(undefined)}
+					one={{ bot: sheet.bot, project: arranged! }}
+				/>
+			)}
 		</>
 	);
 }
@@ -260,14 +298,13 @@ function jobOf(project: WorkspaceId, { jobs }: Known, t: Words): State | undefin
 	return { text: t(says, job.title), short: t(SHORT[says]), at: sinceOf(job), from: { job } };
 }
 
-/** Tells the tree's rows what they show of their bots. */
-function useTree(root: WorkspaceId, known: Known): void {
+/** Tells the tree's rows what they show of their bots, and answers it. `faces`: undefined while they are read. */
+function useTree(root: WorkspaceId, known: Known, faces: readonly Face[] | undefined): ReadonlyMap<WorkspaceId, Shown> {
 	const { t } = useMessages(messages);
-	const told = useHeld(Faces, {}, FACES);
 	const sessions = useSelection(WorkingSessions, { workspace: root, ...SCREEN });
 	const atWork = sessions.kind === "ready" ? sessions.rows : [];
-	const shown = (told.kind === "ready" ? told.held.data.faces : []).map((face): [WorkspaceId, Shown] => {
-		const { project, bot, name, paused } = face;
+	const shown = (faces ?? []).map((face): [WorkspaceId, Shown] => {
+		const { project, bot, name, paused, role } = face;
 		const state = needOf(project, known, t) ?? jobOf(project, known, t);
 		const session = atWork.find(({ parent }) => parent === project);
 		const job = known.jobs?.running.find((one) => one.project === project);
@@ -276,12 +313,17 @@ function useTree(root: WorkspaceId, known: Known): void {
 				? [state.short, state.text]
 				: session !== undefined
 					? [t("working"), t("workingOn", session.name)]
-					: paused
-						? [t("paused"), t("paused")]
-						: ["", ""];
+					: [
+							paused ? t("paused") : "",
+							restOf(
+								{ paused, done: known.jobs?.done.find((one) => one.project === project && isDone(one)), role },
+								t,
+							)?.text ?? "",
+						];
 		return [
 			project,
 			{
+				bot,
 				name,
 				look: lookOf(bot, face),
 				says,
@@ -291,7 +333,8 @@ function useTree(root: WorkspaceId, known: Known): void {
 			},
 		];
 	});
-	useTellTree(told.kind === "loading" ? "loading" : Object.fromEntries(shown));
+	useTellTree(faces === undefined ? "loading" : Object.fromEntries(shown));
+	return new Map(shown);
 }
 
 /** What waits for the reader over all projects. `isUnread`: some of it couldn't be read. */
@@ -391,7 +434,7 @@ function SeenCoordinator({ talk, talks, jobs, model, waits }: CoordinatorProps &
 			return { text: parts.filter((part) => part !== false).join(", ") };
 		}
 		if (works) return { text: t("working") };
-		return restOf({ paused, done: jobs.done.find(isDone(its)), role: data.profile.role }, t);
+		return restOf({ paused, done: jobs.done.find((one) => its(one) && isDone(one)), role: data.profile.role }, t);
 	};
 	const opens = asks?.session ?? session;
 	const { start, error } = useMakeChat(place, coordinator, name, opens === undefined);
@@ -399,7 +442,7 @@ function SeenCoordinator({ talk, talks, jobs, model, waits }: CoordinatorProps &
 	const none = error ?? c(start === undefined ? "noChat" : "startChat");
 	return (
 		<Row
-			chat={opens === undefined ? start : chatOf(opens, links)}
+			chat={opens === undefined ? start : links.href({ kind: "workspace", workspace: opens }, TO_CODING)}
 			large
 			line={opens === undefined ? { text: none } : line()}
 			look={data === undefined ? lookFrom(coordinator) : lookOf(coordinator, data.profile)}
@@ -420,96 +463,6 @@ function saysOf(job: Job) {
 	return job.state === "waiting" ? "waits" : job.state === "opening" ? "opening" : "workingOn";
 }
 
-type BelowProps = {
-	readonly workspace: WorkspaceId;
-	readonly path: readonly WorkspaceId[];
-	readonly jobs: Jobs | undefined;
-	readonly model: Model;
-	/** The projects whose bots aren't folded. */
-	readonly out: ReadonlySet<WorkspaceId>;
-	readonly asking: readonly Asking[];
-};
-
-/** The bots of the projects below a place; where the reader isn't in that place, those of the places in it that they are in. */
-function BotsBelow({ workspace, path, asking, out, jobs, model }: BelowProps) {
-	const { t } = useMessages(messages);
-	const { now } = useArranging();
-	const list = useSelection(RailBots, { workspace, ...SCREEN });
-	const outside = list.kind === "unavailable";
-	const level = model.source.useLevel(outside ? workspace : undefined, path);
-	const [all, setAll] = useState(false);
-	const action = useAction();
-	if (outside)
-		return level.kind !== "ready"
-			? null
-			: level.value.children
-					?.filter(({ kind }) => kind !== SessionWorkspace.name)
-					.map((child) => (
-						<BotsBelow
-							asking={asking}
-							jobs={jobs}
-							key={child.workspace}
-							model={model}
-							out={out}
-							path={[...path, child.workspace]}
-							workspace={child.workspace}
-						/>
-					));
-	if (list.kind !== "ready") return null;
-	const { moreAfter } = list;
-	const rows = inOrder(
-		list.rows.filter(({ row }) => groupOf(now, row) === REST),
-		now,
-		({ row }) => row,
-	);
-	if (rows.length === 0 && !moreAfter) return null;
-	const refs = rows.map(({ kind, row, parent }) => ({ bot: idOf(BotKind, { kind, thing: row })!, project: parent }));
-	const few = rows.filter(({ parent }) => out.has(parent));
-	const shown = all ? rows : few;
-	// Jobs and requests come whole, and say which bots aren't folded: of those not read yet only these are looked up.
-	const read = new Set(list.rows.map(({ parent }) => parent));
-	const beyond = moreAfter ? [...out].filter((project) => !read.has(project)) : [];
-	return (
-		<InGroup value={{ id: REST, shown: refs }}>
-			<ul aria-label={t("bots")} className={styles.list}>
-				{shown.map(({ kind, row, name, parent }) => (
-					<BotRow
-						asking={asking}
-						bot={idOf(BotKind, { kind, thing: row })!}
-						jobs={jobs}
-						key={row}
-						model={model}
-						name={name}
-						project={parent}
-					/>
-				))}
-				<InGroup value={{ id: REST, unread: true }}>
-					{beyond.map((project) => (
-						<BotBeyond
-							asking={asking}
-							jobs={jobs}
-							key={project}
-							model={model}
-							project={project}
-							root={workspace}
-						/>
-					))}
-				</InGroup>
-				{all && moreAfter ? (
-					<li className={styles.fold}>
-						<Button hierarchy="tertiary" onClick={() => void action.run(list.more)} pending={action.pending}>
-							{t("load")}
-						</Button>
-					</li>
-				) : null}
-				{rows.length > few.length || moreAfter ? (
-					<Fold all={all} label={t("ofProjects", `${rows.length}${moreAfter ? "+" : ""}`)} setAll={setAll} />
-				) : null}
-			</ul>
-		</InGroup>
-	);
-}
-
 /** A session that asks its reader something, and the project it is in. */
 type Asking = { readonly session: SessionId; readonly name: string; readonly project: WorkspaceId };
 
@@ -524,8 +477,8 @@ function PlaceOf({ session, onTold }: { readonly session: SessionId; readonly on
 	return null;
 }
 
-/** The bot of `project`, which the list hasn't read yet; nothing where the project has none, isn't below `root`, or its bot is arranged. */
-function BotBeyond({ project, root, ...rest }: Omit<BotProps, "bot"> & { readonly root: WorkspaceId }) {
+/** The bot of `project`, looked up by itself; nothing where the project has none, isn't below `root`, or its bot is arranged. */
+function UntoldBot({ project, root, ...rest }: Omit<BotProps, "bot"> & { readonly root: WorkspaceId }) {
 	const { now } = useArranging();
 	const located = useLocate({ kind: "workspace", workspace: project });
 	const things = useThings(project, { kind: BotKind, from: "here" });
@@ -544,91 +497,113 @@ type BotProps = {
 	readonly model: Model;
 };
 
-/** A bot the reader arranged, held by itself: the list of all may not have come to it. Nothing where they can't see it below `root`. */
+/** A bot held by itself. Nothing where its reader can't see it below `root`. */
 function ArrangedBotRow({ root, ...props }: BotProps & { readonly root: WorkspaceId }) {
 	const hold = useThing(BotKind, props.project, props.bot, NAME);
-	const at = useLocate({ kind: "workspace", workspace: props.project });
+	// The bot itself: its reader may not be let into its project.
+	const at = useLocate({ kind: "thing", workspace: props.project, thing: props.bot });
 	const name = hold.kind === "ready" ? hold.held.data.name : undefined;
 	if (name === undefined || at.kind !== "ready" || !at.path.some(({ workspace }) => workspace === root)) return null;
 	return <BotRow {...props} name={name} />;
 }
 
+/** What a project's bot does now, and where its chat is: the session that is about, else the last active one. */
+function useLead(project: WorkspaceId, jobs: Jobs | undefined, asking: readonly Asking[]) {
+	const { t } = useMessages(messages);
+	const requests = useRequests();
+	const list = useSelection(BotSessions, { workspace: project, ...SCREEN });
+	const sessions = list.kind === "ready" ? list.rows : [];
+	const last = sessions[0] && sessionOf(sessions[0].row);
+	const working = sessions.find(({ attention }) => attention === "working");
+	const isRead = jobs !== undefined && list.kind !== "loading";
+	const known = { jobs, asking, requests };
+	const need = needOf(project, known, t);
+	const state = need ?? (isRead ? jobOf(project, known, t) : undefined);
+	const at = working && sessionOf(working.row);
+	const inChat = (session: SessionId | undefined, beside = false): Lead =>
+		session === undefined ? { workspace: project, to: TO_CODING } : { workspace: session, to: toChat(beside) };
+	const leadOf = ({ from }: State): Lead => {
+		if ("request" in from) return { workspace: project, to: { ...TO_CODING, piece: ["~inbox", from.request] } };
+		if ("session" in from) return inChat(from.session);
+		const { job } = from;
+		if (!job.hidden && job.session !== null) return inChat(job.session);
+		// A job without a session its reader can open is in the view beside the bot's chat, else beside its coordinator's.
+		const asker = jobs?.talks.find((one) => one.coordinator === job.coordinator && one.session !== null);
+		return inChat(last ?? asker?.session ?? undefined, true);
+	};
+	const line: Line | undefined =
+		state ?? (isRead && working !== undefined ? { text: t("workingOn", working.name) } : undefined);
+	return {
+		line,
+		lead: state === undefined ? inChat(at ?? last) : leadOf(state),
+		/** Nothing better is known yet. */
+		isPending: need === undefined && !isRead,
+		isWorking: working !== undefined || jobs?.running.find((one) => one.project === project)?.state === "running",
+		inInbox: state !== undefined && "request" in state.from,
+	};
+}
+
+/** Finds a bot's chat for the menu of its project, which reads nothing by itself. */
+function FindChat({
+	project,
+	jobs,
+	asking,
+	onFound,
+}: Pick<BotProps, "project" | "jobs" | "asking"> & { readonly onFound: (lead: Lead) => void }) {
+	const { lead, isPending } = useLead(project, jobs, asking);
+	const tell = useEffectEvent(() => onFound(lead));
+	useEffect(() => {
+		if (!isPending) tell();
+	}, [isPending]);
+	return null;
+}
+
 function BotRow({ bot, project, name, asking, jobs, model }: BotProps & { readonly name: string }) {
 	const { t } = useMessages(messages);
 	const links = useLinks();
-	const requests = useRequests();
 	const hold = useThing(BotKind, project, bot, PROFILE);
 	const pausedHere = useAllPaused(project);
 	const home = useWorkspace(project, INFO);
 	const projectName = home.kind === "ready" ? home.held.data.info.name : name;
-	const list = useSelection(BotSessions, { workspace: project, ...SCREEN });
+	const { line, lead, isPending, isWorking, inInbox } = useLead(project, jobs, asking);
 	const data = hold.kind === "ready" ? hold.held.data : undefined;
 	const paused = data?.paused === true || pausedHere;
-	const sessions = list.kind === "ready" ? list.rows : [];
-	const its = (job: Job) => job.project === project;
-	const last = sessions[0] && sessionOf(sessions[0].row);
-	/** A job without a session its reader can open is in the view beside the bot's chat, else beside its coordinator's. */
-	const whereIs = (job: Job) => {
-		if (!job.hidden && job.session !== null) return { session: job.session };
-		const asker = jobs?.talks.find((one) => one.coordinator === job.coordinator && one.session !== null);
-		return { beside: true, session: last ?? asker?.session ?? undefined };
+	const rest = () => {
+		if (data === undefined || jobs === undefined || isPending) return undefined;
+		const done = jobs.done.find((one) => one.project === project && isDone(one));
+		return restOf({ paused, done, role: data.profile.role }, t);
 	};
-	const leadsTo = ({ from }: State) => {
-		if ("job" in from) return whereIs(from.job);
-		if ("session" in from) return from;
-		const to = { ...TO_CODING, piece: ["~inbox", from.request] };
-		return { href: links.href({ kind: "workspace", workspace: project }, to) };
-	};
-	const working = sessions.find(({ attention }) => attention === "working");
-	const running = jobs?.running.find(its);
-
-	const line = (): Line | undefined => {
-		const known = { jobs, asking, requests };
-		const need = needOf(project, known, t);
-		if (need !== undefined) return { ...need, ...leadsTo(need) };
-		if (data === undefined || jobs === undefined || list.kind === "loading") return undefined;
-		const works = jobOf(project, known, t);
-		if (works !== undefined) return { ...works, ...leadsTo(works) };
-		if (working !== undefined) return { text: t("workingOn", working.name), session: sessionOf(working.row) };
-		return restOf({ paused, done: jobs.done.find(isDone(its)), role: data.profile.role }, t);
-	};
-	const said = line();
-	const session = said?.session ?? last;
-	const start = links.href({ kind: "workspace", workspace: project }, TO_CODING);
 	return (
 		<Row
-			chat={said?.href ?? (session === undefined ? start : chatOf(session, links, said?.beside))}
-			line={said}
+			chat={links.href({ kind: "workspace", workspace: lead.workspace }, lead.to)}
+			line={line ?? rest()}
 			look={data === undefined ? lookFrom(bot) : lookOf(bot, data.profile)}
 			model={model}
 			name={name}
 			one={{ bot, project }}
 			openPage={() => links.open({ kind: "workspace", workspace: project }, TO_BOTS)}
 			projectName={projectName === name ? undefined : projectName}
-			shows={said?.href === undefined ? (session ?? project) : undefined}
-			working={working !== undefined || running?.state === "running"}
+			shows={inInbox ? undefined : lead.workspace}
+			working={isWorking}
 		/>
 	);
 }
 
-/** What a row says; `at`: since when. `session`, `href`: where that is; `beside`: in the view beside the chat. */
+/** What a row says; `at`: since when. */
 type Line = {
 	readonly text: string;
 	/** The reader has to do something. */
 	readonly needs?: boolean;
 	readonly at?: EpochMs;
-	readonly session?: SessionId | undefined;
-	readonly href?: string;
-	readonly beside?: boolean;
 };
 
-const chatOf = (session: SessionId, links: ReturnType<typeof useLinks>, beside = false) =>
-	links.href({ kind: "workspace", workspace: session }, { ...TO_CODING, ...(beside && { piece: SIDE_PIECE }) });
+/** `beside`: with the view beside the chat open. */
+const toChat = (beside: boolean): Destination => ({ ...TO_CODING, ...(beside && { piece: SIDE_PIECE }) });
 
 const sinceOf = ({ state, openedAt, changedAt }: Job): EpochMs =>
 	state === "running" && openedAt !== null ? openedAt : changedAt;
 
-const isDone = (its: (job: Job) => boolean) => (job: Job) => its(job) && job.closed?.outcome === "accepted";
+const isDone = (job: Job) => job.closed?.outcome === "accepted";
 
 /** What is said of a bot that does nothing now; nothing where there is nothing to say. */
 function restOf(
@@ -718,7 +693,7 @@ function Row({
 		</>
 	);
 	return (
-		<li data-rail-bot={name} data-rail-thing={thingOf(one)} data-rail-unread={moves.unread} ref={at}>
+		<li data-rail-bot={name} data-rail-thing={thingOf(one)} data-rail-passing={moves.passing} ref={at}>
 			<div
 				{...moves.row}
 				className={styles.row}
@@ -751,7 +726,6 @@ function Fold({
 	readonly setAll: (all: boolean) => void;
 }) {
 	const { t } = useMessages(messages);
-	useCounted();
 	return (
 		<li className={styles.fold} data-rail-fold="">
 			<Button aria-expanded={all} hierarchy="tertiary" onClick={() => setAll(!all)}>

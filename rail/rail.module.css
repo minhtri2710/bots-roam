@@ -242,9 +242,13 @@ button.chat[aria-disabled="true"] {
 	block-size: var(--semantic-dimension-size-icon);
 }
 
+.list:not(:has(li)) {
+	display: none;
+}
+
 /* No name above nothing: its bots may be out of the reader's sight, or all arranged. */
 .pinned:not(:has(li)),
-.head[data-rail-head="rest"]:not(:has(~ ul)) {
+.head[data-rail-head="rest"]:not(:has(~ ul li), [data-takes]) {
 	display: none;
 }
 
