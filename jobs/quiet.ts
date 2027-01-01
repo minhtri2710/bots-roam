@@ -29,9 +29,9 @@ import { botsPlugin } from "../plugin.ts";
 import { peopleOnly } from "../src/people.ts";
 import { attachHeld, givenAt } from "../src/roles.ts";
 import { JobPulse, JobQuiet, type Pulse } from "./contract.ts";
-import { answered, endStopped, mayEdit, pausedAt, stopStep } from "./follow.ts";
+import { answered, endStopped, leaveOf, mayEdit, pausedAt, questionsOf, stopStep } from "./follow.ts";
 import { type Quiet, QuietStore, serveQuietStore } from "./quiet-store.ts";
-import { allOf, type JobRow, JobStore } from "./store.ts";
+import { allOf, isAsking, isOpen, type JobRow, JobStore } from "./store.ts";
 
 type Call = Ctx<PiRoamPrincipal>;
 type Server = Pick<Host<PiRoamPrincipal>, "root">;
@@ -59,10 +59,19 @@ const storeOf = (ctx: Call) => ctx.get(QuietStore, {});
 const jobOf = async (id: string, ctx: Call) =>
 	(await (await ctx.get(JobStore, {})).jobs.one.page({ id }, 1, ctx)).items[0];
 
+/** Whether somebody is to answer what the job asked, or its agent is still to hear it: that may take as long as it likes. */
+async function waitsForAnswer(id: string, ctx: Call): Promise<boolean> {
+	const leave = await leaveOf(id, ctx);
+	if (leave !== undefined && isAsking(leave)) return true;
+	return (await questionsOf(id, ctx)).some((one) => isOpen(one) || one.untold);
+}
+
 /** Whether the job is at work, and people want to hear of it when it is quiet. */
 async function isWatched(job: JobRow | undefined, ctx: Call): Promise<boolean> {
 	if (job === undefined || job.state !== "running" || job.retrying || job.session === null) return false;
 	if (!(await settingsAt(job.project, ctx)).quietJobs) return false;
+	// It is "running" all the while its agent, or a subagent, goes on beside the question.
+	if (await waitsForAnswer(job.id, ctx)) return false;
 	return !(await pausedAt(job.bot, false, ctx)) && !(await pausedAt(job.coordinator, true, ctx));
 }
 

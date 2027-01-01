@@ -662,6 +662,8 @@ export const QuietRequest = botsPlugin.request("job-quiet", {
 	raisedBy: "agents",
 	// Only what a session's worker raised can be withdrawn.
 	workerRaise: true,
+	// An older Bots can't withdraw it, nobody can answer it there, and its job counts as waiting until it ends by itself.
+	lasts: 12 * 3_600_000,
 	title: messages.message("requestQuiet"),
 	describe: ({ project, title, minutes }) =>
 		`A job in ${project} has had nothing new for ${minutes} minutes: ${title}`,

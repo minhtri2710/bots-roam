@@ -96,19 +96,6 @@ leaves the question to a person. Then it is in Pi's Inbox, and your answer goes 
   is told to the job as an agent's word. The agents are told to leave permissions, plans, deploys, production, secrets and deleting
   data to people; nothing sorts the questions by their words, which could be got round. An agent that takes an answer for more than it is, nothing stops: see below.
 
-<a id="quiet-jobs"></a>**A job with nothing new**: when a job at work had nothing new for 20 minutes, everyone with Editor in its project finds it in
-Pi's Inbox, once, and its row says it too: for how long, and the last thing known, such as the tool that runs or how many commands go first
-in the heavy lane. Whether it hangs Bots can't tell and doesn't say. Nothing is stopped by itself, and no agent is told or can answer.
-
-- New is: text or thinking of a model as it comes, a tool or command that begins or ends, output of a running one, a new turn, and all of that
-  in subagents. A failed model request that is tried again isn't, nor is a program in the background or in a terminal.
-- **Stop** ends the job as the Stop on its row does, for the same people. **Keep waiting** asks again after another hour without anything new.
-- With something new the notice goes by itself, within seconds while it is open. So it does when the job waits for a person or its coordinator,
-  reports, stops or is closed, its bot or coordinator is paused, or the switch in the settings is off.
-- Time counts only while the server looks, each minute: when the machine slept or the server was down, that time doesn't.
-- A long command that prints nothing, such as a build that keeps its output in a file, is told of though all is well. One that
-  hangs but prints something now and then is never told of.
-
 Everything else has no switch and needs your yes to that very job: a deploy, publishing, a tag or release, anything in production, a
 force-push, deleting anything else, changing a secret or a setting. So does a push or merge that by itself starts one of these.
 **All of this is an instruction to the job's agent, not a wall**: nothing stops an agent that doesn't keep to it. What must never
@@ -122,6 +109,21 @@ happen without you belongs behind a lock outside Pi, such as branch protection o
 - If a coordinator opens more than 10 jobs within an hour in runs that no person started, in all projects together, each further one asks for
   an hour, and the coordinator is told so once. None is refused. Jobs people ask for aren't counted and don't wait.
 - A job of a session that [read a calendar](#google-calendar) always asks, and gets nothing of this.
+
+<a id="quiet-jobs"></a>**A job with nothing new**: when a job at work had nothing new for 20 minutes, everyone with Editor in its project finds it in
+Pi's Inbox, once, and its row says it too: for how long, and the last thing known, such as the tool that runs or how many commands go first
+in the heavy lane. Whether it hangs Bots can't tell and doesn't say. Nothing is stopped by itself, and no agent is told or can answer.
+
+- New is: text or thinking of a model as it comes, a tool or command that begins or ends, output of a running one, a new turn, and all of that
+  in subagents. A failed model request that is tried again isn't, nor is a program in the background or in a terminal.
+- **Stop** ends the job as the Stop on its row does, for the same people. **Keep waiting** asks again after another hour without anything new.
+- With something new the notice goes by itself, within seconds while it is open. So it does when the job waits for a person or its coordinator,
+  also while its agent goes on beside the question, reports, stops or is closed, its bot or coordinator is paused, or the switch in the settings is off.
+- One that nobody answers ends after 12 hours and comes anew an hour later. Before you go back to an older Bots, switch this off and wait a
+  minute: that version can't take an open one back, and shows its job as waiting until the 12 hours are over.
+- Time counts only while the server looks, each minute: when the machine slept or the server was down, that time doesn't.
+- A long command that prints nothing, such as a build that keeps its output in a file, is told of though all is well. One that
+  hangs but prints something now and then is never told of.
 
 **Jobs side by side**: any number of jobs may be at work in one project. Each one's agent is told to look which other sessions are
 at work there before it changes files, and to message those it could collide with, by Pi's Agent to agent: who does which part,

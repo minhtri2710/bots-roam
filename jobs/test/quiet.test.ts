@@ -1,7 +1,9 @@
 // A job at work with nothing new, on a real server with real session workers whose agent runs a long command. The clock of
 // this process, the server's too, is moved on by the test, which looks each minute as the server's loop does.
 import assert from "node:assert/strict";
-import { mkdir, writeFile } from "node:fs/promises";
+import { execFileSync } from "node:child_process";
+import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, it } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -53,11 +55,14 @@ import { waitingFor } from "../../notices/matters.ts";
 import { JobQuiet } from "../contract.ts";
 import { lookAtQuiet } from "../quiet.ts";
 import { QuietStore } from "../quiet-store.ts";
+import type * as jobStore from "../store.ts";
 import { type JobRow, JobStore } from "../store.ts";
 
 type Call = Ctx<PiRoamPrincipal>;
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
 const MINUTE = 60_000;
+/** What people ran before they were told of quiet jobs. */
+const BEFORE = "f09f80b";
 
 const { now: realNow } = Date;
 let moved = 0;
@@ -69,6 +74,13 @@ let pi: WorkspaceId;
 let coordinator: CoordinatorId;
 let boss: SessionId;
 let made = 0;
+let versions: string;
+/** The server loads the plugin from here. */
+let plugin: string;
+const use = async (code: string) => {
+	await rm(plugin, { force: true });
+	await symlink(code, plugin);
+};
 
 const asServer = <A>(act: (ctx: Call) => Promise<A>): Promise<A> => t.host.root(act, context);
 const asPerson = async <A>(who: PagePerson, act: (ctx: Call) => Promise<A>): Promise<A> =>
@@ -79,7 +91,10 @@ const by = () => ({ kind: "person", person: owner.person }) as const;
 const place = (session: SessionId) => session as unknown as WorkspaceId;
 
 before(async () => {
-	t = await testServer({ plugins: [ROOT, TEST_MODEL_PROVIDER] }, context);
+	versions = await mkdtemp(join(tmpdir(), "bots-quiet-"));
+	plugin = join(versions, "bots-roam");
+	await use(ROOT);
+	t = await testServer({ plugins: [plugin, TEST_MODEL_PROVIDER] }, context);
 	owner = await machineOwner(t, context);
 	pi = await asServer(async (ctx) => (await ctx.get(Things, {})).pi({}, ctx));
 	const provider = await testModelProvider(t, { workspace: pi, by: owner, name: "Boss", script: ["Noted."] }, context);
@@ -93,7 +108,10 @@ before(async () => {
 		await withTicks(held, "edit")!.takeOn({ session: boss }, ctx);
 	});
 });
-after(() => t?.close(context));
+after(async () => {
+	await t?.close(context);
+	await rm(versions, { recursive: true, force: true });
+});
 
 type At = { app: WorkspaceId; bot: BotId; job: string; session: SessionId; go: () => Promise<void> };
 /** A job whose agent runs a command that says a line after `go`, and then goes on for long. */
@@ -334,6 +352,14 @@ it("tells nobody of a job that is paused, waits, reported, ended or is switched 
 		],
 		["it reported", step({ state: "reported", report })],
 		["it was stopped", stop],
+		[
+			"it asks its coordinator, and a person once that one is late",
+			(at) =>
+				asServer(async (ctx) => {
+					const said = { question: "Cents or euros?", choices: ["Cents", "Euros"], advice: "Cents." };
+					await (await ctx.get(JobStore, {})).question({ id: at.job, ...said }, ctx);
+				}),
+		],
 		["it was dropped", (at) => editBot(at, (held, ctx) => held.closeJob({ job: at.job, outcome: "dropped" }, ctx))],
 		[
 			"it is switched off",
@@ -343,6 +369,18 @@ it("tells nobody of a job that is paused, waits, reported, ended or is switched 
 					const args = { workspace: at.app, name: "Bots", input, by: by() };
 					await makeThing(await ctx.get(Things, {}), SettingsKind, args, ctx);
 				}),
+		],
+		[
+			"it asks its coordinator after people were told",
+			(at) =>
+				asServer(async (ctx) => {
+					const said = { question: "Which table?", choices: ["One", "Two"], advice: "One." };
+					await (await ctx.get(JobStore, {})).question({ id: at.job, ...said }, ctx);
+				}),
+		],
+		[
+			"it asks people to allow it more",
+			(at) => asServer(async (ctx) => (await ctx.get(JobStore, {})).need({ id: at.job, kinds: ["push"] }, ctx)),
 		],
 	];
 	const all: At[] = [];
@@ -400,4 +438,59 @@ it("tells nobody anew after a restart, however often, and not of the time the se
 		assert.ok(now.length <= 1 && now.every((one) => one.request === request), "no second notice");
 		assert.deepEqual(await told(counting.job), []);
 	}
+});
+
+it("tells of it anew an hour after nobody answered for 12", async () => {
+	const at = await atWork();
+	await pass(21);
+	const { request, raisedAt, expiresAt } = await one(at.job);
+	assert.equal(expiresAt - raisedAt, 12 * 60 * MINUTE);
+	moved += 12 * 60 * MINUTE + MINUTE;
+	// Pi looks for what is over as another request comes.
+	await agentAsks(t.host, boss, Question, { input: { question: "Which one?" }, why: "" }, context);
+	while ((await outcome(request)).kind === "open") await sleep(50);
+	assert.equal((await outcome(request)).kind, "expired");
+	await look();
+	assert.deepEqual(await told(at.job), []);
+	assert.doesNotMatch(await transcript(at), /nothing new|Request status update/);
+	await pass(62);
+	assert.notEqual((await one(at.job)).request, request);
+	await stop(at);
+});
+
+it("leaves the version before nothing to answer that outlives 12 hours, and has its own again after a way back", async () => {
+	const before = join(versions, "before");
+	await mkdir(before);
+	const tar = join(versions, "before.tar");
+	execFileSync("git", ["archive", "-o", tar, BEFORE], { cwd: ROOT });
+	execFileSync("tar", ["-xf", tar, "-C", before]);
+	await symlink(join(ROOT, "node_modules"), join(before, "node_modules"));
+	const at = await atWork();
+	await pass(21);
+	const { request } = await one(at.job);
+
+	await use(before);
+	t = await t.restart(context);
+	assert.deepEqual(await told(at.job), [], "nobody is asked what they can't answer");
+	const old: typeof jobStore = await import(join(before, "jobs", "store.ts"));
+	const stateThere = () =>
+		asServer(
+			async (ctx) => (await (await ctx.get(old.JobStore, {})).jobs.one.page({ id: at.job }, 1, ctx)).items[0]!.state,
+		);
+	while ((await stateThere()) === "running") await sleep(50);
+	assert.equal(await stateThere(), "waiting");
+
+	await use(ROOT);
+	t = await t.restart(context);
+	await look();
+	await becomes(at.job, (row) => row.state === "running");
+	assert.ok(
+		(await told(at.job)).every((now) => now.request === request),
+		"no second notice",
+	);
+	await stop(at);
+	await look();
+	assert.deepEqual(await told(at.job), []);
+	assert.equal((await outcome(request)).kind, "closed");
+	assert.deepEqual(t.errors, []);
 });
