@@ -596,3 +596,22 @@ it("arranges on a phone through a sheet", async () => {
 	await has({ Pinned: "Bob", Work: "Otto", [COORDINATORS]: "Ann" });
 	await at.loaded();
 });
+
+it("focuses the fold a coordinator went into", async () => {
+	const { at } = await world();
+	for (const name of ["Pia", "Quin", "Rex"]) await newCoordinator(at.team, name);
+	draw(at);
+	const fold = () => document.querySelector<HTMLElement>("[data-rail-fold] button");
+	await waitFor(() => assert.ok(fold() !== null));
+	await at.user.click(fold()!);
+	await waitFor(() => assert.ok(rowOf("Rex") !== null));
+	await pick(at, "Rex", "Pin");
+	await waitFor(() => assert.ok(lists().Pinned === "Rex"));
+	await at.loaded();
+	await at.user.click(fold()!);
+	await pick(at, "Rex", "Unpin");
+	await waitFor(() => assert.ok(rowOf("Rex") === null));
+	await at.loaded();
+	assert.ok(fold());
+	assert.ok(document.activeElement === fold());
+});

@@ -89,11 +89,20 @@ const MOST = 99;
 const FEW_COORDINATORS = 3;
 
 export function BotsRail(props: RailProps) {
+	const today = useHeld(Today, {}, TODAY);
+	const lists =
+		today.kind === "ready" ? today.held.data : today.kind === "loading" ? undefined : { running: [], done: [] };
+	return <RailWithToday {...props} today={lists} />;
+}
+
+type TodayRead = Pick<Jobs, "running" | "done"> | undefined;
+
+export function RailWithToday({ today, ...props }: RailProps & { today: TodayRead }) {
 	return (
 		<WaitingSessions>
 			<Arranging>
 				<Titled>
-					<Bots {...props} />
+					<Bots {...props} today={today} />
 				</Titled>
 			</Arranging>
 		</WaitingSessions>
@@ -123,18 +132,16 @@ function Titled({ children }: { readonly children: ReactNode }) {
 	);
 }
 
-/** The jobs its reader may see: those that need them, those at work and those done today; undefined while they are read. */
+/** The jobs at work and those done today; undefined while they are read. */
 type Jobs = {
-	readonly needs: readonly Job[];
 	readonly running: readonly Job[];
 	readonly done: readonly Job[];
 	readonly talks: readonly Talk[];
 };
 
-function Bots({ root, model }: RailProps) {
+function Bots({ root, model, today }: RailProps & { today: TodayRead }) {
 	const { t } = useMessages(messages);
 	const told = useHeld(Talks, {}, TALKS);
-	const today = useHeld(Today, {}, TODAY);
 	const { jobs: needs, requests: asks, error: unread } = useNeeds();
 	const [picked] = usePreference(Picked);
 	const waiting = useWaiting();
@@ -142,12 +149,12 @@ function Bots({ root, model }: RailProps) {
 	const { now } = useArranging();
 	const [places, setPlaces] = useState<ReadonlyMap<SessionId, Asking>>(new Map());
 	const talks = told.kind === "ready" ? told.held.data.talks : [];
-	const lists = today.kind === "ready" ? today.held.data : { running: [], done: [] };
+	const lists = today ?? { running: [], done: [] };
 	const done = useDoneToday(lists.done);
 	const chief = chiefOf(talks, picked);
 	const waits: Waits = { count: needs.length + asks.length, isUnread: unread !== undefined };
 	const waitsAt = (coordinator: CoordinatorId) => (coordinator === chief ? waits : undefined);
-	const jobs = today.kind === "loading" ? undefined : { running: lists.running, done, needs, talks };
+	const jobs = today === undefined ? undefined : { running: lists.running, done, talks };
 	const asked = [...new Set(requests.flatMap(({ session }) => session ?? []))];
 	const asking = asked.flatMap((session) => places.get(session) ?? []);
 	const waited = new Set<WorkspaceId>([
@@ -182,12 +189,21 @@ function Bots({ root, model }: RailProps) {
 			: isGuest
 				? there.get(project)
 				: undefined;
-	const tree = useTree({ jobs, asking, requests }, workingIn, isReading ? undefined : [...open.values()]);
-	const [chat, setChat] = useState<{ readonly project: WorkspaceId; readonly tell: (lead: Lead) => void }>();
+	const facts = { jobs, needs, asking, requests };
+	const tree = useTree(facts, workingIn, isReading ? undefined : [...open.values()]);
+	type Chat = { project: WorkspaceId; tell: (lead: Lead | undefined) => void };
+	const [chat, setChat] = useState<Chat>();
+	const pending = useRef<Chat | undefined>(undefined);
+	useLayoutEffect(() => () => pending.current?.tell(undefined), []);
 	const [arranged, arrange] = useState<WorkspaceId>();
 	useAnswerMenus({
 		has: (project) => open.has(project),
-		chat: (project) => new Promise((tell) => setChat({ project, tell })),
+		chat: (project) =>
+			new Promise((tell) => {
+				pending.current?.tell(undefined);
+				pending.current = { project, tell };
+				setChat(pending.current);
+			}),
 		arrange,
 	});
 	const sheet = arranged === undefined ? undefined : tree.get(arranged);
@@ -202,7 +218,7 @@ function Bots({ root, model }: RailProps) {
 				);
 	const row = (one: ArrangedBot) =>
 		"bot" in one ? (
-			<ArrangedBotRow {...one} asking={asking} jobs={jobs} key={one.bot} model={model} root={root} />
+			<ArrangedBotRow {...one} known={facts} key={one.bot} model={model} root={root} />
 		) : (
 			<CoordinatorRow
 				coordinator={one.coordinator}
@@ -258,18 +274,19 @@ function Bots({ root, model }: RailProps) {
 					<ul aria-label={t("bots")} className={styles.list}>
 						{others.map(row)}
 						{[...untold].map((project) => (
-							<UntoldBot asking={asking} jobs={jobs} key={project} model={model} project={project} root={root} />
+							<UntoldBot known={facts} key={project} model={model} project={project} root={root} />
 						))}
 					</ul>
 				</InGroup>
 			)}
 			{chat === undefined ? null : (
 				<FindChat
-					asking={asking}
-					jobs={jobs}
+					known={facts}
 					key={chat.project}
 					onFound={(lead) => {
+						if (pending.current !== chat) return;
 						chat.tell(lead);
+						pending.current = undefined;
 						setChat(undefined);
 					}}
 					project={chat.project}
@@ -288,6 +305,7 @@ function Bots({ root, model }: RailProps) {
 }
 
 type Known = {
+	readonly needs: readonly Job[];
 	readonly jobs: Jobs | undefined;
 	readonly asking: readonly Asking[];
 	readonly requests: ReturnType<typeof useRequests>;
@@ -298,9 +316,9 @@ type State = Pick<Line, "text" | "needs" | "at"> & {
 	readonly from: { readonly job: Job } | { readonly session: SessionId } | { readonly request: RequestId };
 };
 
-function needOf(project: WorkspaceId, { jobs, asking, requests }: Known, t: Words): State | undefined {
+function needOf(project: WorkspaceId, { needs: waiting, asking, requests }: Known, t: Words): State | undefined {
 	const needs = { short: t("needs"), needs: true } as const;
-	const failed = jobs?.needs.find((job) => job.project === project);
+	const failed = waiting.find((job) => job.project === project);
 	if (failed !== undefined) return { ...needs, text: t("needsFor", failed.title), from: { job: failed } };
 	const asks = asking.find((one) => one.project === project);
 	if (asks !== undefined) {
@@ -532,8 +550,7 @@ function UntoldBot({ project, root, ...rest }: Omit<BotProps, "bot"> & { readonl
 type BotProps = {
 	readonly bot: BotId;
 	readonly project: WorkspaceId;
-	readonly asking: readonly Asking[];
-	readonly jobs: Jobs | undefined;
+	readonly known: Known;
 	readonly model: Model;
 };
 
@@ -548,15 +565,14 @@ function ArrangedBotRow({ root, ...props }: BotProps & { readonly root: Workspac
 }
 
 /** What a project's bot does now, and where its chat is: the session that is about, else the last active one. */
-function useLead(project: WorkspaceId, jobs: Jobs | undefined, asking: readonly Asking[]) {
+function useLead(project: WorkspaceId, known: Known) {
 	const { t } = useMessages(messages);
-	const requests = useRequests();
+	const { jobs } = known;
 	const list = useSelection(BotSessions, { workspace: project, ...SCREEN });
 	const sessions = list.kind === "ready" ? list.rows : [];
 	const last = sessions[0] && sessionOf(sessions[0].row);
 	const working = sessions.find(({ attention }) => attention === "working");
 	const isRead = jobs !== undefined && list.kind !== "loading";
-	const known = { jobs, asking, requests };
 	const need = needOf(project, known, t);
 	const state = need ?? (isRead ? jobOf(project, known, t) : undefined);
 	const at = working && sessionOf(working.row);
@@ -586,11 +602,10 @@ function useLead(project: WorkspaceId, jobs: Jobs | undefined, asking: readonly 
 /** Finds a bot's chat for the menu of its project, which reads nothing by itself. */
 function FindChat({
 	project,
-	jobs,
-	asking,
+	known,
 	onFound,
-}: Pick<BotProps, "project" | "jobs" | "asking"> & { readonly onFound: (lead: Lead) => void }) {
-	const { lead, isPending } = useLead(project, jobs, asking);
+}: Pick<BotProps, "project" | "known"> & { readonly onFound: (lead: Lead) => void }) {
+	const { lead, isPending } = useLead(project, known);
 	const tell = useEffectEvent(() => onFound(lead));
 	useEffect(() => {
 		if (!isPending) tell();
@@ -598,14 +613,15 @@ function FindChat({
 	return null;
 }
 
-function BotRow({ bot, project, name, asking, jobs, model }: BotProps & { readonly name: string }) {
+function BotRow({ bot, project, name, known, model }: BotProps & { readonly name: string }) {
 	const { t } = useMessages(messages);
 	const links = useLinks();
 	const hold = useThing(BotKind, project, bot, PROFILE);
 	const pausedHere = useAllPaused(project);
 	const home = useWorkspace(project, INFO);
 	const projectName = home.kind === "ready" ? home.held.data.info.name : name;
-	const { line, lead, isPending, isWorking, inInbox } = useLead(project, jobs, asking);
+	const { line, lead, isPending, isWorking, inInbox } = useLead(project, known);
+	const { jobs } = known;
 	const data = hold.kind === "ready" ? hold.held.data : undefined;
 	const paused = data?.paused === true || pausedHere;
 	const rest = () => {

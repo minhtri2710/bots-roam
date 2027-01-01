@@ -36,7 +36,7 @@ import {
 import { RAIL_ACTIONS } from "../../view/rail.tsx";
 import { RailArrangement } from "../contract.ts";
 import { Faces } from "../faces.ts";
-import { BotsRail } from "../rail.tsx";
+import { BotsRail, RailWithToday } from "../rail.tsx";
 import { PROJECT_ROWS } from "../tree.tsx";
 
 const MINUTE = 60_000;
@@ -440,6 +440,25 @@ const treeOf = (name: string) => document.querySelector<HTMLElement>(`[data-tree
 const treeSays = (name: string, word: string | undefined) =>
 	waitFor(() => assert.equal(treeOf(name).querySelector("[data-rail-says]")?.textContent, word));
 
+it("shows a failed job once while Today is loading", async () => {
+	const { at, by, shop } = await world();
+	await newJob(by, "Fix the total", { state: "failed", why: "run-failed" });
+	const { icon: Icon, line: Line } = PROJECT_ROWS;
+	const row = rowIn(shop.project);
+	at.render(
+		<>
+			<RailWithToday model={MODEL} root={at.team} today={undefined} />
+			<div data-tree="Shop">
+				{Icon && <Icon row={row} />}
+				{Line && <Line row={row} />}
+			</div>
+		</>,
+	);
+	await at.loaded();
+	assert.equal(treeOf("Shop").querySelector("[data-rail-says]")?.textContent, "Needs you");
+	assert.deepEqual(names(), ["Otto"]);
+});
+
 it("shows in a project's own row its bot's face and in a word how it is", async () => {
 	const { at, by, shop } = await world();
 	const atlas = await newProject(at.team, "Atlas");
@@ -564,6 +583,17 @@ async function opens(project: WorkspaceId) {
 	await chat.run(rowIn(project), context, { open: (...to) => void opened.push(...to) });
 	return opened as [{ workspace: string }, { piece?: readonly string[] }];
 }
+
+it("settles superseded chat requests and cancels on unmount", async () => {
+	const { at, shop } = await world();
+	drawWithTree(at, [shop]);
+	await treeSays("Shop", "Mara");
+	const answered: unknown[] = [];
+	for (let i = 0; i < 2; i++) void opens(shop.project).then((result) => answered.push(result));
+	at.render(<div />);
+	await at.loaded();
+	assert.deepEqual(answered, [[], []]);
+});
 
 it("opens from a project's menu its bot's chat, and what waits there", async () => {
 	const { at, by, shop } = await world();

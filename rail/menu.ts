@@ -8,8 +8,8 @@ import { useLayoutEffect } from "react";
 export type Lead = { readonly workspace: WorkspaceId | SessionId; readonly to: Destination };
 type Group = {
 	has(project: WorkspaceId): boolean;
-	/** Answers once it is read. */
-	chat(project: WorkspaceId): Promise<Lead>;
+	/** Answers once it is read, or undefined when replaced or closed. */
+	chat(project: WorkspaceId): Promise<Lead | undefined>;
 	arrange(project: WorkspaceId): void;
 };
 let drawn: Group | undefined;

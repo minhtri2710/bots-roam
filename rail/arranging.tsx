@@ -127,7 +127,9 @@ export function Arranging({ children }: { readonly children: ReactNode }) {
 		if (group === REST) {
 			// A project's bot is at its project's row again, whose face is in a button; a coordinator may be folded.
 			const face = document.querySelector(`[data-rail-face="${CSS.escape(moved.current.thing)}"]`);
-			const other = document.querySelector<HTMLElement>("[data-rail-fold] button, [data-rail-chat]");
+			const other =
+				document.querySelector<HTMLElement>("[data-rail-fold] button") ??
+				document.querySelector<HTMLElement>("[data-rail-chat]");
 			settle(group, face?.closest("button") ?? other);
 		} else if (now.sections.find(({ id }) => id === group)?.folded) settle(group, head?.querySelector("button"));
 	}, [now]);
