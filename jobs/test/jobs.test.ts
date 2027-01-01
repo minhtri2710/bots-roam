@@ -1810,6 +1810,32 @@ for (const wait of [50, 100, 150])
 		await closeOwn(boss, job, "dropped");
 	});
 
+it("Stop all work leaves a person's own run alone in an accepted job's session, also while a late message is taken out of its line", async () => {
+	const boss = await newCoordinator();
+	const own = beatFile();
+	const report = code(`return await ${B}report({ outcome: "done", summary: "So.", evidence: "Ran it." })`);
+	const { job, session } = await helped(boss, report, "All done.", beating(own), "End.");
+	await write(session, "Report now.");
+	await becomes(job, "reported");
+	await hears(session, "All done.");
+	await closeOwn(boss, job, "accepted");
+	await becomes(job, "closed");
+	await write(session, "Do this for me.");
+	await beats(own);
+	await sendLate(session, boss, "A late message.", `a2a:${boss.session}:1`);
+	const ended = asAgent(boss.session, async (ctx) => (await ctx.get(Gate, {})).messaged({ session, call: "1" }, ctx));
+	await sleep(30);
+	await stopAll();
+	await ended;
+	assert.equal(await inLine(session), 0);
+	const before = await sizeOf(own);
+	await sleep(1500);
+	assert.ok((await sizeOf(own)) > before, "the person's run was ended");
+	await abortMain(session);
+	await goOn();
+	await stopSeen((now) => now === null);
+});
+
 it("ends each of two late messages of a stopped job, the second in line behind the first", async () => {
 	const boss = await newCoordinator();
 	const [first, ...late] = [beatFile(), beatFile(), beatFile()];

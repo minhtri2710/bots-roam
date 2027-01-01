@@ -707,18 +707,15 @@ export async function endWork(session: SessionId, at: number, ctx: Call, isDrop 
 const endingIn = new Map<SessionId, number>();
 export const isEndingIn = (session: SessionId): boolean => endingIn.has(session);
 
-/** Ends what a late message started in `session`, and what goes on there after it if all work is stopped meanwhile. */
+/** Ends what a late message started in `session`. Stop all work looks there again until it has, and ends what goes on after it. */
 export async function endMessage(
 	session: SessionId,
 	message: { readonly from: SessionId; readonly requestId: string },
 	ctx: Call,
 ): Promise<void> {
-	const began = epochNow();
 	endingIn.set(session, (endingIn.get(session) ?? 0) + 1);
 	try {
 		await (await ctx.get(JobSession, { session })).endMessage(message, ctx);
-		const stop = await stopNow(ctx);
-		if (stop !== undefined && stop.at >= began) await endWork(session, stop.at, ctx);
 	} finally {
 		const others = endingIn.get(session)! - 1;
 		if (others === 0) endingIn.delete(session);

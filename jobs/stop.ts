@@ -244,7 +244,8 @@ async function endMessage(open: OpenHarness, request: string, ctx: Context): Pro
 
 /**
  * Has what others left in line answered, which no run does by itself. Not after another Stop, counted past `stops`: what that
- * one left there waits for the next run.
+ * one left there waits for the next run. To Pi the new run continues the ended one: `workOf` counts it from that one's first
+ * message, so a stop of all work pressed between the two ends it.
  */
 async function goOn(open: OpenHarness, id: ConversationId, stops: number, ctx: Context): Promise<void> {
 	const conversation = await open.durable.conversation(id, ctx);
