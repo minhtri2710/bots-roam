@@ -440,6 +440,21 @@ const treeOf = (name: string) => document.querySelector<HTMLElement>(`[data-tree
 const treeSays = (name: string, word: string | undefined) =>
 	waitFor(() => assert.equal(treeOf(name).querySelector("[data-rail-says]")?.textContent, word));
 
+it("keeps focus on a pinned chat as Today arrives", async () => {
+	const { at } = await pinned();
+	const show = (ready: boolean) =>
+		at.render(<RailWithToday model={MODEL} root={at.team} today={ready ? { running: [], done: [] } : undefined} />);
+	show(false);
+	await at.loaded();
+	const target = rowOf("Mara")!.querySelector<HTMLElement>("[data-rail-chat]")!;
+	assert.ok(!target.hasAttribute("href"));
+	target.focus();
+	show(true);
+	await at.loaded();
+	assert.ok(linkOf("Mara"));
+	assert.ok(document.activeElement === rowOf("Mara")!.querySelector("[data-rail-chat]"));
+});
+
 it("shows a failed job once while Today is loading", async () => {
 	const { at, by, shop, chat } = await world();
 	await newJob(by, "Fix the total", { state: "failed", why: "run-failed" });

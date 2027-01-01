@@ -756,8 +756,8 @@ function Row({
 				data-current={current ? "" : undefined}
 				data-large={large ? "" : undefined}
 			>
-				{typeof chat === "string" ? (
-					<a {...link} href={chat}>
+				{typeof chat === "string" || (chat === undefined && "bot" in one) ? (
+					<a {...link} aria-disabled={chat === undefined || undefined} href={chat} tabIndex={0}>
 						{inside}
 					</a>
 				) : (
