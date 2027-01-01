@@ -141,7 +141,7 @@ type Jobs = {
 function Bots({ root, model, today }: RailProps & { today: TodayRead }) {
 	const { t } = useMessages(messages);
 	const told = useHeld(Talks, {}, TALKS);
-	const { jobs: needs, requests: asks, error: unread } = useNeeds();
+	const { jobs: needs, requests: asks, error: unread, isPending: readingNeeds } = useNeeds();
 	const [picked] = usePreference(Picked);
 	const waiting = useWaiting();
 	const requests = useRequests();
@@ -188,7 +188,7 @@ function Bots({ root, model, today }: RailProps & { today: TodayRead }) {
 			: isGuest
 				? there.get(project)
 				: undefined;
-	const facts = { jobs, needs, asking, requests, talks: told.kind === "loading" ? undefined : talks };
+	const facts = { jobs, needs, readingNeeds, asking, requests, talks: told.kind === "loading" ? undefined : talks };
 	const tree = useTree(facts, workingIn, isReading ? undefined : [...open.values()]);
 	type Chat = { project: WorkspaceId; tell: (lead: Lead | undefined) => void };
 	const [chat, setChat] = useState<Chat>();
@@ -304,6 +304,7 @@ function Bots({ root, model, today }: RailProps & { today: TodayRead }) {
 }
 
 type Known = {
+	readonly readingNeeds: boolean;
 	readonly talks: readonly Talk[] | undefined;
 	readonly needs: readonly Job[];
 	readonly jobs: Jobs | undefined;
@@ -572,7 +573,7 @@ function useLead(project: WorkspaceId, known: Known) {
 	const sessions = list.kind === "ready" ? list.rows : [];
 	const last = sessions[0] && sessionOf(sessions[0].row);
 	const working = sessions.find(({ attention }) => attention === "working");
-	const isRead = jobs !== undefined && list.kind !== "loading";
+	const isRead = !known.readingNeeds && jobs !== undefined && list.kind !== "loading";
 	const need = needOf(project, known, t);
 	const state = need ?? (isRead ? jobOf(project, known, t) : undefined);
 	const at = working && sessionOf(working.row);
