@@ -477,7 +477,7 @@ the request to open a job and the lines on failed dreams are also in Vietnamese,
 Each project has one line, its own in the tree, and that line shows its bot:
 
 - **The face** stands where the folder was. With the mouse on it, or the focus, it is the arrow that folds the project. On a
-  phone the arrow is always there, and the face is at the end of the line.
+  phone the arrow is always there, and the face stands after it, before the name.
 - **A word** at the end says how the bot is: "Needs you", "Working", "Waits", "Opening", "Stopping" or "Paused". If none is
   true, the bot's name is there where it isn't the project's. Hover it for the whole, such as which job.
 - **A press** opens the project, as before. Its bot's chat is one press away in the group "Bots" for a bot that is pinned, in a
