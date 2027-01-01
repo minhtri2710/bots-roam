@@ -339,6 +339,7 @@ it("takes the notice back from the Inbox when the job is gone with its bot", asy
 	await pass(21);
 	const { request } = await one(at.job);
 	await asServer(async (ctx) => (await ctx.get(Things, {})).remove({ thing: at.bot as never }, ctx));
+	while ((await rowOf(at.job)) !== undefined) await sleep(50);
 	await look();
 	assert.deepEqual(await told(at.job), []);
 	assert.equal((await outcome(request)).kind, "closed");
