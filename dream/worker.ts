@@ -1,6 +1,6 @@
 // A dream's model call, and whether a session is idle, on the session's worker. Only a Durable task reaches the models,
-// so the call is one. Its prompt stays in memory: what other sessions said is not stored in this one. A restart
-// therefore ends the task, and the server asks again.
+// so the call is one. Its prompt and its answer stay in memory: what other sessions said is not stored in this one. A
+// restart therefore ends the task, and the server asks again.
 import {
 	allow,
 	constant,
@@ -12,6 +12,7 @@ import {
 	SessionRequests,
 	until,
 	uuidv7,
+	withAbortSignal,
 } from "@earendil-works/pi-roam/v1";
 import type { ModelChoice } from "@earendil-works/pi-roam/v1/harness";
 import { conversationId } from "@earendil-works/pi-roam/v1/harness";
@@ -22,29 +23,32 @@ import {
 	recordUsage,
 	WorkerRuntime,
 } from "@earendil-works/pi-roam/v1/worker";
-import { HarnessPlugins, SessionHarness } from "@earendil-works/pi-roam/v1/worker/harness";
-import { ProfileRequest } from "../contract.ts";
+import { HarnessPlugins, SessionHarness, SessionSettings } from "@earendil-works/pi-roam/v1/worker/harness";
+import { ASIDE } from "../contract.ts";
 import { botsPlugin } from "../plugin.ts";
 import { ownExtension } from "../src/names.ts";
 import { DreamWork } from "./contract.ts";
 
 const OUTPUT_MAX = 16_000;
 const CALL_MS = 5 * 60_000;
+/** How long the worker may take to hear of a model that was just set. */
+const MODEL_MS = 30_000;
 
 type Question = { model: ModelChoice | null; system: string; prompt: string };
 type Answer = { text: string; error: string; tokens: number };
 
-const questions = new Map<string, Question>();
 const failed = (error: string): Answer => ({ text: "", error, tokens: 0 });
+const calls = new Map<string, { question: Question; answer: Answer }>();
 
-const DreamTask = defineTask<{ id: string }, { phase: "ask" }, Answer>({
+const DreamTask = defineTask<{ id: string }, { phase: "ask" }, null>({
 	name: botsPlugin.id("dream"),
 	version: 1,
 	initial: () => ({ phase: "ask" }),
 	phases: {
 		ask: async (task, runtime, context) => {
-			const question = questions.get(task.input.id);
-			const end = (result: Answer) => ({ status: "terminal", outcome: { status: "completed", result } }) as const;
+			const call = calls.get(task.input.id);
+			const question = call?.question;
+			const end = { status: "terminal", outcome: { status: "completed", result: null } } as const;
 			const agent = await runtime.agent(context);
 			const choice = question?.model ?? {
 				provider: agent.model?.provider ?? "",
@@ -53,9 +57,8 @@ const DreamTask = defineTask<{ id: string }, { phase: "ask" }, Answer>({
 			};
 			const model = runtime.models.getModel(choice.provider, choice.model);
 			if (question === undefined || model === undefined) {
-				const why =
-					question === undefined ? "the call was cut off" : `the model ${choice.model} isn't available here`;
-				await runtime.commit(() => end(failed(why)), context);
+				if (call !== undefined) call.answer = failed(`the model ${choice.model} isn't available here`);
+				await runtime.commit(() => end, context);
 				return;
 			}
 			const timestamp = runtime.now();
@@ -74,10 +77,11 @@ const DreamTask = defineTask<{ id: string }, { phase: "ask" }, Answer>({
 				},
 			);
 			runtime.signal.throwIfAborted();
+			call!.answer = answerOf(message);
 			await runtime.commit(async (tx) => {
 				const key = `${message.provider}/${message.model}`;
 				await recordUsage(tx, runtime.conversationId, "models", key, message.usage);
-				return end(answerOf(message));
+				return end;
 			}, context);
 		},
 	},
@@ -102,6 +106,20 @@ export function dreamWorker(host: FacetHost<PiRoamPrincipal>): void {
 		({ session }, _principal, _admitted, self) => {
 			const harness = self.registry(SessionHarness);
 			const runtime = self.registry(WorkerRuntime);
+			const settings = self.registry(SessionSettings);
+			/** Until the worker heard that the session is set to `model`: from then on `ready` waits for it to load. */
+			const isSetTo = async (model: ModelChoice, ctx: Parameters<typeof until>[2]) => {
+				const limit = AbortSignal.any([
+					AbortSignal.timeout(MODEL_MS),
+					...(ctx.abortSignal === undefined ? [] : [ctx.abortSignal]),
+				]);
+				await until(
+					settings,
+					(now) =>
+						now?.known === true && now.model?.provider === model.provider && now.model.model === model.model,
+					withAbortSignal(limit, ctx),
+				);
+			};
 			const open = async (ctx: Parameters<typeof until>[2]) => {
 				const now = (await until(harness, (one) => one !== undefined, ctx))!;
 				await now.ready(ctx);
@@ -109,9 +127,11 @@ export function dreamWorker(host: FacetHost<PiRoamPrincipal>): void {
 			};
 			return {
 				ask: async ({ conversation, ...question }, ctx) => {
+					if (question.model !== null) await isSetTo(question.model, ctx);
 					const durable = await open(ctx);
 					const id = uuidv7();
-					questions.set(id, question);
+					const call = { question, answer: failed("the call was cut off") };
+					calls.set(id, call);
 					try {
 						const task = await durable.commit(
 							(tx) =>
@@ -129,9 +149,9 @@ export function dreamWorker(host: FacetHost<PiRoamPrincipal>): void {
 						durable.resume();
 						const { outcome } = (await durable.waitForTask(task, ctx)).state;
 						if (outcome.status !== "completed") throw invalid("args", "bots: the model call was cut off");
-						return outcome.result;
+						return call.answer;
 					} finally {
-						questions.delete(id);
+						calls.delete(id);
 					}
 				},
 				idle: async (_args, ctx) => {
@@ -145,8 +165,7 @@ export function dreamWorker(host: FacetHost<PiRoamPrincipal>): void {
 								{ closed: false, limit: 100, ...(after && { after }) },
 								root,
 							);
-							// A proposal's asks a person about the bot: nothing in the session waits for it.
-							if (rows.some(({ type }) => type !== ProfileRequest.name)) return false;
+							if (rows.some(({ type }) => !ASIDE.includes(type))) return false;
 							if (next === undefined) return true;
 							after = next;
 						}

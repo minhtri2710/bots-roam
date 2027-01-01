@@ -34,17 +34,30 @@ import {
 } from "@earendil-works/pi-roam/v1";
 import {
 	BotId,
+	BRAKE_JOBS,
+	BRAKE_MS,
 	CoordinatorId,
+	Grant,
+	HANDED,
 	JOB,
 	JOB_STATES,
 	JOB_WHYS,
 	JobClosed,
 	JobId,
+	JobModel,
 	JobReport,
+	NO_STANDING,
 	PROPOSALS_A_DAY,
 	Proposal,
+	QUESTIONS_AN_HOUR,
+	QUESTIONS_OPEN,
 	RequestIdSchema,
+	STANDING,
+	Standing,
+	type StandingKind,
+	StandingKinds,
 } from "../contract.ts";
+import { MESSAGES_AN_HOUR } from "../gate/contract.ts";
 import { botsPlugin } from "../plugin.ts";
 import { BACK_UNSENT, isBackUnsent } from "./contract.ts";
 
@@ -68,6 +81,7 @@ const RequestOrNull = union([RequestIdSchema, nul()]);
 const ReportOrNull = union([JobReport, nul()]);
 const ClosedOrNull = union([JobClosed, nul()]);
 const TimeOrNull = union([EpochMs, nul()]);
+const HOUR_MS = 3_600_000;
 const Why = oneOf(...JOB_WHYS);
 const Todo = oneOf("none", "archive", "stop");
 const ROW_V1 = {
@@ -161,10 +175,89 @@ const Back = obj({
 });
 export type Back = Static<typeof Back>;
 
+/**
+ * What the project allowed in advance when the job was asked for, and from `isSent` on, what its agent was told of it.
+ * `given.unattended` is there only where the job began without a question for that reason.
+ */
+const JobStanding = obj({ given: Standing, isSent: bool() });
+
+const GrantOrNull = union([Grant, nul()]);
+/** What one job needs, and what people said to that. It goes once the job is closed. */
+export const Leave = obj({
+	/** What the coordinator said it needs. */
+	needs: StandingKinds,
+	/** What is still to be asked, what `open` asks included. */
+	asks: StandingKinds,
+	/** Declined by a person: not asked again. */
+	refused: StandingKinds,
+	allowed: obj({ push: GrantOrNull, pullRequest: GrantOrNull, merge: GrantOrNull, cleanUp: GrantOrNull }),
+	/** The question as it is asked, stored before it is raised; `round` counts them. */
+	open: union([obj({ kinds: StandingKinds, request: RequestOrNull }), nul()]),
+	round: int({ min: 0 }),
+	/** Raised by each answer its agent has to hear of; `toldAt`: when it last heard of one. */
+	rev: int({ min: 0 }),
+	untold: bool(),
+	toldAt: TimeOrNull,
+});
+export type Leave = Static<typeof Leave>;
+const NO_LEAVE: Leave = {
+	...{ needs: [], asks: [], refused: [], open: null, round: 0, rev: 0, untold: false, toldAt: null },
+	allowed: { push: null, pullRequest: null, merge: null, cleanUp: null },
+};
+/** Whether people are still asked, or its agent is still to hear what they said: until then its run may rest. */
+export const isAsking = ({ asks, untold }: Leave): boolean => asks.length > 0 || untold;
+const without = (all: readonly StandingKind[], these: readonly StandingKind[]) =>
+	all.filter((one) => !these.includes(one));
+
+const QuestionState = oneOf("coordinator", "person", "answered", "unanswered", "over");
+const Answer = union([obj({ by: oneOf("coordinator", "person"), name: str(), text: str(), at: EpochMs }), nul()]);
+/**
+ * One question of a job at work. `coordinator`, `person`: who has it. `unanswered`: a person declined it, or it expired.
+ * `over`: the job ended first. An answer is kept as whose it is, and allows nothing: that is `Leave` alone.
+ */
+export const Question = obj({
+	id: JobId,
+	/** The first of a job is 1. */
+	number: int({ min: 1 }),
+	...{ question: str(), choices: arr(str()), advice: str(), at: EpochMs },
+	state: QuestionState,
+	/** The coordinator's session was told. */
+	sent: bool(),
+	handed: oneOf(...HANDED),
+	request: RequestOrNull,
+	answer: Answer,
+	/** Its agent is still to hear how it ended; `toldAt`: when it did. */
+	untold: bool(),
+	toldAt: TimeOrNull,
+});
+export type Question = Static<typeof Question>;
+const QuestionStep = obj({
+	state: opt(QuestionState),
+	sent: opt(bool()),
+	handed: opt(oneOf(...HANDED)),
+	request: opt(RequestOrNull),
+	answer: opt(Answer),
+	untold: opt(bool()),
+	toldAt: opt(TimeOrNull),
+});
+/** Whether somebody still has it to answer. */
+export const isOpen = ({ state }: Question): boolean => state === "coordinator" || state === "person";
+
+/** The jobs a coordinator opened by itself of late. Until `until` each further one asks. */
+const Brake = obj({
+	coordinator: CoordinatorId,
+	opened: arr(EpochMs),
+	until: EpochMs,
+	/** The session whose job was the one too many: it is told, once. */
+	asker: SessionId,
+	told: bool(),
+});
+export type Brake = Static<typeof Brake>;
+
 const Gone = union([obj({ workspace: WorkspaceId }), obj({ bot: BotId }), obj({ coordinator: CoordinatorId })]);
 
 export const JobStore = botsPlugin.local("job-store", {
-	version: 8,
+	version: 9,
 	params: {},
 	members: {
 		jobs: queries(JobRow, {
@@ -203,9 +296,70 @@ export const JobStore = botsPlugin.local("job-store", {
 		/** That note never reached the session, and won't: the job ended first. Its row says so from now on. */
 		backUnsent: method(obj({ id: JobId, reportedAt: EpochMs })),
 		/** Refused for a session that works on a job itself. */
-		ask: method(obj({ job: obj(ASKED), state: oneOf("asked", "opening") }), JobRow),
-		/** To `opening`, from `asked` or from what an older version left `full`; null when it is neither any more. */
-		begin: method(obj({ id: JobId, approvedBy: opt(PersonId) }), union([JobRow, nul()])),
+		/**
+		 * `given`: what the project allows in advance; kept only for one that begins at once. With `unattended` in it, a job too
+		 * many of its coordinator within the hour is `asked` all the same.
+		 */
+		ask: method(
+			obj({
+				job: obj(ASKED),
+				state: oneOf("asked", "opening"),
+				given: opt(Standing),
+				model: opt(JobModel),
+				needs: opt(StandingKinds),
+			}),
+			JobRow,
+		),
+		/** None where nothing was asked for the job, or once it is closed. */
+		leave: queries(Leave, { of: obj({ id: JobId }) }),
+		/** People are to be asked these too; false: the job isn't at work. */
+		need: method(obj({ id: JobId, kinds: StandingKinds }), bool()),
+		/** Begins the next question with all that is to be asked, or answers the one begun; null: there is nothing to ask. */
+		askLeave: method(obj({ id: JobId }), union([Leave, nul()])),
+		leaveAsked: method(obj({ id: JobId, round: int(), request: RequestIdSchema })),
+		/** How question `round` ended. `by`: who allowed it; null: `isRefused`, a person declined, else nobody answered. */
+		leaveSettled: method(obj({ id: JobId, round: int(), by: GrantOrNull, isRefused: bool() })),
+		/** A person allows the job these; false: it hasn't begun, or is closed. */
+		allow: method(obj({ id: JobId, kinds: StandingKinds, by: Grant }), bool()),
+		leaveTold: method(obj({ id: JobId, rev: int() })),
+		/** The first one first. */
+		questions: queries(Question, { of: obj({ id: JobId }) }),
+		/** The job's next question, or the open one that asks the same; null: the job isn't at work. */
+		question: method(
+			obj({ id: JobId, question: str(), choices: arr(str()), advice: str() }),
+			union([Question, nul()]),
+		),
+		/** Changes one that is in one of the states `from`; null when it is in none of them. */
+		questionStep: method(
+			obj({ id: JobId, number: int(), from: arr(QuestionState), to: QuestionStep }),
+			union([Question, nul()]),
+		),
+		/** The model its session is made with; none: what new sessions of the project start with. */
+		model: queries(JobModel, { of: obj({ id: JobId }) }),
+		/** False: the job no longer waits for its approval. */
+		setModel: method(obj({ id: JobId, model: union([JobModel, nul()]) }), bool()),
+		/** What was allowed in advance when it was asked for, or what its agent was told; null: nothing is kept. */
+		standing: method(obj({ id: JobId }), union([JobStanding, nul()])),
+		/** Keeps what its agent is about to be told, and has people asked for what else it needs, which it answers. */
+		stand: method(obj({ id: JobId, given: Standing }), Leave),
+		/** What a job at work last said of where it stands; gone once it is at work no more. */
+		progress: queries(obj({ id: JobId, text: str(), at: EpochMs }), { of: obj({ id: JobId }) }),
+		/** False: the job isn't at work. */
+		setProgress: method(obj({ id: JobId, text: str() }), bool()),
+		/**
+		 * Counts a message its coordinator sends its session by itself, in the tool call `call`. `no`: the job takes none now;
+		 * `many`: one too many, a person is to be asked; `wait`: a person was asked about another one.
+		 */
+		message: method(obj({ id: JobId, call: str() }), oneOf("yes", "no", "many", "wait")),
+		/** Whether the job still takes such messages. */
+		takesMessages: method(obj({ id: JobId }), bool()),
+		/** A person let its coordinator go on: they are counted anew. */
+		messagesAllowed: method(obj({ id: JobId })),
+		/** The brakes that nobody was told of yet. */
+		brakes: queries(Brake, { untold: obj({}) }),
+		brakeTold: method(obj({ coordinator: CoordinatorId, until: EpochMs })),
+		/** `by`: the approval, which allows what the job needs. To `opening`, from `asked` or from what an older version left `full`; null when it is neither any more. */
+		begin: method(obj({ id: JobId, approvedBy: opt(PersonId), by: opt(Grant) }), union([JobRow, nul()])),
 		/**
 		 * Changes a job in one of the states `from`; null when it is in none of them. `tell`: the coordinator is told. `back`:
 		 * the `reportedAt` of the last report sent back that the caller knew of (null: none); null too when there is another.
@@ -320,6 +474,51 @@ const Backs = botsPlugin.table("jobs-back", {
 	key: ["id", "reportedAt"],
 	indexes: { coordinator: ["coordinator", "at"] },
 });
+/** Apart from the row too: an older version doesn't know them, and tells a job's agent that nothing is allowed in advance. */
+const Standings = botsPlugin.table("jobs-standing", {
+	version: 1,
+	columns: { id: str(), row: json(JobStanding, { version: 1 }) },
+	key: ["id"],
+});
+const Progresses = botsPlugin.table("jobs-progress", {
+	version: 1,
+	columns: { id: str(), text: str(), at: EpochMs },
+	key: ["id"],
+});
+/** Apart from the row too: an older version opens such a job on the project's model. */
+const Models = botsPlugin.table("jobs-model", {
+	version: 1,
+	columns: { id: str(), row: json(JobModel, { version: 1 }) },
+	key: ["id"],
+});
+/** Apart from the row too: an older version tells the job's agent nothing of it. */
+const Leaves = botsPlugin.table("jobs-leave", {
+	version: 1,
+	columns: { id: str(), row: json(Leave, { version: 1 }) },
+	key: ["id"],
+});
+/** Apart from the row too: an older version answers none of them. */
+const Questions = botsPlugin.table("jobs-question", {
+	version: 1,
+	columns: { id: str(), number: int(), row: json(Question, { version: 1 }) },
+	key: ["id", "number"],
+});
+const AT_WORK: readonly JobRow["state"][] = ["running", "waiting"];
+/** A stopped job takes no message by itself: that would start again what a person may have ended. */
+const TAKES_MESSAGES: readonly JobRow["state"][] = [...AT_WORK, "reported"];
+/** Apart from the row too: when its coordinator messaged its session by itself of late. */
+const Messages = botsPlugin.table("jobs-messages", {
+	version: 1,
+	/** `asked`: the call that a person was asked about, once there were too many; else empty. */
+	columns: { id: str(), asked: str(), sent: json(arr(EpochMs), { version: 1 }) },
+	key: ["id"],
+});
+const Brakes = botsPlugin.table("jobs-brake", {
+	version: 1,
+	columns: { coordinator: CoordinatorId, untold: bool(), row: json(Brake, { version: 1 }) },
+	key: ["coordinator"],
+	indexes: { untold: ["untold"] },
+});
 /** How often all work was stopped: a table of the stop's own store can't be read where a note is stored. */
 const Stops = botsPlugin.table("jobs-stops", { version: 1, columns: { id: str(), times: int() }, key: ["id"] });
 const ALL = { id: "all" } as const;
@@ -342,6 +541,10 @@ const backsOf = ({ id }: { id: string }) =>
 	query(Backs)
 		.where((row) => eq(row.id, id))
 		.orderBy((row) => row.reportedAt, "desc");
+const questionsOf = ({ id }: { id: string }) =>
+	query(Questions)
+		.where((row) => eq(row.id, id))
+		.orderBy((row) => row.number, "asc");
 const ofSession = ({ session }: { session: SessionId }) => query(Jobs).where((row) => eq(row.session, session));
 
 /** Whether a note it was sent back with is still sent. */
@@ -359,6 +562,46 @@ export function serveJobStore(host: FacetHost<PiRoamPrincipal>): void {
 		const droppedJobs = self.table(Dropped);
 		const backs = self.table(Backs);
 		const stops = self.table(Stops);
+		const standings = self.table(Standings);
+		const brakes = self.table(Brakes);
+		const progresses = self.table(Progresses);
+		const models = self.table(Models);
+		const leaves = self.table(Leaves);
+		const questions = self.table(Questions);
+		const messages = self.table(Messages);
+		const askedIn = async (tx: Tx, id: string): Promise<Question[]> => {
+			const all: Question[] = [];
+			for await (const { row } of tx.rows(questions, questionsOf({ id }))) all.push(row);
+			return all;
+		};
+		const putQuestion = (tx: Tx, row: Question) => {
+			tx.put(questions, { id: row.id, number: row.number, row });
+			return row;
+		};
+		const leaveOf = async (tx: Tx, id: string) => (await tx.get(leaves, { id }))?.row ?? NO_LEAVE;
+		const allowedBy = (now: Leave, kinds: readonly StandingKind[], by: Grant): Leave => ({
+			...now,
+			allowed: {
+				...now.allowed,
+				...Object.fromEntries(kinds.map((kind) => [kind, now.allowed[kind] ?? by])),
+			},
+			asks: without(now.asks, kinds),
+			refused: without(now.refused, kinds),
+			// What it still asks of them is allowed by now: the question is over.
+			open: now.open !== null && without(now.open.kinds, kinds).length === 0 ? null : now.open,
+		});
+		/** Counts a job that `asker` opens by itself; false where it is one too many. */
+		const mayOpenAlone = async (tx: Tx, { coordinator, asker }: Pick<JobRow, "coordinator" | "asker">) => {
+			const at = epochNow();
+			const now = (await tx.get(brakes, { coordinator }))?.row;
+			if (now !== undefined && now.until > at) return false;
+			const opened = (now?.opened ?? []).filter((one) => at - one < BRAKE_MS);
+			const isTooMany = opened.length >= BRAKE_JOBS;
+			const until = (isTooMany ? at + BRAKE_MS : 0) as EpochMs;
+			const row = { coordinator, opened: isTooMany ? opened : [...opened, at], until, asker, told: !isTooMany };
+			tx.put(brakes, { coordinator, untold: isTooMany, row });
+			return !isTooMany;
+		};
 		const put = (tx: Tx, row: JobRow) => {
 			const { id, bot, coordinator, project, askedAt, changedAt } = row;
 			tx.put(jobs, {
@@ -372,6 +615,24 @@ export function serveJobStore(host: FacetHost<PiRoamPrincipal>): void {
 		const change = async (tx: Tx, id: string, from: readonly JobRow["state"][], to: Step, tell = false) => {
 			const now = (await tx.get(jobs, { id }))?.row;
 			if (now === undefined || !from.includes(now.state)) return null;
+			// What was allowed in advance counts no more: a person decides on this job.
+			if (to.state === "asked") tx.delete(standings, { id });
+			if (to.state !== undefined && !AT_WORK.includes(to.state)) {
+				tx.delete(progresses, { id });
+				for (const one of await askedIn(tx, id))
+					if (isOpen(one)) putQuestion(tx, { ...one, state: "over" });
+					// Sent back, the job doesn't hear an answer to what it did before.
+					else if (one.untold) putQuestion(tx, { ...one, untold: false });
+			}
+			// Its agent can't hear the answer any more; back at work it asks anew for what it still needs.
+			const leave = (await tx.get(leaves, { id }))?.row;
+			if (leave !== undefined && leave.open !== null && to.state !== undefined && !AT_WORK.includes(to.state))
+				tx.put(leaves, { id, row: { ...leave, open: null } });
+			// What people allowed it ends with it.
+			if (to.state === "closed" || to.closed) {
+				tx.delete(leaves, { id });
+				tx.delete(messages, { id });
+			}
 			const rev = now.rev + 1;
 			// A step nobody is told of leaves nothing to tell of the state before it.
 			const news = tell ? rev : to.state === undefined ? now.tell : 0;
@@ -424,24 +685,197 @@ export function serveJobStore(host: FacetHost<PiRoamPrincipal>): void {
 					all: (_args: Record<never, never>) => query(Proposals),
 				},
 			),
-			ask: ({ job, state }, ctx) =>
+			ask: ({ job, state: wanted, given = NO_STANDING, model, needs = [] }, ctx) =>
 				self.tx(async (tx) => {
 					for await (const _own of tx.rows(jobs, ofSession({ session: job.asker })))
 						throw invalid("args", "bots: a job's session can't open jobs");
 					const at = epochNow();
+					const id = uuidv7();
+					const isAlone = wanted === "opening" && given.unattended !== null;
+					const state = isAlone && !(await mayOpenAlone(tx, job)) ? "asked" : wanted;
+					if (state === "opening") tx.put(standings, { id, row: { given, isSent: false } });
+					if (model !== undefined) tx.put(models, { id, row: model });
+					if (needs.length > 0)
+						tx.put(leaves, { id, row: { ...NO_LEAVE, needs: STANDING.filter((kind) => needs.includes(kind)) } });
 					return put(tx, {
 						...job,
-						...{ id: uuidv7(), mark: uuidv7(), state, session: null, request: null, report: null },
+						...{ id, mark: uuidv7(), state, session: null, request: null, report: null },
 						...{ why: "none", detail: "", openedAt: null, closed: null, tries: 0, retries: 0, todo: "none" },
 						...{ retrying: false, stoppedBy: null, stopAt: null, left: "", approvedBy: null },
 						...{ rev: 0, tell: 0, askedAt: at, changedAt: at },
 					});
 				}, ctx),
-			begin: ({ id, approvedBy = null }, ctx) =>
+			model: self.queries(
+				models,
+				{ map: ({ row }) => row, reads: ["row"] },
+				{ of: ({ id }: { id: string }) => query(Models).where((row) => eq(row.id, id)) },
+			),
+			setModel: ({ id, model }, ctx) =>
+				self.tx(async (tx) => {
+					const now = (await tx.get(jobs, { id }))?.row;
+					// Its session is made with the model: one that is there already keeps it.
+					if (now?.state !== "asked" || now.session !== null) return false;
+					if (model === null) tx.delete(models, { id });
+					else tx.put(models, { id, row: model });
+					return true;
+				}, ctx),
+			standing: ({ id }, ctx) => self.tx(async (tx) => (await tx.get(standings, { id }))?.row ?? null, ctx),
+			stand: ({ id, given }, ctx) =>
+				self.tx(async (tx) => {
+					tx.put(standings, { id, row: { given, isSent: true } });
+					const now = await leaveOf(tx, id);
+					const asks = now.needs.filter((kind) => given[kind] === null && now.allowed[kind] === null);
+					const row = { ...now, asks, untold: false };
+					if (now !== NO_LEAVE) tx.put(leaves, { id, row });
+					return row;
+				}, ctx),
+			leave: self.queries(
+				leaves,
+				{ map: ({ row }) => row, reads: ["row"] },
+				{ of: ({ id }: { id: string }) => query(Leaves).where((row) => eq(row.id, id)) },
+			),
+			need: ({ id, kinds }, ctx) =>
+				self.tx(async (tx) => {
+					const state = (await tx.get(jobs, { id }))?.row.state;
+					if (state === undefined || !AT_WORK.includes(state)) return false;
+					const now = await leaveOf(tx, id);
+					const asks = STANDING.filter(
+						(kind) =>
+							now.asks.includes(kind) ||
+							(kinds.includes(kind) && now.allowed[kind] === null && !now.refused.includes(kind)),
+					);
+					tx.put(leaves, { id, row: { ...now, asks } });
+					return true;
+				}, ctx),
+			askLeave: ({ id }, ctx) =>
+				self.tx(async (tx) => {
+					const now = await leaveOf(tx, id);
+					if (now.open !== null) return now;
+					if (now.asks.length === 0) return null;
+					const row = { ...now, open: { kinds: now.asks, request: null }, round: now.round + 1 };
+					tx.put(leaves, { id, row });
+					return row;
+				}, ctx),
+			leaveAsked: ({ id, round, request }, ctx) =>
+				self.tx(async (tx) => {
+					const now = await leaveOf(tx, id);
+					if (now.open !== null && now.round === round)
+						tx.put(leaves, { id, row: { ...now, open: { ...now.open, request } } });
+					return null;
+				}, ctx),
+			leaveSettled: ({ id, round, by, isRefused }, ctx) =>
+				self.tx(async (tx) => {
+					const now = await leaveOf(tx, id);
+					if (now.open === null || now.round !== round) return null;
+					const { kinds } = now.open;
+					const left = kinds.filter((kind) => now.allowed[kind] === null);
+					const row =
+						by !== null
+							? allowedBy(now, kinds, by)
+							: {
+									...{ ...now, asks: without(now.asks, kinds) },
+									refused: isRefused ? [...without(now.refused, left), ...left] : now.refused,
+								};
+					tx.put(leaves, { id, row: { ...row, open: null, rev: now.rev + 1, untold: true } });
+					return null;
+				}, ctx),
+			allow: ({ id, kinds, by }, ctx) =>
+				self.tx(async (tx) => {
+					const job = (await tx.get(jobs, { id }))?.row;
+					if (job === undefined || !["opening", ...AT_WORK, "reported"].includes(job.state)) return false;
+					const now = await leaveOf(tx, id);
+					if (kinds.every((kind) => now.allowed[kind] !== null)) return true;
+					tx.put(leaves, { id, row: { ...allowedBy(now, kinds, by), rev: now.rev + 1, untold: true } });
+					return true;
+				}, ctx),
+			leaveTold: ({ id, rev }, ctx) =>
+				self.tx(async (tx) => {
+					const now = await leaveOf(tx, id);
+					if (now.untold) tx.put(leaves, { id, row: { ...now, untold: now.rev !== rev, toldAt: epochNow() } });
+					return null;
+				}, ctx),
+			questions: self.queries(questions, { map: ({ row }) => row, reads: ["row"] }, { of: questionsOf }),
+			question: ({ id, ...said }, ctx) =>
+				self.tx(async (tx) => {
+					const state = (await tx.get(jobs, { id }))?.row.state;
+					if (state === undefined || !AT_WORK.includes(state)) return null;
+					const all = await askedIn(tx, id);
+					const same = all.find((one) => isOpen(one) && one.question === said.question);
+					if (same !== undefined) return same;
+					if (all.filter(isOpen).length >= QUESTIONS_OPEN)
+						throw invalid(
+							"args",
+							`bots: ${QUESTIONS_OPEN} questions of this job are still open: go on with what doesn't depend on them, or end your turn and wait`,
+						);
+					const at = epochNow();
+					const isMany = all.filter((one) => at - one.at < HOUR_MS).length >= QUESTIONS_AN_HOUR;
+					return putQuestion(tx, {
+						...{ id, number: (all.at(-1)?.number ?? 0) + 1, ...said, at },
+						...{ state: isMany ? "person" : "coordinator", handed: isMany ? "many" : "none" },
+						...{ sent: false, request: null, answer: null, untold: false, toldAt: null },
+					});
+				}, ctx),
+			questionStep: ({ id, number, from, to }, ctx) =>
+				self.tx(async (tx) => {
+					const now = (await tx.get(questions, { id, number }))?.row;
+					return now === undefined || !from.includes(now.state) ? null : putQuestion(tx, { ...now, ...to });
+				}, ctx),
+			progress: self.queries(
+				progresses,
+				{ map: (row) => row, reads: ["id", "text", "at"] },
+				{ of: ({ id }: { id: string }) => query(Progresses).where((row) => eq(row.id, id)) },
+			),
+			setProgress: ({ id, text }, ctx) =>
+				self.tx(async (tx) => {
+					const state = (await tx.get(jobs, { id }))?.row.state;
+					if (state === undefined || !AT_WORK.includes(state)) return false;
+					tx.put(progresses, { id, text, at: epochNow() });
+					return true;
+				}, ctx),
+			takesMessages: ({ id }, ctx) =>
+				self.tx(async (tx) => {
+					const state = (await tx.get(jobs, { id }))?.row.state;
+					return state !== undefined && TAKES_MESSAGES.includes(state);
+				}, ctx),
+			message: ({ id, call }, ctx) =>
+				self.tx(async (tx) => {
+					const state = (await tx.get(jobs, { id }))?.row.state;
+					if (state === undefined || !TAKES_MESSAGES.includes(state)) return "no";
+					const at = epochNow();
+					const now = await tx.get(messages, { id });
+					const sent = (now?.sent ?? []).filter((one) => at - one < HOUR_MS);
+					if (sent.length >= MESSAGES_AN_HOUR) {
+						const asked = now?.asked || call;
+						tx.put(messages, { id, asked, sent });
+						return asked === call ? "many" : "wait";
+					}
+					tx.put(messages, { id, asked: "", sent: [...sent, at] });
+					return "yes";
+				}, ctx),
+			messagesAllowed: ({ id }, ctx) =>
+				self.tx(async (tx) => {
+					tx.delete(messages, { id });
+					return null;
+				}, ctx),
+			brakes: self.queries(
+				brakes,
+				{ map: ({ row }) => row, reads: ["row"] },
+				{ untold: (_args: Record<never, never>) => query(Brakes).where((row) => eq(row.untold, true)) },
+			),
+			brakeTold: ({ coordinator, until }, ctx) =>
+				self.tx(async (tx) => {
+					const now = (await tx.get(brakes, { coordinator }))?.row;
+					if (now?.until === until) tx.put(brakes, { coordinator, untold: false, row: { ...now, told: true } });
+					return null;
+				}, ctx),
+			begin: ({ id, approvedBy = null, by }, ctx) =>
 				self.tx(async (tx) => {
 					const now = (await tx.get(jobs, { id }))?.row;
 					if (now === undefined || (now.state !== "asked" && !isLeftFull(now))) return null;
 					const row = await change(tx, id, [now.state], { state: "opening", why: "none", detail: "" });
+					const leave = await leaveOf(tx, id);
+					if (row !== null && by !== undefined && leave.needs.length > 0)
+						tx.put(leaves, { id, row: allowedBy(leave, leave.needs, by) });
 					return row && put(tx, { ...row, approvedBy });
 				}, ctx),
 			backs: self.queries(backs, { map: ({ row }) => row, reads: ["row"] }, { of: backsOf }),
@@ -551,10 +985,17 @@ export function serveJobStore(host: FacetHost<PiRoamPrincipal>): void {
 						tx.delete(jobs, { id });
 						tx.delete(archived, { id });
 						tx.delete(droppedJobs, { id });
+						tx.delete(standings, { id });
+						tx.delete(progresses, { id });
+						tx.delete(models, { id });
+						tx.delete(leaves, { id });
+						tx.delete(messages, { id });
+						for (const { number } of await askedIn(tx, id)) tx.delete(questions, { id, number });
 						for await (const { reportedAt } of tx.rows(backs, backsOf({ id })))
 							tx.delete(backs, { id, reportedAt });
 					}
 					if ("workspace" in what) return null;
+					if ("coordinator" in what) tx.delete(brakes, what);
 					const thing = ("bot" in what ? what.bot : what.coordinator) as unknown as ThingId;
 					if ((await tx.get(proposals, { thing })) !== undefined) tx.delete(proposals, { thing });
 					return null;

@@ -17,15 +17,23 @@ import { BotsRail } from "../rail.tsx";
 import { arrangedOf, arrangeFor } from "./arranging.node.ts";
 
 const DONE = { state: "closed", closed: { outcome: "accepted", by: { kind: "plugin" }, note: "" } } as const;
-const LOADING = { kind: "loading" } as const;
-const MODEL = { rootPath: [], state: { useSelected: () => false }, source: { useLevel: () => LOADING } } as never;
+const NO_TREE = { kind: "unavailable" } as const;
+const MODEL = { rootPath: [], state: { useSelected: () => false }, source: { useLevel: () => NO_TREE } } as never;
 
-const draw = (at: ComponentPage, root: WorkspaceId = at.team) =>
+const FOLD = { name: /^Bots of projects \(/ };
+const drawFolded = (at: ComponentPage, root: WorkspaceId = at.team) =>
 	at.render(
 		<section data-group="" style={{ width: 300 }}>
 			<BotsRail model={MODEL} root={root} />
 		</section>,
 	);
+/** With every bot in sight. */
+async function draw(at: ComponentPage, root?: WorkspaceId) {
+	drawFolded(at, root);
+	await at.loaded();
+	const fold = at.screen.queryByRole("button", FOLD);
+	if (fold !== null) await at.user.click(fold);
+}
 const all = (selector: string) => [...document.querySelectorAll<HTMLElement>(selector)];
 const names = (within = "[data-group]") => all(`${within} [data-rail-bot]`).map((one) => one.dataset.railBot);
 const rowOf = (name: string) => document.querySelector<HTMLElement>(`[data-rail-bot="${name}"]`)!;
@@ -36,11 +44,14 @@ const lists = () =>
 			[...list.querySelectorAll<HTMLElement>("[data-rail-bot]")].map((one) => one.dataset.railBot).join(" "),
 		]),
 	);
+/** What the reader sees. The rail draws a change before it is saved: `at.loaded()` waits for that, also before a case ends. */
 const has = (expected: Record<string, string>) => waitFor(() => assert.deepEqual(lists(), expected));
 const linkOf = (name: string) => rowOf(name).querySelector<HTMLElement>("[data-rail-chat]")!;
 
 /** Opens the menu of a bot or a section and picks. */
 async function pick(at: ComponentPage, name: string, item: string) {
+	// What the last change saved may still move the rows.
+	await at.loaded();
 	await at.user.click(await at.screen.findByRole("button", { name: `Arrange ${name}` }));
 	await at.user.click(await at.screen.findByRole("menuitem", { name: item }));
 	await waitFor(() => assert.ok(at.screen.queryByRole("menu") === null));
@@ -80,7 +91,7 @@ const FIRST = { [COORDINATORS]: "Ann Otto", [BOTS]: "Ada Bob Cid Dot" };
 
 it("pins a bot above all others and takes it back, and keeps that for its reader", async () => {
 	const { at } = await world();
-	draw(at);
+	await draw(at);
 	await has(FIRST);
 	assert.ok(at.screen.queryByText("Other bots") === null, "nothing is arranged yet");
 	await pick(at, "Cid", "Pin");
@@ -89,11 +100,12 @@ it("pins a bot above all others and takes it back, and keeps that for its reader
 	await pick(at, "Otto", "Pin");
 	await has({ Pinned: "Cid Otto", [COORDINATORS]: "Ann", [BOTS]: "Ada Bob Dot" });
 	at.render(null);
-	draw(at);
+	await draw(at);
 	await has({ Pinned: "Cid Otto", [COORDINATORS]: "Ann", [BOTS]: "Ada Bob Dot" });
 	await pick(at, "Cid", "Unpin");
 	await pick(at, "Otto", "Unpin");
 	await has(FIRST);
+	await at.loaded();
 });
 
 it("has one heading Bots above the pinned, the sections and the others, also where all are folded away", async () => {
@@ -101,7 +113,7 @@ it("has one heading Bots above the pinned, the sections and the others, also whe
 	const refs = [ada, bob, cid, dot].map(({ bot, project }) => ({ bot, project }));
 	const work = { id: "one", name: "Work", folded: false, bots: refs.slice(1, 2) };
 	await store(at, { pinned: refs.slice(0, 1), sections: [work], rest: [] });
-	draw(at);
+	await draw(at);
 	await has({ Pinned: "Ada", Work: "Bob", [COORDINATORS]: "Ann Otto", [BOTS]: "Cid Dot" });
 	const heading = at.screen.getByRole("heading", { name: "Bots" });
 	for (const group of all("[data-rail-head]"))
@@ -115,7 +127,7 @@ it("has one heading Bots above the pinned, the sections and the others, also whe
 
 it("makes a section with a bot, moves others there, renames and removes it, and loses no bot", async () => {
 	const { at } = await world();
-	draw(at);
+	await draw(at);
 	await has(FIRST);
 	await newSectionOf(at, "Bob", "Work");
 	await pick(at, "Otto", "Move to Work");
@@ -135,12 +147,13 @@ it("makes a section with a bot, moves others there, renames and removes it, and 
 	const question = within(await at.screen.findByRole("dialog", { name: "Remove Work at home?" }));
 	await at.user.click(question.getByRole("button", { name: "Remove section" }));
 	await has(FIRST);
+	await at.loaded();
 	assert.deepEqual(await stored(at), RailArrangement.default);
 });
 
 it("cuts a section's name that is too long to be kept, where the field let it through", async () => {
 	const { at } = await world();
-	draw(at);
+	await draw(at);
 	await has(FIRST);
 	await newSectionOf(at, "Bob", "Work");
 	await pick(at, "Work", "Rename");
@@ -159,7 +172,7 @@ it("says to a screen reader where a moved bot is now", async () => {
 	const { at, dot } = await world();
 	const work = { id: "one", name: "Work", folded: true, bots: [{ bot: dot.bot, project: dot.project }] };
 	await store(at, { pinned: [], sections: [work], rest: [] });
-	draw(at);
+	await draw(at);
 	await has({ Work: "", [COORDINATORS]: "Ann Otto", [BOTS]: "Ada Bob Cid" });
 	const said = (text: string) =>
 		waitFor(() => assert.equal(document.querySelector('[role="status"][aria-live="polite"]')?.textContent, text));
@@ -173,11 +186,12 @@ it("says to a screen reader where a moved bot is now", async () => {
 	// Folded, it shows no row to count.
 	await pick(at, "Cid", "Move to Work");
 	await said("Cid: Work");
+	await at.loaded();
 });
 
 it("moves the focused bot with the keys inside its list, and keeps the focus on it", async () => {
 	const { at } = await world();
-	draw(at);
+	await draw(at);
 	await has(FIRST);
 	const press = async (key: string) => at.user.keyboard(`{Alt>}{${key}}{/Alt}`);
 	linkOf("Cid").focus();
@@ -199,7 +213,7 @@ it("moves the focused bot with the keys inside its list, and keeps the focus on 
 
 it("offers a move up or down only where there is a bot on that side", async () => {
 	const { at } = await world();
-	draw(at);
+	await draw(at);
 	await has(FIRST);
 	const offered = async (name: string) => {
 		await at.user.click(await at.screen.findByRole("button", { name: `Arrange ${name}` }));
@@ -214,6 +228,7 @@ it("offers a move up or down only where there is a bot on that side", async () =
 	assert.deepEqual(await offered("Dot"), ["Pin", "Move up", "New section…", "Whole page"]);
 	await pick(at, "Dot", "Move up");
 	await has({ ...FIRST, [BOTS]: "Ada Bob Dot Cid" });
+	await at.loaded();
 });
 
 it("still shows in a folded section who needs its reader or has a job at work, and nobody else", async () => {
@@ -226,7 +241,7 @@ it("still shows in a folded section who needs its reader or has a job at work, a
 		bots: [...bots, { coordinator: ann }, { coordinator: otto }],
 	};
 	await store(at, { pinned: [], sections: [folded], rest: [] });
-	draw(at);
+	await draw(at);
 	await has({ Work: "Ada Bob Cid Dot Ann Otto" });
 	await at.user.click(await at.screen.findByRole("button", { name: "Work", expanded: true }));
 	await has({ Work: "" });
@@ -247,6 +262,7 @@ it("still shows in a folded section who needs its reader or has a job at work, a
 	await has({ Work: "Bob Dot Otto" });
 	await at.user.click(await at.screen.findByRole("button", { name: "Work", expanded: false }));
 	await has({ Work: "Ada Bob Cid Dot Ann Otto" });
+	await at.loaded();
 });
 
 it("tells nothing of an arranged bot its reader can't open, and has it again once they can", async () => {
@@ -265,7 +281,7 @@ it("tells nothing of an arranged bot its reader can't open, and has it again onc
 		sections: [{ id: "one", name: "Work", folded: false, bots: refs.slice(2) }],
 		rest: [],
 	});
-	draw(at);
+	await draw(at);
 	await has({ Pinned: "", Work: "Ada Ann", [COORDINATORS]: "Otto", [BOTS]: "Bob Cid Dot" });
 	await at.loaded();
 	assert.doesNotMatch(document.body.textContent!, /Secret|Hidden|Of the few|Boss/);
@@ -281,11 +297,11 @@ it("leaves an arranged bot out where its project was archived, or isn't below th
 	const away = await newProject(at.pi, "Away");
 	const pinned = [ada, away, bob].map(({ bot, project }) => ({ bot, project }));
 	await store(at, { pinned, sections: [], rest: [] });
-	draw(at, at.pi);
+	await draw(at, at.pi);
 	await has({ Pinned: "Ada Away Bob", [COORDINATORS]: "Ann Otto", [BOTS]: "Cid Dot" });
 	await at.things.setArchived({ parent: at.team, workspace: ada.project, archived: true });
 	await has({ Pinned: "Away Bob", [COORDINATORS]: "Ann Otto", [BOTS]: "Cid Dot" });
-	draw(at);
+	await draw(at);
 	await has({ Pinned: "Bob", [COORDINATORS]: "Ann Otto", [BOTS]: "Cid Dot" });
 });
 
@@ -301,7 +317,8 @@ async function crowd() {
 	const refs = late.map(({ bot, project }) => ({ bot, project }));
 	return { at, by, late, refs };
 }
-const FIVE = "P10 P11 P12 P13 P14";
+/** Those the rail reads first. */
+const FIFTY = Array.from({ length: 50 }, (_, at) => `P${at + 10}`);
 const lineOf = (name: string) => rowOf(name).querySelector("[data-rail-line]")?.textContent;
 
 it("has a busy bot beyond the first fifty once, pinned or in a folded section, and keeps it when its work ends", async () => {
@@ -312,8 +329,8 @@ it("has a busy bot beyond the first fifty once, pinned or in a folded section, a
 	const jobs = [];
 	for (const one of [z1, z2, z4]) jobs.push(await newJob({ ...by, ...one }, "Fix it", { state: "running" }));
 	await newJob({ ...by, ...z3 }, "Try it", { state: "failed", why: "run-failed" });
-	draw(at);
-	await has({ Pinned: "Z1", Work: "Z2 Z3", [COORDINATORS]: "Otto", [BOTS]: `${FIVE} Z4` });
+	drawFolded(at);
+	await has({ Pinned: "Z1", Work: "Z2 Z3", [COORDINATORS]: "Otto", [BOTS]: "Z4" });
 	await at.loaded();
 	assert.equal(new Set(names()).size, names().length, "each once");
 	await waitFor(() => assert.equal(lineOf("Z1"), "Working on Fix it"));
@@ -325,7 +342,6 @@ it("has a busy bot beyond the first fifty once, pinned or in a folded section, a
 
 	for (const one of [z1, z2])
 		await editBot({ workspace: one.project, bot: one.bot }, { rev: 0, name: `New ${one.projectName}` });
-	const named = { [COORDINATORS]: "Otto", [BOTS]: `${FIVE} Z4` };
 	await waitFor(() =>
 		assert.deepEqual(
 			names().filter((name) => /[Z]/.test(name!)),
@@ -341,7 +357,7 @@ it("has a busy bot beyond the first fifty once, pinned or in a folded section, a
 			["New Z1", "Z3"],
 		),
 	);
-	assert.deepEqual(Object.keys(lists()).slice(2), Object.keys(named));
+	assert.deepEqual(Object.keys(lists()).slice(2), [COORDINATORS, BOTS]);
 	await at.user.click(await at.screen.findByRole("button", { name: "Work", expanded: false }));
 	await waitFor(() =>
 		assert.deepEqual(
@@ -351,18 +367,19 @@ it("has a busy bot beyond the first fifty once, pinned or in a folded section, a
 	);
 
 	// Read to the end of the list, no arranged one comes again.
-	await at.user.click(await at.screen.findByRole("button", { name: /more bots$/ }));
+	await at.user.click(await at.screen.findByRole("button", FOLD));
 	await at.user.click(await at.screen.findByRole("button", { name: "Show more bots" }));
 	await waitFor(() => assert.ok(names().includes("Z5")));
 	assert.deepEqual([names().length, new Set(names()).size], [58, 58]);
+	await at.loaded();
 });
 
 it("gives a bot beyond the first fifty no place in the order, and forgets none it hasn't read", async () => {
 	const { at, by, late, refs } = await crowd();
 	await store(at, { pinned: [], sections: [], rest: refs.slice(4) });
 	await newJob({ ...by, ...late[1]! }, "Fix it", { state: "running" });
-	draw(at);
-	await has({ [COORDINATORS]: "Otto", [BOTS]: `${FIVE} Z2` });
+	await draw(at);
+	await has({ [COORDINATORS]: "Otto", [BOTS]: `${FIFTY.join(" ")} Z2` });
 	linkOf("Z2").focus();
 	await at.user.keyboard("{Alt>}{ArrowUp}{/Alt}");
 	await at.user.click(await at.screen.findByRole("button", { name: "Arrange Z2" }));
@@ -370,17 +387,17 @@ it("gives a bot beyond the first fifty no place in the order, and forgets none i
 	const items = at.screen.getAllByRole("menuitem").map((one: HTMLElement) => one.textContent);
 	assert.deepEqual(items, ["Pin", "New section…", "Whole page"]);
 	await at.user.click(at.screen.getByRole("menuitem", { name: "Pin" }));
-	await has({ Pinned: "Z2", [COORDINATORS]: "Otto", [BOTS]: FIVE });
+	await has({ Pinned: "Z2", [COORDINATORS]: "Otto", [BOTS]: FIFTY.join(" ") });
 	linkOf("P11").focus();
 	await at.user.keyboard("{Alt>}{ArrowUp}{/Alt}");
-	await has({ Pinned: "Z2", [COORDINATORS]: "Otto", [BOTS]: "P11 P10 P12 P13 P14" });
+	await has({ Pinned: "Z2", [COORDINATORS]: "Otto", [BOTS]: ["P11", "P10", ...FIFTY.slice(2)].join(" ") });
 	await waitFor(async () => assert.deepEqual((await stored(at)).rest.slice(1), refs.slice(4)));
 });
 
 it("takes a pinned bot away as its reader loses the right to see it, and nothing else", async () => {
 	const { at, ada, bob } = await world({ as: "viewer" });
 	await store(at, { pinned: [ada, bob].map(({ bot, project }) => ({ bot, project })), sections: [], rest: [] });
-	draw(at);
+	await draw(at);
 	await has({ Pinned: "Ada Bob", [COORDINATORS]: "Ann Otto", [BOTS]: "Cid Dot" });
 	await at.things.setPrivate({ workspace: ada.project, private: true });
 	await has({ Pinned: "Bob", [COORDINATORS]: "Ann Otto", [BOTS]: "Cid Dot" });
@@ -399,7 +416,7 @@ it("shows a guest of one project alone its bot where they pinned it", async () =
 		by: { kind: "plugin", plugin: "test" },
 	} as never);
 	await store(at, { pinned: [ada, bob].map(({ bot, project }) => ({ bot, project })), sections: [], rest: [] });
-	draw(at);
+	await draw(at);
 	await waitFor(() => assert.deepEqual(names(), ["Ada"]));
 });
 
@@ -412,7 +429,7 @@ it("keeps two people's arrangements apart", async () => {
 		rest: [],
 	};
 	const gia = await arrangeFor("Gia", at.team, hers);
-	draw(at);
+	await draw(at);
 	await has(FIRST);
 	await pick(at, "Ada", "Pin");
 	await has({ Pinned: "Ada", [COORDINATORS]: "Ann Otto", [BOTS]: "Bob Cid Dot" });
@@ -423,7 +440,7 @@ it("keeps two people's arrangements apart", async () => {
 
 it("goes back to what was kept, and says so, where a move can't be saved", async () => {
 	const { at } = await world();
-	draw(at);
+	await draw(at);
 	await has(FIRST);
 	at.calls.refuse(MyPreferences, "set", new Error("No room."));
 	await pick(at, "Cid", "Pin");
@@ -433,7 +450,7 @@ it("goes back to what was kept, and says so, where a move can't be saved", async
 
 it("moves a bot by drag and drop: beside another, onto a section's name, and home again", async () => {
 	const { at } = await world();
-	draw(at);
+	await draw(at);
 	await has(FIRST);
 	await newSectionOf(at, "Bob", "Work");
 	const drag = async (name: string, to: HTMLElement, share: number) => {
@@ -476,11 +493,12 @@ it("moves a bot by drag and drop: beside another, onto a section's name, and hom
 	assert.equal(await drag("Ann", at.screen.getByText("Other bots"), 0.5), false, "so its name doesn't take it either");
 	await drag("Dot", at.screen.getByText("Other bots"), 0.5);
 	await has({ Work: "Cid Bob", [COORDINATORS]: "Ann Otto", [BOTS]: "Ada Dot" });
+	await at.loaded();
 });
 
 it("arranges on a phone through a sheet", async () => {
 	const { at } = await world({ viewport: PHONE });
-	draw(at);
+	await draw(at);
 	await has(FIRST);
 	const tap = async (name: string, item: string) => {
 		await at.user.click(await at.screen.findByRole("button", { name: `Arrange ${name}` }));
@@ -497,4 +515,5 @@ it("arranges on a phone through a sheet", async () => {
 	await waitFor(() => assert.equal(document.activeElement, field));
 	await at.user.keyboard("Work{Enter}");
 	await has({ Pinned: "Bob", Work: "Otto", [COORDINATORS]: "Ann", [BOTS]: "Ada Dot Cid" });
+	await at.loaded();
 });

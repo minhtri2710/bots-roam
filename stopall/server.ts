@@ -24,7 +24,7 @@ import { admitOwner, callerOfPrincipal, ServerRuntime } from "@earendil-works/pi
 import { marksOf, mayStandOutside } from "../calendar/mark.ts";
 import { botsNow, rowNow, sessionsOf } from "../dream/places.ts";
 import { SessionPrograms } from "../dream/programs.ts";
-import { endStopped, endWork, mayEdit, stopStep } from "../jobs/follow.ts";
+import { endStopped, endWork, isEndingIn, mayEdit, stopStep } from "../jobs/follow.ts";
 import { allOf, type JobRow, JobStore } from "../jobs/store.ts";
 import { wordsOf } from "../jobs/words.ts";
 import { botsPlugin } from "../plugin.ts";
@@ -174,6 +174,7 @@ async function endJob(id: string, { at, by }: Stop, ctx: Call): Promise<string |
 	if (AT_WORK.includes(job.state)) return "";
 	// It has ended, but maybe not its subagents.
 	const row = job.session === null ? undefined : await rowNow(job.session, ctx);
+	if (row !== undefined && isEndingIn(row.session)) return "";
 	if (row === undefined || (row.attention !== "working" && (row.summary?.busy ?? 0) === 0)) return null;
 	return (await endWork(row.session, at, ctx)) || null;
 }

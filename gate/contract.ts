@@ -11,6 +11,7 @@ import {
 	PersonId,
 	participant,
 	Server,
+	SessionId,
 	str,
 	ThingId,
 	union,
@@ -23,6 +24,10 @@ import { botsPlugin } from "../plugin.ts";
 export const CALL_MAX = 20_000;
 /** The reason of a call held only because a coordinator's session makes it. Under any other the card in the chat tells nothing. */
 export const WHY_HELD = "A coordinator's session acts outside its own tools only with a person's yes to each call.";
+/** So many messages may a coordinator send the session of one job within an hour in runs that no person started. */
+export const MESSAGES_AN_HOUR = 10;
+/** The reason of a message held because it is one more than that. */
+export const WHY_MANY = `The coordinator sent this job's session ${MESSAGES_AN_HOUR} messages within an hour in runs that no person started. Your yes sends this one, and lets as many more go without asking.`;
 /**
  * In place of the extension in `from`: a subagent calls Pi's `configure`, which then changes that subagent alone. No
  * extension's name, so an older Bots says nothing of such a call.
@@ -55,6 +60,14 @@ export const Gate = botsPlugin.remote("gate", {
 	admission: obj({}),
 	methods: {
 		holds: method(obj({}), bool()),
+		/**
+		 * Whether the session may message `session` in a run that no person started, which counts it: `yes` where that is the
+		 * session of a job it opened itself, at work or reported; `many`: it is, but there were too many;
+		 * `wait`: a person was asked about another one then. `call`: the tool call.
+		 */
+		messages: method(obj({ session: SessionId, call: str({ max: 200 }) }), oneOf("yes", "no", "many", "wait")),
+		/** Such a message was sent: ends what it started where the job was stopped or closed meanwhile. */
+		messaged: method(obj({ session: SessionId, call: str({ max: 200 }) })),
 		/** The title of a job of the session's coordinator, for the person who is asked about it; null: it has no such job. */
 		jobTitle: method(obj({ job: str({ max: 200 }) }), union([str(), nul()])),
 	},
@@ -71,6 +84,10 @@ export const Approver = botsPlugin.remote("approver", {
 	admission: obj({}),
 	methods: {
 		of: method(obj({ request: str() }), union([PersonId, nul()])),
+		/** Who answered what the session's coordinator asked with ask_person; null as below. */
+		asked: method(obj({ request: str() }), union([PersonId, nul()])),
+		/** A person allowed the call `request`, a message too many to `session`: it is counted anew. False: the job is over. */
+		goesOn: method(obj({ request: str(), session: SessionId }), bool()),
 		/** Null too for a card that ended otherwise, and for one ended by who may not write to the session. */
 		ended: method(
 			obj({ request: str() }),

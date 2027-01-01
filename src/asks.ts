@@ -11,7 +11,8 @@ import {
 import { callerOfPrincipal, ServerRuntime } from "@earendil-works/pi-roam/v1/server";
 import { marksOf } from "../calendar/mark.ts";
 import { type Ask, AsksForMe } from "../contract.ts";
-import { mayName } from "../notices/matters.ts";
+import { jobOf, mayName } from "../notices/matters.ts";
+import { OLDER_ASKS } from "./older.ts";
 import { peopleOnly } from "./people.ts";
 import { refused } from "./stored.ts";
 
@@ -33,8 +34,10 @@ export async function asksOf(
 				rows.map(async (view): Promise<Ask> => {
 					const { request, type, conversation, workspace, description, place } = view;
 					const named = await mayName(view, server, root);
+					const job = jobOf(view);
 					return {
 						...{ request, type, session: conversation?.session ?? null, workspace, named },
+						...(job !== undefined && { job }),
 						...(named ? { description, place } : { description: "", place: "" }),
 					};
 				}),
@@ -65,6 +68,6 @@ export function serveAsks(host: FacetHost<PiRoamPrincipal>): void {
 				open: (_args, ctx) => asksOf(caller.person, runtime.value.host, ctx),
 			};
 		},
-		peopleOnly,
+		{ ...peopleOnly, accepts: OLDER_ASKS },
 	);
 }

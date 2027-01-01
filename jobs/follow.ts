@@ -8,6 +8,7 @@ import {
 	type Host,
 	idOf,
 	isChordError,
+	Person,
 	type PersonId,
 	type PiRoamPrincipal,
 	type RequestId,
@@ -29,14 +30,22 @@ import { SessionControl, SessionWorkspace } from "@earendil-works/pi-roam/v1/ses
 import { markOf, note, noteTold } from "../calendar/mark.ts";
 import { WHY_PASSED_ON, WHY_PROPOSED, WHY_SEEN, WHY_UNREAD } from "../calendar/text.ts";
 import {
+	ASIDE,
 	type BotId,
 	BotKind,
 	BotSessions,
 	type CoordinatorId,
+	type Grant,
 	JobRequest,
+	LeaveRequest,
+	NO_STANDING,
 	ProfileRequest,
 	type Proposal,
+	QUESTION_MS,
+	QuestionRequest,
 	REPORT_MAX,
+	STANDING_RULES,
+	type Standing,
 } from "../contract.ts";
 import { DreamWork } from "../dream/contract.ts";
 import { isPaused } from "../dream/dream.ts";
@@ -45,10 +54,36 @@ import { SessionPrograms } from "../dream/programs.ts";
 import { botsPlugin } from "../plugin.ts";
 import { standingNow } from "../src/place.ts";
 import { BotsStore } from "../src/store.ts";
+import { line } from "../src/words.ts";
 import { stopNow } from "../stopall/store.ts";
 import { BACK_UNSENT, isBackUnsent, JobSession, STOPPED_IN_SESSION } from "./contract.ts";
-import { allOf, type Back, isGoing, isLeftFull, type JobRow, JobStore, type ProposalRow, type Step } from "./store.ts";
-import { goalText, newsText, retryText } from "./text.ts";
+import { offeredIn } from "./model.ts";
+import {
+	allOf,
+	type Back,
+	type Brake,
+	isAsking,
+	isGoing,
+	isLeftFull,
+	isOpen,
+	type JobRow,
+	JobStore,
+	type Leave,
+	type ProposalRow,
+	type Question,
+	type Step,
+} from "./store.ts";
+import {
+	answeredText,
+	asksFor,
+	brakeText,
+	goalText,
+	leaveText,
+	newsText,
+	questionText,
+	retryText,
+	WHY_HANDED,
+} from "./text.ts";
 
 const PLUGIN = { kind: "plugin", plugin: botsPlugin.name } as const;
 const AUTHOR = { ...PLUGIN, name: "Bots" } as const;
@@ -134,6 +169,48 @@ export async function hindrance(job: Ids, ctx: Call): Promise<"let-go" | "gone" 
 	return (await jobSettingsOf(job.project, job.bot, ctx)).jobSettings.value.mode === "off" ? "off" : null;
 }
 
+/**
+ * What the job's project allows in advance now: nothing unless its jobs begin by themselves, nor for a session with a
+ * calendar's mark, whose words anyone may have led to.
+ */
+export async function standingFor(
+	{ project, bot, asker }: Pick<Ids, "project" | "bot" | "asker">,
+	ctx: Call,
+): Promise<Standing> {
+	const held = await jobSettingsOf(project, bot, ctx);
+	if (held.jobSettings.value.mode !== "on" || (await markOf(asker, ctx)) !== null) return NO_STANDING;
+	return held.standing.value;
+}
+
+/** What of `given` is allowed now, by whoever allows it now. */
+const stillOf = (given: Standing, now: Standing): Standing => ({
+	push: given.push && now.push,
+	pullRequest: given.pullRequest && now.pullRequest,
+	merge: given.merge && now.merge,
+	cleanUp: given.cleanUp && now.cleanUp,
+	unattended: given.unattended && now.unattended,
+});
+/** What the job at work was told is allowed in advance and still is: nothing once its own session has read a calendar's words. */
+export async function stillGiven(job: JobRow, ctx: Call): Promise<Standing> {
+	const given = (await (await ctx.get(JobStore, {})).standing({ id: job.id }, ctx))?.given ?? NO_STANDING;
+	if (job.session === null || (await markOf(job.session, ctx)) !== null) return NO_STANDING;
+	return stillOf(given, await standingFor(job, ctx));
+}
+/** Allowed all the time since: one that was taken back and allowed anew is another. */
+const isSame = (one: Grant | null, now: Grant | null): boolean => one?.person === now?.person && one?.at === now?.at;
+
+/** What `person` allows now, with their name, which only they and the owners may read. */
+export const grantOf = async (person: PersonId, host: Server, ctx: Call): Promise<Grant> => {
+	const name = await host.root(async (own) => (await own.get(Person, { person })).info.value.name, ctx, {
+		principal: { kind: "person", person, name: "" },
+	});
+	return { person, name, at: epochNow() };
+};
+
+/** What the job asked people for and what they said; undefined: nothing was asked. */
+export const leaveOf = async (id: string, ctx: Call): Promise<Leave | undefined> =>
+	(await (await ctx.get(JobStore, {})).leave.of.page({ id }, 1, ctx)).items[0];
+
 /** Whether person `person` may edit `thing` at `workspace` now. */
 export async function mayEdit(person: PersonId, thing: string, workspace: WorkspaceId, ctx: Call): Promise<boolean> {
 	const callerKey = callerKeyOf({ kind: "person", person });
@@ -176,7 +253,7 @@ export async function followJob(id: string, host: Server, ctx: Call, since = epo
 		await store.step({ id, from: [job.state], to: dropped("gone", { report: null, detail }) }, ctx);
 		return;
 	}
-	if (job.state === "asked") await followRequest(job, ctx);
+	if (job.state === "asked") await followRequest(job, host, ctx);
 	else if (isLeftFull(job)) await goOnFull(job, ctx);
 	job = await now();
 	if (job?.state === "opening") await open(job, ctx);
@@ -187,6 +264,10 @@ export async function followJob(id: string, host: Server, ctx: Call, since = epo
 		if (job !== undefined) await goOnWith(unsent, job, ctx);
 		job = await now();
 	}
+	if (job !== undefined && job.state !== "asked" && job.state !== "opening") await followLeave(job, host, ctx);
+	job = await now();
+	if (job !== undefined && isGoing(job)) await followQuestions(job, host, ctx);
+	job = await now();
 	if (job?.state === "running" || job?.state === "waiting") {
 		const back = await lastBack(id, ctx);
 		// Sent back just now: the next look sends the note.
@@ -200,13 +281,170 @@ export async function followJob(id: string, host: Server, ctx: Call, since = epo
 	if (job !== undefined && job.todo !== "none") await finish(job, host, ctx, since);
 }
 
-async function followRequest(job: JobRow, ctx: Call): Promise<void> {
+/** The job's questions, the first one first. */
+export const questionsOf = async (id: string, ctx: Call): Promise<Question[]> => {
+	const { questions } = await ctx.get(JobStore, {});
+	return allOf((options) => questions.of.page({ id }, PAGE, ctx, options));
+};
+
+/** Why the coordinator can't answer the job now; `none`: it can. */
+export async function whyHanded(job: JobRow, ctx: Call): Promise<Question["handed"]> {
+	if (!(await holds(job, ctx)) || !(await isSeen(job, ctx)) || (await pausedAt(job.coordinator, true, ctx)))
+		return "away";
+	const isMarked = (await markOf(job.asker, ctx)) !== null || (await markOf(job.session!, ctx)) !== null;
+	return isMarked ? "marked" : "none";
+}
+
+/** Brings each question of the job at work to its coordinator, or to a person, and the answer back. */
+async function followQuestions({ id }: JobRow, host: Server, ctx: Call): Promise<void> {
+	const store = await ctx.get(JobStore, {});
+	for (const one of await questionsOf(id, ctx)) {
+		if (!isOpen(one) && !one.untold) continue;
+		const job = (await store.jobs.one.page({ id }, 1, ctx)).items[0];
+		if (job === undefined || !isGoing(job) || job.session === null) return;
+		await followQuestion(one, { ...job, session: job.session }, host, ctx);
+	}
+}
+
+async function followQuestion(
+	one: Question,
+	job: JobRow & { session: SessionId },
+	host: Server,
+	ctx: Call,
+): Promise<void> {
+	const { id, session, asker } = job;
+	const { number } = one;
+	const store = await ctx.get(JobStore, {});
+	const step = (to: Partial<Question>) => store.questionStep({ id, number, from: [one.state], to }, ctx);
+	let now: Question | null = one;
+	if (now.state === "coordinator") {
+		const why = await whyHanded(job, ctx);
+		const handed = why === "none" && Date.now() - now.at > QUESTION_MS ? "late" : why;
+		if (handed !== "none") now = await step({ state: "person", handed });
+		else if (!now.sent) {
+			await note(asker, await markOf(session, ctx), ctx);
+			await send(asker, questionText(job, now), `${id}:question:${number}`, ctx);
+			now = await step({ sent: true });
+		}
+	}
+	if (now?.state === "person") {
+		if (now.request === null) {
+			const { question, choices, advice, handed } = now;
+			const isMarked = (await markOf(asker, ctx)) !== null || (await markOf(session, ctx)) !== null;
+			const why = `${WHY_HANDED[handed]} The answer allows the job nothing.`;
+			const { request } = await raiseAsServer(
+				await ctx.get(Things, {}),
+				QuestionRequest,
+				{
+					workspace: job.project,
+					input: { job: id, project: job.projectName, title: job.title, question, choices, advice, handed },
+					why: isMarked ? `${why}\n${WHY_PASSED_ON}` : why,
+					by: { kind: "agent", session },
+					// Asked again after a crash, it is the same request.
+					key: `${id}:question:${number}`,
+				},
+				ctx,
+			);
+			await store.questionStep({ id, number, from: ["person"], to: { request } }, ctx);
+			return;
+		}
+		const outcome = (await ctx.get(RequestOutcomeOf, { request: now.request })).outcome.value;
+		if (outcome.kind === "open") return;
+		const person = outcome.kind === "resolved" ? outcome.answers[0]?.person : undefined;
+		const said = outcome.kind === "resolved" ? (outcome.result as { choice?: string; text?: string }) : {};
+		const text = [said.choice, said.text].filter(Boolean).join("\n");
+		const by = person === undefined || text === "" ? null : await grantOf(person, host, ctx);
+		const answer = by && ({ by: "person", name: by.name, text, at: by.at } as const);
+		const to = { state: answer === null ? "unanswered" : "answered", answer, untold: true } as const;
+		now = await store.questionStep({ id, number, from: ["person"], to }, ctx);
+	}
+	if (now?.untold !== true) return;
+	if (now.answer?.by === "coordinator") await note(session, await markOf(asker, ctx), ctx);
+	await send(session, answeredText(now), `${id}:answer:${number}`, ctx, "steer");
+	const told = { untold: false, toldAt: epochNow() };
+	await store.questionStep({ id, number, from: [now.state], to: told }, ctx);
+	const after = (await store.jobs.one.page({ id }, 1, ctx)).items[0];
+	// Stopped or reported meanwhile: what the message started ends.
+	if (after === undefined || !isGoing(after))
+		await endWork(session, after?.stopAt ?? after?.changedAt ?? epochNow(), ctx);
+}
+
+/** Asks people for what the job at work needs, takes their answer, and tells its agent. */
+async function followLeave(followed: JobRow, host: Server, ctx: Call): Promise<void> {
+	const { id, session } = followed;
+	const store = await ctx.get(JobStore, {});
+	const now = async () => (await store.jobs.one.page({ id }, 1, ctx)).items[0];
+	let leave = await leaveOf(id, ctx);
+	if (leave === undefined || session === null) return;
+	if (leave.open !== null) await settleLeave(followed, leave, host, ctx);
+	leave = await leaveOf(id, ctx);
+	let job = await now();
+	if (leave === undefined || job === undefined || !isGoing(job)) return;
+	if (leave.untold) {
+		await send(session, leaveText(leave), `${id}:leave:${leave.rev}`, ctx, "steer");
+		await store.leaveTold({ id, rev: leave.rev }, ctx);
+		job = await now();
+		// Stopped or reported meanwhile: what the message started ends.
+		if (job === undefined || !isGoing(job)) {
+			await endWork(session, job?.stopAt ?? job?.changedAt ?? epochNow(), ctx);
+			return;
+		}
+	}
+	const asked = await store.askLeave({ id }, ctx);
+	if (asked?.open == null || asked.open.request !== null) return;
+	const { project, bot, title, goal, projectName, asker } = job;
+	const isMarked = (await markOf(asker, ctx)) !== null || (await markOf(session, ctx)) !== null;
+	const why = `For its own work alone, until it is closed: ${asksFor(asked.open.kinds)}.`;
+	const { request } = await raiseAsServer(
+		await ctx.get(Things, {}),
+		LeaveRequest,
+		{
+			workspace: project,
+			input: { job: id, workspace: project, bot, project: projectName, title, goal, needs: asked.open.kinds },
+			why: isMarked ? `${why}\n${WHY_PASSED_ON}` : why,
+			by: { kind: "agent", session },
+			// Asked again after a crash, it is the same request.
+			key: `${id}:leave:${asked.round}`,
+		},
+		ctx,
+	);
+	await store.leaveAsked({ id, round: asked.round, request }, ctx);
+}
+
+/** Takes the answer that came to what the session's job asks for: once the job is reported nobody looks for it. */
+export async function takeLeaveAnswer(session: SessionId, host: Server, ctx: Call): Promise<void> {
+	const job = (await (await ctx.get(JobStore, {})).jobs.ofSession.page({ session }, 1, ctx)).items[0];
+	const leave = job && (await leaveOf(job.id, ctx));
+	if (job !== undefined && leave !== undefined) await settleLeave(job, leave, host, ctx);
+}
+
+async function settleLeave(
+	{ id, project, bot }: JobRow,
+	{ open, round }: Leave,
+	host: Server,
+	ctx: Call,
+): Promise<void> {
+	if (open === null || open.request === null) return;
+	const outcome = (await ctx.get(RequestOutcomeOf, { request: open.request })).outcome.value;
+	if (outcome.kind === "open") return;
+	const person = outcome.kind === "resolved" ? outcome.answers[0]?.person : undefined;
+	const may = person !== undefined && (await mayEdit(person, bot, project, ctx));
+	const by = may ? await grantOf(person, host, ctx) : null;
+	await (await ctx.get(JobStore, {})).leaveSettled({ id, round, by, isRefused: outcome.kind === "declined" }, ctx);
+}
+
+async function followRequest(job: JobRow, host: Server, ctx: Call): Promise<void> {
 	const store = await ctx.get(JobStore, {});
 	const { id, project, bot, title, goal, doneWhen } = job;
 	const step = (to: Step, tell = false) => store.step({ id, from: ["asked"], to, tell }, ctx);
 	let { request } = job;
 	if (request === null) {
-		const asks = `The coordinator ${job.coordinatorName} asks for it.`.slice(0, 500);
+		const needs = (await leaveOf(id, ctx))?.needs ?? [];
+		// In the request itself, which never changes: whoever approves it by any page saw what that allows.
+		const asks = [
+			`The coordinator ${job.coordinatorName} asks for it.`.slice(0, 500),
+			...(needs.length === 0 ? [] : [`Approving it also allows, for its own work alone: ${asksFor(needs)}.`]),
+		].join("\n");
 		const names = { coordinator: job.coordinatorName, project: job.projectName };
 		try {
 			// By the job's id: asked again after a crash, it is the same request.
@@ -249,7 +487,9 @@ async function followRequest(job: JobRow, ctx: Call): Promise<void> {
 		if (mode !== "on") await held.setJobs({ mode: "on", max }, ctx);
 	}
 	if (await hinder(job, ctx)) return;
-	await store.begin({ id, ...(person !== undefined && { approvedBy: person }) }, ctx);
+	const may = person !== undefined && (await mayEdit(person, bot, project, ctx));
+	const by = may ? { by: await grantOf(person, host, ctx) } : {};
+	await store.begin({ id, ...(person !== undefined && { approvedBy: person }), ...by }, ctx);
 }
 
 /** Opens one an older version left `full`, once nothing hinders it. What else its approval set was set then. */
@@ -275,22 +515,47 @@ async function hinder(job: JobRow, ctx: Call): Promise<boolean> {
 	return true;
 }
 
-/** Whether the opening goes on. Where jobs are no longer always allowed, a person is asked, unless one approved this job. */
-async function goesOn(job: JobRow, ctx: Call): Promise<boolean> {
-	if (await hinder(job, ctx)) return false;
+/**
+ * What is allowed in advance where the opening goes on, null where it doesn't. Where jobs are no longer always allowed, or something is no longer allowed in advance that
+ * was as it was asked for, a person is asked, unless one approved this job.
+ */
+async function goesOn(job: JobRow, ctx: Call): Promise<Standing | null> {
+	if (await hinder(job, ctx)) return null;
+	const now = await standingFor(job, ctx);
 	// Only one that was asked for has a request, and only an approval took it on from there.
-	if (job.request !== null) return true;
-	if ((await jobSettingsOf(job.project, job.bot, ctx)).jobSettings.value.mode === "on") return true;
+	if (job.request !== null) return { ...now, unattended: null };
+	const store = await ctx.get(JobStore, {});
+	const given = (await store.standing({ id: job.id }, ctx))?.given ?? NO_STANDING;
+	const isAllowed = STANDING_RULES.every((rule) => given[rule] === null || isSame(given[rule], now[rule]));
+	if (isAllowed && (await jobSettingsOf(job.project, job.bot, ctx)).jobSettings.value.mode === "on")
+		return { ...now, unattended: given.unattended };
 	const to = { state: "asked", tries: 0 } as const;
-	await (await ctx.get(JobStore, {})).step({ id: job.id, from: ["opening"], to }, ctx);
-	return false;
+	await store.step({ id: job.id, from: ["opening"], to }, ctx);
+	return null;
 }
 
 async function open(job: JobRow, ctx: Call): Promise<void> {
 	const store = await ctx.get(JobStore, {});
 	const { id, project, title, mark } = job;
 	const step = (to: Step, tell = false) => store.step({ id, from: ["opening"], to, tell }, ctx);
-	if (!(await goesOn(job, ctx))) return;
+	// It may have gone out just before the server stopped: its agent is at work by what it was told then.
+	if (job.session !== null)
+		try {
+			if (await hasGoal(id, job.session, ctx)) {
+				await step({ state: "running", openedAt: epochNow() });
+				return;
+			}
+		} catch (error) {
+			ctx.abortSignal?.throwIfAborted();
+			// Nobody knows whether it has the goal, so nobody is asked; it counts as a try, and a pause ends it all the same.
+			if (await hinder(job, ctx)) return;
+			const tries = job.tries + 1;
+			if (tries >= TRIES_MAX)
+				await step({ state: "failed", why: "not-made", detail: messageOf(error), tries }, true);
+			else await step({ tries });
+			return;
+		}
+	if ((await goesOn(job, ctx)) === null) return;
 	if (job.tries >= TRIES_MAX) {
 		await step({ state: "failed", why: "not-made" }, true);
 		return;
@@ -299,9 +564,21 @@ async function open(job: JobRow, ctx: Call): Promise<void> {
 	try {
 		let { session } = job;
 		if (session === null) {
-			const name = `${title} [${mark}]`;
+			// It may have been made just before the server stopped: with the model it was asked for then.
 			const made = (await rowsOf(BotSessions.name, project, ctx)).find((row) => row.name.endsWith(`[${mark}]`));
-			const args = { workspace: project, name, input: { shared: true }, by: PLUGIN };
+			const [model] = (await store.model.of.page({ id }, 1, ctx)).items;
+			if (made === undefined && model !== undefined && "why" in (await offeredIn(project, model.choice, ctx))) {
+				const detail = `Its model ${line(model.name)} at thinking ${model.choice.thinking} isn't offered to new sessions of the project any more. No other was taken in its place.`;
+				await step({ state: "failed", why: "not-made", detail }, true);
+				return;
+			}
+			const name = `${title} [${mark}]`;
+			const args = {
+				workspace: project,
+				name,
+				input: { shared: true, ...(model && { model: model.choice }) },
+				by: PLUGIN,
+			};
 			const workspace =
 				made?.row ?? (await makeWorkspace(await ctx.get(Things, {}), SessionWorkspace, args, ctx)).workspace;
 			session = workspace as unknown as SessionId;
@@ -310,9 +587,11 @@ async function open(job: JobRow, ctx: Call): Promise<void> {
 		const place = withTicks(await ctx.get(Workspace, { workspace: asWorkspace(session) }), "rename");
 		if (place?.info.value.name.endsWith(`[${mark}]`)) await place.setName({ name: title }, ctx);
 		// Again: making it took a while.
-		if (!(await goesOn({ ...job, session }, ctx))) return;
+		const given = await goesOn({ ...job, session }, ctx);
+		if (given === null) return;
+		const leave = await store.stand({ id, given }, ctx);
 		await noteTold(session, job.asker, ctx);
-		await send(session, goalText(job), id, ctx);
+		await send(session, goalText(job, given, leave), id, ctx);
 		await step({ state: "running", openedAt: epochNow() });
 	} catch (error) {
 		ctx.abortSignal?.throwIfAborted();
@@ -321,8 +600,20 @@ async function open(job: JobRow, ctx: Call): Promise<void> {
 	}
 }
 
-async function send(session: SessionId, text: string, requestId: string, ctx: Call): Promise<void> {
-	await sendAs(session, { text, author: AUTHOR, requestId, whenBusy: "followUp" }, ctx);
+async function hasGoal(id: string, session: SessionId, ctx: Call): Promise<boolean> {
+	const store = await ctx.get(JobStore, {});
+	if ((await store.standing({ id }, ctx))?.isSent !== true || (await rowNow(session, ctx)) === undefined) return false;
+	return whileThere(session, async () => (await ctx.get(JobSession, { session })).hasGoal({ job: id }, ctx), ctx);
+}
+
+async function send(
+	session: SessionId,
+	text: string,
+	requestId: string,
+	ctx: Call,
+	whenBusy: "followUp" | "steer" = "followUp",
+): Promise<void> {
+	await sendAs(session, { text, author: AUTHOR, requestId, whenBusy }, ctx);
 }
 
 type Sent = Parameters<Awaited<ReturnType<typeof controlOf>>["send"]>[0];
@@ -354,7 +645,7 @@ export async function lastAnswer(session: SessionId, ctx: Call) {
 	return { outcome: "none", summary, evidence: "" } as const;
 }
 
-/** A request of the session that a person has to answer for it to go on, which its proposals are not; null for none. */
+/** A request of the session that a person has to answer for it to go on; null for none. */
 export async function openRequest(session: SessionId, host: Server, ctx: Call): Promise<RequestId | null> {
 	const open = await host.root(
 		async (own) => {
@@ -368,7 +659,7 @@ export async function openRequest(session: SessionId, host: Server, ctx: Call): 
 		// As the session's worker, whose requests alone these are.
 		{ principal: { kind: "worker", session } },
 	);
-	return open.find(({ type }) => type !== ProfileRequest.name)?.request ?? null;
+	return open.find(({ type }) => !ASIDE.includes(type))?.request ?? null;
 }
 
 /**
@@ -412,6 +703,26 @@ export async function endWork(session: SessionId, at: number, ctx: Call, isDrop 
 	}
 }
 
+/** The sessions where a late message is being ended, each as often: one may look at rest just before others' run begins. */
+const endingIn = new Map<SessionId, number>();
+export const isEndingIn = (session: SessionId): boolean => endingIn.has(session);
+
+/** Ends what a late message started in `session`. Stop all work looks there again until it has, and ends what goes on after it. */
+export async function endMessage(
+	session: SessionId,
+	message: { readonly from: SessionId; readonly requestId: string },
+	ctx: Call,
+): Promise<void> {
+	endingIn.set(session, (endingIn.get(session) ?? 0) + 1);
+	try {
+		await (await ctx.get(JobSession, { session })).endMessage(message, ctx);
+	} finally {
+		const others = endingIn.get(session)! - 1;
+		if (others === 0) endingIn.delete(session);
+		else endingIn.set(session, others);
+	}
+}
+
 /** Goes on ending a stopped job. It counts as stopped, or dropped, only once nothing of it is at work. */
 export async function endStopped({ id, session, stopAt, closed, left: before }: JobRow, ctx: Call): Promise<void> {
 	const store = await ctx.get(JobStore, {});
@@ -432,7 +743,12 @@ async function retry(job: JobRow, ctx: Call): Promise<void> {
 		// Sent back, it may be tried once more, which is another message.
 		const back = await lastBack(id, ctx);
 		const since = back === undefined ? "" : `:${back.reportedAt}`;
-		await send(session!, retryText(job), `${id}:retry:${retries}${since}`, ctx);
+		await send(
+			session!,
+			retryText(job, await stillGiven(job, ctx), await leaveOf(id, ctx)),
+			`${id}:retry:${retries}${since}`,
+			ctx,
+		);
 		if ((await store.step({ id, from: ["running"], to: sent }, ctx)) !== null) return;
 	}
 	const now = (await store.jobs.one.page({ id }, 1, ctx)).items[0];
@@ -503,15 +819,26 @@ async function followRun(job: JobRow, host: Server, ctx: Call, last?: Back): Pro
 		await step({ ...to, stopAt: epochNow() }, true);
 		return;
 	}
-	const asked = await askedBy(session!, answeredAt, host, ctx);
+	const leave = await leaveOf(id, ctx);
+	const questions = await questionsOf(id, ctx);
+	const toldAt = Math.max(leave?.toldAt ?? 0, ...questions.map((one) => one.toldAt ?? 0));
+	// What it was told starts its next run in a moment.
+	const isWoken = answeredAt <= toldAt && Date.now() - toldAt < ANSWER_MS;
+	const hasRested = run === "idle" && busy === 0 && answeredAt !== 0 && !isWoken;
 	const isBefore = isFresh && answeredAt <= job.changedAt;
+	const rests = hasRested && !isBefore;
+	const isWithPeople = (leave !== undefined && isAsking(leave)) || questions.some(({ state }) => state === "person");
+	const asked = rests && isWithPeople ? "open" : await askedBy(session!, answeredAt, host, ctx);
+	// It needs no person then: the page says that it waits for its coordinator.
+	const waitsForAgent = rests && questions.some((one) => one.state === "coordinator" || one.untold);
 	if (asked === "open") {
 		if (state !== "waiting") await step({ state: "waiting" });
 	} else if (
 		busy > 0 ||
 		run === "busy" ||
 		isBefore ||
-		(run === "idle" && (answeredAt === 0 || asked === "answered"))
+		waitsForAgent ||
+		(run === "idle" && (answeredAt === 0 || isWoken || asked === "answered"))
 	) {
 		if (state !== "running") await step({ state: "running" });
 	} else {
@@ -566,6 +893,15 @@ async function tell(job: JobRow, ctx: Call): Promise<void> {
 		await send(asker, newsText(job, (await lastBack(id, ctx))?.sent === true), `${id}:${news}`, ctx);
 	}
 	await store.told({ id, tell: news }, ctx);
+}
+
+/** Tells the session whose job was one too many, once; not while the coordinator is paused, nor once it is over. */
+export async function tellBrake({ coordinator, asker, until }: Brake, ctx: Call): Promise<void> {
+	const isOver = until <= Date.now();
+	if (!isOver && (await pausedAt(coordinator, true, ctx))) return;
+	if (!isOver && (await holds({ coordinator, asker }, ctx)))
+		await send(asker, brakeText(until), `${coordinator}:brake:${until}`, ctx);
+	await (await ctx.get(JobStore, {})).brakeTold({ coordinator, until }, ctx);
 }
 
 /** Whether nothing works or waits in the session, its subagents too, and no terminal is open there. */

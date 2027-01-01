@@ -8,7 +8,7 @@ import {
 	SmartToyIcon,
 	thingPage,
 } from "@earendil-works/pi-roam/v1/web";
-import { CodingRailActions, CodingRailSections } from "@earendil-works/pi-roam/v1/web/coding";
+import { CodingRailActions, CodingRailRows, CodingRailSections } from "@earendil-works/pi-roam/v1/web/coding";
 import { entryRenderer, SessionParts, sidePart, toolCard } from "@earendil-works/pi-roam/v1/web/transcript";
 import { BriefEntry } from "./brief/contract.ts";
 import { BriefEntryView } from "./brief/view.tsx";
@@ -16,7 +16,17 @@ import { messages as calendarMessages } from "./calendar/messages.ts";
 import { GreetingEntry } from "./chat/contract.ts";
 import { GreetingView } from "./chat/greeting.tsx";
 import { messages as chatMessages } from "./chat/messages.ts";
-import { BotKind, BotsApp, CoordinatorKind, JobRequest, messages, ProfileRequest, SettingsKind } from "./contract.ts";
+import {
+	BotKind,
+	BotsApp,
+	CoordinatorKind,
+	JobRequest,
+	LeaveRequest,
+	messages,
+	ProfileRequest,
+	QuestionRequest,
+	SettingsKind,
+} from "./contract.ts";
 import { Door, OpenDoor } from "./door/door.tsx";
 import { messages as doorMessages, vietnamese as doorVietnamese } from "./door/messages.ts";
 import { CallRequest } from "./gate/contract.ts";
@@ -32,6 +42,7 @@ import { botsPlugin } from "./plugin.ts";
 import { MoveDown, MoveUp } from "./rail/arranging.tsx";
 import { messages as railMessages } from "./rail/messages.ts";
 import { BotsRail } from "./rail/rail.tsx";
+import { PROJECT_ROWS } from "./rail/tree.tsx";
 import { messages as remindMessages } from "./remind/messages.ts";
 import { messages as sideMessages } from "./side/messages.ts";
 import { BotSide, BotSideView, HeaderButton, SideName, sideRoute, TitleButton } from "./side/side.tsx";
@@ -42,6 +53,7 @@ import { BotsAppView, botsRoute } from "./view/app.tsx";
 import { BotSettings, CoordinatorSettings } from "./view/bot.tsx";
 import { BOT_READ, COORDINATOR_READ } from "./view/data.ts";
 import { vietnamese, messages as viewMessages } from "./view/messages.ts";
+import { QuestionDescription, QuestionForm } from "./view/questions.tsx";
 import { RAIL_ACTIONS } from "./view/rail.tsx";
 import { REMEMBER_TOOLS, rememberCard } from "./view/remembered.tsx";
 import { messages as rememberedMessages } from "./view/remembered-messages.ts";
@@ -50,6 +62,8 @@ import {
 	CallForm,
 	JobDescription,
 	JobForm,
+	LeaveDescription,
+	LeaveForm,
 	ProfileDescription,
 	ProfileForm,
 } from "./view/requests.tsx";
@@ -85,11 +99,18 @@ export default defineFacet((host, self) => {
 		// Below the pins, above the places.
 		{ slot: "body", part: botsPlugin.id("rail"), order: 20, component: ofBots(BotsRail) },
 	]);
+	self.contribute(CodingRailRows, [PROJECT_ROWS]);
 	self.contribute(CodingRailActions, RAIL_ACTIONS);
 	// A row listens for them itself: they mean the bot that has the focus.
 	command(self, MoveUp);
 	command(self, MoveDown);
 	requestForm(self, JobRequest, ofBots(JobForm), { icon: SmartToyIcon, description: JobDescription });
+	requestForm(self, LeaveRequest, ofBots(LeaveForm), { icon: SmartToyIcon, description: LeaveDescription });
+	requestForm(self, QuestionRequest, ofBots(QuestionForm), {
+		icon: SmartToyIcon,
+		description: QuestionDescription,
+		keepDraft: true,
+	});
 	requestForm(self, ProfileRequest, ofBots(ProfileForm), { icon: SmartToyIcon, description: ProfileDescription });
 	requestForm(self, PersonRequest, ofBots(AskForm), {
 		icon: SmartToyIcon,

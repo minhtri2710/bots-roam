@@ -2,7 +2,7 @@
 import { Button, ControlAndLabel, TextArea } from "@earendil-works/elanor-react";
 import type { Static } from "@earendil-works/pi-roam/v1";
 import { plugin, type RequestFormProps, useMe, useMessages, usePageSlot } from "@earendil-works/pi-roam/v1/web";
-import { useEffect } from "react";
+import { type ReactNode, useEffect } from "react";
 import { botsPlugin } from "../plugin.ts";
 import { Fact } from "../view/jobs.tsx";
 import { Form } from "../view/requests.tsx";
@@ -20,9 +20,40 @@ export const Written = plugin(botsPlugin.name).pageSlot<string>("ask-written", {
 
 export const AskDescription = ({ input }: Pick<AskProps, "input">) => `${input.coordinator}: ${input.what}`;
 
-export function AskForm(form: AskProps) {
+type AnswerProps = Pick<
+	AskProps,
+	| "answer"
+	| "canAnswer"
+	| "compact"
+	| "decline"
+	| "failed"
+	| "mine"
+	| "openSheet"
+	| "pending"
+	| "refreshing"
+	| "request"
+	| "status"
+>;
+
+/** Picks one of `choices`, or writes an answer. `isOff`: an answer would change nothing. */
+export function AnswerForm({
+	form,
+	choices,
+	declines,
+	line,
+	isOff = false,
+	children,
+}: {
+	readonly form: AnswerProps;
+	readonly choices: readonly string[];
+	readonly declines: string;
+	readonly line: string;
+	readonly isOff?: boolean;
+	readonly children: ReactNode;
+}) {
 	const { t } = useMessages(messages);
-	const { input, pending, answer, canAnswer, refreshing, request, mine, status } = form;
+	const { answer, canAnswer, refreshing, request, mine, status } = form;
+	const pending = form.pending || isOff;
 	const me = useMe();
 	const person = me?.kind === "person" ? me.person : undefined;
 	const [text, setText] = usePageSlot(Written, `${person ?? ""}:${request}`);
@@ -35,7 +66,7 @@ export function AskForm(form: AskProps) {
 		<Form
 			acts={
 				<>
-					{input.choices?.map((choice) => (
+					{choices.map((choice) => (
 						<Button
 							disabled={pending}
 							hierarchy="secondary"
@@ -50,14 +81,10 @@ export function AskForm(form: AskProps) {
 					</Button>
 				</>
 			}
-			declines={t("dismiss")}
+			declines={declines}
 			form={form}
 		>
-			<p className={styles.text}>{input.what}</p>
-			<dl className={styles.facts}>
-				<Fact name={t("why")} text={input.why} />
-				<Fact name={t("matter")} text={input.matter} />
-			</dl>
+			{children}
 			{canAnswer || refreshing ? (
 				<>
 					<ControlAndLabel label={t("answer")}>
@@ -70,9 +97,23 @@ export function AskForm(form: AskProps) {
 							value={text}
 						/>
 					</ControlAndLabel>
-					<p className={styles.quiet}>{t("dismissLine")}</p>
+					<p className={styles.quiet}>{line}</p>
 				</>
 			) : null}
 		</Form>
+	);
+}
+
+export function AskForm(form: AskProps) {
+	const { t } = useMessages(messages);
+	const { input } = form;
+	return (
+		<AnswerForm choices={input.choices ?? []} declines={t("dismiss")} form={form} line={t("dismissLine")}>
+			<p className={styles.text}>{input.what}</p>
+			<dl className={styles.facts}>
+				<Fact name={t("why")} text={input.why} />
+				<Fact name={t("matter")} text={input.matter} />
+			</dl>
+		</AnswerForm>
 	);
 }

@@ -63,6 +63,12 @@ const Needs = ofBots(() => (
 		<NeedsYou />
 	</WaitingSessions>
 ));
+/**
+ * The row of `what` on the page. Not looked for by its role, which an open sheet takes from what is behind it, nor in the
+ * region that was found before: with its last row that leaves the page whole, the row still in it.
+ */
+const rowOf = (what: string) =>
+	[...document.querySelectorAll("[data-ask]")].find(({ textContent }) => textContent === what);
 const answersCart = async (at: ComponentPage, part: In) => {
 	await at.loaded();
 	await at.user.click(await part.findByRole("button", { name: "Which cart?" }));
@@ -70,7 +76,7 @@ const answersCart = async (at: ComponentPage, part: In) => {
 	await at.user.type(await sheet.findByRole("textbox"), "The red one");
 	await new Promise((resolve) => setTimeout(resolve, 700));
 	await at.user.click(await sheet.findByRole("button", { name: /^(Answer|Send|Reply|Submit)/ }));
-	await waitFor(() => assert.equal(part.queryByRole("button", { name: "Which cart?" }), null));
+	await waitFor(() => assert.equal(rowOf("Which cart?"), undefined));
 };
 
 for (const viewport of [WIDE, NARROW])
@@ -188,7 +194,7 @@ it("has what was written to a coordinator there again when the sheet was closed,
 });
 
 it("keeps what was written to a coordinator when sending fails, and drops it once it went out", async () => {
-	const { at, needs, open, close, kept } = await cart();
+	const { at, open, close, kept } = await cart();
 	await at.user.type((await open()).field, "The red one");
 	at.calls.refuse(Request, "answer", new Error("The link was lost."));
 	await at.user.click(at.screen.getByRole("button", { name: "Send" }));
@@ -197,16 +203,16 @@ it("keeps what was written to a coordinator when sending fails, and drops it onc
 	const { sheet, field } = await open();
 	assert.equal(field.value, "The red one");
 	await at.user.click(await sheet.findByRole("button", { name: "Send" }));
-	await waitFor(() => assert.equal(needs.queryByRole("button", { name: /Which cart/ }), null));
+	await waitFor(() => assert.equal(rowOf("Which cart?"), undefined));
 	await waitFor(() => assert.equal(kept(), ""));
 });
 
 it("drops what was written to a coordinator once the question was dismissed", async () => {
-	const { at, needs, open, kept } = await cart();
+	const { at, open, kept } = await cart();
 	const { sheet, field } = await open();
 	await at.user.type(field, "The red one");
 	await at.user.click(await sheet.findByRole("button", { name: "Dismiss" }));
-	await waitFor(() => assert.equal(needs.queryByRole("button", { name: /Which cart/ }), null));
+	await waitFor(() => assert.equal(rowOf("Which cart?"), undefined));
 	await waitFor(() => assert.equal(kept(), ""));
 });
 

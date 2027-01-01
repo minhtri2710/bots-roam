@@ -137,7 +137,12 @@ it("makes a coordinator and starts its chat with one press, once also when press
 	await opened(at, "Coordinator");
 	const make = await button(at, "Make a coordinator");
 	assert.deepEqual(made(at), [0, 0, 0], "nothing without a press");
-	await at.user.dblClick(make);
+	// Not `dblClick`, whose second press has to land on the same button: the next one may be in its place by then.
+	await at.user.mouse.move(make);
+	for (let press = 0; press < 2; press++) {
+		await at.user.mouse.down();
+		await at.user.mouse.up();
+	}
 	await waitFor(() => assert.deepEqual(made(at), [1, 1, 1]));
 	await at.loaded();
 	assert.deepEqual(made(at), [1, 1, 1]);
@@ -533,7 +538,8 @@ it("says Stopping of the same job in the rail, the project list, the brief and t
 	const model = {
 		rootPath: [],
 		state: { useSelected: () => false },
-		source: { useLevel: () => ({ kind: "loading" }) },
+		// No tree is drawn here.
+		source: { useLevel: () => ({ kind: "unavailable" }) },
 	};
 	const nav = { value: "bot", inner: [], go: () => {}, replace: () => {} };
 	const path = [{ workspace: at.team, kind: "pi.testing.places.place", name: "Team", present: true, opensWith: null }];

@@ -52,10 +52,11 @@ export const DreamRow = obj({
 	read: arr(Bookmark),
 });
 export type DreamRow = Static<typeof DreamRow>;
+const OwnSession = obj({ mark: str(), session: union([SessionId, nul()]) });
 
 const RUN = { thing: ThingId, id: str() };
 export const DreamStore = botsPlugin.local("dream-store", {
-	version: 1,
+	version: 2,
 	params: {},
 	members: {
 		rows: queries(DreamRow, { of: obj({ thing: ThingId }), open: obj({}) }),
@@ -76,6 +77,11 @@ export const DreamStore = botsPlugin.local("dream-store", {
 		/** When a session was last restored: 0 for never. */
 		restoredAt: method(obj({ session: SessionId }), EpochMs),
 		restored: method(obj({ session: SessionId, at: EpochMs })),
+		/** The Dream session (`session.ts`): null before the first. */
+		dreamSession: method(obj({}), union([SessionId, nul()])),
+		/** The same, with the mark a new one carries in its name until it is kept. */
+		markSession: method(obj({}), OwnSession),
+		keepSession: method(obj({ session: SessionId })),
 	},
 });
 
@@ -95,6 +101,13 @@ const Restored = botsPlugin.table("restored", {
 	columns: { session: SessionId, at: EpochMs },
 	key: ["session"],
 });
+/** One row at most. */
+const Own = botsPlugin.table("dream-session", {
+	version: 1,
+	columns: { key: str(), row: json(OwnSession, { version: 1 }) },
+	key: ["key"],
+});
+const OWN = { key: "dream" };
 
 /** The last `DREAMS_KEPT` runs, and as many that read nothing for a person's sake: those push no others out. */
 function lastRuns(runs: readonly DreamRun[]): DreamRun[] {
@@ -107,6 +120,7 @@ export function serveDreamStore(host: FacetHost<PiRoamPrincipal>): void {
 		const dreams = self.table(Dreams);
 		const archived = self.table(Archived);
 		const restored = self.table(Restored);
+		const own = self.table(Own);
 		const put = (tx: Tx, row: DreamRow) => tx.put(dreams, { thing: row.thing, busy: row.open !== null, row });
 		/** Changes run `id` while it is open. */
 		const change = async (
@@ -184,6 +198,20 @@ export function serveDreamStore(host: FacetHost<PiRoamPrincipal>): void {
 			restored: (row, ctx) =>
 				self.tx(async (tx) => {
 					tx.put(restored, row);
+					return null;
+				}, ctx),
+			dreamSession: (_args, ctx) => self.tx(async (tx) => (await tx.get(own, OWN))?.row.session ?? null, ctx),
+			markSession: (_args, ctx) =>
+				self.tx(async (tx) => {
+					const kept = await tx.get(own, OWN);
+					if (kept !== undefined) return kept.row;
+					const row = { mark: uuidv7(), session: null };
+					tx.put(own, { ...OWN, row });
+					return row;
+				}, ctx),
+			keepSession: ({ session }, ctx) =>
+				self.tx(async (tx) => {
+					tx.put(own, { ...OWN, row: { ...(await tx.get(own, OWN))!.row, session } });
 					return null;
 				}, ctx),
 		};

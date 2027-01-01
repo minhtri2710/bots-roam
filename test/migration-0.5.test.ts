@@ -46,12 +46,15 @@ const REVIEWER = {
 } as const;
 const LOOK = { color: "#e44f67", shape: "cloud", expression: "happy", motion: "calm" } as const;
 
+/** Dream's own session, what a project allows in advance and the rail's faces came together after it. */
+const MERGED = "0.6.0 before its branches were merged";
 /** The last commit of each. */
 for (const [version, commit] of [
 	["0.4.2", "2b6c90b"],
 	["0.5.0", "6df7790"],
 	["0.6.0 before its release", "a3a7ef8"],
 	["0.6.0", "01995fe"],
+	[MERGED, "f09f80b"],
 ] as const)
 	it(`keeps the bots, looks, sessions, jobs and settings ${version} stored`, { timeout: 120_000 }, async (test) => {
 		const folder = await mkdtemp(join(tmpdir(), "bots-before-"));
@@ -70,7 +73,7 @@ for (const [version, commit] of [
 			jobs: await import(join(before, "jobs", "store.ts")),
 		};
 		assert.equal("RailBots" in old.contract, version.startsWith("0.6.0"));
-		assert.equal(existsSync(join(before, "notices")), false);
+		assert.equal(existsSync(join(before, "notices")), version === MERGED);
 
 		let t = await testServer({ plugins: [plugin] }, context);
 		test.after(() => t.close(context));
@@ -108,6 +111,7 @@ for (const [version, commit] of [
 			await held.editProfile({ rev: 0, name: "Mara", role: "Keeper of the shop", look: LOOK }, ctx);
 			await held.pause({ paused: true }, ctx);
 			await held.setRole({ session, ...REVIEWER }, ctx);
+			await held.setJobs({ mode: "on", max: 3 }, ctx);
 			const goat = withTicks(await ctx.get(old.contract.CoordinatorKind.contract, atGoat), "edit")!;
 			await goat.editProfile({ rev: 0, role: "Looks after all", look: { ...LOOK, shape: "round" } }, ctx);
 			await goat.takeOn({ session: asker }, ctx);
@@ -120,7 +124,10 @@ for (const [version, commit] of [
 			const add = async (title: string, to: nowJobs.Step) => {
 				const of = { bot, project, projectName: "App", coordinator, coordinatorName: "Goat", asker, title };
 				const job = { ...of, goal: "Make it right.", doneWhen: "The tests pass." };
-				const { id } = await store.ask({ job, state: "opening", max: 9 } as never, ctx);
+				const { id } = await store.ask(
+					{ job, state: "opening", ...(version === MERGED ? {} : { max: 9 }) } as never,
+					ctx,
+				);
 				await store.step({ id, from: ["opening"], to }, ctx);
 				return id;
 			};
@@ -158,9 +165,12 @@ for (const [version, commit] of [
 			["failed", "closed"],
 		);
 
-		await rm(plugin);
-		await symlink(ROOT, plugin);
-		t = await t.restart(context);
+		const run = async (code: string) => {
+			await rm(plugin);
+			await symlink(code, plugin);
+			t = await t.restart(context);
+		};
+		await run(ROOT);
 		const jobs = stored.jobs.map((job) => ({
 			...{ stopAt: null, left: "", approvedBy: null },
 			...(job as object),
@@ -185,6 +195,11 @@ for (const [version, commit] of [
 			const mine = await ctx.get(RemindMe, {});
 			assert.deepEqual([goat.waits.value, mine.hours.value, mine.requests.value], [[], 0, []]);
 		});
+		const [mode, standing] = await asOwner(async (ctx) => {
+			const held = withTicks(await ctx.get(now.BotKind.contract, atBot), "read")!;
+			return [held.jobSettings.value.mode, held.standing.value];
+		});
+		assert.deepEqual([mode, standing], ["on", now.NO_STANDING]);
 		// The rail's list finds the bot of before.
 		const rows = await asOwner(async (ctx) => {
 			const at = { selection: now.RailBots.name, workspace: pi, screen: "test" };
@@ -195,5 +210,22 @@ for (const [version, commit] of [
 			rows.map(({ name, parent }) => [name, parent]),
 			[["Mara", project]],
 		);
+		if (version === MERGED) {
+			const of = { bot, project, projectName: "App", coordinator, coordinatorName: "Goat", asker, title: "New" };
+			const job = { ...of, goal: "Make it right.", doneWhen: "The tests pass." };
+			const model = { choice: { provider: "one", model: "fast", thinking: "high" }, name: "Fast" } as never;
+			const made = await asServer(async (ctx) => {
+				const store = await ctx.get(nowJobs.JobStore, {});
+				return (await store.ask({ job, state: "asked", model }, ctx)).id;
+			});
+			await run(before);
+			assert.deepEqual(await all(old), stored, "the way back keeps what was there");
+			await run(ROOT);
+			assert.deepEqual(await all({ contract: now, jobs: nowJobs }), { ...stored, jobs });
+			const kept = await asServer(async (ctx) =>
+				(await ctx.get(nowJobs.JobStore, {})).model.of.page({ id: made }, 1, ctx),
+			);
+			assert.deepEqual(kept.items, [model], "and what only this version knows is there again");
+		}
 		assert.deepEqual(t.errors, []);
 	});

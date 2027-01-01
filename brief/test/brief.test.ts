@@ -250,6 +250,26 @@ it("says in one message what needs its owner, what finished, what is at work and
 	assert.deepEqual(await heldNow(boss), []);
 });
 
+it("names a job once that waits for what it asks people itself", async () => {
+	const boss = await newBoss(true);
+	const shop = await asServer((ctx) => projectIn(boss.place, "Shop", ctx));
+	const session = await asServer((ctx) => sessionIn(shop, "Fix the cart", boss.provider, ctx));
+	const job = await newJob(boss, shop, "Waits", { state: "running" }, session);
+	await asServer(async (ctx) => {
+		const store = await ctx.get(JobStore, {});
+		await store.need({ id: job, kinds: ["push"] }, ctx);
+		await followJob(job, t.host, ctx);
+		await store.step({ id: job, from: ["running", "waiting"], to: { state: "waiting" } }, ctx);
+	});
+	await turnOn(boss);
+	await give(FIRST);
+	const [brief] = await briefs(boss.session);
+	assert.deepEqual(
+		brief!.needs.map(({ state, title }) => [state, title]),
+		[["waiting", "Waits"]],
+	);
+});
+
 it("names what a session with a calendar's mark asks only in the brief written into that session, not on the settings page", async () => {
 	const boss = await newBoss();
 	const question = { input: { question: "Dentist at nine?" }, why: "It has to know." };

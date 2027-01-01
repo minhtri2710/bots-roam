@@ -53,20 +53,26 @@ import {
 	JobSettings,
 	type KeptText,
 	KeptV1,
+	LeaveRequest,
 	type Look,
 	type Memory,
 	type MemoryEdit,
+	NO_STANDING,
 	type Profile,
 	ProfileRequest,
 	ProfileV1,
+	QuestionRequest,
 	RailBots,
 	type RoleSet,
 	Settings,
 	SettingsKind,
 	type SettingsV1,
+	Standing,
+	WorkingSessions,
 } from "./contract.ts";
 import { serveDoor } from "./door/server.ts";
 import { dreamGone, dreamMembers, serveDreams } from "./dream/server.ts";
+import { DreamStore } from "./dream/store.ts";
 import { CallRequest } from "./gate/contract.ts";
 import { AllNamed, serveLookalikes } from "./gate/lookalikes.ts";
 import { removeMembers } from "./gate/remove.ts";
@@ -77,6 +83,7 @@ import { looksGone, looksMembers, serveLooks } from "./looks/server.ts";
 import { serveNotices } from "./notices/server.ts";
 import { botsPlugin } from "./plugin.ts";
 import { isPreset } from "./presets.ts";
+import { serveRail } from "./rail/server.ts";
 import { serveRemind } from "./remind/server.ts";
 import { serveAsks } from "./src/asks.ts";
 import { changeMemory, forgetText, isMark, type Kept, NO_MEMORY, undoMemory } from "./src/memory.ts";
@@ -124,6 +131,12 @@ const BotJobs = botsPlugin.thingValue(BotKind, "bot-jobs", {
 	version: 1,
 	schema: JobSettings,
 	empty: FIRST_JOB_SETTINGS,
+});
+/** Apart from the settings of the jobs, which an older Bots reads: that one allows nothing in advance. */
+const BotStanding = botsPlugin.thingValue(BotKind, "bot-standing", {
+	version: 1,
+	schema: Standing,
+	empty: NO_STANDING,
 });
 const CoordinatorWho = botsPlugin.thingValue(CoordinatorKind, "coordinator-who", who);
 const CoordinatorDrawn = botsPlugin.thingValue(CoordinatorKind, "coordinator-drawn", drawn);
@@ -272,11 +285,14 @@ async function checkSession(
 	if (kind !== SessionWorkspace.name || !answer || !(await standing(host, thing, session, ctx)).below)
 		throw refused(new Error("there is no such session here"));
 	if (!answer.ticks.includes("rename")) throw refused(new Error("you need to be Editor of the session"));
+	if ((await host.root(async (root) => (await root.get(DreamStore, {})).dreamSession({}, root), ctx)) === session)
+		throw refused(new Error("the Dream session is for Dream Mode alone"));
 }
 
 export default defineFacet((host, self) => {
 	serveStore(host);
-	serveSelections(host, [BotProjects, BotSessions, RailBots, AllNamed]);
+	serveSelections(host, [BotProjects, BotSessions, RailBots, WorkingSessions, AllNamed]);
+	serveRail(host);
 	serveProjectBots(host);
 	serveDreams(host);
 	serveJobs(host);
@@ -285,7 +301,9 @@ export default defineFacet((host, self) => {
 	serveBringer(host);
 	serveLookalikes(host);
 	// A plugin adds its request types in one call.
-	serveRequestTypes(self, [JobRequest, ProfileRequest, CallRequest, PersonRequest]);
+	serveRequestTypes(self, [
+		...[JobRequest, LeaveRequest, QuestionRequest, ProfileRequest, CallRequest, PersonRequest],
+	]);
 	serveLooks(host);
 	serveWaits(host);
 	serveRemind(host);
@@ -304,7 +322,7 @@ export default defineFacet((host, self) => {
 	serveNotices(host);
 	thingServer(host, BotKind, {
 		accepts: OLDER_BOT,
-		values: [BotWho, BotDrawn, BotMemory, BotJobs],
+		values: [BotWho, BotDrawn, BotMemory, BotJobs, BotStanding],
 		implement: ({ thing, caller, self }) => {
 			const store = self.get(BotsStore, {});
 			const things = self.get(Things, {});
@@ -321,7 +339,7 @@ export default defineFacet((host, self) => {
 			};
 			return {
 				...shared(self, { id: thing, caller }, stored),
-				...botMembers(self, { thing, caller }, BotJobs.at(self, thing)),
+				...botMembers(self, { thing, caller }, BotJobs.at(self, thing), BotStanding.at(self, thing)),
 				roles: () => self.follow(attachRoles(() => runtime.value.host, { bot: thing, caller, stored: roles })),
 				setRole: async ({ rev = 0, ...role }: Static<typeof RoleSet>, ctx) => {
 					// Its instruction reaches every session of the project: an agent misled by what it read must not write one.
@@ -388,10 +406,10 @@ export default defineFacet((host, self) => {
 			return {
 				...members,
 				...jobs,
-				openJob: async ({ byPerson = false, ...job }, ctx) => {
+				openJob: async ({ byPerson, ...job }, ctx) => {
 					// Text that anyone may have put into the calendar can have led to it: a person answers first, whatever the mode.
 					const mark = await runtime.value.host.root((root) => markOf(reader(), root), ctx);
-					return jobs.openJob({ ...job, byPerson: byPerson && mark === null }, ctx);
+					return jobs.openJob(mark !== null || byPerson === undefined ? job : { ...job, byPerson }, ctx);
 				},
 				...gateMembers(self, { thing, reader: () => reader() }),
 				...removeMembers(self, { thing, reader: () => reader() }),

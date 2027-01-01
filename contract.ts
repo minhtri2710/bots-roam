@@ -6,9 +6,11 @@
 import {
 	admin,
 	arr,
+	attention,
 	bool,
 	EpochMs,
 	editor,
+	evolve,
 	type IdOf,
 	int,
 	lit,
@@ -32,7 +34,7 @@ import { Project } from "@earendil-works/pi-roam/v1/coding";
 import { ModelChoice } from "@earendil-works/pi-roam/v1/harness";
 import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import { LOOK_AT, LookedAt, REF_MAX } from "./gate/contract.ts";
-import { Asked, Looks, Mute, PersonAsk } from "./looks/contract.ts";
+import { ANSWER_MAX, Asked, CHOICES_MAX, Looks, Mute, PersonAsk } from "./looks/contract.ts";
 import { messages } from "./messages.ts";
 import { botsPlugin } from "./plugin.ts";
 import { WaitAnswer, WaitAsk, WaitCancel, Waits } from "./waits/contract.ts";
@@ -383,6 +385,36 @@ export const JobSettings = obj({ mode: oneOf(...JOB_MODES), max: int({ min: 1, m
 export type JobSettings = Static<typeof JobSettings>;
 export const FIRST_JOB_SETTINGS: JobSettings = { mode: "ask", max: 1 };
 
+/** What people may allow every job of a project in advance, each for the job's own work alone. Anything else has no switch. */
+export const STANDING = ["push", "pullRequest", "merge", "cleanUp"] as const;
+export type StandingKind = (typeof STANDING)[number];
+/** `unattended`: also a job the coordinator opens in a run that no person started begins without a question. */
+export const STANDING_RULES = [...STANDING, "unattended"] as const;
+/** Who allowed it, their name then, and when. */
+export const Grant = obj({ person: PersonId, name: str(), at: EpochMs });
+export type Grant = Static<typeof Grant>;
+const GrantOrNull = union([Grant, nul()]);
+/** Null: not allowed. It counts only while the project's mode is `on`, and each change of the mode takes all of it back. */
+export const Standing = obj({
+	push: GrantOrNull,
+	pullRequest: GrantOrNull,
+	merge: GrantOrNull,
+	cleanUp: GrantOrNull,
+	unattended: GrantOrNull,
+});
+export type Standing = Static<typeof Standing>;
+export const NO_STANDING: Standing = {
+	...{ push: null, pullRequest: null, merge: null, cleanUp: null },
+	unattended: null,
+};
+/** Some of what a job may be allowed; what has no kind here needs a goal that names it and a person's approval of the job. */
+export const StandingKinds = arr(oneOf(...STANDING));
+/** So many jobs may a coordinator open by itself within `BRAKE_MS`; then each further one asks, for as long. */
+export const BRAKE_JOBS = 10;
+export const BRAKE_MS = 3_600_000;
+/** The line of a running job that says where it stands. */
+export const PROGRESS_MAX = 200;
+
 export const RequestIdSchema = str<RequestId>({ min: 1 });
 export const JobId = str({ min: 1, max: 80 });
 export const JOB_TITLE_MAX = 80;
@@ -393,6 +425,9 @@ export const JOB = {
 	goal: str({ min: 1, max: JOB_TEXT_MAX }),
 	doneWhen: str({ min: 1, max: 2_000 }),
 };
+/** The model a job was asked for with, and its name at that time; the thinking level is one it runs at. */
+export const JobModel = obj({ choice: ModelChoice, name: str() });
+export type JobModel = Static<typeof JobModel>;
 /**
  * `asked`: waits for a person's approval. `waiting`: its session waits for a person. `reported`: its agent says it is
  * done or blocked, which nobody accepted yet. `stopped`: its run ended without a report. Not closed: all but `closed`.
@@ -533,6 +568,22 @@ export const JobRequest = botsPlugin.request("job", {
 	// The coordinator is told of a decline only, by the plugin.
 	notice: false,
 });
+/** May this one job do these, for its own work? Raised for a job that began without its approval, or that needs more. */
+export const LeaveRequest = botsPlugin.request("job-leave", {
+	version: 1,
+	input: obj({
+		...{ job: JobId, workspace: WorkspaceId, bot: BotId, project: str(), title: JOB.title, goal: JOB.goal },
+		needs: StandingKinds,
+	}),
+	answer: obj({}),
+	answeredBy: { atLeast: editor },
+	raisedBy: "agents",
+	title: messages.message("requestLeave"),
+	describe: ({ project, title }) => `A job in ${project} asks to be allowed more: ${title}`,
+	waiting: "Waiting for a person to allow a job more",
+	// The job's agent is told by the plugin.
+	notice: false,
+});
 /**
  * Apply this text to a bot? An answer applies it, unless the bot's `proposal` is another one by then or the bot
  * changed: `proposal` on the thing says what came of it.
@@ -558,6 +609,41 @@ export const ProfileRequest = botsPlugin.request("profile", {
 			? "A person agreed to the proposed text. It was applied unless the bot changed meanwhile."
 			: undefined,
 });
+/** What a job's agent may ask its coordinator. `advice`: what it would do itself. */
+export const QUESTION = {
+	question: str({ min: 1, max: 2_000 }),
+	choices: opt(arr(str({ min: 1, max: 200 }), { max: CHOICES_MAX })),
+	advice: opt(str({ max: 1_000 })),
+};
+/** So long a coordinator has for a job's question before it goes to a person. */
+export const QUESTION_MS = 600_000;
+/** So many questions of one job go to its coordinator within an hour; each further one goes to a person. */
+export const QUESTIONS_AN_HOUR = 10;
+/** So many questions of one job may be open at once: a request to a person can't be withdrawn. */
+export const QUESTIONS_OPEN = 5;
+/**
+ * Why a question went to a person. `handed`: the coordinator said so. `away`: it is paused, or its session let it go.
+ * `marked`: one of the two sessions has a calendar's mark. `late`, `many`: past the two limits above.
+ */
+export const HANDED = ["none", "handed", "away", "marked", "late", "many"] as const;
+/** What a job's agent asks and its coordinator didn't answer. The answer allows the job nothing. */
+export const QuestionRequest = botsPlugin.request("job-question", {
+	version: 1,
+	input: obj({
+		...{ job: JobId, project: str(), title: JOB.title, question: QUESTION.question },
+		...{ choices: arr(str()), advice: str(), handed: oneOf(...HANDED) },
+	}),
+	answer: obj({ choice: opt(str({ max: 200 })), text: opt(str({ max: ANSWER_MAX })) }),
+	answeredBy: { atLeast: editor },
+	raisedBy: "agents",
+	title: messages.message("requestQuestion"),
+	describe: ({ project, title, question }) => `A job in ${project} (${title}) asks: ${question}`,
+	waiting: "Waiting for a person to answer a job's question",
+	// The job's agent is told by the plugin.
+	notice: false,
+});
+/** What a session asks people while it goes on, or Bots for its job: it keeps no session from resting. */
+export const ASIDE: readonly string[] = [ProfileRequest.name, LeaveRequest.name, QuestionRequest.name];
 
 const FOLLOW = {
 	state: {
@@ -617,7 +703,7 @@ const BotKindV4 = BotKindV3.evolve((e) =>
 );
 
 /** An entry of a memory may have a last day. */
-export const BotKind = BotKindV4.evolve((e) =>
+const BotKindV5 = BotKindV4.evolve((e) =>
 	e
 		.state("memory", Memory)
 		.method("changeMemory", MemoryEdit, MemoryAnswer)
@@ -625,11 +711,52 @@ export const BotKind = BotKindV4.evolve((e) =>
 		.result("undoMemory", MemoryAnswer),
 );
 
+export const BotKind = BotKindV5.evolve((e) =>
+	e
+		.addMembers({
+			state: { standing: Standing },
+			methods: {
+				/** For a person alone. Refused to allow anything while the mode isn't `on`. */
+				setStanding: method(obj({ rule: oneOf(...STANDING_RULES), on: bool() })),
+				/** For the agents of a job's session, while it is at work: one line on where it stands. */
+				progress: method(obj({ text: str() })),
+				/** For the agents of a job's session, while it is at work: people are asked to allow this job more. It allows nothing. */
+				askLeave: method(
+					obj({ needs: StandingKinds }),
+					obj({ asked: StandingKinds, allowed: StandingKinds, declined: StandingKinds }),
+				),
+				/** For the same: one question to the job's coordinator, or to a person where that one can't answer. */
+				askCoordinator: method(obj(QUESTION), obj({ number: int({ min: 1 }) })),
+			},
+		})
+		.changeTick("work", {
+			gives: [
+				...["read", "changeMemory", "setRole", "removeRole", "ownJob", "report", "propose"],
+				...["progress", "askLeave", "askCoordinator"],
+			] as const,
+		})
+		.changeTick("read", { gives: [...SHARED_READS, "roles", "jobSettings", "standing"] })
+		.changeTick("edit", {
+			gives: [
+				...EDIT,
+				...(["setRole", "removeRole", "setJobs", "stopJob", "closeJob", "forgetText", "setStanding"] as const),
+			],
+		}),
+);
+
 /** Every project's bot below a place, for the rail. */
 export const RailBots = botsPlugin.selection("rail-bots", {
 	kinds: [BotKind],
 	depth: "below",
 	sort: [{ by: "name", dir: "asc" }],
+});
+
+/** The sessions at work below a place. */
+export const WorkingSessions = botsPlugin.selection("working-sessions", {
+	kinds: [SessionWorkspace],
+	depth: "below",
+	where: attention("working"),
+	sort: [{ by: "touchedAt", dir: "desc" }],
 });
 
 const CoordinatorKindV2 = CoordinatorKindV1.evolve(
@@ -689,7 +816,7 @@ const CoordinatorKindV3 = CoordinatorKindV2.evolve((e) =>
 				rememberPerson: method(obj({ person: PersonId, edit: MemoryEditV1 }), MemoryAnswerV1),
 			},
 		})
-		/** `byPerson`: a person started the run that asks. Left out, a person is asked first, whatever the project's mode. */
+		/** `byPerson`: whether a person started the run that asks. Left out, a person is asked first, whatever the project allows. */
 		.args("openJob", obj({ project: WorkspaceId, ...JOB, byPerson: opt(bool()) }))
 		.changeTick("follow", { gives: [...FOLLOW.tick.gives, "looks"] })
 		.changeTick("work", {
@@ -765,7 +892,7 @@ const CoordinatorKindV7 = CoordinatorKindV6.evolve((e) =>
 	e.addMembers(FORGET).changeTick("edit", { gives: [...EDIT, "takeOn", "letGo", "mute", "cancelWait", "forgetText"] }),
 );
 
-export const CoordinatorKind = CoordinatorKindV7.evolve((e) =>
+const CoordinatorKindV8 = CoordinatorKindV7.evolve((e) =>
 	e
 		.state("memory", Memory)
 		.method("changeMemory", MemoryEdit, MemoryAnswer)
@@ -777,10 +904,44 @@ export const CoordinatorKind = CoordinatorKindV7.evolve((e) =>
 );
 
 /**
+ * `model`: what the job's session runs on from its first run; left out, what new sessions of the project start with.
+ * `needs`: what a person is asked to allow this job, where its project doesn't allow it in advance. It allows nothing.
+ */
+export const CoordinatorKind = CoordinatorKindV8.evolve((e) =>
+	e
+		.addMembers({
+			methods: {
+				/**
+				 * For the agents of a session that took it on: answers question `number` of a job of its own, once, as an agent's
+				 * word. Without `answer` a person is asked. `to`: who has it now.
+				 */
+				answerQuestion: method(
+					obj({ job: JobId, number: int({ min: 1 }), answer: opt(str({ min: 1, max: ANSWER_MAX })) }),
+					obj({ to: oneOf("job", "person") }),
+				),
+			},
+		})
+		.args(
+			"openJob",
+			obj({
+				...{ project: WorkspaceId, ...JOB, byPerson: opt(bool()) },
+				...{ model: opt(ModelChoice), needs: opt(StandingKinds) },
+			}),
+		)
+		.changeTick("work", {
+			gives: [
+				...["read", "changeMemory", "overview", "inspect", "openJob", "seeJobs", "closeOwnJob", "propose"],
+				...["askPerson", "lookAt", "aboutPerson", "rememberPerson", "pauseBot", "checkRemoval", "removeProject"],
+				...["waitFor", "answerQuestion"],
+			] as const,
+		}),
+);
+
+/**
  * An open request as Bots' pages may show it. Not `named`: a session with a calendar's mark has to do with it, or that can't
  * be told. `description` and `place`, which names the session, are empty then, and it is answered in its own chat alone.
  */
-export const Ask = obj({
+const ASK_V1 = {
 	request: RequestIdSchema,
 	type: str(),
 	/** Whose chat shows it; null: only the Inbox does. */
@@ -789,9 +950,11 @@ export const Ask = obj({
 	named: bool(),
 	description: str(),
 	place: str(),
-});
+};
+/** `job`: the job it is about. Only a session's agent has its session on a request, not the server that asks for a job. */
+export const Ask = obj({ ...ASK_V1, job: opt(str()) });
 export type Ask = Static<typeof Ask>;
-export const AsksForMe = botsPlugin.remote("asks-for-me", {
+const AsksForMeV1 = botsPlugin.remote("asks-for-me", {
 	version: 1,
 	params: {},
 	hostAddress: () => Server(),
@@ -799,8 +962,9 @@ export const AsksForMe = botsPlugin.remote("asks-for-me", {
 	/** Another one once a session got a mark: `open` may say less then. */
 	state: { marks: str() },
 	/** What the reader may answer now, the newest first. */
-	methods: { open: method(obj({}), arr(Ask)) },
+	methods: { open: method(obj({}), arr(obj(ASK_V1))) },
 });
+export const AsksForMe = evolve(AsksForMeV1, (e) => e.result("open", arr(Ask)));
 
 /** The jobs of all projects that wait for the reader: waiting, failed, stopped or reported, where they are Editor. */
 export const JobsForMe = botsPlugin.remote("jobs-for-me", {

@@ -9,6 +9,9 @@ const en = {
 	needsFor: (what: string) => `Needs you: ${what}`,
 	workingOn: (what: string) => `Working on ${what}`,
 	working: "Working",
+	stoppingNow: "Stopping",
+	openingNow: "Opening",
+	waitsNow: "Waits",
 	stopping: (job: string) => `Stopping ${job}`,
 	opening: (job: string) => `Opening ${job}`,
 	waits: (job: string) => `Waits for a person: ${job}`,
@@ -17,6 +20,7 @@ const en = {
 	paused: "Paused",
 	lastDone: (job: string) => `Last done: ${job}`,
 	more: (n: string) => `${n} more ${n === "1" ? "bot" : "bots"}`,
+	ofProjects: (n: string) => `Bots of projects (${n})`,
 	load: "Show more bots",
 	less: "Show fewer bots",
 
@@ -42,5 +46,49 @@ const en = {
 	movedTo: (name: string, group: string, place: string) => `${name}: ${group}${place}`,
 };
 
-export const messages = botsPlugin.messages<typeof en, "rail">({ en }, "rail");
+const vi: CatalogShape<typeof en> = {
+	coordinators: "Điều phối viên",
+	bots: "Bot của các dự án",
+	needs: "Cần bạn",
+	needsFor: (what) => `Cần bạn: ${what}`,
+	workingOn: (what) => `Đang làm ${what}`,
+	working: "Đang làm",
+	stoppingNow: "Đang dừng",
+	openingNow: "Đang mở",
+	waitsNow: "Đang chờ",
+	stopping: (job) => `Đang dừng ${job}`,
+	opening: (job) => `Đang mở ${job}`,
+	waits: (job) => `Đang chờ một người: ${job}`,
+	atWork: (n) => `${n} việc đang làm`,
+	jobsStopping: (n) => `${n} việc đang dừng`,
+	paused: "Tạm dừng",
+	lastDone: (job) => `Vừa xong: ${job}`,
+	more: (n) => `${n} bot khác`,
+	ofProjects: (n) => `Bot của các dự án (${n})`,
+	load: "Hiện thêm bot",
+	less: "Ẩn bớt bot",
+
+	pinned: "Đã ghim",
+	others: "Các bot khác",
+	actions: (name) => `Sắp xếp ${name}`,
+	pin: "Ghim",
+	unpin: "Bỏ ghim",
+	up: "Chuyển lên",
+	down: "Chuyển xuống",
+	keyUp: "Chuyển bot đang chọn lên trong thanh bên",
+	keyDown: "Chuyển bot đang chọn xuống trong thanh bên",
+	moveTo: (section) => `Chuyển vào ${section}`,
+	takeOut: (section) => `Đưa ra khỏi ${section}`,
+	newSection: "Nhóm mới…",
+	firstName: "Nhóm mới",
+	sectionLine: "Nhóm",
+	renameSection: "Đổi tên",
+	removeSection: "Xóa nhóm",
+	removeTitle: (section) => `Xóa ${section}?`,
+	removeText: "Các bot trong nhóm trở về danh sách chung. Không bot nào bị xóa.",
+	place: (at, of) => `, ${at} trên ${of}`,
+	movedTo: (name, group, place) => `${name}: ${group}${place}`,
+};
+
+export const messages = botsPlugin.messages<typeof en, "rail">({ en, vi }, "rail");
 export type Words = Translator<"beowulf.bots.rail", CatalogShape<typeof en>>;

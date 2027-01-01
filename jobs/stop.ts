@@ -34,7 +34,7 @@ import {
 	SessionHarness,
 	SessionSettings,
 } from "@earendil-works/pi-roam/v1/worker/harness";
-import { stopConversation } from "@earendil-works/pi-roam/v1/worker/sessions";
+import { StopsDoc, stopConversation } from "@earendil-works/pi-roam/v1/worker/sessions";
 import { botsPlugin } from "../plugin.ts";
 import { JobSession } from "./contract.ts";
 
@@ -205,15 +205,79 @@ async function endWork(
 	return (await workOf(open, at, isDrop, context)).map(({ id }) => id);
 }
 
+/**
+ * Ends the run that the message `request` alone started, or takes it out of the line. Not by Pi's Stop, which ends whatever
+ * runs by then and withdraws what others have in line: that is answered in a run of its own.
+ */
+async function endMessage(open: OpenHarness, request: string, ctx: Context): Promise<void> {
+	let ended: { readonly id: ConversationId; readonly stops: number; readonly isStopped: boolean } | undefined;
+	// The run may go on under another task, and the message may leave the line, between a look and what follows it.
+	for (let round = 0; round < ROUNDS_MAX; round++) {
+		const found = await open.durable.commit(async (tx) => {
+			for (const { id } of await conversationsOf(tx)) {
+				const message = (await tx.submissionByRequest(id, request))?.id;
+				if (message === undefined) continue;
+				const { items } = await tx.doc(InboxDoc, id);
+				if (items.some((item) => item.id === message)) return { id, queued: message };
+				const { run } = await tx.doc(LiveDoc, id);
+				if (run === undefined || !run.inputs.includes(message)) continue;
+				// With anybody else's message in it, the run is theirs too; `goOn` puts in none.
+				const inputs = await Promise.all(run.inputs.map((input) => tx.submission(input)));
+				if (inputs.some((input) => input?.id !== message && input?.type !== "continue")) continue;
+				const { count: stops, run: last } = await tx.doc(StopsDoc, id);
+				// Pi counts a Stop before it ends the run: this one's may be under way.
+				const isStopped = last !== undefined && last.id === (last.kind === "task" ? run.taskId : run.inputs[0]);
+				return { id, task: run.taskId, stops, isStopped };
+			}
+			return undefined;
+		}, ctx);
+		if (found === undefined) break;
+		if (found.queued !== undefined) await open.durable.abortSubmission(found.queued, ctx, found.id);
+		else {
+			ended ??= found;
+			await open.durable.abortTask(found.task, ctx);
+		}
+		await sleep(LOOK_MS, ctx);
+	}
+	if (ended?.isStopped === false) await goOn(open, ended.id, ended.stops, ctx);
+}
+
+/**
+ * Has what others left in line answered, which no run does by itself. Not after another Stop, counted past `stops`: what that
+ * one left there waits for the next run. To Pi the new run continues the ended one: `workOf` counts it from that one's first
+ * message, so a stop of all work pressed between the two ends it.
+ */
+async function goOn(open: OpenHarness, id: ConversationId, stops: number, ctx: Context): Promise<void> {
+	const conversation = await open.durable.conversation(id, ctx);
+	await open.durable.commit(async (tx) => {
+		if ((await tx.doc(LiveDoc, id)).run !== undefined || (await tx.doc(StopsDoc, id)).count !== stops) return;
+		const { items } = await tx.doc(InboxDoc, id);
+		if (items.some((item) => item.mode !== "write" && !isOwn(item.entry)))
+			await conversation?.admit(tx, { type: "continue" });
+	}, ctx);
+}
+
+/** Whether a message ever reached the session; `request`: its author and its id, as Pi writes them. */
+async function hasReached(open: OpenHarness, request: string, ctx: Context): Promise<boolean> {
+	await open.ready(ctx);
+	return open.durable.commit(async (tx) => {
+		// Any of them: the main one may be another by now.
+		for (const { id } of await conversationsOf(tx))
+			if ((await tx.submissionByRequest(id, `inputs:${request}`)) !== undefined) return true;
+		return false;
+	}, ctx);
+}
+
 export function serveJobSession(host: FacetHost<PiRoamPrincipal>): void {
 	host.serve(
 		JobSession,
 		(_params, _principal, _admitted, self) => {
 			const harness = self.registry(SessionHarness);
 			const settings = self.registry(SessionSettings);
+			const opened = async (ctx: Context) => (await until(harness, (one) => one !== undefined, ctx))!;
 			return {
 				stop: async ({ at, isDrop }, ctx) => {
-					const open = (await until(harness, (one) => one !== undefined, ctx))!;
+					const open = await opened(ctx);
 					const now = await until(settings, (one) => one?.known === true, ctx);
 					const known = now as KnownSettings;
 					const left = await endWork(open, known, at, isDrop, ctx);
@@ -226,27 +290,26 @@ export function serveJobSession(host: FacetHost<PiRoamPrincipal>): void {
 						}),
 					};
 				},
+				endMessage: async ({ from, requestId }, ctx) => {
+					const open = await opened(ctx);
+					await open.ready(ctx);
+					await endMessage(open, `inputs:agent:${from}:${requestId}`, ctx);
+					return null;
+				},
 				wrote: async ({ at }, ctx) => {
-					const open = (await until(harness, (one) => one !== undefined, ctx))!;
+					const open = await opened(ctx);
 					await open.ready(ctx);
 					return open.durable.commit(async (tx) => {
 						if (((await tx.doc(JobStopDoc)).returned ?? 0) >= at) return true;
 						return wroteSince(tx, await conversationsOf(tx), at, isPersons);
 					}, ctx);
 				},
-				hasGot: async ({ person, requestId }, ctx) => {
-					const open = (await until(harness, (one) => one !== undefined, ctx))!;
-					await open.ready(ctx);
-					return open.durable.commit(async (tx) => {
-						// Any of them: the main one may be another by now.
-						for (const { id } of await conversationsOf(tx))
-							if ((await tx.submissionByRequest(id, `inputs:person:${person}:${requestId}`)) !== undefined)
-								return true;
-						return false;
-					}, ctx);
-				},
+				hasGot: async ({ person, requestId }, ctx) =>
+					hasReached(await opened(ctx), `person:${person}:${requestId}`, ctx),
+				// As Bots sent it: its id is the job's.
+				hasGoal: async ({ job }, ctx) => hasReached(await opened(ctx), `plugin:${botsPlugin.name}:${job}`, ctx),
 				isQueued: async ({ requestId }, ctx) => {
-					const open = (await until(harness, (one) => one !== undefined, ctx))!;
+					const open = await opened(ctx);
 					const { main } = (await until(settings, (one) => one?.known === true, ctx)) as KnownSettings;
 					await open.ready(ctx);
 					return open.durable.commit(async (tx) => {

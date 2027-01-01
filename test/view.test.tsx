@@ -19,6 +19,7 @@ import {
 } from "@earendil-works/pi-roam/v1/testing/component";
 import type { AppProps, Target } from "@earendil-works/pi-roam/v1/web";
 import { waitFor, within } from "@testing-library/dom";
+import { WHY_PASSED_ON } from "../calendar/text.ts";
 import {
 	BotKind,
 	type CoordinatorId,
@@ -37,8 +38,9 @@ import { BotsAppView, type BotsRoute, botsRoute } from "../view/app.tsx";
 import { dreamsIdle, lookOf } from "../view/data.ts";
 import { JobsPart } from "../view/jobs.tsx";
 import { lookFrom } from "../view/look.ts";
+import { QuestionForm } from "../view/questions.tsx";
 import { RAIL_ACTIONS } from "../view/rail.tsx";
-import { JobForm, ProfileForm } from "../view/requests.tsx";
+import { JobForm, LeaveForm, ProfileForm } from "../view/requests.tsx";
 import { Settings } from "../view/settings.tsx";
 import { unfollowed } from "./unfollowed.ts";
 import {
@@ -46,14 +48,18 @@ import {
 	ask,
 	askCall,
 	askJob,
+	askQuestion,
 	dreamt,
 	editBot,
 	editCoordinator,
+	followOnce,
 	type JobOf,
 	jobNow,
+	letJobsBegin,
 	lookAtJob,
 	memoryOf,
 	moveSession,
+	needLeave,
 	newCoordinator,
 	newJob,
 	newProject,
@@ -66,6 +72,7 @@ import {
 	rememberUnchecked,
 	renamePlace,
 	type Shop,
+	sayProgress,
 	sendBackAs,
 	sendBackToNobody,
 	setRole,
@@ -1146,6 +1153,39 @@ it("lists a bot's jobs with what can be done, the closed ones folded, and the pr
 	jobs.getByText("Ask first");
 });
 
+it("shows where a job at work stands, in its agent's words, and no more once it has reported", async () => {
+	const at = await world({ expectErrors: "most texts here have no Vietnamese" });
+	const session = await at.session("Fix the cart");
+	const job = await newJob(await at.otto(), "Fix the cart", {
+		...{ state: "running", session, openedAt: Date.now() as EpochMs },
+	});
+	await opened(at, at.inShop);
+	const jobs = await region(at, "Jobs");
+	await jobs.findByText("Fix the cart");
+	assert.ok(jobs.queryByText(/^Its agent says/) === null);
+	await sayProgress(job, "tests pass, writing the README");
+	await jobs.findByText(/^Its agent says: tests pass, writing the README/);
+	at.setLanguage("vi");
+	await jobs.findByText(/^Agent của nó cho biết: tests pass/);
+	await stepJob(job, REPORTED);
+	await waitFor(() => assert.ok(jobs.queryByText(/tests pass/) === null));
+});
+
+it("lets a person allow things in advance once jobs begin by themselves, and says who did", async () => {
+	const at = await world({ expectErrors: "most texts here have no Vietnamese" });
+	await opened(at, at.inShop);
+	const mode = await at.screen.findByText("Coordinators may open jobs");
+	assert.ok(at.screen.queryByText("Push the job's own branch") === null);
+	await letJobsBegin(bot(at.shop));
+	await at.user.click(await at.screen.findByRole("switch", { name: "Push the job's own branch" }));
+	await at.screen.findByText(/^Allowed by .+, /);
+	assert.deepEqual(calls(at, "setStanding"), [{ rule: "push", on: true }]);
+	at.screen.getByText(/it is an instruction, not a wall/);
+	at.setLanguage("vi");
+	await at.screen.findByText("Push nhánh của chính việc đó");
+	assert.ok(mode.isConnected);
+});
+
 it("offers what can be done with a job only where the server says that the reader may", async () => {
 	const at = await world();
 	const otto = await at.otto();
@@ -1324,6 +1364,24 @@ it("leaves out only the question a job waits for, not what else its session asks
 	needs.getByText("Job wait");
 });
 
+it("counts a job once that waits for what it asks people itself, and has its answer on the job's row", async () => {
+	const at = await world();
+	const session = await at.session("Fix the cart");
+	const job = await newJob(await at.otto(), "Job wait", { state: "running", session, openedAt: Date.now() as never });
+	await needLeave(job, ["push"]);
+	await followOnce(job);
+	await stepJob(job, { state: "waiting" });
+	await opened(at);
+	const needs = await region(at, "Needs you");
+	await needs.findByText("Job wait");
+	await waitFor(() => assert.equal(needs.getAllByRole("listitem").length, 1));
+	await needs.findByRole("button", { name: "Answer" });
+	// What its session asks besides is another matter.
+	await askCall(session, "bash");
+	await waitFor(() => assert.equal(needs.getAllByRole("listitem").length, 2));
+	needs.getByText("A coordinator wants to use bash");
+});
+
 it("shows five of all that needs the reader, and the rest with a press", async () => {
 	const at = await world();
 	const otto = await at.otto();
@@ -1369,6 +1427,7 @@ const formProps = <P,>(input: unknown, sent: unknown[]) =>
 		input,
 		canAnswer: true,
 		compact: false,
+		why: "",
 		pending: false,
 		refreshing: false,
 		failed: false,
@@ -1597,6 +1656,87 @@ it("asks whether a coordinator may open a job, with its goal and when it is done
 	assert.deepEqual(sent, [{ choice: "approve" }, { choice: "always" }, "declined"]);
 });
 
+it("names on a job's request what the project allows in advance, but not where the session read a calendar", async () => {
+	const at = await world();
+	await letJobsBegin(bot(at.shop));
+	await opened(at, at.inShop);
+	await at.user.click(await at.screen.findByRole("switch", { name: "Push the job's own branch" }));
+	await at.screen.findByText(/^Allowed by .+, /);
+	const job = await newJob(await at.otto(), "Job new", { state: "asked" });
+	const said = { title: "Job new", goal: "Make the cart fast.", doneWhen: "It is." };
+	const input = { job, workspace: at.shop.project, bot: at.shop.bot, project: "Shop", coordinator: "Otto", ...said };
+	const props = formProps<Parameters<typeof JobForm>[0]>(input, []);
+	const LINE = "Allowed in advance in this project, also for this job: Push the job's own branch.";
+	at.render(<JobForm {...props} />);
+	await at.screen.findByText(LINE);
+	at.render(<JobForm {...props} why={WHY_PASSED_ON} />);
+	await at.loaded();
+	assert.ok(at.screen.queryByText(LINE) === null);
+});
+
+it("offers the model on a job's request to who may answer it, and says where none was asked for", async () => {
+	const at = await world();
+	await drawJob(at, await newJob(await at.otto(), "Job new", { state: "asked" }), []);
+	await at.screen.findByText("Model of the job");
+	await at.screen.findByText("None was asked for: it runs on what new sessions of this project start with.");
+});
+
+it("shows on a job's row what it asks to be allowed, and allows it, and more, with a press", async () => {
+	const at = await world();
+	const session = await at.session("Fix the cart");
+	const job = await newJob(await at.otto(), "Job new", { state: "running", session, openedAt: Date.now() as never });
+	await needLeave(job, ["push", "merge"]);
+	await opened(at, at.inShop);
+	await at.screen.findByText(
+		"Asks to be allowed: Push the job's own branch; Merge its pull request once the checks are green for that very commit.",
+	);
+	await at.user.click(await button(at, "Allow for this job"));
+	await at.screen.findByText(/^Allowed for this job: Push the job's own branch \(.+\)\.$/);
+	await at.screen.findByText(/^Allowed for this job: Merge its pull request/);
+	assert.equal(at.screen.queryByText(/^Asks to be allowed/) === null, true);
+	await at.user.click(await button(at, "Details"));
+	await at.user.click(await button(at, "Open and edit its pull request"));
+	await at.screen.findByText(/^Allowed for this job: Open and edit its pull request/);
+});
+
+it("shows on a job's row what waits for its coordinator, and under Details what that one answered, as an agent's", async () => {
+	const at = await world();
+	const session = await at.session("Fix the cart");
+	const job = await newJob(await at.otto(), "Job new", { state: "running", session, openedAt: Date.now() as never });
+	await askQuestion(job, "Tabs or spaces?", "Tabs.");
+	await askQuestion(job, "Which folder?");
+	await opened(at, at.inShop);
+	await at.screen.findByText("Which folder?");
+	await at.screen.findByText(/^Waits for its coordinator's answer:/);
+	assert.equal(at.screen.queryByText("Tabs or spaces?") === null, true);
+	await at.user.click(await button(at, "Details"));
+	await at.screen.findByText("Tabs or spaces?");
+	await at.screen.findByText("Answered by the coordinator Otto, an agent");
+	await at.screen.findByText("Tabs.");
+});
+
+it("takes no answer to a job's question that is over", async () => {
+	const at = await world();
+	const session = await at.session("Fix the cart");
+	const job = await newJob(await at.otto(), "Job new", { state: "running", session, openedAt: Date.now() as never });
+	const said = { project: "Shop", title: "Job new", question: "Tabs or spaces?", choices: ["Tabs"], advice: "Tabs." };
+	const props = formProps<Parameters<typeof QuestionForm>[0]>({ job, ...said, handed: "handed" }, []);
+	at.render(<QuestionForm {...props} request={"over" as never} />);
+	await at.screen.findByText(/^The job no longer waits for this answer/);
+	assert.equal(((await button(at, "Tabs")) as HTMLButtonElement).disabled, true);
+});
+
+it("offers no yes on a job's question that is over", async () => {
+	const at = await world();
+	const session = await at.session("Fix the cart");
+	const job = await newJob(await at.otto(), "Job new", { state: "running", session, openedAt: Date.now() as never });
+	const input = { job, workspace: at.shop.project, bot: at.shop.bot, project: "Shop", title: "Job new", goal: "Go." };
+	const props = formProps<Parameters<typeof LeaveForm>[0]>({ ...input, needs: ["push"] }, []);
+	at.render(<LeaveForm {...props} request={"over" as never} />);
+	await at.screen.findByText(/^The job no longer asks for this/);
+	assert.equal(((await button(at, "Allow for this job")) as HTMLButtonElement).disabled, true);
+});
+
 /** The form of a proposed text for Mara, as her session's agent asks. */
 const drawProposal = async (at: At, sent: unknown[], text = "Kind.") => {
 	const { id: proposal, now, next } = await propose(bot(at.shop), await at.session("Fix the cart"), text);
@@ -1735,8 +1875,9 @@ it("sends only the setting that was changed, not the ones beside it", async () =
 		can: { edit: { set: async (next: unknown) => void sent.push(next) } },
 	};
 	at.render(
-		<Settings {...({ held, readOnly: false, workspace: at.team } as unknown as Parameters<typeof Settings>[0])} />,
+		<Settings {...({ held, readOnly: false, workspace: at.pi } as unknown as Parameters<typeof Settings>[0])} />,
 	);
+	await at.screen.findByRole("switch", { name: /^Use the model of/ });
 	for (const name of [
 		...[/^Pause every bot/, /^Look at projects/, /^Try a failed job/],
 		...[/^Dream Mode/, /^Use the model of/, /^Archive idle sessions/],
@@ -1767,7 +1908,7 @@ it("hides the settings that count only while their part is on, and keeps what th
 		};
 		const held = { data: { settings }, can: { edit: { set: async (next: unknown) => void sent.push(next) } } };
 		at.render(
-			<Settings {...({ held, readOnly: false, workspace: at.team } as unknown as Parameters<typeof Settings>[0])} />,
+			<Settings {...({ held, readOnly: false, workspace: at.pi } as unknown as Parameters<typeof Settings>[0])} />,
 		);
 	};
 	const only = [/^Look every/, /^How often/, /^Idle for/];
@@ -1776,13 +1917,32 @@ it("hides the settings that count only while their part is on, and keeps what th
 	await at.loaded();
 	for (const text of only) assert.equal(at.screen.queryByText(text), null, String(text));
 	// Notices keep to these too, and Dream now to those.
-	for (const text of ["Most wakes a day", "Quiet from", "Quiet until", "Most it reads in one run"])
-		at.screen.getByText(text);
+	for (const text of ["Most wakes a day", "Quiet from", "Quiet until"]) at.screen.getByText(text);
+	await at.screen.findByText("Most it reads in one run");
 	at.screen.getByRole("switch", { name: /^Use the model of/ });
 	draw(true);
 	for (const text of only) await at.screen.findByText(text);
 	for (const text of ["3 hours", "3 days", "14 days"]) assert.ok(at.screen.getAllByText(text).length > 0, text);
 	assert.deepEqual(sent, []);
+});
+
+it("has only the switch of Dream Mode outside Pi", async () => {
+	const at = await componentPage();
+	const sent: unknown[] = [];
+	const dream = { ...FIRST_SETTINGS.dream, on: true, model: { provider: "p", model: "m" } };
+	const held = {
+		data: { settings: { ...FIRST_SETTINGS, dream } },
+		can: { edit: { set: async (next: unknown) => void sent.push(next) } },
+	};
+	at.render(
+		<Settings {...({ held, readOnly: false, workspace: at.team } as unknown as Parameters<typeof Settings>[0])} />,
+	);
+	await at.screen.findByText(/^Counts only while Dream Mode is on in Global/);
+	await at.loaded();
+	for (const text of [/^How often/, /^Most it reads/, /^Use the model of/, /^This model can't be used/])
+		assert.equal(at.screen.queryByText(text), null, String(text));
+	await at.user.click(at.screen.getByRole("switch", { name: /^Dream Mode/ }));
+	await waitFor(() => assert.deepEqual(sent, [{ dream: { on: false } }]));
 });
 
 it("reads its piece of the address, and offers the rail's items where they apply", () => {

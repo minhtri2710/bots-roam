@@ -26,12 +26,12 @@ accepted or dropped where Bots closed it by itself or you can't open its session
 **Jobs** are how a coordinator hands out work. Its agent opens one in a project with a title, a goal and how to tell that it
 is done (`beowulf__bots__coordinator__open_job`). A person with Editor in the project approves it in Pi's Inbox, declines it,
 or picks "Always allow in this project". That covers jobs asked for in a run people started: one a coordinator wants in a run
-of its own, after a look or a job's change, always asks first. The job then gets a new session there, with the project's
+of its own, after a look or a job's change, asks first unless [that is allowed too](#allowed-in-advance). The job then gets a new session there, with the project's
 defaults for folder, machine and model. That session is told that the work comes from a coordinator and not from a person, to
 leave uncommitted work alone, and to use a git worktree of its own. It may push, publish, deploy, merge or delete only when a
 person approved that very job in the Inbox, and then only what the goal names; the request says so. In a job that started
-without a question it may do none of these, whatever the goal says a person asked for: it ends as blocked and names what you
-have to do. It ends with a report: done with evidence, or blocked. The coordinator is told once when a job is
+without a question it may do only what the project [allows in advance](#allowed-in-advance), at first nothing, whatever the goal
+says a person asked for: where it needs more it ends as blocked and names what you have to do. It ends with a report: done with evidence, or blocked. The coordinator is told once when a job is
 reported, failed, stopped or declined, at once: the looks' quiet hours and wakes a day don't hold these messages back. It
 looks at it (`jobs`) and closes it (`close_job`). Reported is not accepted.
 Accepting, by the coordinator or a person, archives the session once it is idle with no terminal open, its subagents too;
@@ -46,6 +46,69 @@ Stop goes on, until the job is dropped; what you start after the Drop goes on to
 answer to Pi's own question that was still open doesn't start the agent again; answering or dismissing a decision card of Inbox
 does, as a message would, and the session stays. On a project's bot page people with Editor say whether coordinators may open jobs (ask first, on, off),
 and stop or close a job.
+
+**Where a job stands**: while a job is at work, its row shows the last line its agent said about it, such as "tests pass, writing the
+README", and how long ago. The line is the agent's word, and an agent may forget to say one. Only who may open the job's session sees it,
+it goes once the job ends, and a session that read [a calendar](#google-calendar) can say none.
+
+<a id="model-of-a-job"></a>**The model of a job**: a coordinator can ask for a job on one model (provider, model and thinking level), for
+example because you told it to. The job's session is made with it, so its first run is on it already, and so is each later one, also
+after **Send back** or a retry. A model that new sessions of the project aren't offered, or a thinking level it doesn't have, is
+refused as the job is asked for. The request to approve the job shows the model, and who may approve can pick another first; the
+job's row names it. If the model is gone by the time the job opens, the job fails and says so: no other is taken in its place.
+Without one, a job runs on what new sessions of the project start with.
+
+<a id="allowed-in-advance"></a>**Allowed in advance**: where coordinators may open jobs without asking, the bot's page has five more switches, all off at first.
+Only a person with Editor in the project can change them, never an agent. The page and the job's agent are told who allowed each, and when.
+
+| Switch | What each job of the project may then do without a question |
+|---|---|
+| Push the job's own branch | ordinary pushes of the branch it made |
+| Open and edit its pull request | that of its own branch |
+| Merge its pull request | only while the checks are green for exactly the commit that is merged |
+| Delete its own branch and worktree | once that pull request is merged |
+| Start jobs that no person asked for | also a job a coordinator opens after a schedule, a look or another job's report begins at once |
+
+<a id="allowed-for-one-job"></a>**Allowed for one job**: the first four of these can also be allowed for a single job. A coordinator says as it opens a job
+which of them the goal needs. What the project doesn't allow in advance people are asked in one question: with the job's own
+approval where it asks first, else in Pi's Inbox while the job is at work already. Until somebody answers, the job does what needs no
+permission; with nothing else left it waits, and goes on by itself after the answer. A job that reports or stops first asks for nothing
+any more; sent back, it asks anew. Its agent can ask for more in the same way
+(`beowulf__bots__bot__ask_leave`), and on the job's row under Details you can allow it more unasked.
+
+- Only a person with Editor in the project allows it. What an agent writes, in the goal too, allows nothing, also where it says that you agreed.
+- It is for that job's own work alone and ends once the job is closed. The row shows who allowed what, and when.
+- What you decline isn't asked again for that job; you can still allow it on the row.
+- What was allowed can't be taken back while the job is at work: stop or drop the job.
+
+<a id="questions-of-a-job"></a>**Questions of a job**: a job's agent asks its coordinator first about a technical matter that the goal and the code leave
+open (`beowulf__bots__bot__ask_coordinator`), with the answers it could go on with and what it would do itself. Meanwhile it goes on
+with the rest, or rests, and the job's row says that it waits for its coordinator. The question wakes the coordinator, which answers without
+your yes (`beowulf__bots__coordinator__answer_question`), only where the answer follows from the goal, the code or what you told it, or
+leaves the question to a person. Then it is in Pi's Inbox, and your answer goes to the job.
+
+- A person is asked by itself when the coordinator is paused or its session let it go, when either session has read a calendar, after 10 minutes
+  without an answer, and from the 11th question of one job within an hour on. At most 5 questions of
+  one job are open at once. Pi can't withdraw a request, so one that is still in your Inbox when the job is over stays there: its form says so.
+- Each question is answered once, and is over when the job reports, stops or is closed. Under Details the job's row shows all of them, with who answered, to
+  who can open the job's session.
+- **No answer on this way allows a job anything**, neither the coordinator's nor yours: it changes no permission that Bots keeps. The coordinator's
+  is told to the job as an agent's word. The agents are told to leave permissions, plans, deploys, production, secrets and deleting
+  data to people; nothing sorts the questions by their words, which could be got round. An agent that takes an answer for more than it is, nothing stops: see below.
+
+Everything else has no switch and needs your yes to that very job: a deploy, publishing, a tag or release, anything in production, a
+force-push, deleting anything else, changing a secret or a setting. So does a push or merge that by itself starts one of these.
+**All of this is an instruction to the job's agent, not a wall**: nothing stops an agent that doesn't keep to it. What must never
+happen without you belongs behind a lock outside Pi, such as branch protection or a deploy that GitHub holds for your approval.
+
+- Take a switch back, and each job that was asked for under it and hasn't begun asks. One at work isn't told, nor one
+  you send back: stop it, or say so in your note. A second try is told what is still allowed of what it was given; what was allowed since
+  counts for later jobs only. If the job's own session has read words from a calendar by then, it is told that nothing is allowed in advance.
+- Any change of who may open jobs switches all five off.
+- The switches count for a job you approve in the Inbox too, besides what its goal names; the request lists them.
+- If a coordinator opens more than 10 jobs within an hour in runs that no person started, in all projects together, each further one asks for
+  an hour, and the coordinator is told so once. None is refused. Jobs people ask for aren't counted and don't wait.
+- A job of a session that [read a calendar](#google-calendar) always asks, and gets nothing of this.
 
 **Jobs side by side**: any number of jobs may be at work in one project. Each one's agent is told to look which other sessions are
 at work there before it changes files, and to message those it could collide with, by Pi's Agent to agent: who does which part,
@@ -148,10 +211,13 @@ the run and who says yes must be allowed to archive the project; a yes from anyo
 press Restore in Pi's Archive.
 
 **The settings** are the thing "Bots" in Pi; what runs by itself and the notices are off at first, but for the one retry of
-a job that failed, which is on. Changing them needs Admin. A project may have its own, which then apply there instead.
+a job that failed, which is on. Changing them needs Admin. A project may have its own, which then apply there instead; of Dream
+Mode they have only the switch.
 
 **Dream Mode** reads, at an interval or on "Dream now", what was said in a bot's sessions since the last time, asks a model
-once what is worth keeping, and changes the memory. It has no tools, never changes an entry a person wrote, and never reads
+once what is worth keeping, and changes the memory. How often, how much it reads and with which model is set in Pi's own Bots
+settings, for every bot; a project's own settings can only switch it off there. Off in Pi, no bot dreams by itself. "Dream now"
+works with the switch off too, on the same model. It has no tools, never changes an entry a person wrote, and never reads
 Private sessions. If a session it read is made Private, moved or archived before the model is asked, it is not asked; before the
 memory changes, the answer is dropped. The run says so. It also leaves out every session whose agent was ever told what is
 known about a person, and every session with a coordinator that only one person can open. The same goes for a session that read
@@ -190,6 +256,17 @@ person's message or answer is in, and any other run it comes into asks. What an 
 counts for nothing, in a card's title and text too. Nor does a card that was withdrawn, that expired or that several people
 answered, an answer in a subagent's conversation, or any answer while the server can't tell. An answer to Pi's own question
 (`pi__things__workspace__ask`) doesn't count either.
+
+Your answer to what a coordinator asked with `ask_person` counts in the same way and within the same bounds, for the run it comes into. The
+server looks up that this session's coordinator asked it, and who answered. A dismissed one sends nothing and counts for nothing.
+
+**Messages to its own jobs**: in every run, without asking, a coordinator's main agent also sends messages to the session of a job that this very
+session opened, while the job is at work or reported. The server checks whose job it is and its state, not the agent's word. It asks as
+before for any other session, for a job that failed, was stopped or is closed, for stopping a session, while the coordinator or the project's
+bot is paused, and once the session has read a calendar. After 10 such messages to one job within an hour the next one asks you once, and others are refused meanwhile;
+your yes sends it and lets 10 more go, and after a no none goes for up to an hour. When the job is stopped just as such a message is on its way, Bots ends the run
+that this message alone started, unless a person's own message had the coordinator send it; what others have in line there is answered next, in a run of its own, and that run isn't ended. The job's agent sees that the message is from another session's agent, and is told that it allows nothing, also where it says
+that a person agreed. No permission Bots keeps changes by it. But that is an instruction, not a wall: the job's session works with its own rights, `bash` among them.
 
 The approval of a plan comes as that person's message too, but the run it starts counts as started by a person only where the
 plan came from a run that people's messages alone started. A decision on a Teamwork project never counts so, since another
@@ -264,7 +341,8 @@ whose check failed is tried again after 10 minutes, then less and less often, at
 
 - **You see them** on the coordinator's page, under "Waits for", and can cancel each. A cancelled one wakes nobody.
 - **At most** 10 are open for a coordinator, and it makes at most 30 in 24 hours.
-- **Not your word**: a job it opens after such a wake waits for your yes, also where jobs may start by themselves. Titles
+- **Not your word**: a job it opens after such a wake waits for your yes, also where jobs may start by themselves, unless the
+  project lets [jobs that no person asked for](#allowed-in-advance) start. Titles
   from GitHub reach it in quotes.
 - **Held back** in the quiet hours and above the wakes a day, which waits and looks share. While the coordinator or the
   project's bot is paused, or all work is stopped, nothing is checked or told. After Resume or **Go on** each wait that is due
@@ -381,8 +459,19 @@ the request to open a job and the lines on failed dreams are also in Vietnamese,
 
 ### In the coding rail
 
-Below the pins the rail has the bots under the heading "Bots": the coordinators with a larger face, then the projects' bots by
-name, until you arrange them. Without a bot nothing is there, no heading either.
+Each project has one line, its own in the tree, and that line shows its bot:
+
+- **The face** stands where the folder was. With the mouse on it, or the focus, it is the arrow that folds the project. On a
+  phone the arrow is always there, and the face is at the end of the line.
+- **A word** at the end says how the bot is: "Needs you", "Working", "Waits", "Opening", "Stopping" or "Paused". If none is
+  true, the bot's name is there where it isn't the project's. Hover it for the whole, such as which job.
+- **A press** opens the project, as before. Its bot's chat is one press away in the group "Bots" for a bot that is pinned, in a
+  section or needs you; for the others open "Bots of projects" there first.
+
+Above the tree, under the heading "Bots", are the coordinators with a larger face, the bots you pinned or put into sections, and
+the projects' bots that need you. A bot with a job at work is there too while its project's line isn't in sight, in a folded
+place or further down than the tree has read. The others are folded under "Bots of projects". Without a bot nothing is there, no
+heading either. A coordinator's session has its own line in the tree besides: Pi has no way for a plugin to leave a line out.
 
 - **The name** of a project's bot has the project beside it where the two differ.
 - **The line** below a name says the first of these that is true: needs you, and for what; what it works on, a job with the
@@ -400,8 +489,8 @@ name, until you arrange them. Without a bot nothing is there, no heading either.
   bot and one of a bot that has no row here. Beside its chat each is named, under "Running" or, when it needs you, under "Needs
   you". A coordinator without a chat you can open has no such number: its line says that, or lets you start one. The sheet names
   its jobs too.
-- More than 3 coordinators or 5 bots are folded. A bot or coordinator that needs you or has a job
-  at work isn't. The rail reads 50 bots at a time; such a bot further down the list is below those shown.
+- More than 3 coordinators are folded, but none that needs you or has a job at work. The rail reads 50 bots at a time; one
+  further down the list that needs you is there all the same.
 - **Arrange them** with "..." at the end of a row, by hover or Tab, and always there on a phone, where it opens a sheet: Pin,
   Move up and Move down, New section, Move to a section and Take out of it. "Whole page" there opens the bot in the Bots app.
   With a mouse, drag a bot beside another or onto the name of a section. With the focus on a bot, Alt+Up and Alt+Down move it
@@ -617,7 +706,10 @@ Only a session's main agent can send. The receiver may answer each message once;
 - A job that a version with a limit approved but didn't open, "Too many jobs were open", opens by itself after the update, unless
   it was closed. While the bot or the coordinator is paused or jobs are off, it waits. Go back to such a version, and it keeps to
   its limit again, by the number set there before; jobs that are open stay so.
-- The rules a job's session gets (its own worktree, no push, no deploy) are instructions to its agent, not a wall: the session
+- An older version knows nothing of what is [allowed in advance](#allowed-in-advance): there no job is told of it, and one that no
+  person asked for waits for a yes. Back in this version the switches stand as you left them. Change who may open jobs there, and
+  they aren't switched off: look at them when you return.
+- The rules a job's session gets (its own worktree, no push, no deploy, what is allowed in advance) are instructions to its agent, not a wall: the session
   has `bash`. What it can really do is what the project's settings and the machine allow.
 - Jobs approved before 0.6.0 count as not approved when they are opened or tried again after the update: who approved them
   wasn't kept. A session that got its goal before keeps the old wording in its history.
@@ -763,8 +855,13 @@ Only a session's main agent can send. The receiver may answer each message once;
 
 - A dream uses tokens on its own. The limit in the settings is on what it reads; the memory, the instructions and up to
   16,000 tokens of answer come on top. It reads 8 sessions a run at most, the others next time.
-- A model you pick works only while one of the bot's sessions runs on it. Otherwise the run ends with an error, at no cost.
-  Without a pick it is the model of the session read first.
+- A model you pick is called in one session named Dream, for every bot. Bots makes it in Pi when the first dream needs it, keeps
+  it, takes it back out of the archive, and makes another only after it was deleted. It is Private: owners and other Admins of
+  Pi can open it, and see an empty chat and the tokens used. What was read and what the model answered never gets there. Its folder is an
+  empty one of its own. Dreams don't read it, Bots doesn't archive it and no coordinator can take it on, also after you wrote in it. If you moved it
+  to a project, the next dream takes it back to Pi. Where you archived that whole project with it inside, another is made.
+- Where the model is gone, only a project has it, its provider isn't signed in, or a project may not use that provider, the run ends with an error and
+  nothing is sent. A run keeps the model it began to ask. Without a pick it is the model of the session read first.
 - A dream or the check before archiving starts a session's worker. A model call cut off by a restart may be paid twice; its
   changes are made once.
 - What looks like a secret is left out of what a dream reads and writes, also of old entries and of the names of the bot and its
