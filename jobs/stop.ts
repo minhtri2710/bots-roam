@@ -210,7 +210,7 @@ async function endWork(
  * runs by then and withdraws what others have in line: that is answered in a run of its own.
  */
 async function endMessage(open: OpenHarness, request: string, ctx: Context): Promise<void> {
-	let ended: { readonly id: ConversationId; readonly stops: number } | undefined;
+	let ended: { readonly id: ConversationId; readonly stops: number; readonly isStopped: boolean } | undefined;
 	// The run may go on under another task, and the message may leave the line, between a look and what follows it.
 	for (let round = 0; round < ROUNDS_MAX; round++) {
 		const found = await open.durable.commit(async (tx) => {
@@ -224,19 +224,22 @@ async function endMessage(open: OpenHarness, request: string, ctx: Context): Pro
 				// With anybody else's message in it, the run is theirs too; `goOn` puts in none.
 				const inputs = await Promise.all(run.inputs.map((input) => tx.submission(input)));
 				if (inputs.some((input) => input?.id !== message && input?.type !== "continue")) continue;
-				return { id, task: run.taskId, stops: (await tx.doc(StopsDoc, id)).count };
+				const { count: stops, run: last } = await tx.doc(StopsDoc, id);
+				// Pi counts a Stop before it ends the run: this one's may be under way.
+				const isStopped = last !== undefined && last.id === (last.kind === "task" ? run.taskId : run.inputs[0]);
+				return { id, task: run.taskId, stops, isStopped };
 			}
 			return undefined;
 		}, ctx);
 		if (found === undefined) break;
 		if (found.queued !== undefined) await open.durable.abortSubmission(found.queued, ctx, found.id);
 		else {
-			ended ??= { id: found.id, stops: found.stops };
+			ended ??= found;
 			await open.durable.abortTask(found.task, ctx);
 		}
 		await sleep(LOOK_MS, ctx);
 	}
-	if (ended !== undefined) await goOn(open, ended.id, ended.stops, ctx);
+	if (ended?.isStopped === false) await goOn(open, ended.id, ended.stops, ctx);
 }
 
 /**

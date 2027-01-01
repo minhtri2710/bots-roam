@@ -703,6 +703,29 @@ export async function endWork(session: SessionId, at: number, ctx: Call, isDrop 
 	}
 }
 
+/** The sessions where a late message is being ended, each as often: one may look at rest just before others' run begins. */
+const endingIn = new Map<SessionId, number>();
+export const isEndingIn = (session: SessionId): boolean => endingIn.has(session);
+
+/** Ends what a late message started in `session`, and what goes on there after it if all work is stopped meanwhile. */
+export async function endMessage(
+	session: SessionId,
+	message: { readonly from: SessionId; readonly requestId: string },
+	ctx: Call,
+): Promise<void> {
+	const began = epochNow();
+	endingIn.set(session, (endingIn.get(session) ?? 0) + 1);
+	try {
+		await (await ctx.get(JobSession, { session })).endMessage(message, ctx);
+		const stop = await stopNow(ctx);
+		if (stop !== undefined && stop.at >= began) await endWork(session, stop.at, ctx);
+	} finally {
+		const others = endingIn.get(session)! - 1;
+		if (others === 0) endingIn.delete(session);
+		else endingIn.set(session, others);
+	}
+}
+
 /** Goes on ending a stopped job. It counts as stopped, or dropped, only once nothing of it is at work. */
 export async function endStopped({ id, session, stopAt, closed, left: before }: JobRow, ctx: Call): Promise<void> {
 	const store = await ctx.get(JobStore, {});

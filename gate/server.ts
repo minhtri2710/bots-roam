@@ -29,8 +29,7 @@ import {
 import { MachineConnections, reachMachine } from "@earendil-works/pi-roam/v1/server/environments";
 import { nearestDefaults } from "@earendil-works/pi-roam/v1/server/sessions";
 import type { CoordinatorId } from "../contract.ts";
-import { JobSession } from "../jobs/contract.ts";
-import { hindrance, holds, isSeen } from "../jobs/follow.ts";
+import { endMessage, hindrance, holds, isSeen } from "../jobs/follow.ts";
 import { JobStore } from "../jobs/store.ts";
 import { wordsOf } from "../jobs/words.ts";
 import { PersonRequest } from "../looks/contract.ts";
@@ -77,7 +76,7 @@ export function serveGate(host: FacetHost<PiRoamPrincipal>): void {
 						if (job?.asker !== session || (await jobs.takesMessages({ id: job.id }, root))) return;
 						// As Agent to agent names what this call sent: nothing is there under it when it sent nothing.
 						const message = { from: session, requestId: `a2a:${session}:${call}` };
-						await (await root.get(JobSession, { session: to })).endMessage(message, root);
+						await endMessage(to, message, root);
 					}, ctx);
 					return null;
 				},

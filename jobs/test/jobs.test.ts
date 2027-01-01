@@ -1764,6 +1764,52 @@ it("answers what others sent behind a late message of a stopped job, and archive
 	assert.equal(await isArchived(session), true);
 });
 
+/** A stopped job with a late message at work, which runs `word`, and a reminder in line behind it. */
+async function lateWithReminder(word?: string) {
+	const boss = await newCoordinator();
+	const [first, late, next] = [beatFile(), beatFile(), beatFile()];
+	const project = await newProject([beating(first), beating(late, word), beating(next), "End."], ON);
+	const { job } = await openJob(boss, project);
+	const session = (await becomes(job, "running")).session!;
+	await beats(first);
+	await stopJob(project, job);
+	await becomes(job, "stopped");
+	await sendLate(session, boss, "A late message.", `a2a:${boss.session}:1`);
+	await beats(late);
+	await say(session, SCHEDULE, "A reminder.");
+	assert.equal(await inLine(session), 1);
+	const endLate = () =>
+		asAgent(boss.session, async (ctx) => (await ctx.get(Gate, {})).messaged({ session, call: "1" }, ctx));
+	return { boss, job, session, next, endLate };
+}
+
+it("leaves in line what a person's Stop left there, also while that Stop is still ending the late message", async () => {
+	const { boss, job, session, next, endLate } = await lateWithReminder("stubborn");
+	const stop = abortMain(session);
+	await sleep(300);
+	const ended = endLate();
+	await sleep(500);
+	await writeFile(join(stubborn, "let-go"), "");
+	await Promise.all([stop, ended]).finally(() => rm(join(stubborn, "let-go"), { force: true }));
+	assert.equal(await inLine(session), 1);
+	await isStill(session, next);
+	await closeOwn(boss, job, "dropped");
+});
+
+for (const wait of [50, 100, 150])
+	it(`Stop all work ends what goes on behind a late message, pressed ${wait} ms after that began to end`, async () => {
+		const { boss, job, session, next, endLate } = await lateWithReminder();
+		const ended = endLate();
+		await sleep(wait);
+		await stopAll();
+		await ended;
+		await allEnded();
+		await isStill(session, next);
+		await goOn();
+		await stopSeen((now) => now === null);
+		await closeOwn(boss, job, "dropped");
+	});
+
 it("ends each of two late messages of a stopped job, the second in line behind the first", async () => {
 	const boss = await newCoordinator();
 	const [first, ...late] = [beatFile(), beatFile(), beatFile()];
