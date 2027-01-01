@@ -26,7 +26,14 @@ import {
 	withCancel,
 	withTicks,
 } from "@earendil-works/pi-roam/v1";
-import { makeWorkspace, RequestOutcomeOf, RolePersons, raiseAsServer, Things } from "@earendil-works/pi-roam/v1/server";
+import {
+	makeWorkspace,
+	OwnerAccess,
+	RequestOutcomeOf,
+	RolePersons,
+	raiseAsServer,
+	Things,
+} from "@earendil-works/pi-roam/v1/server";
 import { SessionControl, SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import { markOf, note, noteTold } from "../calendar/mark.ts";
 import { WHY_PASSED_ON, WHY_PROPOSED, WHY_SEEN, WHY_UNREAD } from "../calendar/text.ts";
@@ -56,7 +63,7 @@ import { standingNow } from "../src/place.ts";
 import { BotsStore } from "../src/store.ts";
 import { line } from "../src/words.ts";
 import { stopNow } from "../stopall/store.ts";
-import { askPeople, dropAsked, outcomeOf, takeBackAsked } from "./asked.ts";
+import { type Audiences, askPeople, dropAsked, outcomeOf, takeBackAsked } from "./asked.ts";
 import { type Asked, AskedStore, leaveKey, questionKey } from "./asked-store.ts";
 import { BACK_UNSENT, isBackUnsent, JobSession, STOPPED_IN_SESSION } from "./contract.ts";
 import { offeredIn } from "./model.ts";
@@ -346,7 +353,7 @@ async function followQuestion(
 				input,
 				why,
 			} as const;
-			const request = await askPeople(ask, await editorsOf(job, ctx), host, ctx);
+			const request = await askPeople(ask, await editorsOf(job, session, ctx), host, ctx);
 			await store.questionStep({ id, number, from: ["person"], to: { request } }, ctx);
 			return;
 		}
@@ -374,11 +381,25 @@ async function followQuestion(
 		await endWork(session, after?.stopAt ?? after?.changedAt ?? epochNow(), ctx);
 }
 
-/** Who may answer for the job's project, wherever their role comes from. */
-async function editorsOf({ bot, project }: JobRow, ctx: Call): Promise<PersonId[]> {
+/**
+ * The Editors of the job's project who may answer at its session too. Pi names an owner without a role of their own beside
+ * nobody else: refused together, the others are asked, and the owner where there are none.
+ */
+async function editorsOf({ bot, project }: JobRow, session: SessionId, ctx: Call): Promise<Audiences> {
 	const { persons } = await ctx.get(RolePersons, { workspace: PI_WORKSPACE });
-	const may = await Promise.all(persons.value.map((person) => mayEdit(person, bot, project, ctx)));
-	return persons.value.filter((_, at) => may[at]);
+	const things = await ctx.get(Things, {});
+	const at = { workspace: session as unknown as WorkspaceId, thing: session as never };
+	const all: PersonId[] = [];
+	const owners: PersonId[] = [];
+	for (const person of persons.value) {
+		const callerKey = callerKeyOf({ kind: "person", person });
+		// Rename is what an Editor of a workspace has there.
+		const isThere = (await things.answerOf({ ...at, callerKey }, ctx))?.ticks.includes("rename") === true;
+		if (!isThere || !(await mayEdit(person, bot, project, ctx))) continue;
+		all.push(person);
+		if ((await ctx.get(OwnerAccess, { callerKey })).owner.value) owners.push(person);
+	}
+	return [all, all.filter((person) => !owners.includes(person)), owners].filter(({ length }) => length > 0);
 }
 
 /** `none`: nobody answered it, and nobody can any more. `outsider`: somebody did who isn't Editor in the project. */
@@ -494,7 +515,7 @@ async function followLeave(followed: JobRow, host: Server, ctx: Call): Promise<v
 	const why = isMarked ? `${said}\n${WHY_PASSED_ON}` : said;
 	const input = { job: id, workspace: project, bot, project: projectName, title, goal, needs: asked.open.kinds };
 	const ask = { kind: "leave", key: leaveKey(id, round), job: id, project, session, round, input, why } as const;
-	const request = await askPeople(ask, await editorsOf(job, ctx), host, ctx);
+	const request = await askPeople(ask, await editorsOf(job, session, ctx), host, ctx);
 	await store.leaveAsked({ id, round, request }, ctx);
 }
 

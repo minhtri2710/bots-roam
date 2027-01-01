@@ -75,13 +75,15 @@ export const outcomeOf = async (request: RequestId, ctx: Call) =>
 type Ask = Pick<Asked, "key" | "job" | "project" | "session" | "why"> &
 	(Pick<Of<"leave">, "kind" | "round" | "input"> | Pick<Of<"question">, "kind" | "number" | "input">);
 type Of<K extends Asked["kind"]> = Extract<Asked, { kind: K }>;
-/** Asks `to`, the Editors of the project, once for each `key`, wherever the server stopped. */
-export async function askPeople(ask: Ask, to: readonly PersonId[], host: Server, ctx: Call): Promise<RequestId> {
+/** Whom to ask, each tried where Pi refuses the one before it. */
+export type Audiences = readonly (readonly PersonId[])[];
+/** Asks people, once for each `key`, wherever the server stopped. */
+export async function askPeople(ask: Ask, audiences: Audiences, host: Server, ctx: Call): Promise<RequestId> {
 	const store = await ctx.get(AskedStore, {});
 	const at = { conversation: await mainOf(ask.session, ctx), call: uuidv7(), request: null };
 	const row = await store.begin({ row: { ...ask, ...at } }, ctx);
 	if (row.request !== null) return row.request;
-	const request = await raiseTo(row, to, host, ctx);
+	const request = await raiseTo(row, audiences, host, ctx);
 	await store.raised({ key: row.key, call: row.call, request }, ctx);
 	return request;
 }
@@ -90,21 +92,21 @@ const typeOf = ({ kind }: Asked) => (kind === "leave" ? LeaveRequest : QuestionR
 const again = (row: Asked, host: Server, ctx: Call, to?: readonly PersonId[]) =>
 	raiseAt(row.session, { ...row, type: typeOf(row).name, ...(to && { to }) }, host, ctx);
 
-async function raiseTo(row: Asked, to: readonly PersonId[], host: Server, ctx: Call): Promise<RequestId> {
-	try {
-		return await again(row, host, ctx, to).catch((error: unknown) => {
-			// Pi names no owner who only stands in for others beside them, nor who can't answer there. Then it picks itself.
+async function raiseTo(row: Asked, audiences: Audiences, host: Server, ctx: Call): Promise<RequestId> {
+	for (const to of audiences) {
+		try {
+			return await again(row, host, ctx, to);
+		} catch (error) {
+			if (isChordError(error, "forbidden")) break;
 			if (!isChordError(error, "invalid")) throw error;
-			return again(row, host, ctx);
-		});
-	} catch (error) {
-		if (!isChordError(error, "forbidden")) throw error;
-		// People gave the session's agents less than Participant. It is asked all the same, though nobody can take it back.
-		const { project, session, why, key } = row;
-		const ask = { workspace: project, input: row.input, why, by: { kind: "agent", session }, key } as const;
-		return (await raiseAsServer(await ctx.get(Things, {}), typeOf(row) as typeof LeaveRequest, ask as never, ctx))
-			.request;
+		}
 	}
+	// People gave the session's agents less than Participant, or the project's Editors nothing in the session. They are
+	// asked at the project, though nobody can take that back.
+	const { project, session, why, key } = row;
+	const ask = { workspace: project, input: row.input, why, by: { kind: "agent", session }, key } as const;
+	const things = await ctx.get(Things, {});
+	return (await raiseAsServer(things, typeOf(row) as typeof LeaveRequest, ask as never, ctx)).request;
 }
 
 /**

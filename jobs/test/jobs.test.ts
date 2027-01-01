@@ -4715,7 +4715,7 @@ it("asks no second time where the server stopped before it knew its request, and
 		await store.need({ id: job, kinds: ["push"] }, ctx);
 		const { round } = (await store.askLeave({ id: job }, ctx))!;
 		const ask = { kind: "leave", key: leaveKey(job, round), job, project, session, round, input, why: "" } as const;
-		await assert.rejects(askPeople(ask, [owner.person], { root } as never, ctx), /the server stopped/);
+		await assert.rejects(askPeople(ask, [[owner.person]], { root } as never, ctx), /the server stopped/);
 	});
 	t = await t.restart(context);
 	assert.equal(await leaveAsked(job), request);
@@ -4770,6 +4770,36 @@ it("counts what a person answered before the request is taken back, and only an 
 	while ((await leaveNow(at.job))?.request != null) await sleep(50);
 	assert.deepEqual([await kindsOf(at.job), await inboxOf(at.job)], [["push"], []]);
 	await closeOwn(boss, at.job, "dropped");
+});
+
+it("asks the project's Editors alone, also where one can't answer in the session or the owner only stands in", async () => {
+	const boss = await newCoordinator();
+	const share = async (workspace: WorkspaceId, ctx: Call) =>
+		withTicks(await ctx.get(Workspace, { workspace }), "share")!;
+	for (const [what, ownRole, inSession, asked] of [
+		["both", true, "editor", ["owner", "Ann"]],
+		["an owner who stands in", false, "editor", ["Ann"]],
+		["nobody but that owner", false, "viewer", ["owner"]],
+	] as const) {
+		const { project, job, session } = await atWork(boss);
+		const place = session as unknown as WorkspaceId;
+		const ann = await person(t, { name: "Ann", in: [project.app], role: "editor" }, context);
+		const sam = await person(t, { name: "Sam", in: [place], role: "editor" }, context);
+		await asPerson(owner, async (ctx) => {
+			const party = { kind: "person", person: ann.person } as const;
+			await (await share(place, ctx)).setRole({ party, role: inSession }, ctx);
+			if (ownRole) return;
+			await (await share(project.app, ctx)).unsetRole({ party: { kind: "person", person: owner.person } }, ctx);
+		});
+		await asServer((ctx) => takeNeeds(session, ["push"], ctx));
+		const request = await leaveAsked(job);
+		const has = async (who: PagePerson) => (await inboxOf(job, who)).includes(request);
+		const who = [(await has(owner)) && "owner", (await has(ann)) && "Ann", (await has(sam)) && "Sam"].filter(Boolean);
+		assert.deepEqual(who, asked, what);
+		await allowJob(job, ["push"]);
+		assert.deepEqual([await has(owner), await has(ann)], [false, false], what);
+		await closeOwn(boss, job, "dropped");
+	}
 });
 
 it("asks people all the same where the session's agents may ask nobody, and tries nothing for ever", async () => {
