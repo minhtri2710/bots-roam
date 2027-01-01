@@ -5,7 +5,7 @@ import { type Context, withCancel } from "@earendil-works/pi-roam/v1";
 import type { MachineHost } from "@earendil-works/pi-roam/v1/server/environments";
 
 type On = Pick<MachineHost, "env">;
-/** `cut`: there was more than the bound, and the program was stopped there. */
+/** `stdout` without what came before the character asked for. `cut`: there was more than the bound, and the program was stopped there. */
 export type Output = { exitCode: number; stdout: string; stderr: string; cut: boolean };
 
 const TIME_S = 20;
@@ -42,11 +42,12 @@ const GH_ENV = { GH_PROMPT_DISABLED: "1", GH_NO_UPDATE_NOTIFIER: "1", GH_PAGER: 
 async function run(
 	{ env }: On,
 	argv: readonly string[],
-	{ cwd, vars, limit }: { cwd: string; vars: Record<string, string>; limit: number },
+	{ cwd, vars, limit, from = 0 }: { cwd: string; vars: Record<string, string>; limit: number; from?: number },
 	context: Context,
 ): Promise<Output> {
 	const { context: own, cancel } = withCancel(context);
 	const out: Output = { exitCode: 0, stdout: "", stderr: "", cut: false };
+	let before = from;
 	const done = await env.exec(
 		argv,
 		{
@@ -59,7 +60,8 @@ async function run(
 					return;
 				}
 				if (out.cut) return;
-				out.stdout += text;
+				out.stdout += text.slice(before);
+				before = Math.max(0, before - text.length);
 				if (out.stdout.length <= limit) return;
 				out.stdout = out.stdout.slice(0, limit);
 				out.cut = true;
@@ -87,7 +89,14 @@ async function run(
  * show and log give --no-ext-diff and --no-textconv, and for status and diff --ignore-submodules=all: those can't be
  * turned off here.
  */
-export async function git(on: On, cwd: string, args: readonly string[], limit: number, context: Context) {
+export async function git(
+	on: On,
+	cwd: string,
+	args: readonly string[],
+	limit: number,
+	context: Context,
+	from?: number,
+): Promise<Output> {
 	const list = ["git", ...GIT_OPTIONS, "config", "-z", "--name-only", "--get-regexp", "^filter\\."];
 	const named = await run(on, list, { cwd, vars: GIT_ENV, limit: NAMES_MAX }, context);
 	if (named.cut) throw new Error("git has too many filters in this repository's configuration");
@@ -102,12 +111,17 @@ export async function git(on: On, cwd: string, args: readonly string[], limit: n
 		vars[`GIT_CONFIG_KEY_${at}`] = key;
 		vars[`GIT_CONFIG_VALUE_${at}`] = value;
 	}
-	return run(on, ["git", ...GIT_OPTIONS, ...args], { cwd, vars, limit }, context);
+	return run(on, ["git", ...GIT_OPTIONS, ...args], { cwd, vars, limit, from }, context);
 }
 
 /** Runs `gh <args>` away from any repository: name the one meant with `--repo`. */
-export const gh = (on: Pick<MachineHost, "env" | "home">, args: readonly string[], limit: number, context: Context) =>
-	run(on, ["gh", ...args], { cwd: on.home, vars: GH_ENV, limit }, context);
+export const gh = (
+	on: Pick<MachineHost, "env" | "home">,
+	args: readonly string[],
+	limit: number,
+	context: Context,
+	from?: number,
+) => run(on, ["gh", ...args], { cwd: on.home, vars: GH_ENV, limit, from }, context);
 
 /** The stdout of a program that has to end well and whole; else its first words of complaint. */
 export async function whole(running: Promise<Output>, what: string): Promise<string> {

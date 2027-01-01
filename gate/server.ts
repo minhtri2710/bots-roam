@@ -36,7 +36,8 @@ import { PersonRequest } from "../looks/contract.ts";
 import { gh, git, githubRepo, whole } from "../looks/run.ts";
 import { BotsStore } from "../src/store.ts";
 import { Approver, Bringer, CallRequest, Gate, type LOOK_AT, LOOKED_MAX, type LookedAt } from "./contract.ts";
-import { commandOf } from "./look.ts";
+import { commandOf, wholeOf } from "./look.ts";
+import { repoIn, reposOf } from "./repo.ts";
 
 type Call = Ctx<PiRoamPrincipal>;
 /** The request type of a decision card, as the plugin Inbox names it. */
@@ -202,7 +203,13 @@ export function gateMembers(
 	const machines = self.registry(MachineConnections);
 	return {
 		lookAt: (
-			{ project, what, ref }: { project: WorkspaceId; what: (typeof LOOK_AT)[number]; ref?: string },
+			{
+				project,
+				what,
+				ref,
+				repo,
+				from = 0,
+			}: { project: WorkspaceId; what: (typeof LOOK_AT)[number]; ref?: string; repo?: string; from?: number },
 			ctx: Call,
 		): Promise<Static<typeof LookedAt>> =>
 			runtime.value.host.root(async (root) => {
@@ -218,21 +225,35 @@ export function gateMembers(
 				const machine =
 					at && (await reachMachine(await root.get(Things, {}), machines.value, project, at.machine, root));
 				if (!at || !machine) throw refused("the project's machine can't be reached now");
+				const named = async (why: string) => {
+					const repos = await reposOf(machine, at.folder, root);
+					const all = repos.length > 0 ? repos.join(", ") : "there is none right in its folder";
+					return { ok: "no" as const, text: `${why.trim()}\nName one of its repositories as repo: ${all}` };
+				};
 				try {
+					const folder = repo === undefined ? at.folder : await repoIn(machine, at.folder, repo, root);
+					if (folder === undefined)
+						return await named(`the project's folder has no repository of its own at ${repo}`);
 					const [program, ...args] = command;
-					const run = (more: readonly string[]) => git(machine, at.folder, more, LOOKED_MAX, root);
 					const github = async () => {
-						const repo = githubRepo(await whole(run(["remote", "-v"]), "git"));
-						if (repo === null) throw new Error("the project has no repository on github.com");
-						return gh(machine, [...args, `--repo=github.com/${repo}`], LOOKED_MAX, root);
+						const remotes = git(machine, folder, ["remote", "-v"], LOOKED_MAX, root);
+						const address = githubRepo(await whole(remotes, "git"));
+						if (address === null) throw new Error("the project has no repository on github.com");
+						return gh(machine, [...args, `--repo=github.com/${address}`], LOOKED_MAX, root, from);
 					};
-					const { exitCode, stdout, stderr, cut } = await (program === "git" ? run(args) : github());
+					const { exitCode, stdout, stderr, cut } = await (program === "git"
+						? git(machine, folder, args, LOOKED_MAX, root, from)
+						: github());
 					// gh answers the checks that wait or failed with an exit code of their own.
 					const ok = exitCode === 0 || (what === "checks" && stdout.trim() !== "");
-					return { ok: ok ? "yes" : "no", text: ok ? stdout + (cut ? "\n[cut]" : "") : stderr || stdout };
+					if (!ok) throw new Error(stderr || stdout);
+					if (!cut) return { ok: "yes", text: stdout };
+					const length = wholeOf(stdout);
+					return { ok: "yes", text: stdout.slice(0, length), next: from + length };
 				} catch (error) {
 					root.abortSignal?.throwIfAborted();
-					return { ok: "no", text: (error as Error).message };
+					const { message } = error as Error;
+					return /not a git repository/.test(message) ? named(message) : { ok: "no", text: message };
 				}
 			}, ctx),
 	};

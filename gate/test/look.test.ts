@@ -25,6 +25,11 @@ it("gives a ref as one argument that ends the options", () => {
 	assert.equal((commandOf("runs", "12") as string[])[2], "view");
 });
 
+it("asks for the commit a pull request stands at, of one and of all", () => {
+	for (const ref of [undefined, "12"])
+		assert.match((commandOf("pull-requests", ref) as string[]).join(" "), /headRefOid/);
+});
+
 it("asks for what a command needs and refuses what it doesn't take", () => {
 	assert.ok("why" in commandOf("status", "main"));
 	assert.ok("why" in commandOf("checks"));

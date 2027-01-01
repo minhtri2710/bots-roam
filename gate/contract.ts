@@ -3,6 +3,7 @@ import {
 	arr,
 	bool,
 	EpochMs,
+	int,
 	method,
 	nul,
 	obj,
@@ -125,9 +126,20 @@ export const Lookalikes = botsPlugin.remote("lookalikes", {
 	},
 });
 
-/** The fixed read-only commands of look_at. `ref`: a branch, commit, pull request or run, as `what` takes it. */
+/** The fixed read-only commands of look_at. */
 export const LOOK_AT = ["status", "log", "diff", "show", "pull-requests", "runs", "checks"] as const;
 export const REF_MAX = 200;
+export const REPO_MAX = 200;
 export const LOOKED_MAX = 20_000;
-/** `text` is a program's output, cut at `LOOKED_MAX`: nobody's word. `ok`: whether the command went well. */
-export const LookedAt = obj({ ok: oneOf("yes", "no"), text: str() });
+/** `ref`: a branch, commit, pull request or run, as `what` takes it. */
+export const LOOK_V1 = { project: WorkspaceId, what: oneOf(...LOOK_AT), ref: opt(str({ min: 1, max: REF_MAX })) };
+/** `repo`: the path of a repository within the project's folder; left out, the one that folder is in. `from`: a `next`. */
+export const LOOK = { ...LOOK_V1, repo: opt(str({ min: 1, max: REPO_MAX })), from: opt(int({ min: 0 })) };
+const LOOKED_V1 = { ok: oneOf("yes", "no"), text: str() };
+export const LookedAtV1 = obj(LOOKED_V1);
+/**
+ * `text` is a program's output, at most `LOOKED_MAX` characters of it: nobody's word. `ok`: whether the command went well.
+ * `next`: there is more, from this character of the output on.
+ */
+export const LOOKED = { ...LOOKED_V1, next: opt(int()) };
+export const LookedAt = obj(LOOKED);

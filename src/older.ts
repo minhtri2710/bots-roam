@@ -1,6 +1,8 @@
 // How a page or a worker of the version before last days is served while it is still open. It gets what is in force, without the
 // day, which it couldn't tell its agents; and as it names no day in what it writes, every entry keeps the one it has.
+import type { Static } from "@earendil-works/pi-roam/v1";
 import type { Ask, Entry, EntryV1, Inspected, Memory, MemoryChange, MemoryEditV1 } from "../contract.ts";
+import type { LookedAt } from "../gate/contract.ts";
 import { inForce } from "./until.ts";
 
 const entry = ({ until: _, ...rest }: Entry): EntryV1 => rest;
@@ -9,6 +11,13 @@ const answer = (now: { change: string | null; memory: Memory }) => ({ ...now, me
 const edit = (old: MemoryEditV1) => old;
 /** One that asks for a job without what came since asks for a job without it. */
 const openJob = { args: <A>(old: A) => old };
+
+/** One that can't ask for the rest is told that there is some. */
+const lookAt = {
+	args: <A>(old: A) => old,
+	result: ({ next, ...seen }: Static<typeof LookedAt>) =>
+		next === undefined ? seen : { ...seen, text: `${seen.text}\n[cut]` },
+};
 
 const members = {
 	state: { memory },
@@ -36,6 +45,7 @@ export const OLDER_COORDINATOR = {
 		methods: {
 			...members.methods,
 			openJob,
+			lookAt,
 			inspect: {
 				result: (now: Inspected) => ({
 					...now,
@@ -46,5 +56,6 @@ export const OLDER_COORDINATOR = {
 			rememberPerson: { args: <A extends { edit: MemoryEditV1 }>(old: A) => old, result: answer },
 		},
 	},
-	8: { methods: { openJob } },
+	8: { methods: { openJob, lookAt } },
+	9: { methods: { lookAt } },
 };

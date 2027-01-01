@@ -33,7 +33,7 @@ import {
 import { Project } from "@earendil-works/pi-roam/v1/coding";
 import { ModelChoice } from "@earendil-works/pi-roam/v1/harness";
 import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
-import { LOOK_AT, LookedAt, REF_MAX } from "./gate/contract.ts";
+import { LOOK, LOOK_V1, LookedAt, LookedAtV1 } from "./gate/contract.ts";
 import { ANSWER_MAX, Asked, CHOICES_MAX, Looks, Mute, PersonAsk } from "./looks/contract.ts";
 import { messages } from "./messages.ts";
 import { botsPlugin } from "./plugin.ts";
@@ -840,10 +840,7 @@ const CoordinatorKindV3 = CoordinatorKindV2.evolve((e) =>
 				mute: method(Mute),
 				/** These are for the agents of a session that took it on. */
 				askPerson: method(obj(PersonAsk), Asked),
-				lookAt: method(
-					obj({ project: WorkspaceId, what: oneOf(...LOOK_AT), ref: opt(str({ min: 1, max: REF_MAX })) }),
-					LookedAt,
-				),
+				lookAt: method(obj(LOOK_V1), LookedAtV1),
 				/**
 				 * The memory about the one person who can open the calling session; null where that isn't so, or `persons`,
 				 * whose messages are in the run, has anybody else.
@@ -941,10 +938,10 @@ const CoordinatorKindV8 = CoordinatorKindV7.evolve((e) =>
 );
 
 /**
- * `model`: what the job's session runs on from its first run; left out, what new sessions of the project start with.
+ * In `openJob`, `model`: what the job's session runs on from its first run; left out, what new sessions of the project start with.
  * `needs`: what a person is asked to allow this job, where its project doesn't allow it in advance. It allows nothing.
  */
-export const CoordinatorKind = CoordinatorKindV8.evolve((e) =>
+const CoordinatorKindV9 = CoordinatorKindV8.evolve((e) =>
 	e
 		.addMembers({
 			methods: {
@@ -973,6 +970,8 @@ export const CoordinatorKind = CoordinatorKindV8.evolve((e) =>
 			] as const,
 		}),
 );
+
+export const CoordinatorKind = CoordinatorKindV9.evolve((e) => e.method("lookAt", obj(LOOK), LookedAt));
 
 /**
  * An open request as Bots' pages may show it. Not `named`: a session with a calendar's mark has to do with it, or that can't
