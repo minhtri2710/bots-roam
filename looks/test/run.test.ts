@@ -172,6 +172,32 @@ it("compares no file that the index names behind a link out of the repository", 
 	for (const name of [at, away]) await rm(name, { recursive: true });
 });
 
+it("compares no files of a working tree that the configuration puts in another folder", async () => {
+	const [at, away] = [join(folder, "placed"), join(folder, "elsewhere")];
+	for (const one of [join(at, "tree"), away]) await mkdir(one, { recursive: true });
+	const plain = (...args: string[]) =>
+		execFileSync("git", ["-c", "user.name=T", "-c", "user.email=t@example.com", ...args], {
+			cwd: at,
+			encoding: "utf8",
+		});
+	plain("init", "-q");
+	await writeFile(join(at, "a.txt"), "one\n");
+	plain("add", ".");
+	plain("commit", "-qm", "one");
+	await checkIndex(on, at, context);
+	for (const tree of [join(at, "tree"), away]) {
+		await writeFile(join(tree, "a.txt"), "TOPSECRET\n");
+		plain("config", "core.worktree", tree);
+		assert.match(plain("diff", "HEAD"), /TOPSECRET/, "a plain git does read it");
+		await assert.rejects(checkIndex(on, at, context), /working tree is in another folder/);
+	}
+	plain("config", "--unset", "core.worktree");
+	// With none at all there are only commits to compare.
+	plain("config", "core.bare", "true");
+	await checkIndex(on, at, context);
+	for (const one of [at, away]) await rm(one, { recursive: true });
+});
+
 it("looks up no folder below one that is gone", async () => {
 	const at = join(folder, "many");
 	await mkdir(at);

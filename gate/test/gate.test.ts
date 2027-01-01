@@ -1328,6 +1328,10 @@ it("looks at a repository in a project's folder that is none, and at nothing out
 	const theirs = git(outside, "rev-parse", "HEAD").toString().trim();
 	const stored = await look({ what: "show", ref: `${theirs}:secret.txt`, repo: "odd/stored" });
 	assert.deepEqual([stored.ok, /not theirs/.test(stored.text)], ["no", false]);
+	// Words in a warning that a configuration value brings don't make a mistyped ref a missing repository.
+	git(join(at, "cart"), "config", "core.fsyncMethod", "not a git repository");
+	assert.doesNotMatch((await look({ what: "log", ref: "nowhere", repo: "cart" })).text, /Name one of/);
+	git(join(at, "cart"), "config", "--unset", "core.fsyncMethod");
 	for (const away of [
 		{ repo: "odd/indexed" },
 		{ ref: "link/secret.txt" },

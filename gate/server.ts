@@ -274,7 +274,7 @@ export function gateMembers(
 				} catch (error) {
 					root.abortSignal?.throwIfAborted();
 					const { message } = error as Error;
-					return /not a git repository|must be run in a work tree/.test(message)
+					return /^(git: )?fatal: (not a git repository|this operation must be run in a work tree)/m.test(message)
 						? named(message)
 						: { ok: "no", text: message };
 				}

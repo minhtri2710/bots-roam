@@ -176,8 +176,14 @@ export async function leadsAway(on: On, dir: string, context: Context): Promise<
  */
 export async function checkIndex(on: On, cwd: string, context: Context): Promise<void> {
 	const ask = (what: string) => whole(git(on, cwd, ["rev-parse", what], NAMES_MAX, context), "git");
-	// Without a working tree git reads no file of one: it compares commits alone.
-	if ((await ask("--is-inside-work-tree")) === "false\n") return;
+	if ((await ask("--is-inside-work-tree")) !== "true\n") {
+		const { exitCode } = await git(on, cwd, ["rev-parse", "--show-toplevel"], NAMES_MAX, context);
+		// Without a working tree git reads no file of one: it compares commits alone.
+		if (exitCode !== 0) return;
+		throw new Error(
+			"this repository's working tree is in another folder, so status and diff aren't read here; log and show are",
+		);
+	}
 	const top = (await ask("--show-toplevel")).replace(/\n$/, "");
 	// From the top, wherever in the repository the folder is.
 	const args = ["--no-literal-pathspecs", "ls-files", "-z", "--full-name", ":/"];

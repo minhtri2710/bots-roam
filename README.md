@@ -704,7 +704,8 @@ Only a session's main agent can send. The receiver may answer each message once;
   conversation: somebody you let into the session later can read it. Dream Mode leaves that session out, but reads what the
   agent sends elsewhere, such as a job's text in a project's session.
 - Where a repository in a project's folder lies is checked just before `look_at` reads it. Who may write there can put a link in its
-  place in between. The repository that the project's own folder is in is taken as it is, wherever its git data lie.
+  place in between. The repository that the project's own folder is in is taken as it is, wherever its git data lie
+  and also where its working tree is a folder around the project's.
 - A repository's own data can still name files elsewhere that git reads as settings (`include.path`), as names to ignore
   (`core.excludesFile`) or as its list of branches (a reftable's `tables.list`). None of them is shown, but what git answers can
   confirm a guess at what such a file holds.
