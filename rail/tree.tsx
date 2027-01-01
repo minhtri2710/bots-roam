@@ -49,9 +49,16 @@ function ProjectFace({ row: { workspace } }: RowProps) {
 		count(1);
 		return () => count(-1);
 	}, [workspace, draw]);
-	if (tree === "loading") return null;
 	const shown = shownIn(tree, workspace);
-	return shown === undefined ? <FolderIcon /> : <Avatar look={shown.look} size={20} working={shown.working} />;
+	return (
+		<span className={styles.rowFace}>
+			{tree === "loading" ? null : shown === undefined ? (
+				<FolderIcon />
+			) : (
+				<Avatar look={shown.look} size={20} working={shown.working} />
+			)}
+		</span>
+	);
 }
 
 function ProjectLine({ row }: RowProps) {
@@ -65,9 +72,6 @@ function ProjectLine({ row }: RowProps) {
 	return (
 		<span data-needs={shown.needs ? "" : undefined} className={styles.treeLine} title={whole || undefined}>
 			{says === "" ? null : <span data-rail-says="">{says}</span>}
-			<span className={styles.treeFace}>
-				<Avatar look={shown.look} size={20} working={shown.working} />
-			</span>
 		</span>
 	);
 }

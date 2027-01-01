@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- On a phone a project's line in the rail has its bot's face at its start, between the arrow and the name, and no longer at its end.
 - A job at work that had nothing new for 20 minutes is in the Inbox of everyone with Editor in its project, and its row says so: for how
   long, and the last thing known. **Stop** ends it as the Stop on its row does, **Keep waiting** leaves you alone for another hour like
   this. It claims no more than that: a command that hangs and a long one look the same. No job is stopped by itself, no model is asked,

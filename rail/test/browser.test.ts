@@ -3,7 +3,7 @@
 // WebSocket events it needs:
 // node --import @earendil-works/pi-roam/v1/testing/register --test rail/test/browser.test.ts
 import assert from "node:assert/strict";
-import { mkdir } from "node:fs/promises";
+import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { it } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -468,3 +468,134 @@ it(
 		}
 	},
 );
+
+/** A row of the tree as the page shows it: what its start is made of, from left to right, and where that stands. */
+type Row = {
+	faces: number;
+	hit: string;
+	boxes: Record<"row" | "arrow" | "face" | "name" | "says" | "more" | "child", Box>;
+};
+type Box = { x: number; y: number; right: number; width: number; height: number } | null;
+const rowIn = (project: string) => `(() => {
+	const item = [...document.querySelectorAll("[data-coding-places] [data-coding-item]")].find((e) => e.querySelector("[data-coding-row-name]")?.textContent === ${JSON.stringify(project)});
+	const row = item.firstElementChild;
+	const box = (e) => { const r = e?.getBoundingClientRect(); return r === undefined || r.width === 0 ? null : { x: r.left, y: r.top, right: r.right, width: r.width, height: r.height }; };
+	const faces = [...row.querySelectorAll("[data-bot-avatar]")].filter((e) => box(e) !== null);
+	const fold = row.querySelector("[data-coding-fold]");
+	const svgs = [...fold.querySelectorAll("svg")].filter((e) => box(e) !== null);
+	const arrow = svgs.find((e) => e.closest("[aria-hidden]:not(svg)") !== null);
+	const at = box(arrow ?? fold);
+	const reach = (step) => { let n = 0; for (let x = at.x + at.width / 2; document.elementFromPoint(x, at.y + at.height / 2)?.closest("[data-coding-fold]") === fold; x += step) n += 1; return n; };
+	return {
+		faces: faces.length,
+		hit: [reach(-1), reach(1)].join(),
+		boxes: { row: box(row), arrow: box(arrow), face: box(svgs.find((e) => e !== arrow)), name: box(row.querySelector("[data-coding-row-name]")), says: box(row.querySelector("[data-rail-says]")), more: box(row.querySelector("[data-coding-more]")), child: box(item.querySelectorAll("[data-coding-row-name]")[1]) },
+	};
+})()`;
+
+it("starts a project's row with its bot's face, on a phone after the arrow", { skip, timeout: 170_000 }, async () => {
+	const { p, b, notes, goat, path } = await world();
+	const long = "Chăm sóc khách hàng và theo dõi đơn hàng toàn quốc năm 2027";
+	await p.server.host.root(async (ctx: Call) => {
+		const by = { kind: "person", person: (p.as as PagePerson).person } as const;
+		const things = await ctx.get(Things, {});
+		const pi = await things.pi({}, ctx);
+		const machine = await until((await ctx.get(OneThing, { kind: ThisDevice.name })).thing, (id) => id !== "", ctx);
+		for (const name of [long, "Bare"]) {
+			const folder = join(p.server.home, name);
+			await mkdir(folder);
+			const input = { machine, folder: folder as FolderPath } as never;
+			const { workspace } = await makeWorkspace(things, Project, { workspace: pi, name, input, by }, ctx);
+			const bots = await ctx.get(ThingsList, { workspace, kind: BotKind.name, from: "" });
+			const bot = idOf(BotKind, (await until(bots.list, (now) => now.rows.length > 0, ctx)).rows[0]!)!;
+			const held = withTicks(await ctx.get(BotKind.contract, { workspace, thing: bot }), "edit")!;
+			await held.editProfile({ rev: 0, look: look("#168b75", "hexagon", "curious") }, ctx);
+			if (name === "Bare") {
+				await things.remove({ thing: bot }, ctx);
+				continue;
+			}
+			const store = await ctx.get(JobStore, {});
+			const job = {
+				...{
+					project: workspace,
+					bot: bot as never,
+					coordinator: goat!.thing,
+					coordinatorName: "Goat",
+					projectName: name,
+				},
+				...{ asker: goat!.session, title: "Fix it", goal: "Make it right.", doneWhen: "The tests pass." },
+			};
+			const { id } = await store.ask({ job, state: "opening" }, ctx);
+			await store.step(
+				{ id, from: ["opening"], to: { state: "failed", why: "run-failed", detail: "No model." } },
+				ctx,
+			);
+		}
+	}, context);
+	const seen: { size: string; project: string; row: Row }[] = [];
+	try {
+		for (const [size, viewport] of VIEWPORTS)
+			for (const language of ["en", "vi"] as const) {
+				const { identifier } = (await b.call("Page.addScriptToEvaluateOnNewDocument", {
+					source: `Object.defineProperty(navigator, "languages", { get: () => ["${language}"] });`,
+				})) as { identifier: string };
+				for (const scheme of ["light", "dark"] as const) {
+					await b.size(viewport);
+					const features = [
+						{ name: "prefers-color-scheme", value: scheme },
+						{ name: "prefers-reduced-motion", value: "reduce" },
+					];
+					await b.call("Emulation.setEmulatedMedia", { features });
+					await p.open(path(notes));
+					if (size === "390") {
+						await b.click("[data-coding-rail-open]");
+						await b.wait(`document.querySelector("${GROUP}")?.getBoundingClientRect().left >= 0`);
+					}
+					await b.wait(`${treeSays(long)} === "${language === "en" ? "Needs you" : "Cần bạn"}"`);
+					assert.equal(await b.evaluate("matchMedia('(hover: none)').matches"), size === "390");
+					const fold = (open: boolean) =>
+						`[...document.querySelectorAll("[data-coding-places] [data-coding-fold][aria-expanded=${open}]")].find((e) => e.ariaLabel.includes("Shop"))`;
+					await b.wait(
+						"document.getAnimations().every((one) => !(one instanceof CSSTransition) || one.playState !== 'running')",
+					);
+					if (await b.evaluate(`${fold(false)} !== undefined`)) {
+						const { arrow, face } = (await b.evaluate<Row>(rowIn("Shop"))).boxes;
+						const { x, y, width, height } = (arrow ?? face)!;
+						const at = { x: x + width / 2, y: y + height / 2, button: "left", buttons: 1, clickCount: 1 };
+						for (const type of ["mouseMoved", "mousePressed", "mouseReleased"])
+							await b.call("Input.dispatchMouseEvent", { type, ...at });
+					}
+					await b.wait(`${fold(true)} !== undefined && ${rowIn("Shop")}.boxes.child !== null`);
+					await b.evaluate("document.querySelector('[data-coding-places]').scrollIntoView({ block: 'start' })");
+					if (size === "1280")
+						await b.call("Input.dispatchMouseEvent", {
+							type: "mouseMoved",
+							x: 900,
+							y: 300,
+							button: "none",
+							buttons: 0,
+						});
+					await b.screenshot(join(SHOTS, `face-${size}-${language}-${scheme}.png`));
+					for (const project of ["Shop", "Docs", "Bare", long])
+						seen.push({ size, project, row: await b.evaluate<Row>(rowIn(project)) });
+				}
+				await b.call("Page.removeScriptToEvaluateOnNewDocument", { identifier });
+			}
+		if (process.env.FACE_OUT) await writeFile(process.env.FACE_OUT, JSON.stringify(seen, null, 1));
+		for (const { size, project, row } of seen) {
+			const { arrow, face, name, says, more, child } = row.boxes;
+			assert.equal(row.faces, project === "Bare" ? 0 : 1, project);
+			assert.ok(face !== null && name !== null && face.width === 20);
+			assert.ok(face.right < name.x);
+			assert.ok(
+				says === null || (name.right <= says.x && says.right <= more!.x + (size === "390" ? 0 : more!.width)),
+			);
+			assert.equal(says === null, project === "Bare" || project === "Docs");
+			if (size === "390") assert.ok(arrow !== null && arrow.right <= face.x);
+			else assert.equal(arrow, null);
+			if (project === "Shop") assert.ok(child !== null && child.x >= face.x);
+		}
+	} finally {
+		await p.close(context);
+	}
+});
