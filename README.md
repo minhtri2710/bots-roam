@@ -323,8 +323,8 @@ the rest from there on, to the end. A pull request comes with the commit it stan
 Where the project's folder holds several repositories, or is none itself, the agent names one by its path in the folder (`repo`);
 without that the error lists those right in the folder. Only a repository that lies in the project's folder itself is taken, with its
 files and its git data: no `..`, no full path, no link or worktree that leads out of the folder, none whose git data hold
-a link (hooks aside) or borrow objects from another repository (`git clone --shared`), and none in the folder of a project that is
-Private to the coordinator.
+a link (hooks aside) or borrow objects from another repository (`git clone --shared`), and none in, or around, the folder of a
+project that is Private to the coordinator.
 
 **A script that waits for your yes** rests and goes on after it, also hours later and after a restart of Pi; what ran before isn't run
 again. Its own time limit (`timeout_ms`) runs on meanwhile: when it is over, the call is dropped, what ran before stays done, and
@@ -705,6 +705,9 @@ Only a session's main agent can send. The receiver may answer each message once;
   agent sends elsewhere, such as a job's text in a project's session.
 - Where a repository in a project's folder lies is checked just before `look_at` reads it. Who may write there can put a link in its
   place in between. The repository that the project's own folder is in is taken as it is, wherever its git data lie.
+- A repository's own configuration can still name files elsewhere that git reads as settings (`include.path`) or
+  as its list of branches (`extensions.refStorage`). A Private project that
+  is archived no longer keeps `look_at` out of its folder, when that lies in the folder of a project the coordinator sees.
 - `look_at` finds pull requests, runs and checks only for a repository on github.com, and `log`, `diff` and `show` don't go into
   submodules.
 - Removing or clearing entries keeps their text under Changes, so that you can undo it; it goes as newer changes push it out, or

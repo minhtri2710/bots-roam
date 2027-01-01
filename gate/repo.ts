@@ -24,17 +24,23 @@ export async function repoIn({ machine, folder, hidden }: Place, repo: string, c
 	const inner = away.filter((one) => isIn(one, top));
 	const isOpen = (path: string | undefined): path is string =>
 		isIn(path, top) && !inner.some((one) => path === one || isIn(path, one));
-	if (!isOpen(at)) return undefined;
+	// One around such a folder may hold its files.
+	if (!isOpen(at) || inner.some((one) => isIn(one, at))) return undefined;
 	const asked = ["rev-parse", "--path-format=absolute", "--show-toplevel", "--absolute-git-dir", "--git-common-dir"];
 	const said = await whole(git(machine, at, asked, PATHS_MAX, context), "git").catch((error: Error) => {
 		if (/not a git repository/.test(error.message)) return "";
 		throw error;
 	});
 	// Git goes up to the next repository, and a repository can name a working tree or a place for its data anywhere.
-	const [tree, ...data] = await Promise.all(said.trimEnd().split("\n").map(real));
-	const own = data.filter(isOpen);
-	if (tree !== at || data.length !== 2 || own.length !== 2) return undefined;
-	return (await leadsAway(machine, [...new Set(own)], context)) ? undefined : at;
+	const lines = said.replace(/\n$/, "").split("\n");
+	// A name that isn't told as it is would have another place checked.
+	if (lines.length !== 3 || said.includes("\ufffd")) return undefined;
+	const [tree, own, shared] = await Promise.all(lines.map(real));
+	if (tree !== at || !isOpen(own) || !isOpen(shared)) return undefined;
+	// As git lays them out: one place, or a linked worktree's within the one it shares.
+	const isLaidOut = own === shared || /^\/worktrees\/[^/]+$/.test(own.slice(shared.length));
+	if (!isLaidOut || (own !== shared && !isIn(own, shared))) return undefined;
+	return (await leadsAway(machine, shared, context)) ? undefined : at;
 }
 
 /** The repositories that lie right in the folder, by what `repoIn` takes, and whether there may be more. */

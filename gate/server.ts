@@ -253,6 +253,9 @@ export function gateMembers(
 					const folder = repo === undefined ? at.folder : await repoIn(await inside(), repo, root);
 					if (folder === undefined)
 						return await named(`the project's folder has no repository of its own at ${repo}`);
+					// Git's diff compares plain files where there is no repository.
+					if (what === "diff")
+						await whole(git(machine, folder, ["rev-parse", "--git-dir"], LOOKED_MAX, root), "git");
 					const [program, ...args] = command;
 					const github = async () => {
 						const remotes = git(machine, folder, ["remote", "-v"], LOOKED_MAX, root);

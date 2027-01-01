@@ -2,8 +2,11 @@
 // its own, never a shell's.
 import type { LOOK_AT } from "./contract.ts";
 
-/** A branch, a commit, a range or a file at a commit. Never an option, never a space or a control character. */
-const GIT_REF = /^[\p{L}\p{N}_@][\p{L}\p{N}_@./^~{}+=:#-]*$/u;
+/**
+ * A branch, a commit, a range or a file at a commit. Never an option, never a space or a control character, and no ".." as a
+ * part of a path: git's diff would take one that leads out of the repository for a file to compare.
+ */
+const GIT_REF = /^(?!(?:.*\/)?\.\.(?:\/|$))[\p{L}\p{N}_@][\p{L}\p{N}_@./^~{}+=:#-]*$/u;
 /** A branch, or a number; no address, which would name another repository. */
 const GH_REF = /^[\p{L}\p{N}_][\p{L}\p{N}_@./+=#-]*$/u;
 export const NUMBER = /^[1-9]\d{0,18}$/;

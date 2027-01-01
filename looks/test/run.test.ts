@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, it } from "node:test";
@@ -43,6 +43,25 @@ it("runs no filter, whatever its name", async () => {
 		assert.ok(existsSync(mark), `a plain git does run ${name}`);
 		await rm(mark);
 	}
+});
+
+it("runs no hook that the configuration names, and leaves the index as it is", async () => {
+	const mark = join(folder, ".git", "hooked");
+	const config = (key: string, value: string) => execFileSync("git", ["config", key, value], { cwd: folder });
+	await rm(join(folder, ".gitattributes"), { force: true });
+	await writeFile(join(folder, "a.txt"), "one\n");
+	execFileSync("git", ["update-index", "--refresh"], { cwd: folder });
+	config("hook.with=sign.event", "post-index-change");
+	config("hook.with=sign.command", `touch "${mark}" #`);
+	const index = () => readFile(join(folder, ".git", "index"));
+	await utimes(join(folder, "a.txt"), 1, 1);
+	const was = await index();
+	await git(on, folder, ["diff", "HEAD"], 10_000, context);
+	assert.equal(existsSync(mark), false);
+	assert.deepEqual(await index(), was);
+	execFileSync("git", ["diff", "HEAD"], { cwd: folder, stdio: "ignore" });
+	assert.ok(existsSync(mark), "a plain git does run it");
+	execFileSync("git", ["config", "--remove-section", "hook.with=sign"], { cwd: folder });
 });
 
 it("goes into no submodule, whose own configuration nothing turns off", async () => {

@@ -29,6 +29,10 @@ const GIT_OPTIONS = [
 		"core.quotepath=off",
 		"core.pager=cat",
 		"diff.external=",
+		// Diff would write the index anew.
+		"diff.autoRefreshIndex=false",
+		// Names come from the commits, not from a file that the configuration names.
+		"log.mailmap=false",
 		// A submodule has a configuration of its own, which nothing here turns off: git isn't to go into one.
 		"diff.submodule=short",
 		"diff.ignoreSubmodules=all",
@@ -85,7 +89,7 @@ async function run(
 }
 
 /**
- * Runs `git <args>` in `cwd`. The filters its configuration names are off, so that status and diff run none. For diff,
+ * Runs `git <args>` in `cwd`. The filters and hooks its configuration names are off, so that status and diff run none. For diff,
  * show and log give --no-ext-diff and --no-textconv, and for status and diff --ignore-submodules=all: those can't be
  * turned off here.
  */
@@ -97,15 +101,20 @@ export async function git(
 	context: Context,
 	from?: number,
 ): Promise<Output> {
-	const list = ["git", ...GIT_OPTIONS, "config", "-z", "--name-only", "--get-regexp", "^filter\\."];
+	const list = ["git", ...GIT_OPTIONS, "config", "-z", "--name-only", "--get-regexp", "^(filter|hook)\\."];
 	const named = await run(on, list, { cwd, vars: GIT_ENV, limit: NAMES_MAX }, context);
-	if (named.cut) throw new Error("git has too many filters in this repository's configuration");
-	const drivers = new Set(named.stdout.split("\0").flatMap((key) => /^filter\.(.+)\.[^.]+$/s.exec(key)?.[1] ?? []));
+	if (named.cut) throw new Error("git has too many filters and hooks in this repository's configuration");
+	const keys = named.stdout.split("\0");
+	const drivers = new Set(keys.flatMap((key) => /^filter\.(.+)\.[^.]+$/s.exec(key)?.[1] ?? []));
+	const hooks = new Set(keys.flatMap((key) => /^hook\.(.+)\.[^.]+$/s.exec(key)?.[1] ?? []));
 	// As variables, not as -c: a name with "=" in it would end the key there and keep its filter.
-	const off = [...drivers].flatMap((name) => [
-		...["clean", "smudge", "process"].map((what) => [`filter.${name}.${what}`, ""] as const),
-		[`filter.${name}.required`, "false"] as const,
-	]);
+	const off = [
+		...[...drivers].flatMap((name) => [
+			...["clean", "smudge", "process"].map((what) => [`filter.${name}.${what}`, ""] as const),
+			[`filter.${name}.required`, "false"] as const,
+		]),
+		...[...hooks].map((name) => [`hook.${name}.enabled`, "false"] as const),
+	];
 	const vars: Record<string, string> = { ...GIT_ENV, GIT_CONFIG_COUNT: String(off.length) };
 	for (const [at, [key, value]] of off.entries()) {
 		vars[`GIT_CONFIG_KEY_${at}`] = key;
@@ -124,18 +133,21 @@ export const gh = (
 ) => run(on, ["gh", ...args], { cwd: on.home, vars: GH_ENV, limit, from }, context);
 
 /**
- * Whether git's own data in the folders `dirs`, full paths, may go on elsewhere: a link, wherever it leads, as another can
+ * Whether git's own data in the folder `dir`, a full path, may go on elsewhere: a link, wherever it leads, as another can
  * follow there, or a list of borrowed objects. Hooks don't count: none runs here.
  */
-export async function leadsAway(on: On, dirs: readonly string[], context: Context): Promise<boolean> {
-	const leads = ["(", "-type", "l", "-o", "-path", "*/objects/info/alternates", ")", "-print0"];
-	const vars = { LC_ALL: "C" };
-	const found = await whole(
-		run(on, ["find", ...dirs, ...leads], { cwd: dirs[0]!, vars, limit: NAMES_MAX }, context),
-		"find",
-	);
-	const isHook = (path: string) => dirs.some((dir) => `${path}/`.startsWith(`${dir}/hooks/`));
-	return found.split("\0").some((path) => path !== "" && !isHook(path));
+export async function leadsAway(on: On, dir: string, context: Context): Promise<boolean> {
+	// Asked of the file system itself, which may take one letter case for the other.
+	const borrowed = await on.env.exists(`${dir}/objects/info/alternates`, context);
+	if (!borrowed.ok || borrowed.value) return true;
+	const argv = ["find", dir, "-type", "l", "-print0"];
+	const find = () => whole(run(on, argv, { cwd: dir, vars: { LC_ALL: "C" }, limit: NAMES_MAX }, context), "find");
+	// Git at work there takes files away while find goes through them.
+	const found = await find().catch((error: Error) => {
+		if (/No such file/.test(error.message)) return find();
+		throw error;
+	});
+	return found.split("\0").some((path) => path !== "" && !`${path}/`.startsWith(`${dir}/hooks/`));
 }
 
 /** The stdout of a program that has to end well and whole; else its first words of complaint. */

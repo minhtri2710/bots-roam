@@ -1247,12 +1247,31 @@ it("looks at a repository in a project's folder that is none, and at nothing out
 	await mkdir(hooks, { recursive: true });
 	await symlink(outside, join(hooks, "x"));
 	await writeFile(odd("broken", "config"), "[core\n");
+	// Its shared git data where its hooks are, and in a place whose name ends like no other.
+	for (const [name, shared] of [
+		["hooked", "hooks/x"],
+		["spaced", join(at, "twin ")],
+	] as const) {
+		await repository(join(at, "odd", name), { "a.txt": "x\n" });
+		await writeFile(odd(name, "commondir"), `${shared}\n`);
+		const there = shared.startsWith("/") ? shared : odd(name, shared);
+		await mkdir(there, { recursive: true });
+		for (const part of ["objects", "refs"]) await symlink(join(outside, ".git", part), join(there, part));
+	}
+	git(at, "init", "-q", "--bare", "twin");
+	// Where the file system takes one letter case for the other, git finds this list too.
+	await repository(join(at, "odd", "cased"), { "a.txt": "x\n" });
+	await writeFile(odd("cased", "objects", "info", "Alternates"), `${join(outside, ".git", "objects")}\n`);
+	const cased = existsSync(odd("cased", "objects", "info", "alternates")) ? ["odd/cased"] : [];
+	// With a file of this name git compares two files, wherever they are.
+	await writeFile(join(at, "--"), "");
+	await writeFile(join(at, "cart", "--"), "");
 	// Hooks never run here: a link to one keeps nothing out.
 	await symlink(outside, join(at, "cart", ".git", "hooks", "theirs"));
 	const look = await lookingAt(await boss("Done."), project);
 
 	const list = "Name one of its repositories as repo: cart, cart-fix";
-	for (const what of ["status", "show"] as const) {
+	for (const what of ["status", "show", "diff"] as const) {
 		const none = await look({ what });
 		assert.equal(none.ok, "no");
 		assert.match(none.text, /not a git repository/);
@@ -1266,13 +1285,21 @@ it("looks at a repository in a project's folder that is none, and at nothing out
 		...["..", "../outside", "cart/../../outside", "cart/..", ".", "./cart", "cart/", "", "a\\b", "cart\n"],
 		...[outside, join(at, "cart"), "~", "link", "up/outside", "up/many/cart/../../outside"],
 		...["theirs", "moved", "plain", "cart/.git", "nowhere"],
-		...["turned", "borrows", "objects", "refs", "onward", "ref", "split"].map((name) => `odd/${name}`),
+		...["turned", "borrows", "objects", "refs", "onward", "ref", "split", "hooked", "spaced"].map(
+			(name) => `odd/${name}`,
+		),
+		...cased,
 	]) {
 		const seen = await look({ what: "status", repo }).catch((error: Error) => ({ ok: "no", text: error.message }));
 		assert.equal(seen.ok, "no", repo);
 		assert.doesNotMatch(seen.text, /##|secret/, repo);
 	}
 	assert.match((await look({ what: "status", repo: "odd/broken" })).text, /bad config/);
+	for (const away of [{ ref: "link/secret.txt" }, { ref: "a/../../outside/secret.txt", repo: "cart" }]) {
+		const seen = await look({ what: "diff", ...away }).catch((error: Error) => ({ ok: "no", text: error.message }));
+		assert.equal(seen.ok, "no", away.ref);
+		assert.doesNotMatch(seen.text, /not theirs/);
+	}
 	// More folders than are looked into, none of them a repository.
 	await Promise.all(Array.from({ length: 250 }, (_, n) => mkdir(join(at, `a${n}`))));
 	assert.ok((await look({ what: "status", repo: "nowhere" })).text.endsWith(list));
@@ -1305,6 +1332,15 @@ it("looks at no Private project through one whose folder holds it", async () => 
 		assert.ok(text.endsWith("as repo: open"), text);
 	}
 	assert.equal((await look({ what: "show", ref: "main:a.txt", repo: "open" })).text, "open\n");
+	// Nor through a repository around it, which may hold its files.
+	await repository(join(at, "mono"), { "a.txt": "mono\n" });
+	await mkdir(join(at, "mono", "inner"));
+	const within = await projectAt(pi, "Within", join(at, "mono", "inner"));
+	assert.equal((await look({ what: "show", ref: "main:a.txt", repo: "mono" })).ok, "yes");
+	await asOwner(async (ctx) =>
+		withTicks(await ctx.get(Workspace, { workspace: within }), "share")!.setPrivate({ private: true } as never, ctx),
+	);
+	assert.equal((await look({ what: "show", ref: "main:a.txt", repo: "mono" })).ok, "no");
 });
 
 it("looks at nothing in a project that was made Private", async () => {
