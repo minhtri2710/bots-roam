@@ -175,10 +175,10 @@ export async function leadsAway(on: On, dir: string, context: Context): Promise<
  * diff would read that one.
  */
 export async function checkIndex(on: On, cwd: string, context: Context): Promise<void> {
-	const shown = await git(on, cwd, ["rev-parse", "--show-toplevel"], NAMES_MAX, context);
+	const ask = (what: string) => whole(git(on, cwd, ["rev-parse", what], NAMES_MAX, context), "git");
 	// Without a working tree git reads no file of one: it compares commits alone.
-	if (/must be run in a work tree/.test(shown.stderr)) return;
-	const top = (await whole(Promise.resolve(shown), "git")).replace(/\n$/, "");
+	if ((await ask("--is-inside-work-tree")) === "false\n") return;
+	const top = (await ask("--show-toplevel")).replace(/\n$/, "");
 	// From the top, wherever in the repository the folder is.
 	const args = ["--no-literal-pathspecs", "ls-files", "-z", "--full-name", ":/"];
 	const paths = (await whole(git(on, cwd, args, PATHS_MAX, context), "git")).split("\0");

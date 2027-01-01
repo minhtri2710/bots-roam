@@ -156,6 +156,8 @@ it("compares no file that the index names behind a link out of the repository", 
 	plain(["config", "core.checkStat", "minimal"]);
 	plain(["config", "core.trustctime", "false"]);
 	plain(["config", "diff.relative", "true"]);
+	// Git repeats this value in a warning.
+	plain(["config", "core.fsyncMethod", "must be run in a work tree"]);
 	assert.match(plain(["diff", "HEAD"]), /TOPSECRET/, "a plain git does read it");
 	for (const cwd of [at, join(at, "kept")]) await assert.rejects(checkIndex(on, cwd, context), /"link" leads out/);
 	// What can't be looked up is taken for no folder that is gone.
