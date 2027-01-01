@@ -1,4 +1,4 @@
-// Git and gh on a project's machine, run by this plugin itself: the program with its arguments and no shell, a time limit,
+// Git, gh and find on a project's machine, run by this plugin itself: the program with its arguments and no shell, a time limit,
 // and stdout kept to a bound. A repository's configuration is a stranger's: git gets options and an environment under which
 // reading starts no program it names, as Pi Roam's own reviews do it (plugins/git/git-run.ts).
 import { type Context, withCancel } from "@earendil-works/pi-roam/v1";
@@ -122,6 +122,13 @@ export const gh = (
 	context: Context,
 	from?: number,
 ) => run(on, ["gh", ...args], { cwd: on.home, vars: GH_ENV, limit, from }, context);
+
+/** What in the folders `dirs`, full paths of git's own data, leads elsewhere: links but for hooks, and lists of borrowed objects. */
+export const leadsOf = (on: On, dirs: readonly string[], limit: number, context: Context): Promise<Output> => {
+	const leads = ["(", "-type", "l", "-o", "-path", "*/objects/info/alternates", ")", "-print"];
+	const argv = ["find", ...dirs, "-name", "hooks", "-prune", "-o", ...leads];
+	return run(on, argv, { cwd: dirs[0]!, vars: { LC_ALL: "C" }, limit }, context);
+};
 
 /** The stdout of a program that has to end well and whole; else its first words of complaint. */
 export async function whole(running: Promise<Output>, what: string): Promise<string> {

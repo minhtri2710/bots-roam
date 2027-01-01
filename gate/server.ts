@@ -8,6 +8,7 @@ import {
 	forbidden,
 	invalid,
 	type PersonId,
+	PI_WORKSPACE,
 	type PiRoamPrincipal,
 	type RequestId,
 	type Self,
@@ -28,7 +29,8 @@ import {
 } from "@earendil-works/pi-roam/v1/server";
 import { MachineConnections, reachMachine } from "@earendil-works/pi-roam/v1/server/environments";
 import { nearestDefaults } from "@earendil-works/pi-roam/v1/server/sessions";
-import type { CoordinatorId } from "../contract.ts";
+import { BotProjects, type CoordinatorId } from "../contract.ts";
+import { rowsOf } from "../dream/places.ts";
 import { endMessage, hindrance, holds, isSeen } from "../jobs/follow.ts";
 import { JobStore } from "../jobs/store.ts";
 import { wordsOf } from "../jobs/words.ts";
@@ -194,6 +196,18 @@ export async function folderOf(project: WorkspaceId, root: Call) {
 	return location?.kind === "folder" ? location.location : undefined;
 }
 
+/** The folders on `machine` of the projects that the coordinator may not see. */
+async function hiddenOn(machine: string, of: { coordinator: CoordinatorId; session: null }, root: Call) {
+	const folders: string[] = [];
+	for (const { row } of await rowsOf(BotProjects.name, PI_WORKSPACE, root)) {
+		const project = row as WorkspaceId;
+		if (await isSeen({ ...of, project }, root)) continue;
+		const at = await folderOf(project, root);
+		if (at?.machine === machine) folders.push(at.folder);
+	}
+	return folders;
+}
+
 /** A coordinator's; `reader` answers the calling session, or refuses one that didn't take it on. */
 export function gateMembers(
 	self: Self<PiRoamPrincipal>,
@@ -225,13 +239,18 @@ export function gateMembers(
 				const machine =
 					at && (await reachMachine(await root.get(Things, {}), machines.value, project, at.machine, root));
 				if (!at || !machine) throw refused("the project's machine can't be reached now");
+				const inside = async () => ({
+					...{ machine, folder: at.folder },
+					hidden: await hiddenOn(at.machine, { coordinator: thing, session: null }, root),
+				});
 				const named = async (why: string) => {
-					const repos = await reposOf(machine, at.folder, root);
+					const { repos, more } = await reposOf(await inside(), root);
 					const all = repos.length > 0 ? repos.join(", ") : "there is none right in its folder";
-					return { ok: "no" as const, text: `${why.trim()}\nName one of its repositories as repo: ${all}` };
+					const text = `${why.trim()}\nName one of its repositories as repo: ${all}${more ? ", and there may be more" : ""}`;
+					return { ok: "no" as const, text };
 				};
 				try {
-					const folder = repo === undefined ? at.folder : await repoIn(machine, at.folder, repo, root);
+					const folder = repo === undefined ? at.folder : await repoIn(await inside(), repo, root);
 					if (folder === undefined)
 						return await named(`the project's folder has no repository of its own at ${repo}`);
 					const [program, ...args] = command;

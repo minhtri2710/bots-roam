@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { it } from "node:test";
+import { OLDER_COORDINATOR } from "../../src/older.ts";
 import { LOOK_AT } from "../contract.ts";
 import { commandOf } from "../look.ts";
 
@@ -23,6 +24,14 @@ it("gives a ref as one argument that ends the options", () => {
 	}
 	assert.deepEqual(commandOf("runs", "fix/cart"), [...(commandOf("runs") as string[]), "--branch=fix/cart"]);
 	assert.equal((commandOf("runs", "12") as string[])[2], "view");
+});
+
+it("tells a worker of an older version, which can't ask for the rest, that there is some", () => {
+	for (const version of [7, 8, 9] as const) {
+		const { result } = OLDER_COORDINATOR[version].methods.lookAt;
+		assert.deepEqual(result({ ok: "yes", text: "a", next: 1 }), { ok: "yes", text: "a\n[cut]" });
+		assert.deepEqual(result({ ok: "yes", text: "a" }), { ok: "yes", text: "a" });
+	}
 });
 
 it("asks for the commit a pull request stands at, of one and of all", () => {
