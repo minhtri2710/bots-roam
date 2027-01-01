@@ -45,8 +45,9 @@ export async function repoIn({ machine, folder, hidden }: Place, repo: string, c
 	if (!isLaidOut || (own !== shared && !isIn(own, shared))) return undefined;
 	// What a newer git may keep elsewhere, it says with an extension: only those known to name no place are taken.
 	const extensions = ["config", "-z", "--get-regexp", "^extensions\\."];
-	const { stdout, cut } = await git(machine, at, extensions, PATHS_MAX, context);
-	if (cut || !stdout.split("\0").every((one) => one === "" || EXTENSION.test(one))) return undefined;
+	const { exitCode, stdout, cut } = await git(machine, at, extensions, PATHS_MAX, context);
+	// It ends with 1 where there is none.
+	if (cut || exitCode > 1 || !stdout.split("\0").every((one) => one === "" || EXTENSION.test(one))) return undefined;
 	return (await leadsAway(machine, shared, context)) ? undefined : at;
 }
 

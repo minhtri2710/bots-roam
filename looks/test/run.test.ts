@@ -121,7 +121,7 @@ function indexOf(path: string, { mtime = 0, size = 0 } = {}): Buffer {
 	entry.writeUInt32BE(size, 36);
 	entry.fill(1, 40, 60);
 	entry.writeUInt16BE(path.length, 60);
-	entry.write(path, 62);
+	entry.write(path, 62, "latin1");
 	return signed(Buffer.concat([Buffer.from("DIRC\0\0\0\x02\0\0\0\x01", "latin1"), entry]));
 }
 
@@ -157,8 +157,39 @@ it("compares no file that the index names behind a link out of the repository", 
 	plain(["config", "core.trustctime", "false"]);
 	plain(["config", "diff.relative", "true"]);
 	assert.match(plain(["diff", "HEAD"]), /TOPSECRET/, "a plain git does read it");
-	for (const cwd of [at, join(at, "kept")]) await assert.rejects(checkIndex(on, cwd, context), /outside/);
+	for (const cwd of [at, join(at, "kept")]) await assert.rejects(checkIndex(on, cwd, context), /"link" leads out/);
+	// What can't be looked up is taken for no folder that is gone.
+	const failing = Object.create(on.env) as typeof on.env;
+	failing.canonicalPath = async (path, ctx) =>
+		path.endsWith("/link")
+			? ({ ok: false, error: { code: "permission_denied", message: "no" } } as never)
+			: on.env.canonicalPath(path, ctx);
+	await assert.rejects(checkIndex({ env: failing }, at, context), /"link" can't be looked up/);
+	await writeFile(join(at, ".git", "index"), indexOf("\xff/a.txt"));
+	await assert.rejects(checkIndex(on, at, context), /can't be looked up/);
 	for (const name of [at, away]) await rm(name, { recursive: true });
+});
+
+it("looks up no folder below one that is gone", async () => {
+	const at = join(folder, "many");
+	await mkdir(at);
+	const plain = (...args: string[]) => execFileSync("git", args, { cwd: at, stdio: "pipe" });
+	plain("init", "-q");
+	for (let n = 0; n < 60; n++) {
+		await mkdir(join(at, "top", `${n}`, "deep"), { recursive: true });
+		await writeFile(join(at, "top", `${n}`, "deep", "a"), "");
+	}
+	plain("add", ".");
+	await rm(join(at, "top"), { recursive: true });
+	let asked = 0;
+	const counting = Object.create(on.env) as typeof on.env;
+	counting.canonicalPath = (path, ctx) => {
+		asked++;
+		return on.env.canonicalPath(path, ctx);
+	};
+	await checkIndex({ env: counting }, at, context);
+	assert.equal(asked, 2, "the repository and the folder at the top");
+	await rm(at, { recursive: true });
 });
 
 it("lists no folder that the index remembers as one of the repository's", async () => {
@@ -225,6 +256,11 @@ it("repeats no word of a file that the configuration names for attributes", asyn
 	await writeFile(file, "a hunter2@x\n");
 	execFileSync("git", ["config", "core.attributesFile", file], { cwd: folder });
 	const { stderr } = await git(on, folder, ["diff", "HEAD"], 10_000, context);
+	// Nor does git go by it.
+	await writeFile(file, "* -diff\n");
+	await writeFile(join(folder, "a.txt"), "changed\n");
+	const { stdout } = await git(on, folder, ["diff", "--no-ext-diff", "HEAD", "--", "a.txt"], 10_000, context);
+	assert.match(stdout, /\+changed/);
 	execFileSync("git", ["config", "--unset", "core.attributesFile"], { cwd: folder });
 	assert.doesNotMatch(stderr, /hunter2/);
 	// Nor of one that git finds by itself.

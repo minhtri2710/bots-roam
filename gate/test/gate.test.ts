@@ -1344,6 +1344,8 @@ it("looks at a repository in a project's folder that is none, and at nothing out
 	git(join(at, "cart"), "clone", "-q", "--bare", ".", join(at, ".bare"));
 	await writeFile(join(at, ".git"), "gitdir: ./.bare\n");
 	assert.ok((await look({ what: "status" })).text.endsWith(list));
+	assert.equal((await look({ what: "diff", ref: "main..main" })).ok, "yes");
+	assert.equal((await look({ what: "diff" })).ok, "no");
 	await rm(join(at, ".git"));
 	// Not the repository that a folder without one happens to be in.
 	git(at, "init", "-q");

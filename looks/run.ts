@@ -10,7 +10,8 @@ export type Output = { exitCode: number; stdout: string; stderr: string; cut: bo
 
 const TIME_S = 20;
 const STDERR_MAX = 4_096;
-const AWAY = "git's index names a file outside of this repository";
+/** How many folders are looked up at once. */
+const LOOKUPS = 32;
 const NAMES_MAX = 64 * 1_024;
 /** For the paths of all files of a repository. */
 const PATHS_MAX = 64 * 1_024 * 1_024;
@@ -113,6 +114,8 @@ export async function git(
 ): Promise<Output> {
 	const list = ["git", ...GIT_OPTIONS, "config", "-z", "--name-only", "--get-regexp", "^(filter|hook)\\."];
 	const named = await run(on, list, { cwd, vars: GIT_ENV, limit: NAMES_MAX }, context);
+	// It ends with 1 where there is none.
+	if (named.exitCode > 1) throw new Error(named.stderr);
 	if (named.cut) throw new Error("git has too many filters and hooks in this repository's configuration");
 	// Turned off under another name it would still run.
 	if (named.stdout.includes("\ufffd"))
@@ -172,27 +175,50 @@ export async function leadsAway(on: On, dir: string, context: Context): Promise<
  * diff would read that one.
  */
 export async function checkIndex(on: On, cwd: string, context: Context): Promise<void> {
+	const shown = await git(on, cwd, ["rev-parse", "--show-toplevel"], NAMES_MAX, context);
+	// Without a working tree git reads no file of one: it compares commits alone.
+	if (/must be run in a work tree/.test(shown.stderr)) return;
+	const top = (await whole(Promise.resolve(shown), "git")).replace(/\n$/, "");
 	// From the top, wherever in the repository the folder is.
 	const args = ["--no-literal-pathspecs", "ls-files", "-z", "--full-name", ":/"];
 	const paths = (await whole(git(on, cwd, args, PATHS_MAX, context), "git")).split("\0");
 	if (paths.some((path) => path.startsWith("/") || (path.includes("..") && path.split("/").includes(".."))))
-		throw new Error(AWAY);
+		throw new Error("git's index names a file outside of this repository");
 	// Git takes a file behind a link for deleted, and yet diff can read it there.
-	const top = (await whole(git(on, cwd, ["rev-parse", "--show-toplevel"], NAMES_MAX, context), "git")).replace(
-		/\n$/,
-		"",
-	);
-	const gone = ["diff-files", "-z", "--name-only", "--no-relative", "--diff-filter=D"];
+	const gone = ["diff-files", "-z", "--name-only", "--diff-filter=D"];
 	const files = (await whole(git(on, cwd, gone, PATHS_MAX, context), "git")).split("\0");
-	const folders = new Set(
-		files.filter((path) => path.includes("/")).map((path) => path.slice(0, path.lastIndexOf("/"))),
-	);
-	const own = await on.env.canonicalPath(top, context);
-	for (const folder of folders) {
-		const at = await on.env.canonicalPath(`${top}/${folder}`, context);
-		// A name that can't be told can't be looked up either.
-		if (folder.includes("\ufffd") || !own.ok || (at.ok && !`${at.value}/`.startsWith(`${own.value}/`)))
-			throw new Error(AWAY);
+	await checkFolders(on, top, files, context);
+}
+
+/** Fails where a folder of `files`, paths in the folder `top`, leads out of it, or where that can't be told. */
+async function checkFolders({ env }: On, top: string, files: readonly string[], context: Context): Promise<void> {
+	const unread = "so status and diff aren't read here; log and show are";
+	const own = await env.canonicalPath(top, context);
+	if (!own.ok) throw new Error(`this repository can't be looked up, ${unread}`);
+	const isThere = async (folder: string) => {
+		const at = await env.canonicalPath(`${top}/${folder}`, context);
+		const isGone = !at.ok && (at.error.code === "not_found" || at.error.code === "not_directory");
+		// A name that isn't told as it is would have another folder looked up.
+		if (folder.includes("\ufffd") || (!at.ok && !isGone))
+			throw new Error(`${JSON.stringify(folder)} can't be looked up, ${unread}`);
+		if (at.ok && !`${at.value}/`.startsWith(`${own.value}/`))
+			throw new Error(`${JSON.stringify(folder)} leads out of this repository, ${unread}`);
+		return at.ok;
+	};
+	// From the top down: below a folder that is gone there is nothing to look up.
+	let left = files.map((path) => path.split("/").slice(0, -1));
+	for (let depth = 1; ; depth++) {
+		left = left.filter((parts) => parts.length >= depth);
+		const folderOf = (parts: readonly string[]) => parts.slice(0, depth).join("/");
+		const folders = [...new Set(left.map(folderOf))];
+		if (folders.length === 0) return;
+		const there = new Set<string>();
+		for (let at = 0; at < folders.length; at += LOOKUPS) {
+			const some = folders.slice(at, at + LOOKUPS);
+			const found = await Promise.all(some.map(isThere));
+			for (const [n, folder] of some.entries()) if (found[n]) there.add(folder);
+		}
+		left = left.filter((parts) => there.has(folderOf(parts)));
 	}
 }
 
