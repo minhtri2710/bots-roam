@@ -3,7 +3,7 @@
 // WebSocket events it needs:
 // node --import @earendil-works/pi-roam/v1/testing/register --test rail/test/browser.test.ts
 import assert from "node:assert/strict";
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { it } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -581,7 +581,6 @@ it("starts a project's row with its bot's face, on a phone after the arrow", { s
 				}
 				await b.call("Page.removeScriptToEvaluateOnNewDocument", { identifier });
 			}
-		if (process.env.FACE_OUT) await writeFile(process.env.FACE_OUT, JSON.stringify(seen, null, 1));
 		for (const { size, project, row } of seen) {
 			const { arrow, face, name, says, more, child } = row.boxes;
 			assert.equal(row.faces, project === "Bare" ? 0 : 1, project);
