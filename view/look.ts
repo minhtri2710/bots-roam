@@ -1,5 +1,5 @@
-// A bot's look: the shapes, colours and faces are adapted from bloub (MIT), see ../THIRD_PARTY_NOTICES.md, but for the shapes
-// of `DRAWN`, which are this plugin's own.
+// A bot's look. The colours from brown to pink are bloub's (MIT), and so is the idea of the first eight shapes, see
+// ../THIRD_PARTY_NOTICES.md. Every outline is this plugin's own, most of them worked out below from circles and polygons.
 import { EXPRESSIONS, FIRST_SHAPES, type Look, MOTIONS, SHAPES } from "../contract.ts";
 
 export const COLORS = {
@@ -19,16 +19,74 @@ export const COLORS = {
 	pink: "#e152b0",
 } as const;
 
+type Point = readonly [x: number, y: number];
+const at = ([x, y]: Point): string => `${Math.round(x * 10) / 10} ${Math.round(y * 10) / 10}`;
+const towards = ([x, y]: Point, [toX, toY]: Point, part: number): Point => [x + (toX - x) * part, y + (toY - y) * part];
+/** What `point` gives for `count` angles all the way round. */
+const around = (count: number, point: (angle: number) => Point): Point[] =>
+	Array.from({ length: count }, (_, step) => point((step / count) * 2 * Math.PI));
+
+/** Straight sides between `corners`, each corner cut `cut` before it and bridged by a curve. */
+function rounded(corners: readonly Point[], cut: number): string {
+	const sides = corners.map((corner, index) => {
+		const near = (other: Point) =>
+			towards(corner, other, cut / Math.hypot(other[0] - corner[0], other[1] - corner[1]));
+		const [before, after] = [corners.at(index - 1)!, corners[(index + 1) % corners.length]!];
+		return `${at(near(before))}Q${at(corner)} ${at(near(after))}`;
+	});
+	return `M${sides.join("L")}Z`;
+}
+
+/** A closed curve through `points` (Catmull-Rom). */
+function smooth(points: readonly Point[]): string {
+	const point = (index: number) => points.at(index % points.length)!;
+	const curves = points.map((from, index) => {
+		const [before, to, after] = [point(index - 1), point(index + 1), point(index + 2)];
+		const leave: Point = [from[0] + (to[0] - before[0]) / 6, from[1] + (to[1] - before[1]) / 6];
+		const arrive: Point = [to[0] - (after[0] - from[0]) / 6, to[1] - (after[1] - from[1]) / 6];
+		return `C${at(leave)} ${at(arrive)} ${at(to)}`;
+	});
+	return `M${at(points[0]!)}${curves.join("")}Z`;
+}
+
+const disc = ([x, y]: Point, r: number): string =>
+	`M${at([x - r, y])}a${r} ${r} 0 0 1 ${2 * r} 0a${r} ${r} 0 0 1 ${-2 * r} 0Z`;
+
+/** A tip at `tip` on a circle below it, the sides touching the circle. */
+function drop(tip: Point, [x, y]: Point, r: number): string {
+	const angle = Math.acos(r / (y - tip[1]));
+	const [side, up] = [r * Math.sin(angle), r * Math.cos(angle)];
+	return `M${at(tip)}L${at([x + side, y - up])}A${r} ${r} 0 1 1 ${at([x - side, y - up])}Z`;
+}
+
+/** A root that keeps the sign: what makes a squircle of a circle. */
+const root = (value: number): number => Math.sign(value) * Math.sqrt(Math.abs(value));
+
 export const PATHS: Record<Look["shape"], string> = {
-	round: "M50 4A46 46 0 1 1 49.99 4Z",
-	blob: "M50 4C69 2 89 13 94 32C99 51 91 76 74 89C58 101 32 96 17 82C2 68 3 43 12 25C20 9 34 6 50 4Z",
-	squircle:
-		"M50 5C70 5 82 6 90 14C98 22 99 34 99 50C99 66 98 78 90 86C82 94 70 95 50 95C30 95 18 94 10 86C2 78 1 66 1 50C1 34 2 22 10 14C18 6 30 5 50 5Z",
-	capsule: "M26 30H74A20 20 0 0 1 74 70H26A20 20 0 0 1 26 30Z",
-	triangle: "M50 10L90 86H10Z",
-	hexagon: "M50 8L86 29V71L50 92L14 71V29Z",
-	cloud: "M18 58C10 58 8 46 18 42C16 28 32 22 42 30C48 16 72 16 80 30C94 28 98 46 88 52C96 62 88 74 74 70C66 80 38 80 28 68C16 72 12 64 18 58Z",
-	droplet: "M50 8C76 32 80 48 80 66A30 30 0 1 1 20 66C20 48 24 32 50 8Z",
+	round: disc([50, 50], 46),
+	blob: smooth(
+		around(12, (angle) => {
+			const r = 43 + 2.5 * Math.cos(2 * angle + 0.9) + 2.5 * Math.sin(3 * angle);
+			return [50 + r * Math.cos(angle), 50 + r * Math.sin(angle)];
+		}),
+	),
+	squircle: smooth(around(24, (angle) => [50 + 45 * root(Math.cos(angle)), 50 + 45 * root(Math.sin(angle))])),
+	capsule: "M30 22H70A28 28 0 0 1 70 78H30A28 28 0 0 1 30 22Z",
+	triangle: rounded(
+		[
+			[50, 0],
+			[98, 90],
+			[2, 90],
+		],
+		18,
+	),
+	hexagon: rounded(
+		around(6, (angle) => [50 + 48 * Math.sin(angle), 50 - 48 * Math.cos(angle)]),
+		10,
+	),
+	// Puffs on a flat bottom.
+	cloud: [disc([22, 62], 20), disc([40, 43], 24), disc([65, 46], 22), disc([80, 64], 18), "M22 50H80V82H22Z"].join(""),
+	droplet: drop([50, 4], [50, 61], 34),
 	star: "M43 12Q50 -1 57 12L64 27Q67 33 74 34L90 36Q104 38 94 49L82 61Q78 65 79 72L82 87Q84 101 71 95L56 87Q50 84 44 87L29 95Q16 101 18 87L21 72Q22 65 18 61L6 49Q-4 38 10 36L26 34Q33 33 36 27Z",
 	flower:
 		"M35 18A16 16 0 0 1 65 18A16 16 0 0 1 86 39A16 16 0 0 1 86 65A16 16 0 0 1 65 86A16 16 0 0 1 35 86A16 16 0 0 1 14 65A16 16 0 0 1 14 39A16 16 0 0 1 35 18Z",
@@ -36,16 +94,23 @@ export const PATHS: Record<Look["shape"], string> = {
 	leaf: "M9 91C-4 36 32 2 91 9C104 64 68 98 9 91Z",
 };
 
-/** Keeps the eyes inside pointed and flat shapes. */
-export const EYE_FIT: Partial<Record<Look["shape"], string>> = {
-	capsule: "translate(50 50) scale(0.82 0.92) translate(-50 -50)",
-	triangle: "translate(50 62) scale(0.66) translate(-50 -45)",
-	hexagon: "translate(50 50) scale(0.84) translate(-50 -50)",
-	cloud: "translate(50 56) scale(0.76) translate(-50 -45)",
-	droplet: "translate(50 60) scale(0.7) translate(-50 -45)",
-	star: "translate(50 54) scale(0.66) translate(-50 -45)",
-	heart: "translate(50 40) scale(0.88) translate(-50 -45)",
+/** Where the eyes' middle goes in a shape, and how large they are there, so that all of them stay inside. */
+const EYES_AT: Partial<Record<Look["shape"], readonly [x: number, y: number, size: number]>> = {
+	triangle: [50, 63, 0.66],
+	hexagon: [50, 50, 0.9],
+	cloud: [50, 54, 0.95],
+	droplet: [50, 61, 0.85],
+	star: [50, 52, 0.75],
+	flower: [50, 52, 1],
+	heart: [50, 41, 0.95],
+	leaf: [53, 47, 0.95],
 };
+/** The middle that the eyes are drawn round. */
+export const EYES_MIDDLE: Point = [50, 48];
+export function eyesIn(shape: Look["shape"]): string {
+	const [x, y, size] = EYES_AT[shape] ?? [50, 48, 1];
+	return `translate(${x} ${y}) scale(${size}) translate(${-EYES_MIDDLE[0]} ${-EYES_MIDDLE[1]})`;
+}
 
 /** A look picked by `pick`, which answers a number from 0 up to its argument. */
 function lookBy(pick: (below: number) => number, shapes: readonly Look["shape"][], motion?: Look["motion"]): Look {

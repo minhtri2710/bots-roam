@@ -1,92 +1,106 @@
-// A bot's avatar: the shape in its colour with the eyes cut out. The faces are adapted from bloub (MIT), see
-// ../THIRD_PARTY_NOTICES.md. Decoration only: whatever shows one says its name and state in words.
+// A bot's avatar: the shape in its colour with the eyes cut out. Which expressions there are follows bloub (MIT), see
+// ../THIRD_PARTY_NOTICES.md; the eyes are drawn here, from circles, bars and arcs. Decoration only: whatever shows one
+// says its name and state in words.
 import { type ReactElement, useId } from "react";
 import type { Look } from "../contract.ts";
 import styles from "./avatar.module.css";
-import { EYE_FIT, PATHS } from "./look.ts";
+import { eyesIn, PATHS } from "./look.ts";
 
-const line = (width: number, ...paths: string[]) => (
-	<g fill="none" stroke="#000" strokeLinecap="round" strokeWidth={width}>
-		{paths.map((d) => (
-			<path d={d} key={d} />
-		))}
-	</g>
+/** -1 for the left eye, 1 for the right one. */
+type Side = -1 | 1;
+const both = (eye: (side: Side) => ReactElement) => (
+	<>
+		{eye(-1)}
+		{eye(1)}
+	</>
 );
-const fill = (...paths: string[]) => (
-	<g>
-		{paths.map((d) => (
-			<path d={d} key={d} />
-		))}
-	</g>
+/** `lean`: how far the eye turns clockwise, in degrees. */
+const placed = (side: Side, lean = 0, [dx, dy] = [0, 0]) => ({
+	transform: `translate(${50 + side * (17 + dx)} ${48 + dy}) rotate(${lean})`,
+});
+const line = (d: string, width = 8) => (
+	<path d={d} fill="none" stroke="#000" strokeLinecap="round" strokeLinejoin="round" strokeWidth={width} />
 );
+const bar = (width: number, height: number) => (
+	<rect height={height} rx={Math.min(width, height) / 2} width={width} x={-width / 2} y={-height / 2} />
+);
+/** A round eye of radius `r` under a straight lid, `open` above its middle; below it where that is negative. */
+const lidded = (r: number, open: number) => {
+	const half = Math.round(Math.sqrt(r * r - open * open) * 10) / 10;
+	return <path d={`M${-half} ${-open}A${r} ${r} 0 ${open > 0 ? 1 : 0} 0 ${half} ${-open}Z`} />;
+};
+/** An arch as wide as `2 * r`, `rise` high; it hangs where that is negative. */
+const arch = (r: number, rise: number) =>
+	line(`M${-r} ${rise / 2}A${r} ${Math.abs(rise)} 0 0 ${rise > 0 ? 1 : 0} ${r} ${rise / 2}`);
+/** Four points, the sides drawn in towards the middle. */
+const sparkle = (r: number) => {
+	const waist = r * 0.28;
+	const tips = [0, 1, 2, 3].map((quarter) => {
+		const [x, y] = [Math.sin((quarter * Math.PI) / 2), -Math.cos((quarter * Math.PI) / 2)].map(Math.round) as [
+			number,
+			number,
+		];
+		return `${x * r} ${y * r}L${(x - y) * waist} ${(x + y) * waist}`;
+	});
+	return <path d={`M${tips.join("L")}Z`} stroke="#000" strokeLinejoin="round" strokeWidth="3" />;
+};
 
+/** Each has a silhouette of its own, to be told apart at 20 pixels too. */
 const EYES: Record<Look["expression"], ReactElement> = {
-	happy: line(7, "M25 46Q35 35 45 46", "M56 46Q66 35 76 46"),
-	laughing: line(6, "M24 50Q35 36 46 50", "M54 50Q65 36 76 50"),
-	sleepy: line(6, "M27 45H44", "M58 45H75"),
-	focused: fill("M24 35L45 39L44 48L25 46Z", "M56 39L77 35L76 46L57 48Z"),
-	angry: fill("M22 30L46 40L44 50L23 46Z", "M54 40L78 30L77 46L56 50Z"),
-	sad: fill("M24 42L45 32L44 46L25 50Z", "M55 32L76 42L75 50L56 46Z"),
-	neutral: (
-		<g>
-			<rect height="24" rx="5.5" width="11" x="30" y="34" />
-			<rect height="24" rx="5.5" width="11" x="59" y="34" />
-		</g>
+	curious: (
+		<>
+			<circle r="13" {...placed(-1, 0, [0, -1])} />
+			<circle r="8" {...placed(1, 0, [0, -6])} />
+		</>
 	),
-	surprised: (
-		<g>
-			<circle cx="35" cy="44" r="10" />
-			<circle cx="65" cy="44" r="10" />
+	happy: both((side) => (
+		<g key={side} {...placed(side)}>
+			{arch(10, 11)}
 		</g>
-	),
-	scared: (
-		<g>
-			<circle cx="34" cy="44" r="12" />
-			<circle cx="66" cy="44" r="12" />
+	)),
+	// Small eyes close under level brows.
+	focused: both((side) => (
+		<>
+			<g {...placed(side, 0, [0, -9])}>{bar(25, 7)}</g>
+			<circle r="7.5" {...placed(side, 0, [0, 5])} />
+		</>
+	)),
+	sleepy: both((side) => <g {...placed(side, 0, [0, 8])}>{arch(11, -6)}</g>),
+	neutral: both((side) => <g {...placed(side)}>{bar(13, 20)}</g>),
+	// A ring with its pupil.
+	surprised: both((side) => (
+		<g {...placed(side)}>
+			<circle fill="none" r="12" stroke="#000" strokeWidth="6" />
+			<circle r="4" />
 		</g>
-	),
-	excited: (
-		<g>
-			<ellipse cx="34" cy="40" rx="9" ry="12" transform="rotate(-8 34 40)" />
-			<ellipse cx="66" cy="40" rx="9" ry="12" transform="rotate(8 66 40)" />
-		</g>
-	),
+	)),
+	excited: both((side) => <g {...placed(side)}>{sparkle(15)}</g>),
+	laughing: both((side) => <g {...placed(side)}>{line(`M${side * 8} -9L${side * -6} 0L${side * 8} 9`)}</g>),
+	angry: both((side) => <g {...placed(side, side * -26)}>{lidded(13, 1)}</g>),
+	sad: both((side) => <g {...placed(side, side * 30, [1, 1])}>{lidded(13, 2)}</g>),
+	scared: both((side) => <g {...placed(side, 0, [-4, -4])}>{bar(9, 9)}</g>),
 	suspicious: (
-		<g>
-			<rect height="22" rx="6" width="12" x="28" y="34" />
-			<rect height="8" rx="4" width="16" x="58" y="42" />
-		</g>
+		<>
+			<g {...placed(-1)}>{bar(13, 18)}</g>
+			<g {...placed(1, 0, [0, 5])}>{bar(24, 8)}</g>
+		</>
 	),
 	confused: (
-		<g>
-			<rect height="26" rx="5.5" transform="rotate(-18 33.5 43)" width="11" x="28" y="30" />
-			<rect height="10" rx="5" transform="rotate(14 65 45)" width="18" x="56" y="40" />
-		</g>
+		<>
+			<g {...placed(-1, 24)}>{bar(22, 9)}</g>
+			<circle fill="none" r="10" stroke="#000" strokeWidth="7" {...placed(1)} />
+		</>
 	),
-	proud: (
-		<g>
-			<ellipse cx="34" cy="36" rx="8" ry="5" transform="rotate(14 34 36)" />
-			<ellipse cx="66" cy="36" rx="8" ry="5" transform="rotate(-14 66 36)" />
-		</g>
-	),
-	shy: (
-		<g>
-			<ellipse cx="30" cy="50" rx="6" ry="8" />
-			<ellipse cx="58" cy="50" rx="6" ry="8" />
-		</g>
-	),
-	unimpressed: (
-		<g>
-			<rect height="6" rx="3" width="18" x="22" y="42" />
-			<rect height="6" rx="3" width="18" x="52" y="42" />
-		</g>
-	),
-	curious: (
-		<g>
-			<rect height="28" rx="6.5" transform="rotate(-14 35.5 45)" width="13" x="29" y="31" />
-			<rect height="25" rx="6" transform="rotate(8 64 41.5)" width="12" x="58" y="29" />
-		</g>
-	),
+	// Eyes pushed up by the cheeks.
+	proud: both((side) => <g {...placed(side, 180)}>{lidded(13, -1)}</g>),
+	// Small eyes over two warm cheeks.
+	shy: both((side) => (
+		<>
+			<circle r="7" {...placed(side, 0, [-4, -4])} />
+			<g {...placed(side, side * -14, [4, 13])}>{bar(13, 6)}</g>
+		</>
+	)),
+	unimpressed: both((side) => <g {...placed(side)}>{bar(24, 8)}</g>),
 };
 
 export function Avatar({
@@ -112,7 +126,7 @@ export function Avatar({
 		>
 			<mask height="100" id={id} maskUnits="userSpaceOnUse" width="100" x="0" y="0">
 				<path d={PATHS[look.shape]} fill="#fff" />
-				<g className={styles.eyes} transform={EYE_FIT[look.shape]}>
+				<g className={styles.eyes} transform={eyesIn(look.shape)}>
 					{EYES[look.expression]}
 				</g>
 			</mask>
