@@ -71,6 +71,15 @@ async function earlier<A>(agoMs: number, act: () => Promise<A>): Promise<A> {
 
 export type Shop = { project: WorkspaceId; projectName: string; bot: BotId };
 
+/** Makes a project Private and lets `person` see its bot alone. */
+export async function shareBotAlone({ project, bot }: Shop, person: PersonId) {
+	await asServer(async (ctx) => {
+		const share = withTicks(await ctx.get(Workspace, { workspace: project }), "share")!;
+		await share.setPrivate({ private: true }, ctx);
+		await share.setRole({ party: { kind: "person", person }, role: "viewer", thing: bot }, ctx);
+	});
+}
+
 /** A project, once it has its bot. */
 export async function newProject(workspace: WorkspaceId, name: string): Promise<Shop> {
 	const folder = join(caseServer().home, `${name}-${workspace}`);

@@ -100,7 +100,29 @@ button.chat[aria-disabled="true"] {
 	flex: none;
 }
 
-/* At the end of a project's row in the tree. */
+/* At the end of a project's row in the tree. On a phone Pi lets the words there grow over the project's name. */
+.treeLine {
+	display: inline-block;
+	max-inline-size: 100%;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	vertical-align: bottom;
+}
+
+@media (width < 48rem) {
+	.treeLine {
+		max-inline-size: 4.5rem;
+	}
+
+	.treeLine[data-needs] {
+		max-inline-size: 5rem;
+	}
+
+	.treeLine[data-needs]::before {
+		margin-inline-end: 0.1em;
+	}
+}
+
 .treeLine[data-needs] {
 	color: var(--semantic-color-text-primary);
 	font-weight: 600;
@@ -242,9 +264,13 @@ button.chat[aria-disabled="true"] {
 	block-size: var(--semantic-dimension-size-icon);
 }
 
+.list:not(:has(li)) {
+	display: none;
+}
+
 /* No name above nothing: its bots may be out of the reader's sight, or all arranged. */
 .pinned:not(:has(li)),
-.head[data-rail-head="rest"]:not(:has(~ ul)) {
+.head[data-rail-head="rest"]:not(:has(~ ul li), [data-takes]) {
 	display: none;
 }
 

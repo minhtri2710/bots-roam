@@ -5,13 +5,14 @@ import { Project } from "@earendil-works/pi-roam/v1/coding";
 import { FolderIcon, plugin, usePageSlot } from "@earendil-works/pi-roam/v1/web";
 import type { CodingRailRow, RailRow } from "@earendil-works/pi-roam/v1/web/coding";
 import { useLayoutEffect } from "react";
-import type { Look } from "../contract.ts";
+import type { BotId, Look } from "../contract.ts";
 import { botsPlugin } from "../plugin.ts";
 import { Avatar } from "../view/avatar.tsx";
 import styles from "./rail.module.css";
 
 /** What a project's row shows of its bot. `says`: in a word, empty for nothing; `whole`: all of it, for the tooltip. */
 export type Shown = {
+	readonly bot: BotId;
 	readonly name: string;
 	readonly look: Look;
 	readonly says: string;
@@ -25,7 +26,7 @@ type Counts = { readonly [project: string]: number };
 const slots = plugin(botsPlugin.name);
 /** Undefined where nobody tells: a rail without the group of the bots. */
 const Told = slots.pageSlot<Tree | undefined>("rail-tree", { initial: undefined });
-/** How often each project's row is drawn: not at all in a folded place. */
+/** How often each project's row is drawn that can speak for its bot: not at all in a folded place. */
 const Drawn = slots.pageSlot<Counts>("rail-drawn", { initial: {} });
 
 export function useTellTree(tree: Tree): void {
@@ -41,17 +42,23 @@ const shownIn = (tree: Tree | undefined, project: WorkspaceId): Shown | undefine
 
 type RowProps = { readonly row: RailRow };
 
-function ProjectFace({ row: { workspace } }: RowProps) {
+/** A project the reader can't open has a row on the way to what they can: with no words at its end, and no menu. */
+const isOpen = (row: RailRow) => row.kind === "workspace" && row.presence.kind === "present";
+
+function ProjectFace({ row }: RowProps) {
+	const { workspace } = row;
+	const speaks = isOpen(row);
 	const [tree] = usePageSlot(Told);
 	const [, draw] = usePageSlot(Drawn);
 	useLayoutEffect(() => {
+		if (!speaks) return;
 		const count = (by: number) => draw((now) => ({ ...now, [workspace]: (now[workspace] ?? 0) + by }));
 		count(1);
 		return () => count(-1);
-	}, [workspace, draw]);
+	}, [workspace, speaks, draw]);
 	const shown = shownIn(tree, workspace);
 	return (
-		<span className={styles.rowFace}>
+		<span className={styles.rowFace} data-rail-face={shown?.bot}>
 			{tree === "loading" ? null : shown === undefined ? (
 				<FolderIcon />
 			) : (

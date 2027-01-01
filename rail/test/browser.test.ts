@@ -52,6 +52,7 @@ const VIEWPORTS = [
 /** The rail's section "beowulf.bots.rail": without quotes, to stand in any script. */
 const GROUP = "[data-coding-section$=rail]";
 const LONG = "Trợ lý chăm sóc khách hàng và theo dõi đơn hàng toàn quốc";
+const LONG_PROJECT = "Chăm sóc khách hàng và theo dõi đơn hàng toàn quốc năm 2027";
 const MINUTE = 60_000;
 const look = (color: string, shape: Look["shape"], expression: Look["expression"]): Look => ({
 	...{ color, shape, expression },
@@ -72,15 +73,17 @@ const PROJECTS = [
 
 type Call = Ctx<PiRoamPrincipal>;
 
-/** What the owner has: two coordinators and the bots of `PROJECTS`; `empty`: a session alone. */
-async function fill(server: TestServer, person: PagePerson["person"], empty: boolean) {
+/** What the owner has: all, no coordinator and so no job, or a session alone. */
+type Has = "all" | "projects" | "nothing";
+/** Two coordinators and the bots of `PROJECTS`, as far as `has` goes. */
+async function fill(server: TestServer, person: PagePerson["person"], has: Has) {
 	const by = { kind: "person", person } as const;
 	const made = await server.host.root(async (ctx: Call) => {
 		const things = await ctx.get(Things, {});
 		const pi = await things.pi({}, ctx);
 		const session = async (workspace: WorkspaceId, name: string) =>
 			sessionOf((await makeWorkspace(things, SessionWorkspace, { workspace, name, input: {}, by }, ctx)).workspace);
-		if (empty) return { pi, notes: await session(pi, "Notes") };
+		if (has === "nothing") return { pi, notes: await session(pi, "Notes") };
 		const machine = await until((await ctx.get(OneThing, { kind: ThisDevice.name })).thing, (id) => id !== "", ctx);
 		const projects = new Map<string, { project: WorkspaceId; bot: never }>();
 		for (const [name, botName, role, itsLook] of PROJECTS) {
@@ -95,6 +98,7 @@ async function fill(server: TestServer, person: PagePerson["person"], empty: boo
 			if (name === "Tools") await held.pause({ paused: true }, ctx);
 			projects.set(name, { project: workspace, bot: bot as never });
 		}
+		if (has === "projects") return { pi, notes: await session(pi, "Notes"), projects };
 		const coordinator = async (name: string, role: string, itsLook: Look) => {
 			const { thing } = await makeThing(things, CoordinatorKind, { workspace: pi, name, input: {}, by }, ctx);
 			const held = withTicks(await ctx.get(CoordinatorKind.contract, { workspace: pi, thing }), "edit")!;
@@ -142,11 +146,11 @@ async function fill(server: TestServer, person: PagePerson["person"], empty: boo
 }
 
 /** A page as the owner, or as Gia, who is Viewer of the project Shop and in nothing else. */
-async function world(as: "owner" | "Gia" = "owner", empty = false) {
+async function world(as: "owner" | "Gia" = "owner", has: Has = "all") {
 	let made: Awaited<ReturnType<typeof fill>> | undefined;
 	const signIn = async (server: TestServer) => {
 		const own = await owner(server, context);
-		made = await fill(server, own.person, empty);
+		made = await fill(server, own.person, has);
 		if (as === "owner") return own;
 		return await person(server, { name: "Gia", in: [made.projects!.get("Shop")!.project], role: "viewer" }, context);
 	};
@@ -166,24 +170,48 @@ const lineOf = (name: string) =>
 /** The project's own row in the tree. */
 const treeSays = (project: string) =>
 	`[...document.querySelectorAll("[data-coding-places] [data-coding-item]")].find((e) => e.querySelector("[data-coding-row-name]")?.textContent === ${JSON.stringify(project)})?.querySelector("[data-rail-says]")?.textContent`;
-const unfold = async ({ b }: Pick<Awaited<ReturnType<typeof world>>, "b">) => {
-	await b.click(`${GROUP} [data-rail-fold] button`);
-	await b.wait(`${names}.length === ${PROJECTS.length + 2}`);
-};
+type Browser = Awaited<ReturnType<typeof world>>["b"];
+const settled = (b: Browser) =>
+	b.wait("document.getAnimations().every((one) => !(one instanceof CSSTransition) || one.playState !== 'running')");
+/** Opens the rail's drawer on a phone. */
+async function openRail(b: Browser, size: string) {
+	if (size !== "390") return;
+	await b.click("[data-coding-rail-open]");
+	await b.wait(`document.querySelector("${GROUP}")?.getBoundingClientRect().left >= 0`);
+	await settled(b);
+}
+const treeRow = (project: string) =>
+	`[...document.querySelectorAll("[data-coding-places] [data-coding-item]")].find((e) => e.querySelector("[data-coding-row-name]")?.textContent === ${JSON.stringify(project)})`;
+/** Opens the menu of a project's row in the tree, on a phone its sheet. */
+async function openTreeMenu(b: Browser, project: string) {
+	await b.wait(`${treeRow(project)}?.querySelector("[data-coding-more]") != null`);
+	await b.evaluate(`${treeRow(project)}.querySelector("[data-coding-more]").click()`);
+	await b.wait("document.querySelector('[data-coding-action$=arrange-bot]') !== null");
+	await settled(b);
+}
+async function openChat(b: Browser, project: string) {
+	await openTreeMenu(b, project);
+	await b.click("[data-coding-action$=open-chat]");
+}
+/** Opens what arranges a project's bot from its row's menu. */
+async function openArrange(b: Browser, project: string) {
+	await openTreeMenu(b, project);
+	await b.click("[data-coding-action$=arrange-bot]");
+	await b.wait("document.querySelector('[data-things-row-sheet] [data-rail-action]') !== null");
+	await settled(b);
+}
+async function arrange(b: Browser, project: string, item: string) {
+	await openArrange(b, project);
+	await b.click(`[data-things-row-sheet] [data-rail-action="${item}"]`);
+}
+/** The projects with more than one line in the tree. */
+const TWICE =
+	"(() => { const all = [...document.querySelectorAll('[data-coding-places] [data-coding-item-of=place] > * [data-coding-row-name]')].map((e) => e.textContent); return [...new Set(all.filter((one, at) => all.indexOf(one) !== at))]; })()";
+const COORDINATORS = "Goat,Điều phối viên khu vực miền Trung và Tây Nguyên";
 
 it("shows the bots in the rail and in the phone's drawer, light and dark", { skip, timeout: 170_000 }, async () => {
 	const { p, b, notes, goat, total, cart, path } = await world();
 	const shot = (name: string) => b.screenshot(join(SHOTS, `rail-${name}.png`));
-	const open = async (size: string) => {
-		if (size !== "390") return;
-		await b.click("[data-coding-rail-open]");
-		await b.wait("document.querySelector('[data-coding-drawer]') !== null");
-		// It slides in.
-		await b.wait(`document.querySelector("${GROUP}").getBoundingClientRect().left >= 0`);
-		await b.wait(
-			"document.getAnimations().every((one) => !(one instanceof CSSTransition) || one.playState !== 'running')",
-		);
-	};
 	try {
 		for (const [size, viewport] of VIEWPORTS)
 			for (const scheme of ["light", "dark"] as const) {
@@ -191,16 +219,14 @@ it("shows the bots in the rail and in the phone's drawer, light and dark", { ski
 				await b.colorScheme(scheme);
 				await p.open(path(notes));
 				await b.wait("document.body.textContent.includes('Start of conversation')");
-				await open(size);
-				await b.wait(`${lineOf("Ivo")} === "Needs you: Fix the cart"`);
+				await openRail(b, size);
 				await b.wait(`${lineOf("Goat")} === "2 jobs at work"`);
 				await b.wait(`${treeSays("Shop")} === "Working" && ${treeSays("Website")} === "Needs you"`);
-				await b.wait(`${treeSays("Tools")} === "Paused"`);
-				await b.wait(`${names}.slice(2).sort().join() === "Dot,Ivo"`);
+				await b.wait(`${treeSays("Data")} === "Needs you" && ${treeSays("Tools")} === "Paused"`);
+				await b.wait(`${names}.join() === "${COORDINATORS}"`);
+				assert.equal(await b.evaluate(`document.querySelectorAll("${GROUP} [data-rail-fold]").length`), 0);
+				assert.deepEqual(await b.evaluate(TWICE), []);
 				await shot(`${size}-${scheme}`);
-				await unfold({ b });
-				await b.wait(`${lineOf("Mara")} === "Working on Fix the total"`);
-				await b.wait(`${lineOf("Bea")} === "Last done: Write the launch post"`);
 				assert.equal(
 					await b.evaluate(
 						`(() => { const at = (s) => document.querySelector(s).getBoundingClientRect(); return at("${GROUP}").bottom <= at('[data-coding-section="pi.coding.places"]').top; })()`,
@@ -216,25 +242,19 @@ it("shows the bots in the rail and in the phone's drawer, light and dark", { ski
 					`(() => { const g = document.querySelector("${GROUP}").getBoundingClientRect(); return [...document.querySelectorAll("${GROUP} *")].filter((e) => { const r = e.getBoundingClientRect(); return r.width > 0 && (r.right > g.right + 1 || r.left < g.left - 1); }).map((e) => e.outerHTML.slice(0, 140)); })()`,
 				);
 				assert.deepEqual(over, [], "nor beside it");
-				const width = await b.evaluate<number>(
-					`document.querySelector('${GROUP} [data-rail-bot="Mara"] [data-rail-line]').clientWidth`,
-				);
-				assert.ok(width > 100, `the job's title is seen: ${width}`);
-				await b.wait(`${lineOf("Tess")} === "Paused"`);
-				await shot(`${size}-${scheme}-all`);
 
-				for (const [name, session] of [
-					["Goat", goat!.session],
-					["Mara", total!],
-					["Ivo", cart!],
+				await b.click(`${GROUP} [data-rail-bot="Goat"] [data-rail-chat]`);
+				await b.wait(`location.pathname.includes("${goat!.session}")`);
+				await b.wait(`document.querySelector('${GROUP} [data-rail-bot="Goat"] [data-current]') !== null`);
+				assert.equal(await b.evaluate(`document.querySelectorAll('${GROUP} [aria-current]').length`), 0);
+				for (const [project, session] of [
+					["Shop", total!],
+					["Website", cart!],
 				] as const) {
-					await b.click(`${GROUP} [data-rail-bot="${name}"] [data-rail-chat]`);
+					if (size === "390") await b.wait("document.querySelector('[data-coding-drawer]') === null");
+					await openRail(b, size);
+					await openChat(b, project);
 					await b.wait(`location.pathname.includes("${session}")`);
-					await b.wait(`document.querySelector('${GROUP} [data-rail-bot="${name}"] [data-current]') !== null`);
-					assert.equal(await b.evaluate(`document.querySelectorAll('${GROUP} [aria-current]').length`), 0);
-					if (size !== "390") continue;
-					await b.wait("document.querySelector('[data-coding-drawer]') === null");
-					if (name !== "Ivo") await open(size);
 				}
 				if (size === "390")
 					await b.wait(`!(document.querySelector("${GROUP}")?.getBoundingClientRect().right > 0)`);
@@ -250,8 +270,7 @@ it("arranges the bots with the mouse, and shows the same on the phone", { skip, 
 	const { p, b, notes, path } = await world();
 	const shot = (name: string) => b.screenshot(join(SHOTS, `rail-arranged-${name}.png`));
 	const row = (name: string) => `${GROUP} [data-rail-bot="${name}"]`;
-	const still = () =>
-		b.wait("document.getAnimations().every((one) => !(one instanceof CSSTransition) || one.playState !== 'running')");
+	const still = () => settled(b);
 	const openMenu = async (name: string) => {
 		await b.evaluate(`document.querySelector('${row(name)} [data-rail-more]').click()`);
 		await b.wait("document.querySelector('[data-rail-menu]') !== null");
@@ -272,18 +291,21 @@ it("arranges the bots with the mouse, and shows the same on the phone", { skip, 
 	try {
 		await b.size(VIEWPORTS[0][1]);
 		await p.open(path(notes));
-		await b.wait(`${lineOf("Ivo")} === "Needs you: Fix the cart"`);
-		await unfold({ b });
+		await b.wait(`${lineOf("Goat")} === "2 jobs at work" && ${treeSays("Website")} === "Needs you"`);
 		await openMenu("Goat");
 		await pick("pin");
 		await b.wait(`${listed("Pinned")} === "Goat"`);
-		await openMenu("Ivo");
-		await pick("new");
+		await arrange(b, "Website", "new");
 		await b.wait("document.activeElement?.matches('[data-things-row-rename]')");
 		await b.call("Input.insertText", { text: "Launch" });
 		await b.evaluate("document.activeElement.blur()");
 		await b.wait(`${listed("Launch")} === "Ivo"`);
 		await b.wait("document.querySelector('[data-things-row-sheet]') === null");
+
+		await arrange(b, "Blog", "pin");
+		await b.wait(`${listed("Pinned")} === "Goat,Bea"`);
+		await b.wait("document.querySelector('[data-things-row-sheet]') === null");
+		await settled(b);
 
 		const from = await upper(`${row("Bea")} [data-rail-chat]`);
 		const to = await upper(`${row("Ivo")} [data-rail-chat]`);
@@ -322,7 +344,7 @@ it("arranges the bots with the mouse, and shows the same on the phone", { skip, 
 		await still();
 		await shot("390-sheet");
 		await b.click("[data-rail-action=out]");
-		await b.wait(`${listed("Launch")} === "" && ${listed("Bots of projects")}.includes("Ivo")`);
+		await b.wait(`${listed("Launch")} === "" && !${names}.includes("Ivo") && ${treeSays("Website")} === "Needs you"`);
 		assert.deepEqual(b.errors, []);
 	} finally {
 		await p.close(context);
@@ -340,7 +362,7 @@ it(
 		try {
 			await p.open(path(notes));
 			await b.wait(`${lineOf("Goat")} === "2 jobs at work"`);
-			await unfold({ b });
+			await arrange(b, "Shop", "pin");
 			await b.wait(`${lineOf("Mara")} === "Working on Fix the total"`);
 			await media("no-preference");
 			assert.ok((await b.evaluate<number>(moves)) > 0);
@@ -393,8 +415,8 @@ it(
 		const { p, b, notes, projects, path } = await world();
 		try {
 			await p.open(path(notes));
-			await b.wait(`${lineOf("Dot")} === "Needs you: Count the orders"`);
-			await b.click(`${GROUP} [data-rail-bot="Dot"] [data-rail-chat]`);
+			await b.wait(`${treeSays("Data")} === "Needs you"`);
+			await openChat(b, "Data");
 			await b.wait("document.querySelector('[data-bot-side]')?.textContent.includes('Count the orders')");
 			await b.wait("document.querySelector('[data-composer-field]')?.checkVisibility() === true");
 			await b.screenshot(join(SHOTS, "rail-1280-failed-job.png"));
@@ -436,8 +458,98 @@ it("has each bot once in the rail, and opens it by the links made before", { ski
 	}
 });
 
+it(
+	"has each project on one line without a coordinator, and above who needs you in a folded place, pinned or not",
+	{ skip, timeout: 170_000 },
+	async () => {
+		const { p, b, notes, projects, path } = await world("owner", "projects");
+		await p.server.host.root(async (ctx: Call) => {
+			const by = { kind: "person", person: (p.as as PagePerson).person } as const;
+			const things = await ctx.get(Things, {});
+			const machine = await until(
+				(await ctx.get(OneThing, { kind: ThisDevice.name })).thing,
+				(id) => id !== "",
+				ctx,
+			);
+			const make = async (workspace: WorkspaceId, name: string) => {
+				const folder = join(p.server.home, name);
+				await mkdir(folder);
+				const input = { machine, folder: folder as FolderPath } as never;
+				return await makeWorkspace(things, Project, { workspace, name, input, by }, ctx);
+			};
+			const lab = await make(projects!.get("Docs")!.project, "Lab");
+			const { workspace } = await make((await things.pi({}, ctx)) as WorkspaceId, LONG_PROJECT);
+			const bots = await ctx.get(ThingsList, { workspace, kind: BotKind.name, from: "" });
+			const bot = idOf(BotKind, (await until(bots.list, (now) => now.rows.length > 0, ctx)).rows[0]!)!;
+			const held = withTicks(await ctx.get(BotKind.contract, { workspace, thing: bot }), "edit")!;
+			await held.editProfile({ rev: 0, name: LONG }, ctx);
+			const of = { workspace: lab.workspace, name: "Try it", input: {}, by };
+			const asks = sessionOf((await makeWorkspace(things, SessionWorkspace, of, ctx)).workspace);
+			const question = { input: { question: "Which way?" }, why: "It has to know." };
+			await agentAsks(p.server.host, asks, Question, question, context);
+		}, context);
+		const fold = (open: boolean) =>
+			`${treeRow("Docs")}?.querySelector("[data-coding-fold][aria-expanded=${open}]") != null`;
+		const press = () => b.evaluate(`${treeRow("Docs")}.querySelector("[data-coding-fold]").click()`);
+		try {
+			for (const [size, viewport] of VIEWPORTS)
+				for (const language of ["en", "vi"] as const) {
+					const { identifier } = (await b.call("Page.addScriptToEvaluateOnNewDocument", {
+						source: `Object.defineProperty(navigator, "languages", { get: () => ["${language}"] });`,
+					})) as { identifier: string };
+					const shot = (name: string) => b.screenshot(join(SHOTS, `one-${size}-${language}-${name}.png`));
+					const needs = language === "en" ? "Needs you" : "Cần bạn";
+					await b.size(viewport);
+					await p.open(path(notes));
+					await openRail(b, size);
+					assert.equal(await b.evaluate("matchMedia('(hover: none)').matches"), size === "390");
+					await b.wait(`${treeRow("Docs")} !== undefined`);
+					if (await b.evaluate(fold(true))) await press();
+					await b.wait(`${fold(false)} && ${lineOf("Lab")} === "${needs}: Try it"`);
+					assert.deepEqual(await b.evaluate(names), ["Lab"]);
+					await settled(b);
+					await shot("folded");
+					await press();
+					await b.wait(`${fold(true)} && ${treeSays("Lab")} === "${needs}" && ${names}.length === 0`);
+					assert.equal(await b.evaluate(`document.querySelectorAll("${GROUP} [data-rail-fold]").length`), 0);
+					assert.deepEqual(await b.evaluate(TWICE), []);
+					await settled(b);
+					await shot("open");
+					for (const project of ["Shop", "Lab", "Đơn hàng", LONG_PROJECT]) {
+						const { name, says } = (await b.evaluate<Row>(rowIn(project))).boxes;
+						assert.ok(
+							name!.width > 20 && name!.right <= says!.x,
+							`${size}: ${JSON.stringify({ project, name, says })}`,
+						);
+					}
+					await openTreeMenu(b, "Shop");
+					await shot("menu");
+					await b.click("[data-coding-action$=arrange-bot]");
+					await b.wait("document.querySelector('[data-things-row-sheet] [data-rail-action=pin]') !== null");
+					await settled(b);
+					await shot("arrange");
+					await b.click("[data-things-row-sheet] [data-rail-action=pin]");
+					await b.wait(`${names}.join() === "Mara"`);
+					await b.wait("document.querySelector('[data-things-row-sheet]') === null");
+					await settled(b);
+					await shot("pinned");
+					await arrange(b, "Shop", "unpin");
+					await b.wait(`${names}.length === 0 && ${treeRow("Shop")} !== undefined`);
+					await b.call("Page.removeScriptToEvaluateOnNewDocument", { identifier });
+				}
+			// Each text without Vietnamese is reported, Pi's own among them.
+			assert.deepEqual(
+				b.errors.filter((one) => !one.includes("kind: messages")),
+				[],
+			);
+		} finally {
+			await p.close(context);
+		}
+	},
+);
+
 it("takes no room where there is no bot", { skip, timeout: 60_000 }, async () => {
-	const { p, b, notes, path } = await world("owner", true);
+	const { p, b, notes, path } = await world("owner", "nothing");
 	try {
 		await p.open(path(notes));
 		await b.wait("document.querySelector('[data-coding-places] [data-coding-item]') !== null");
@@ -456,11 +568,10 @@ it(
 		const { p, b, projects, total, path } = await world("Gia");
 		try {
 			await p.open(path(total!, projects!.get("Shop")!.project));
-			await b.click(`${GROUP} [data-rail-fold] button`);
-			await b.wait(`${lineOf("Mara")} === "Working on Fix the total"`);
-			assert.deepEqual(await b.evaluate(names), ["Mara"]);
+			await b.wait(`${treeSays("Shop")} === "Working"`);
+			assert.deepEqual(await b.evaluate(names), []);
 			await b.screenshot(join(SHOTS, "rail-1280-one-project.png"));
-			const text = await b.evaluate<string>(`document.querySelector('${GROUP}').textContent`);
+			const text = await b.evaluate<string>(`document.querySelector("[data-coding-places]").textContent`);
 			assert.doesNotMatch(text, /Goat|Ivo|Bea|Moss|Dot|Tess|Zed|cart|launch/);
 			assert.deepEqual(b.errors, []);
 		} finally {
@@ -489,19 +600,18 @@ const rowIn = (project: string) => `(() => {
 	return {
 		faces: faces.length,
 		hit: [reach(-1), reach(1)].join(),
-		boxes: { row: box(row), arrow: box(arrow), face: box(svgs.find((e) => e !== arrow)), name: box(row.querySelector("[data-coding-row-name]")), says: box(row.querySelector("[data-rail-says]")), more: box(row.querySelector("[data-coding-more]")), child: box(item.querySelectorAll("[data-coding-row-name]")[1]) },
+		boxes: { row: box(row), arrow: box(arrow), face: box(svgs.find((e) => e !== arrow)), name: box(row.querySelector("[data-coding-row-name]")), says: box(row.querySelector("[data-rail-says]")?.parentElement), more: box(row.querySelector("[data-coding-more]")), child: box(item.querySelectorAll("[data-coding-row-name]")[1]) },
 	};
 })()`;
 
 it("starts a project's row with its bot's face, on a phone after the arrow", { skip, timeout: 170_000 }, async () => {
 	const { p, b, notes, goat, path } = await world();
-	const long = "Chăm sóc khách hàng và theo dõi đơn hàng toàn quốc năm 2027";
 	await p.server.host.root(async (ctx: Call) => {
 		const by = { kind: "person", person: (p.as as PagePerson).person } as const;
 		const things = await ctx.get(Things, {});
 		const pi = await things.pi({}, ctx);
 		const machine = await until((await ctx.get(OneThing, { kind: ThisDevice.name })).thing, (id) => id !== "", ctx);
-		for (const name of [long, "Bare"]) {
+		for (const name of [LONG_PROJECT, "Bare"]) {
 			const folder = join(p.server.home, name);
 			await mkdir(folder);
 			const input = { machine, folder: folder as FolderPath } as never;
@@ -551,7 +661,7 @@ it("starts a project's row with its bot's face, on a phone after the arrow", { s
 						await b.click("[data-coding-rail-open]");
 						await b.wait(`document.querySelector("${GROUP}")?.getBoundingClientRect().left >= 0`);
 					}
-					await b.wait(`${treeSays(long)} === "${language === "en" ? "Needs you" : "Cần bạn"}"`);
+					await b.wait(`${treeSays(LONG_PROJECT)} === "${language === "en" ? "Needs you" : "Cần bạn"}"`);
 					assert.equal(await b.evaluate("matchMedia('(hover: none)').matches"), size === "390");
 					const fold = (open: boolean) =>
 						`[...document.querySelectorAll("[data-coding-places] [data-coding-fold][aria-expanded=${open}]")].find((e) => e.ariaLabel.includes("Shop"))`;
@@ -576,7 +686,7 @@ it("starts a project's row with its bot's face, on a phone after the arrow", { s
 							buttons: 0,
 						});
 					await b.screenshot(join(SHOTS, `face-${size}-${language}-${scheme}.png`));
-					for (const project of ["Shop", "Docs", "Bare", long])
+					for (const project of ["Shop", "Docs", "Bare", LONG_PROJECT])
 						seen.push({ size, project, row: await b.evaluate<Row>(rowIn(project)) });
 				}
 				await b.call("Page.removeScriptToEvaluateOnNewDocument", { identifier });

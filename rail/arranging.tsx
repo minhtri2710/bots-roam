@@ -64,7 +64,7 @@ export const MoveDown: Command = {
 /** Where a dragged bot would go: beside a bot, or into a group. */
 type Mark = { readonly group: string; readonly spot?: Spot };
 /** A bot that was moved, for the focus and the words that follow it. */
-type Moved = { readonly thing: string; readonly name: string; readonly focus: "chat" | "menu" | "none" };
+type Moved = Dragged & { readonly focus: "chat" | "menu" | "none" };
 type Dragged = { readonly one: ArrangedBot; readonly name: string };
 type Arranging = {
 	readonly now: Arrangement;
@@ -88,8 +88,8 @@ type InList = {
 	readonly id: string;
 	/** The whole order of a list in `REST`, its folded bots too. */
 	readonly shown?: readonly ArrangedBot[];
-	/** Rows below the list, which hasn't read as far as them: they have no place in its order yet. */
-	readonly unread?: boolean;
+	/** Rows that are there for a while only: they have no place in an order. */
+	readonly passing?: boolean;
 };
 const Group = createContext<InList>({ id: REST });
 export const InGroup = Group.Provider;
@@ -122,13 +122,20 @@ export function Arranging({ children }: { readonly children: ReactNode }) {
 	// biome-ignore lint/correctness/useExhaustiveDependencies: after its row's own effect, which has cleared it where it is drawn
 	useLayoutEffect(() => {
 		if (moved.current === undefined) return;
-		const group = groupOf(now, moved.current.thing);
+		const { one } = moved.current;
+		const group = groupOf(now, thingOf(one));
 		const head = document.querySelector(`[data-rail-head="${CSS.escape(group)}"]`);
-		if (group === REST) settle(group, document.querySelector<HTMLElement>("[data-rail-fold] button"));
-		else if (now.sections.find(({ id }) => id === group)?.folded) settle(group, head?.querySelector("button"));
+		if (group === REST) {
+			// A project's bot is at its project's row again, whose face is in a button; a coordinator may be folded.
+			const target =
+				"bot" in one
+					? document.querySelector(`[data-rail-face="${CSS.escape(one.bot)}"]`)?.closest("button")
+					: document.querySelector<HTMLElement>("[data-rail-fold] button");
+			settle(group, target ?? document.querySelector<HTMLElement>("[data-rail-chat]"));
+		} else if (now.sections.find(({ id }) => id === group)?.folded) settle(group, head?.querySelector("button"));
 	}, [now]);
 	const drop: Arranging["drop"] = ({ one, name }, { group, spot }, shown) => {
-		change(put(now, one, group, spot, shown), { thing: thingOf(one), name, focus: "none" });
+		change(put(now, one, group, spot, shown), { one, name, focus: "none" });
 		drag(undefined);
 		over(undefined);
 	};
@@ -175,7 +182,7 @@ export function Arranging({ children }: { readonly children: ReactNode }) {
 
 /** The rows of the list a row stands in, as they are drawn. */
 const rowsAround = (row: Element): Element[] => [
-	...row.parentElement!.querySelectorAll(":scope > [data-rail-thing]:not([data-rail-unread])"),
+	...row.parentElement!.querySelectorAll(":scope > [data-rail-thing]:not([data-rail-passing])"),
 ];
 const besideOf = (from: Element, by: -1 | 1): Spot | undefined => {
 	const row = from.closest("[data-rail-thing]")!;
@@ -185,12 +192,59 @@ const besideOf = (from: Element, by: -1 | 1): Spot | undefined => {
 	return next && { by: next.dataset.railThing!, side: by < 0 ? "before" : "after" };
 };
 
+/** What a menu offers to put a bot, which is in `group` now, somewhere else. */
+function usePlaces(one: ArrangedBot, name: string, group: string): readonly Item[] {
+	const { t } = useMessages(messages);
+	const { now, change, ask } = useArranging();
+	const to = (id: string) => () => change(put(now, one, id), { one, name, focus: "menu" });
+	const inSection = now.sections.find(({ id }) => id === group);
+	return [
+		group === PINNED
+			? { id: "unpin", label: t("unpin"), Icon: KeepOffIcon, act: to(REST) }
+			: { id: "pin", label: t("pin"), Icon: KeepIcon, act: to(PINNED) },
+		...now.sections
+			.filter(({ id }) => id !== group)
+			.map(({ id, name }) => ({ id: `to:${id}`, label: t("moveTo", name), Icon: FolderIcon, act: to(id) })),
+		{
+			id: "new",
+			asks: true,
+			label: t("newSection"),
+			Icon: FolderIcon,
+			act: () => {
+				const id = uuidv7();
+				change(put(addSection(now, id, t("firstName")), one, id), { one, name, focus: "none" });
+				ask({ kind: "rename", section: id });
+			},
+		},
+		...(inSection === undefined
+			? []
+			: [{ id: "out", label: t("takeOut", inSection.name), Icon: UndoIcon, act: to(REST) }]),
+	];
+}
+
+/** The same for the bot of a project's row in the tree, whose own menu is Pi's. `line`: what its bot does or is for. */
+export function ArrangeSheet({
+	one,
+	name,
+	line,
+	onClose,
+}: {
+	readonly one: ArrangedBot;
+	readonly name: string;
+	readonly line: string;
+	readonly onClose: () => void;
+}) {
+	const items = usePlaces(one, name, groupOf(useArranging().now, thingOf(one)));
+	return <ItemSheet Icon={SmartToyIcon} items={items} line={line || null} name={name} onClose={onClose} />;
+}
+
 /** What moves the row of a bot: its element's props, its link's, and its menu. */
 export function useMoves(one: ArrangedBot, name: string, openPage: () => void) {
 	const { t: c } = useMessages(chatMessages);
 	const { t } = useMessages(messages);
-	const { now, change, moved, settle, dragged, mark, drag, over, drop, ask } = useArranging();
+	const { now, change, moved, settle, dragged, mark, drag, over, drop } = useArranging();
 	const group = useContext(Group);
+	const [pin, ...places] = usePlaces(one, name, group.id);
 	const narrow = useNarrowViewport();
 	const isUp = useKeyMatch(MoveUp);
 	const isDown = useKeyMatch(MoveDown);
@@ -199,21 +253,22 @@ export function useMoves(one: ArrangedBot, name: string, openPage: () => void) {
 	// Where a bot is pinned or put into a section, its row comes a moment later than the change.
 	// biome-ignore lint/correctness/useExhaustiveDependencies: with each change
 	useLayoutEffect(() => {
-		if (moved.current?.thing !== thing || groupOf(now, thing) !== group.id) return;
+		if (moved.current === undefined || thingOf(moved.current.one) !== thing || groupOf(now, thing) !== group.id)
+			return;
 		const row = at.current!.closest("[data-rail-thing]")!;
 		const rows = rowsAround(row);
 		const target = moved.current.focus === "menu" ? "[data-rail-more]" : "[data-rail-chat]";
-		const place = group.unread ? "" : t("place", rows.indexOf(row) + 1, rows.length);
+		const place = group.passing ? "" : t("place", rows.indexOf(row) + 1, rows.length);
 		settle(group.id, row.querySelector<HTMLElement>(target), place);
 	}, [now]);
 	const step = (spot: Spot | undefined, focus: Moved["focus"]) => {
-		if (spot !== undefined) change(put(now, one, group.id, spot, group.shown), { thing, name, focus });
+		if (spot !== undefined) change(put(now, one, group.id, spot, group.shown), { one, name, focus });
 	};
 
 	const markAt = (event: DragEvent<HTMLElement>): Mark | undefined => {
-		if (dragged === undefined || thingOf(dragged.one) === thing || group.unread) return undefined;
-		// The others are two lists, coordinators and projects' bots: a bot goes back to its own.
-		if (group.id === REST && "bot" in dragged.one !== "bot" in one)
+		if (dragged === undefined || thingOf(dragged.one) === thing || group.passing) return undefined;
+		// The others are the coordinators: a project's bot goes back to its project's line.
+		if (group.id === REST && "bot" in dragged.one)
 			return groupOf(now, thingOf(dragged.one)) === REST ? undefined : { group: REST };
 		const { top, height } = event.currentTarget.getBoundingClientRect();
 		return { group: group.id, spot: { by: thing, side: event.clientY < top + height / 2 ? "before" : "after" } };
@@ -257,37 +312,18 @@ export function useMoves(one: ArrangedBot, name: string, openPage: () => void) {
 		},
 	};
 
-	const to = (id: string) => () => change(put(now, one, id), { thing, name, focus: "menu" });
-	const inSection = now.sections.find(({ id }) => id === group.id);
 	const items = (from: Element): Item[] => {
 		const [above, below] = [besideOf(from, -1), besideOf(from, 1)];
-		const made: (Item | false | undefined)[] = [
-			group.id === PINNED
-				? { id: "unpin", label: t("unpin"), Icon: KeepOffIcon, act: to(REST) }
-				: { id: "pin", label: t("pin"), Icon: KeepIcon, act: to(PINNED) },
-			above && { id: "up", label: t("up"), Icon: ArrowUpwardIcon, act: () => step(above, "menu") },
-			below && { id: "down", label: t("down"), Icon: ArrowDownwardIcon, act: () => step(below, "menu") },
-			...now.sections
-				.filter(({ id }) => id !== group.id)
-				.map(({ id, name }) => ({ id: `to:${id}`, label: t("moveTo", name), Icon: FolderIcon, act: to(id) })),
-			{
-				id: "new",
-				asks: true,
-				label: t("newSection"),
-				Icon: FolderIcon,
-				act: () => {
-					const id = uuidv7();
-					change(put(addSection(now, id, t("firstName")), one, id), { thing, name, focus: "none" });
-					ask({ kind: "rename", section: id });
-				},
-			},
-			inSection && { id: "out", label: t("takeOut", inSection.name), Icon: UndoIcon, act: to(REST) },
+		return [
+			pin!,
+			...(above ? [{ id: "up", label: t("up"), Icon: ArrowUpwardIcon, act: () => step(above, "menu") }] : []),
+			...(below ? [{ id: "down", label: t("down"), Icon: ArrowDownwardIcon, act: () => step(below, "menu") }] : []),
+			...places,
 			{ id: "page", label: c("page"), Icon: SmartToyIcon, act: openPage },
 		];
-		return made.filter((item) => typeof item === "object");
 	};
 	return {
-		unread: group.unread ? "" : undefined,
+		passing: group.passing ? "" : undefined,
 		row,
 		link,
 		menu: <MoreMenu Icon={SmartToyIcon} items={items} line={null} name={name} />,
@@ -306,6 +342,7 @@ export function GroupHead({ group, section }: { readonly group: string; readonly
 			className={styles.head}
 			data-drop={mark?.group === group && mark.spot === undefined ? "into" : undefined}
 			data-rail-head={group}
+			data-takes={takes ? "" : undefined}
 			onDragOver={(event) => {
 				if (!takes) return;
 				event.preventDefault();
@@ -386,7 +423,7 @@ function MoreMenu({ name, Icon, line, items }: MoreMenuProps) {
 	const narrow = useNarrowViewport();
 	const popup = usePopup();
 	const button = useRef<HTMLButtonElement>(null);
-	/** Known until the menu is gone: a phone's acts then, as one that asks does everywhere; the focus is the others' own. */
+	/** Known until the menu is gone: one that asks acts then; the focus is the others' own. */
 	const picked = useRef<Item>(undefined);
 	const [sheet, setSheet] = useState<readonly Item[]>();
 	const trigger = {
@@ -403,35 +440,7 @@ function MoreMenu({ name, Icon, line, items }: MoreMenuProps) {
 					<MoreHorizIcon />
 				</IconButton>
 				{sheet === undefined ? null : (
-					<RowSheet
-						Icon={Icon}
-						line={line}
-						onClose={() => {
-							setSheet(undefined);
-							picked.current?.act();
-							picked.current = undefined;
-						}}
-						title={name}
-					>
-						{({ close }) => (
-							<RowList>
-								{sheet.map((item) => (
-									<ActionRow
-										danger={item.danger === true}
-										data={{ "data-rail-action": item.id }}
-										Icon={item.Icon}
-										key={item.id}
-										label={item.label}
-										onChoose={() => {
-											picked.current = item;
-											close();
-										}}
-										plain={item.danger !== true}
-									/>
-								))}
-							</RowList>
-						)}
-					</RowSheet>
+					<ItemSheet Icon={Icon} items={sheet} line={line} name={name} onClose={() => setSheet(undefined)} />
 				)}
 			</>
 		);
@@ -462,6 +471,47 @@ function MoreMenu({ name, Icon, line, items }: MoreMenuProps) {
 				</Menu.Positioner>
 			</Menu.Portal>
 		</Menu.Root>
+	);
+}
+
+/** What is picked acts once the sheet is gone. */
+function ItemSheet({
+	name,
+	Icon,
+	line,
+	items,
+	onClose,
+}: Omit<MoreMenuProps, "items"> & { readonly items: readonly Item[]; readonly onClose: () => void }) {
+	const picked = useRef<Item>(undefined);
+	return (
+		<RowSheet
+			Icon={Icon}
+			line={line}
+			onClose={() => {
+				onClose();
+				picked.current?.act();
+			}}
+			title={name}
+		>
+			{({ close }) => (
+				<RowList>
+					{items.map((item) => (
+						<ActionRow
+							danger={item.danger === true}
+							data={{ "data-rail-action": item.id }}
+							Icon={item.Icon}
+							key={item.id}
+							label={item.label}
+							onChoose={() => {
+								picked.current = item;
+								close();
+							}}
+							plain={item.danger !== true}
+						/>
+					))}
+				</RowList>
+			)}
+		</RowSheet>
 	);
 }
 
