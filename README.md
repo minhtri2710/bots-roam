@@ -706,7 +706,8 @@ Only a session's main agent can send. The receiver may answer each message once;
 - Where a repository in a project's folder lies is checked just before `look_at` reads it. Who may write there can put a link in its
   place in between. The repository that the project's own folder is in is taken as it is, wherever its git data lie.
 - A repository's own data can still name files elsewhere that git reads as settings (`include.path`) or as its list of branches
-  (`extensions.refStorage`, a reftable's `tables.list`).
+  (a reftable's `tables.list`).
+- `look_at` runs no filter, so files that one changes on the way, such as those of Git LFS, can show as changed when they aren't.
 - What was committed in a worktree can be read in the repository that it shares, also where the worktree's folder is a Private
   project's. A Private project that is archived no longer keeps `look_at` out of its folder, when that lies in the folder of a
   project the coordinator sees.

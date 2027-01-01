@@ -35,7 +35,7 @@ import { endMessage, hindrance, holds, isSeen } from "../jobs/follow.ts";
 import { JobStore } from "../jobs/store.ts";
 import { wordsOf } from "../jobs/words.ts";
 import { PersonRequest } from "../looks/contract.ts";
-import { gh, git, githubRepo, whole } from "../looks/run.ts";
+import { checkIndex, gh, git, githubRepo, whole } from "../looks/run.ts";
 import { BotsStore } from "../src/store.ts";
 import { Approver, Bringer, CallRequest, Gate, type LOOK_AT, LOOKED_MAX, type LookedAt } from "./contract.ts";
 import { commandOf, wholeOf } from "./look.ts";
@@ -253,9 +253,8 @@ export function gateMembers(
 					const folder = repo === undefined ? at.folder : await repoIn(await inside(), repo, root);
 					if (folder === undefined)
 						return await named(`the project's folder has no repository of its own at ${repo}`);
-					// Git's diff compares plain files where there is no repository.
-					if (what === "diff")
-						await whole(git(machine, folder, ["rev-parse", "--git-dir"], LOOKED_MAX, root), "git");
+					// It fails where there is no repository, too: git's diff would compare plain files there.
+					if (what === "status" || what === "diff") await checkIndex(machine, folder, root);
 					const [program, ...args] = command;
 					const github = async () => {
 						const remotes = git(machine, folder, ["remote", "-v"], LOOKED_MAX, root);

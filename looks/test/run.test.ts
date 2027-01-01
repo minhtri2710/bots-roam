@@ -1,6 +1,7 @@
 // The one way this plugin runs git and gh: what a repository's configuration can't make it do, and its bounds.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
 import { appendFile, mkdir, mkdtemp, readFile, rm, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -8,7 +9,7 @@ import { join } from "node:path";
 import { after, before, it } from "node:test";
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/pi-roam/v1";
 import { NodeExecutionEnv } from "@earendil-works/pi-roam/v1/server";
-import { git, whole } from "../run.ts";
+import { checkIndex, git, whole } from "../run.ts";
 
 let folder: string;
 let on: Parameters<typeof git>[0];
@@ -109,6 +110,36 @@ it("reads no pack that an index over many packs names in another repository", as
 	assert.doesNotMatch(out.stdout, /secret/);
 	assert.equal((await git(on, own, ["show", "HEAD:a.txt"], 10_000, context)).stdout, "own\n");
 	for (const at of [theirs, own]) await rm(at, { recursive: true });
+});
+
+it("compares no file outside of the repository that the index names, seen from a folder in it too", async () => {
+	const at = join(folder, "indexed");
+	await mkdir(join(at, "sub"), { recursive: true });
+	const plain = (...args: string[]) => execFileSync("git", args, { cwd: at, stdio: "pipe" });
+	plain("init", "-q");
+	await writeFile(join(at, "a..b.txt"), "one\n");
+	plain("add", ".");
+	await checkIndex(on, join(at, "sub"), context);
+	for (const path of ["/etc/hosts", "../a.txt", "sub/../../a.txt"]) {
+		const entry = Buffer.alloc(Math.ceil((62 + path.length + 1) / 8) * 8);
+		entry.writeUInt32BE(0o100644, 24);
+		entry.fill(1, 40, 60);
+		entry.writeUInt16BE(path.length, 60);
+		entry.write(path, 62);
+		const body = Buffer.concat([Buffer.from("DIRC\0\0\0\x02\0\0\0\x01", "latin1"), entry]);
+		await writeFile(join(at, ".git", "index"), Buffer.concat([body, createHash("sha1").update(body).digest()]));
+		for (const cwd of [at, join(at, "sub")]) await assert.rejects(checkIndex(on, cwd, context), /outside/, path);
+	}
+	await rm(at, { recursive: true });
+});
+
+it("repeats no word of a file that the configuration names for attributes", async () => {
+	const file = join(folder, ".git", "words");
+	await writeFile(file, "a hunter2@x\n");
+	execFileSync("git", ["config", "core.attributesFile", file], { cwd: folder });
+	const { stderr } = await git(on, folder, ["diff", "HEAD"], 10_000, context);
+	execFileSync("git", ["config", "--unset", "core.attributesFile"], { cwd: folder });
+	assert.doesNotMatch(stderr, /hunter2/);
 });
 
 it("runs no hook that the configuration names, and leaves the index as it is", async () => {

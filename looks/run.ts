@@ -11,6 +11,8 @@ export type Output = { exitCode: number; stdout: string; stderr: string; cut: bo
 const TIME_S = 20;
 const STDERR_MAX = 4_096;
 const NAMES_MAX = 64 * 1_024;
+/** For the paths of all files of a repository. */
+const PATHS_MAX = 64 * 1_024 * 1_024;
 
 const GIT_ENV = {
 	GIT_OPTIONAL_LOCKS: "0",
@@ -33,6 +35,8 @@ const GIT_OPTIONS = [
 		"diff.autoRefreshIndex=false",
 		// An index over many packs can name packs of another repository. Each pack has an index of its own.
 		"core.multiPackIndex=false",
+		// Git repeats words of it that it can't read.
+		"core.attributesFile=/dev/null",
 		// Names come from the commits, not from a file that the configuration names.
 		"log.mailmap=false",
 		// A submodule has a configuration of its own, which nothing here turns off: git isn't to go into one.
@@ -154,6 +158,15 @@ export async function leadsAway(on: On, dir: string, context: Context): Promise<
 	};
 	const found = await find().catch(again).catch(again).catch(again);
 	return found.split("\0").some((path) => path !== "" && !`${path}/`.startsWith(`${dir}/hooks/`));
+}
+
+/** Fails where the index of the repository that `cwd` is in names a file outside of it: status and diff would read that one. */
+export async function checkIndex(on: On, cwd: string, context: Context): Promise<void> {
+	// From the top, wherever in the repository the folder is.
+	const args = ["--no-literal-pathspecs", "ls-files", "-z", "--full-name", ":/"];
+	const paths = (await whole(git(on, cwd, args, PATHS_MAX, context), "git")).split("\0");
+	if (paths.some((path) => path.startsWith("/") || (path.includes("..") && path.split("/").includes(".."))))
+		throw new Error("git's index names a file outside of this repository");
 }
 
 /** The stdout of a program that has to end well and whole; else its first words of complaint. */

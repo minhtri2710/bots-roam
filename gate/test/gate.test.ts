@@ -2,6 +2,7 @@
 // can't get round it. A second plugin brings a tool this one was never told of.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
 import { chmod, cp, mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -1156,6 +1157,18 @@ const lookingAt = async (one: Boss, project: WorkspaceId) => (look: Look) =>
 		principal: { kind: "worker", session: one.session },
 	});
 /** A git repository at "path" with one commit of these files. */
+/** An index of git's with one entry, for the file at `path`. */
+function indexOf(path: string): Buffer {
+	const head = Buffer.from("DIRC\0\0\0\x02\0\0\0\x01", "latin1");
+	const entry = Buffer.alloc(Math.ceil((62 + path.length + 1) / 8) * 8);
+	entry.writeUInt32BE(0o100644, 24);
+	entry.fill(1, 40, 60);
+	entry.writeUInt16BE(path.length, 60);
+	entry.write(path, 62, "latin1");
+	const body = Buffer.concat([head, entry]);
+	return Buffer.concat([body, createHash("sha1").update(body).digest()]);
+}
+
 async function repository(path: string, files: Record<string, string>): Promise<void> {
 	await mkdir(path, { recursive: true });
 	const git = (...args: string[]) =>
@@ -1263,6 +1276,13 @@ it("looks at a repository in a project's folder that is none, and at nothing out
 	await repository(join(at, "odd", "cased"), { "a.txt": "x\n" });
 	await writeFile(odd("cased", "objects", "info", "Alternates"), `${join(outside, ".git", "objects")}\n`);
 	const cased = existsSync(odd("cased", "objects", "info", "alternates")) ? ["odd/cased"] : [];
+	// Objects kept in another place, which newer versions of git can do.
+	await repository(join(at, "odd", "stored"), { "a.txt": "x\n" });
+	git(join(at, "odd", "stored"), "config", "core.repositoryformatversion", "1");
+	git(join(at, "odd", "stored"), "config", "extensions.objectStorage", `files://${join(outside, ".git", "objects")}`);
+	// An index that names a file outside.
+	await repository(join(at, "odd", "indexed"), { "a.txt": "x\n" });
+	await writeFile(odd("indexed", "index"), indexOf("../../../outside/secret.txt"));
 	// With a file of this name git compares two files, wherever they are.
 	await writeFile(join(at, "--"), "");
 	await writeFile(join(at, "cart", "--"), "");
@@ -1285,9 +1305,19 @@ it("looks at a repository in a project's folder that is none, and at nothing out
 		...["..", "../outside", "cart/../../outside", "cart/..", ".", "./cart", "cart/", "", "a\\b", "cart\n"],
 		...[outside, join(at, "cart"), "~", "link", "up/outside", "up/many/cart/../../outside"],
 		...["theirs", "moved", "plain", "cart/.git", "nowhere"],
-		...["turned", "borrows", "objects", "refs", "onward", "ref", "split", "hooked", "spaced"].map(
-			(name) => `odd/${name}`,
-		),
+		...[
+			"turned",
+			"borrows",
+			"objects",
+			"refs",
+			"onward",
+			"ref",
+			"split",
+			"hooked",
+			"spaced",
+			"stored",
+			"indexed",
+		].map((name) => `odd/${name}`),
 		...cased,
 	]) {
 		const seen = await look({ what: "status", repo }).catch((error: Error) => ({ ok: "no", text: error.message }));
@@ -1295,9 +1325,16 @@ it("looks at a repository in a project's folder that is none, and at nothing out
 		assert.doesNotMatch(seen.text, /##|secret/, repo);
 	}
 	assert.match((await look({ what: "status", repo: "odd/broken" })).text, /bad config/);
-	for (const away of [{ ref: "link/secret.txt" }, { ref: "a/../../outside/secret.txt", repo: "cart" }]) {
+	const theirs = git(outside, "rev-parse", "HEAD").toString().trim();
+	const stored = await look({ what: "show", ref: `${theirs}:secret.txt`, repo: "odd/stored" });
+	assert.deepEqual([stored.ok, /not theirs/.test(stored.text)], ["no", false]);
+	for (const away of [
+		{ repo: "odd/indexed" },
+		{ ref: "link/secret.txt" },
+		{ ref: "a/../../outside/secret.txt", repo: "cart" },
+	]) {
 		const seen = await look({ what: "diff", ...away }).catch((error: Error) => ({ ok: "no", text: error.message }));
-		assert.equal(seen.ok, "no", away.ref);
+		assert.equal(seen.ok, "no", JSON.stringify(away));
 		assert.doesNotMatch(seen.text, /not theirs/);
 	}
 	// More folders than are looked into, none of them a repository.

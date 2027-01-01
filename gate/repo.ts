@@ -10,6 +10,9 @@ import { isPathDown } from "./look.ts";
 export type Place = { machine: Pick<MachineHost, "env">; folder: string; hidden: readonly string[] };
 const PATHS_MAX = 20_000;
 const LISTED_MAX = 50;
+/** As `git config -z` tells them: the name, a line end, the value. */
+const EXTENSION =
+	/^extensions\.(?:(?:noop|noop-v1|partialclone|preciousobjects|worktreeconfig|objectformat|compatobjectformat|relativeworktrees|submodulepathconfig)(?:\n|$)|refstorage\n(?:files|reftable)$)/;
 
 /** The full path of repository `repo` of `folder`; undefined where there is none, or where a part of it lies elsewhere. */
 export async function repoIn({ machine, folder, hidden }: Place, repo: string, context: Context) {
@@ -40,6 +43,10 @@ export async function repoIn({ machine, folder, hidden }: Place, repo: string, c
 	// As git lays them out: one place, or a linked worktree's within the one it shares.
 	const isLaidOut = own === shared || /^\/worktrees\/[^/]+$/.test(own.slice(shared.length));
 	if (!isLaidOut || (own !== shared && !isIn(own, shared))) return undefined;
+	// What a newer git may keep elsewhere, it says with an extension: only those known to name no place are taken.
+	const extensions = ["config", "-z", "--get-regexp", "^extensions\\."];
+	const { stdout, cut } = await git(machine, at, extensions, PATHS_MAX, context);
+	if (cut || !stdout.split("\0").every((one) => one === "" || EXTENSION.test(one))) return undefined;
 	return (await leadsAway(machine, shared, context)) ? undefined : at;
 }
 
