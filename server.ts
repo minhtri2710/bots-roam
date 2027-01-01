@@ -82,6 +82,7 @@ import { gateMembers, serveApprover, serveBringer, serveGate } from "./gate/serv
 import { serveQuiet } from "./jobs/quiet.ts";
 import { botMembers, coordinatorMembers, jobsGone, serveJobs } from "./jobs/server.ts";
 import { PersonRequest } from "./looks/contract.ts";
+import { serveHeldAnswers } from "./looks/held.ts";
 import { looksGone, looksMembers, serveLooks } from "./looks/server.ts";
 import { serveNotices } from "./notices/server.ts";
 import { botsPlugin } from "./plugin.ts";
@@ -319,6 +320,7 @@ export default defineFacet((host, self) => {
 	serveWaits(host);
 	serveRemind(host);
 	serveAsks(host);
+	serveHeldAnswers(host);
 	serveAbout(host);
 	serveCalendar(host);
 	serveBriefs(host);

@@ -10,8 +10,11 @@ import {
 	type Ctx,
 	BACKGROUND_CONTEXT as context,
 	type PiRoamPrincipal,
+	Request,
+	type RequestId,
 	sessionOf,
 	type WorkspaceId,
+	withTicks,
 } from "@earendil-works/pi-roam/v1";
 import { makeWorkspace, raiseAsServer, Things } from "@earendil-works/pi-roam/v1/server";
 import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
@@ -53,7 +56,15 @@ async function world(viewport: (typeof VIEWPORTS)[number][1]) {
 			};
 			return (await raiseAsServer(await ctx.get(Things, {}), PersonRequest, ask as never, ctx)).request;
 		});
-	return { p, b: p.browser, session, asks };
+	/** What Pi has taken for it. */
+	const answers = async (request: RequestId) => {
+		const client = await p.server.client(p.as, context);
+		return client.root(async (ctx) => {
+			const { outcome } = await withTicks(await ctx.get(Request, { request }), "view")!.read({}, ctx);
+			return outcome?.kind === "resolved" ? (outcome.answers ?? []).map(({ answer }) => answer) : [];
+		}, context);
+	};
+	return { p, b: p.browser, session, asks, answers };
 }
 
 const FIELD = "textarea[maxlength='4000']";
@@ -180,6 +191,35 @@ for (const [size, viewport] of VIEWPORTS)
 			}
 		},
 	);
+
+for (const [how, wait] of [
+	["just after the press", 0],
+	["while the answer can be taken back", 1_000],
+] as const)
+	it(`sends an answer once whose page is left ${how}`, { skip, timeout: 60_000 }, async () => {
+		const { p, b, asks, answers } = await world(VIEWPORTS[1][1]);
+		const { press, reads } = hands(b);
+		try {
+			const request = await asks("Which cart?");
+			await p.open("/?app=pi.coding.app");
+			await b.wait(COUNTED);
+			await press("Projects and sessions");
+			await press("Inbox");
+			await press("Goat: Which cart?");
+			await reads("");
+			await press("Blue");
+			if (wait > 0) {
+				await b.wait("document.querySelector('[data-held-answer]') !== null");
+				await sleep(wait);
+				assert.deepEqual(await answers(request), []);
+			}
+			await b.open("about:blank");
+			await sleep(5_000);
+			assert.deepEqual(await answers(request), [{ choice: "Blue" }]);
+		} finally {
+			await p.close(context);
+		}
+	});
 
 for (const [how, from, to] of [
 	["the phone is turned", { ...PHONE, width: 380 }, { ...PHONE, width: 844, height: 390 }],

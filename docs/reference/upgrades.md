@@ -2,25 +2,28 @@
 
 This page lists what Bots could learn from the six projects, and how far each point is. What the plugin does today is in the README.
 
-**Work on Bots is paused since 2026-12-31, by Beowulf's decision.** To go on, start here:
+Where each number stands on 2027-01-01:
 
 | Number | State |
 |---|---|
 | 1. What you write is never lost | done, `3dd7c65` |
 | 2. A closed job says who closed it | done, `cbe49f0` |
 | 3. What is stuck stands first | begun, not ready: branch `stuck-first` on GitHub, told in [stuck jobs first](stuck-first.md) |
-| 4, 6, 8 | not begun |
+| 4. A waiting request says since when | done, `9b56b77` |
 | 5. A running job says where it stands | done |
+| 6. An answer can be taken back for three seconds | done, `891ac1f`, for the questions of coordinators and jobs |
 | 7. Jobs that end together make one message | not needed: Pi does it |
+| 8. Dreams that fail wait longer each time | done, `94c68c1` |
 | 10. The coordinator answers a job's question first | done, on a way of its own |
-| A word when a job stands still | done on 2027-01-01 in another form: people are told, and only how long nothing was new |
+| 13, a word when a job stands still | done on 2027-01-01 in another form: people are told, and only how long nothing was new |
 | 9, 11, 12 | not begun; Beowulf decided on 2026-12-31 not to build them for now |
+| 14 to 17 | not begun |
 
-On the same day he asked for part of it after all: numbers 5, 7 and 10 were looked at again, and what became of each stands there. Ask him before you take up any of the others. How to set up, check and test is in the README under "Develop". Faults that are known and not mended, here and in the plugins beside Bots, are in [open points](open-points.md).
+Ask Beowulf before you take up any of the others. How to set up, check and test is in the README under "Develop". Faults that are known and not mended, here and in the plugins beside Bots, are in [open points](open-points.md).
 
 - It follows from the [comparison](comparison.md) and uses the same prefixes. Bots is read at commit `a879b2e`, so line numbers and "Not there yet" are of that commit; look the place up again with `git show a879b2e:<file>`.
 - Order: what a person gains against work and risk. Sizes are estimates. **Small**: up to about 40 lines and a test. **Medium**: up to about 200.
-- Numbers 13 to 17 come from [goat](goat.md), were added later on 2026-12-31 and are **not begun**. They stand after 12 so that no number changes, not by rank.
+- Numbers 13 to 17 come from [goat](goat.md), were added later on 2026-12-31; of them only 13 is done. They stand after 12 so that no number changes, not by rank.
 - "Not there yet" says what was searched in the whole repository without `node_modules`, and what was read.
 - Left out because it was being built then, and done since: notices for every waiting question (`c2c8d9b`), folding the lists on the phone (`7173dda`), a permission gate that asks less (`daa3310`). Left out because it was decided or waiting at that time: the Vietnamese texts (a pull request is open), an unread dot in the rail, Allow from a notice, a number on the app icon, withdrawing a dropped job's request, suggested replies.
 
@@ -55,7 +58,7 @@ On the same day he asked for part of it after all: numbers 5, 7 and 10 were look
 
 ### 4. A waiting request says since when
 
-- **State:** not begun.
+- **State:** done, `9b56b77`: the time and its age under each request in "Needs you". `AsksForMe` is at version 3, and `src/older.ts` serves pages of the two before.
 - **You get:** "2 h ago" at each question, so an old one stands out.
 - **Whose idea:** the status line of pi-roam-bots (`hb:bot-status.ts:218-294`) and the oldest first of zoes.
 - **Where:** one more field in `contract.ts:786-795`, filled in `src/asks.ts:33-39` (Pi's request has the time it was raised), shown in `view/needs.tsx:97-115`.
@@ -73,7 +76,7 @@ On the same day he asked for part of it after all: numbers 5, 7 and 10 were look
 
 ### 6. An answer can be taken back for three seconds
 
-- **State:** not begun.
+- **State:** done, `891ac1f`, in `looks/held.ts`. A page can't promise to send something as it closes, so it gives the answer away with the press: the server writes it down and sends it 3 seconds later, and a hidden page only asks for it sooner. Left: a Decline or Dismiss, a yes to a job, a leave or a call, and Pi's own questions go out with the press as before.
 - **You get:** a wrong press on a choice does no harm. On a phone that happens.
 - **Whose idea:** bb-project-bots (`bb:components/inbox-answer-card.tsx:745-751`).
 - **Where:** `looks/ask.tsx:25-37`, after number 1, as it is the same file.
@@ -91,7 +94,7 @@ On the same day he asked for part of it after all: numbers 5, 7 and 10 were look
 
 ### 8. Dreams that fail wait longer each time
 
-- **State:** not begun.
+- **State:** done, `94c68c1`: twice the interval for each failure since the last dream that went well, 12 hours at most, told from the runs that are kept. At an interval of 12 hours or more, as the 24 of the first settings, nothing changes.
 - **You get:** nothing is spent night after night on a dream that can't work, such as with a model that is gone.
 - **Whose idea:** bb-project-bots, from 30 minutes up to 12 hours (`bb:lib/automated-threads.ts:106-108`).
 - **Where:** `dream/dream.ts:65-66`, from the runs that are kept.
@@ -145,13 +148,13 @@ On 2026-12-31 Beowulf was asked about these four and decided to build none of th
 - **Why it needs you:** each schedule calls a model regularly, and Bots would lean on another plugin.
 - **Not there yet:** searched "schedule" in `side/`, `view/` and `door/`: no hit in a page.
 
-## Added from goat, not begun
+## Added from goat
 
 Each says first what Bots, Pi or a plugin beside it has already, so that nothing is built twice. What is said of Pi is of the version installed on 2026-12-31.
 
 ### 13. A job that has gone quiet tells you
 
-- **State:** not begun. Nothing of it is in this version. It is the same wish as [a word when a job stands still](#asked-for-on-2026-12-31-and-not-built-a-word-when-a-job-stands-still) above, which was looked at and left, as Pi can't tell a command that hangs from one that is only long. goat doesn't solve that either. It says only what is certain, to the person and not the bot. Whether that is enough is Beowulf's to decide.
+- **State:** done on 2027-01-01 as [a word when a job stands still](#a-word-when-a-job-stands-still) above, which is the same wish.
 - **You get:** "nothing new from this job for 20 minutes", once for each quiet stretch, with Stop and Wait.
 - **Whose idea:** goat (`goat:C/host-bot/src/bot/watchdog.rs:3-8`, `goat:C/host-bot/src/bot/watchdog.rs:728-732`).
 - **There already:** a job that ends without a report is tried once more and then told (`jobs/follow.ts:382-385`); one that waits for an answer is shown. Searched "stall", "stuck", "watchdog" and "no progress" in Swarm, Teamwork, Orchestrator, Schedule, Lane, Utils and Claude Code: nothing that watches an agent's work.

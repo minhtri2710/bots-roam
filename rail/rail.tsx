@@ -141,12 +141,12 @@ type Jobs = {
 function Bots({ root, model, today }: RailProps & { today: TodayRead }) {
 	const { t } = useMessages(messages);
 	const told = useHeld(Talks, {}, TALKS);
-	const { jobs: needs, requests: asks, error: unread, isPending: readingNeeds } = useNeeds();
+	const { jobs: needs, requests: asks, questions, error: unread, isPending: readingNeeds } = useNeeds();
 	const [picked] = usePreference(Picked);
 	const waiting = useWaiting();
 	const requests = useRequests();
 	const { now } = useArranging();
-	const [places, setPlaces] = useState<ReadonlyMap<SessionId, Asking>>(new Map());
+	const [places, setPlaces] = useState<ReadonlyMap<SessionId, Asking | null>>(new Map());
 	const talks = told.kind === "ready" ? told.held.data.talks : [];
 	const lists = today ?? { running: [], done: [] };
 	const done = useDoneToday(lists.done);
@@ -188,7 +188,11 @@ function Bots({ root, model, today }: RailProps & { today: TodayRead }) {
 			: isGuest
 				? there.get(project)
 				: undefined;
-	const facts = { jobs, needs, readingNeeds, asking, requests, talks: told.kind === "loading" ? undefined : talks };
+	const facts = {
+		...{ jobs, needs, questions, readingNeeds, asking, requests },
+		findingAsks: asked.some((session) => !places.has(session)),
+		talks: told.kind === "loading" ? undefined : talks,
+	};
 	const tree = useTree(facts, workingIn, isReading ? undefined : [...open.values()]);
 	type Chat = { project: WorkspaceId; tell: (lead: Lead | undefined) => void };
 	const [chat, setChat] = useState<Chat>();
@@ -233,7 +237,7 @@ function Bots({ root, model, today }: RailProps & { today: TodayRead }) {
 			{asked.map((session) => (
 				<PlaceOf
 					key={session}
-					onTold={(place) => setPlaces((now) => new Map(now).set(session, place))}
+					onTold={(place) => setPlaces((now) => new Map(now).set(session, place ?? now.get(session) ?? null))}
 					session={session}
 				/>
 			))}
@@ -305,6 +309,10 @@ function Bots({ root, model, today }: RailProps & { today: TodayRead }) {
 
 type Known = {
 	readonly readingNeeds: boolean;
+	/** The project of a session that asks isn't known yet. One that can't be read counts as known: nothing waits for it. */
+	readonly findingAsks: boolean;
+	/** What each waiting job waits for, by its id. */
+	readonly questions: ReturnType<typeof useNeeds>["questions"];
 	readonly talks: readonly Talk[] | undefined;
 	readonly needs: readonly Job[];
 	readonly jobs: Jobs | undefined;
@@ -317,10 +325,22 @@ type State = Pick<Line, "text" | "needs" | "at"> & {
 	readonly from: { readonly job: Job } | { readonly session: SessionId } | { readonly request: RequestId };
 };
 
-function needOf(project: WorkspaceId, { needs: waiting, asking, requests }: Known, t: Words): State | undefined {
+function needOf(
+	project: WorkspaceId,
+	{ needs: waiting, questions, asking, requests }: Known,
+	t: Words,
+): State | undefined {
 	const needs = { short: t("needs"), needs: true } as const;
-	const failed = waiting.find((job) => job.project === project);
-	if (failed !== undefined) return { ...needs, text: t("needsFor", failed.title), from: { job: failed } };
+	const job = waiting.find((one) => one.project === project);
+	if (job !== undefined) {
+		const question = questions.get(job.id);
+		const isInInbox = question !== undefined && question.session === null;
+		return {
+			...needs,
+			text: t("needsFor", job.title),
+			from: isInInbox ? { request: question.request } : { job },
+		};
+	}
 	const asks = asking.find((one) => one.project === project);
 	if (asks !== undefined) {
 		const text = isUnnamed(asks.session, requests) ? t("needs") : t("needsFor", asks.name);
@@ -525,14 +545,21 @@ function WorkingIn({
 	return null;
 }
 
-/** Tells where a session is that asks something: its request names the session alone. */
-function PlaceOf({ session, onTold }: { readonly session: SessionId; readonly onTold: (place: Asking) => void }) {
+/** Tells where a session is that asks something: its request names the session alone. Null where that can't be read. */
+function PlaceOf({
+	session,
+	onTold,
+}: {
+	readonly session: SessionId;
+	readonly onTold: (place: Asking | null) => void;
+}) {
 	const hold = useWorkspace(session, INFO);
 	const { parent, name } = hold.kind === "ready" ? hold.held.data.info : { parent: null, name: "" };
+	const isRead = hold.kind !== "loading";
 	const tell = useEffectEvent(onTold);
 	useEffect(() => {
-		if (parent !== null) tell({ session, name, project: parent });
-	}, [session, name, parent]);
+		if (isRead) tell(parent === null ? null : { session, name, project: parent });
+	}, [isRead, session, name, parent]);
 	return null;
 }
 
@@ -589,12 +616,15 @@ function useLead(project: WorkspaceId, known: Known) {
 		const asker = known.talks?.find((one) => one.coordinator === job.coordinator && one.session !== null);
 		return inChat(last ?? asker?.session ?? undefined, true);
 	};
-	const lead = state === undefined ? (isRead ? inChat(at ?? last) : undefined) : leadOf(state);
+	// Before all that waits is known, where it waits isn't: what is known so far may be another job's.
+	const isFinal = !known.readingNeeds && !known.findingAsks;
+	const lead = !isFinal ? undefined : state !== undefined ? leadOf(state) : isRead ? inChat(at ?? last) : undefined;
 	const line: Line | undefined =
 		state ?? (isRead && working !== undefined ? { text: t("workingOn", working.name) } : undefined);
 	return {
 		line,
 		lead,
+		isRead,
 		isWorking: working !== undefined || jobs?.running.find((one) => one.project === project)?.state === "running",
 		inInbox: state !== undefined && "request" in state.from,
 	};
@@ -621,12 +651,12 @@ function BotRow({ bot, project, name, known, model }: BotProps & { readonly name
 	const pausedHere = useAllPaused(project);
 	const home = useWorkspace(project, INFO);
 	const projectName = home.kind === "ready" ? home.held.data.info.name : name;
-	const { line, lead, isWorking, inInbox } = useLead(project, known);
+	const { line, lead, isRead, isWorking, inInbox } = useLead(project, known);
 	const { jobs } = known;
 	const data = hold.kind === "ready" ? hold.held.data : undefined;
 	const paused = data?.paused === true || pausedHere;
 	const rest = () => {
-		if (data === undefined || jobs === undefined || lead === undefined) return undefined;
+		if (data === undefined || jobs === undefined || !isRead) return undefined;
 		const done = jobs.done.find((one) => one.project === project && isDone(one));
 		return restOf({ paused, done, role: data.profile.role }, t);
 	};

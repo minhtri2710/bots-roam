@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+- An answer to a question of a coordinator or a job can be taken back for 3 seconds: **Take back** stands where the buttons were. Then it
+  goes out by itself, at once when you leave the page or hide it, and also when the page is closed or Pi restarts meanwhile. Declining, and a
+  yes to anything else, goes out with the press as before.
+- Each request under "Needs you" says since when it waits.
+- After a dream that failed, the next one waits twice as long, and twice as long again after each further one, 12 hours at most. After
+  one that went well the interval holds again. An interval of 12 hours or more stays as it is.
+- "Bot's chat", pressed just after the page loaded, no longer opens another job's session than the one that needs you. Where what a job
+  asks waits in the Inbox alone, it opens that request and not the job's session.
 - What a job at work asks you, to be allowed more or a question, leaves the Inbox, "Needs you" and the counts by itself once it is settled:
   you allowed it on the job's row, or the job reported, stopped or was closed. An answer you gave before that counts. A request
   that is just being asked no longer says that it is over. One left from an earlier version stays until you decline it.

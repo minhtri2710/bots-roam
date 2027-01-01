@@ -147,7 +147,8 @@ it("makes a coordinator and starts its chat with one press, once also when press
 	await at.loaded();
 	assert.deepEqual(made(at), [1, 1, 1]);
 	assert.equal(at.screen.queryByRole("button", { name: "Make a coordinator" }), null);
-	await talksTo(at, "Coordinator");
+	// The coordinator is named as soon as it is there, its chat a moment later.
+	await within(await talksTo(at, "Coordinator")).findByRole("textbox");
 	assert.equal(at.screen.queryByText(/has no chat you can open/), null);
 	const { thing } = at.calls.log.find(({ method }) => method === "takeOn")!.params as { thing: CoordinatorId };
 	const { session } = at.calls.log.find(({ method }) => method === "takeOn")!.args[0] as { session: SessionId };

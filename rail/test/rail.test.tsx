@@ -2,7 +2,7 @@
 // a press leads, and that nothing is told of a place its reader can't open.
 import assert from "node:assert/strict";
 import { it } from "node:test";
-import { BACKGROUND_CONTEXT as context, type SessionId, type WorkspaceId } from "@earendil-works/pi-roam/v1";
+import { BACKGROUND_CONTEXT as context, type SessionId, Workspace, type WorkspaceId } from "@earendil-works/pi-roam/v1";
 import { Project } from "@earendil-works/pi-roam/v1/coding";
 import { MyPreferences } from "@earendil-works/pi-roam/v1/preferences";
 import {
@@ -18,9 +18,12 @@ import type { Step } from "../../jobs/store.ts";
 import { SIDE_PIECE } from "../../side/side.tsx";
 import { clockOfPage } from "../../test/clock.ts";
 import {
+	allowOnRow,
 	archivePlace,
 	ask,
 	askJob,
+	askLeave,
+	askLeaveAtProject,
 	editBot,
 	editCoordinator,
 	newCoordinator,
@@ -636,6 +639,107 @@ it("opens from a project's menu its bot's chat, and what waits there", async () 
 	await treeSays("Atlas", "Needs you");
 	const [place, to] = await opens(atlas.project);
 	assert.deepEqual([place.workspace, to.piece], [atlas.project, ["~inbox", request]]);
+});
+
+/** What the item answered so far; undefined while it waits. */
+function opening(project: WorkspaceId) {
+	const asked: { now?: Awaited<ReturnType<typeof opens>> } = {};
+	void opens(project).then((opened) => {
+		asked.now = opened;
+	});
+	return asked;
+}
+const waitsOf = (name: string) => rowOf(name)?.querySelector("[data-rail-waits]")?.textContent;
+
+it("waits for the place of a session that asks before it opens another job's", async () => {
+	const { at, by, shop } = await pinned();
+	const works = await newSession(shop.project, "Job one");
+	const asks = await newSession(shop.project, "Job two");
+	await newJob(by, "Job one", { state: "running", session: works });
+	drawWithTree(at, [shop]);
+	await treeSays("Shop", "Working");
+	await leadsTo("Mara", works);
+	await at.loaded();
+	at.frames.gate(asks);
+	await ask(asks, "Which cart?");
+	await waitFor(() => assert.equal(waitsOf("Otto"), "1"));
+	const asked = opening(shop.project);
+	await waitFor(() => assert.ok(at.frames.held().length > 0));
+	await new Promise((resolve) => setTimeout(resolve, 300));
+	assert.equal(asked.now, undefined, "the job at work isn't what waits");
+	assert.equal(linkOf("Mara"), null);
+	assert.equal(lineOf("Mara"), "Working on Job one", "its words stay meanwhile");
+	at.frames.release();
+	await waitFor(() => assert.equal(asked.now?.[0].workspace, asks));
+	await leadsTo("Mara", asks);
+});
+
+it("opens the job at work where the session that asks can't be read", async () => {
+	const { at, by, shop } = await pinned();
+	const works = await newSession(shop.project, "Job one");
+	const asks = await newSession(shop.project, "Job two");
+	await newJob(by, "Job one", { state: "running", session: works });
+	drawWithTree(at, [shop]);
+	await leadsTo("Mara", works);
+	await at.loaded();
+	at.calls.refuseHolds(Workspace, "It can't be read.");
+	await ask(asks, "Which cart?");
+	await waitFor(() => assert.equal(waitsOf("Otto"), "1"));
+	assert.equal((await opens(shop.project))[0].workspace, works);
+	await leadsTo("Mara", works);
+});
+
+it("opens a waiting job's request where it was raised: in its session, else in the project's Inbox", async () => {
+	const { at, by, shop } = await pinned();
+	const atlas = await newProject(at.team, "Atlas");
+	const inSession = await newSession(shop.project, "Fix the total");
+	const alone = await newSession(atlas.project, "Fix the map");
+	const running = (session: SessionId) => ({ state: "running", session, openedAt: Date.now() }) as Step;
+	const first = await newJob(by, "Fix the total", running(inSession));
+	const second = await newJob({ ...by, ...atlas }, "Fix the map", running(alone));
+	await askLeave(first, ["push"]);
+	const request = await askLeaveAtProject(second, ["push"]);
+	drawWithTree(at, [shop, atlas]);
+	await treeSays("Atlas", "Needs you");
+	assert.deepEqual((await opens(atlas.project))[1].piece, ["~inbox", request]);
+	for (const job of [first, second]) await stepJob(job, { state: "waiting" });
+	await waitFor(() => assert.match(treeOf("Atlas").querySelector("[title]")!.getAttribute("title")!, /Fix the map$/));
+	await at.loaded();
+	assert.equal((await opens(shop.project))[0].workspace, inSession);
+	const [place, to] = await opens(atlas.project);
+	assert.deepEqual([place.workspace, to.piece], [atlas.project, ["~inbox", request]]);
+});
+
+it("tells of what a job at work asks once, in its own project, until it is allowed on the job's row", async () => {
+	const { at, by, shop } = await world();
+	const atlas = await newProject(at.team, "Atlas");
+	const one = await newSession(shop.project, "Job one");
+	const two = await newSession(shop.project, "Job two");
+	await newJob(by, "Job one", { state: "running", session: one });
+	const job = await newJob(by, "Job two", { state: "running", session: two });
+	drawWithTree(at, [shop, atlas]);
+	await treeSays("Shop", "Working");
+	await askLeave(job, ["push"]);
+	await treeSays("Shop", "Needs you");
+	await waitFor(() => assert.equal(waitsOf("Otto"), "1"));
+	assert.equal(treeOf("Shop").querySelector("[title]")!.getAttribute("title"), "Mara: Needs you: Job two");
+	await treeSays("Atlas", undefined);
+	assert.deepEqual(names(), ["Otto"], "its row in the tree tells of it");
+	assert.equal((await opens(shop.project))[0].workspace, two);
+	// The job then waits for it: one thing still, its row and its request.
+	await stepJob(job, { state: "waiting" });
+	await at.loaded();
+	assert.equal(waitsOf("Otto"), "1");
+	assert.equal((await opens(shop.project))[0].workspace, two);
+	drawWithTree(at, [atlas]);
+	await says("Mara", "Needs you: Job two");
+	await leadsTo("Mara", two);
+	drawWithTree(at, [shop, atlas]);
+	await stepJob(job, { state: "running" });
+	await allowOnRow(job, ["push"], at.person);
+	await treeSays("Shop", "Working");
+	await waitFor(() => assert.equal(waitsOf("Otto"), undefined));
+	assert.deepEqual(names(), ["Otto"]);
 });
 
 it("says what a bot did last or is for where its project's menu arranges it", async () => {

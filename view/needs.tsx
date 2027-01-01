@@ -2,6 +2,7 @@
 import { Button } from "@earendil-works/elanor-react";
 import type { RequestId } from "@earendil-works/pi-roam/v1";
 import { ErrorLine, useHeld, useMessages } from "@earendil-works/pi-roam/v1/web";
+import { TimeAgo } from "@earendil-works/pi-roam/v1/web/sessions";
 import { useContext, useEffect, useState } from "react";
 import { type Job, JobsForMe } from "../contract.ts";
 import { messages as doorMessages } from "../door/messages.ts";
@@ -114,6 +115,9 @@ export function NeedsList({
 						) : (
 							<UnnamedLink ask={one} />
 						)}
+						<p className={styles.quiet} data-ask-since="">
+							{t("waitsSince", one.raisedAt)} · <TimeAgo at={one.raisedAt} />
+						</p>
 					</li>
 				))}
 				{shownJobs.map((job) => (

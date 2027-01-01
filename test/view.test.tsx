@@ -34,6 +34,7 @@ import {
 } from "../contract.ts";
 import { BACK_UNSENT } from "../jobs/contract.ts";
 import type { Step } from "../jobs/store.ts";
+import { mark } from "../remind/test/page.node.ts";
 import { BotsAppView, type BotsRoute, botsRoute } from "../view/app.tsx";
 import { dreamsIdle, lookOf } from "../view/data.ts";
 import { JobsPart } from "../view/jobs.tsx";
@@ -903,6 +904,24 @@ it("counts a dream as idle only when that is sure", () => {
 	assert.equal(dreamsIdle(runs, [change("other", 13)], 9), false, "older changes are no longer kept");
 	assert.equal(dreamsIdle(runs, [change("other", 9)], 9), true, "all since the first dream are");
 });
+
+for (const [language, since] of [
+	["en", /^Waiting since .+ · 2h$/],
+	["vi", /^Chờ từ .+ · 2\s*(h|giờ)$/],
+] as const)
+	it(`says since when a request waits, also of one it doesn't name, in ${language}`, async () => {
+		const at = await world(language === "vi" ? { language, expectErrors: "most texts here have no Vietnamese" } : {});
+		const hours = 2 * 3_600_000 + 60_000;
+		await ask(await at.session("Fix the cart"), "Which cart?", undefined, hours);
+		const marked = await at.session("Dentist");
+		await mark(marked);
+		await ask(marked, "Dentist at nine?", undefined, hours);
+		await opened(at);
+		const lines = () => [...document.querySelectorAll("[data-ask-since]")].map((one) => one.textContent!);
+		await waitFor(() => assert.equal(lines().length, 2));
+		for (const line of lines()) assert.match(line, since);
+		assert.doesNotMatch(document.body.textContent!, /entist/);
+	});
 
 it("puts what needs the reader on top: requests with their place, and jobs to accept or drop", async () => {
 	const at = await world();

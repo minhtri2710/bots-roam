@@ -206,14 +206,18 @@ it("gives a page no word of what a marked session or its subagent asks, and says
 	const [marked, light, free] = [await newSession(project), await newSession(project), await newSession(project)];
 	await mark(marked);
 	await mark(light, "light");
+	const began = Date.now();
 	for (const [request, session] of [
 		[await ask(marked, "Dentist at nine?"), marked],
 		[await subagentAsks(marked, "Which dentist?"), marked],
 		[await ask(light, "Dentist at ten?"), light],
-	] as const)
-		assert.deepEqual(await asked(request), {
+	] as const) {
+		const { raisedAt, ...rest } = await asked(request);
+		assert.deepEqual(rest, {
 			...{ request, type: Question.name, session, workspace: session, named: false, description: "", place: "" },
 		});
+		assert.ok(raisedAt >= began && raisedAt <= Date.now(), "when it was asked");
+	}
 	const cart = await asked(await ask(free, "Which cart?"));
 	assert.deepEqual([cart.named, cart.description], [true, "Which cart?"]);
 	const all = await asOwner(async (ctx) => (await ctx.get(AsksForMe, {})).open({}, ctx));

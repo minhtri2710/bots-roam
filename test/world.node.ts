@@ -27,7 +27,7 @@ import {
 } from "@earendil-works/pi-roam/v1";
 import { Project } from "@earendil-works/pi-roam/v1/coding";
 import { ThisDevice } from "@earendil-works/pi-roam/v1/environments";
-import { makeThing, makeWorkspace, OneThing, Things } from "@earendil-works/pi-roam/v1/server";
+import { makeThing, makeWorkspace, OneThing, raiseAsServer, Things } from "@earendil-works/pi-roam/v1/server";
 import { AgentKind, SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import { agentAsks, caseServer } from "@earendil-works/pi-roam/v1/testing";
 import {
@@ -48,7 +48,8 @@ import {
 import { DreamStore } from "../dream/store.ts";
 import { CallRequest } from "../gate/contract.ts";
 import { raiseAt } from "../jobs/asked.ts";
-import { followJob, followProposal } from "../jobs/follow.ts";
+import { AskedStore, leaveKey } from "../jobs/asked-store.ts";
+import { closeAsked, followJob, followProposal, leaveOf } from "../jobs/follow.ts";
 import { type Quiet, QuietStore } from "../jobs/quiet-store.ts";
 import { JobStore, type Step } from "../jobs/store.ts";
 import { botsPlugin } from "../plugin.ts";
@@ -237,6 +238,34 @@ export async function askLeave(id: string, kinds: StandingKind[]): Promise<void>
 	await nameLeave(id, round, await asServer((ctx) => raiseAt(session!, ask, caseServer().host, ctx)));
 }
 
+/** The same asked at the job's project, as where its session can't ask for it. */
+export async function askLeaveAtProject(id: string, kinds: StandingKind[]): Promise<RequestId> {
+	const round = await beginLeave(id, kinds);
+	const { session, project, bot, projectName, title, goal } = await jobNow(id);
+	const input = { job: id, workspace: project, bot, project: projectName, title, goal, needs: kinds };
+	const ask = { workspace: project, input, why: "", by: { kind: "agent", session }, key: uuidv7() };
+	const { request } = await asServer(async (ctx) =>
+		raiseAsServer(await ctx.get(Things, {}), LeaveRequest, ask as never, ctx),
+	);
+	await nameLeave(id, round, request);
+	return request;
+}
+
+/** `person` allows on the job's row what `askLeave` asked, and Bots takes the request back. */
+export async function allowOnRow(id: string, kinds: StandingKind[], person: PersonId): Promise<void> {
+	const { session, project, bot, projectName, title, goal } = await jobNow(id);
+	await asServer(async (ctx) => {
+		const { round, open } = (await leaveOf(id, ctx))!;
+		const input = { job: id, workspace: project, bot, project: projectName, title, goal, needs: kinds };
+		const at = { job: id, project, session: session!, conversation: "77", call: "", why: "" };
+		const row = { ...at, kind: "leave", key: leaveKey(id, round), round, request: open!.request, input } as const;
+		await (await ctx.get(AskedStore, {})).begin({ row }, ctx);
+		const by = { name: "Ann", person, at: Date.now() as EpochMs };
+		await (await ctx.get(JobStore, {})).allow({ id, kinds, by }, ctx);
+		await closeAsked(caseServer().host, ctx, id);
+	});
+}
+
 /** Sends the reported job back as `person`. */
 export async function sendBackAs(person: PersonId, id: string, reportedAt: EpochMs, note: string): Promise<void> {
 	await asServer(async (ctx) => {
@@ -260,10 +289,11 @@ export async function jobNow(id: string) {
 	return asServer(async (ctx) => (await (await ctx.get(JobStore, {})).jobs.one.page({ id }, 1, ctx)).items[0]!);
 }
 
-/** A question the session's agent asks. */
-export async function ask(session: SessionId, question: string, choices?: string[]): Promise<RequestId> {
+/** A question the session's agent asks. `agoMs`: how long ago it did. */
+export async function ask(session: SessionId, question: string, choices?: string[], agoMs = 0): Promise<RequestId> {
 	const input = { question, ...(choices && { choices }) };
-	return agentAsks(caseServer().host, session, Question, { input, why: "It has to know." }, context);
+	const asked = { input, why: "It has to know." };
+	return earlier(agoMs, () => agentAsks(caseServer().host, session, Question, asked, context));
 }
 
 /** The session's agent takes its question back. */
