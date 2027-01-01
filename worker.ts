@@ -46,6 +46,7 @@ import {
 	JOB_OUTCOMES,
 	JobId,
 	JobSeen,
+	NAME_MAX,
 	Overview,
 	PROFILE,
 	PROGRESS_MAX,
@@ -311,8 +312,7 @@ const PROPOSAL = {
 	soul: opt(PROFILE.soul),
 	why: str({ min: 1, max: PROPOSAL_WHY_MAX }),
 };
-const PROPOSES =
-	"role: its job in a line or two. soul: how it works and speaks. Give the whole new text of each you want changed, and why. People see the text now and yours, and only a person applies it. A new proposal replaces one still open.";
+const PROPOSES = `role: its job in a line or two, ${NAME_MAX} characters at most. soul: how it works and speaks. Give the whole new text of each you want changed, and why. People see the text now and yours, and only a person applies it. A new proposal replaces one still open.`;
 
 function proposeProfile({ thing }: HeldThing<typeof BotKind>) {
 	return defineTool({

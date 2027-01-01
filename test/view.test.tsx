@@ -220,6 +220,11 @@ it("edits a bot at the revision read, and pauses it", async () => {
 		{ rev: 1, name: "Mia", ...TEXT, look: { ...LOOK, shape: "hexagon", color: "#168b75" } },
 	]);
 	await at.screen.findByRole("heading", { name: "Mia" });
+	await at.user.click(await button(at, "Edit"));
+	await at.user.type(await at.screen.findByRole("textbox", { name: "Name" }), "!");
+	await at.user.click(await button(at, "Save"));
+	await closedSheet(at);
+	assert.deepEqual(calls(at, "editProfile").at(-1), { rev: 2, name: "Mia!", ...TEXT }, "no look that wasn't picked");
 	await at.user.click(await button(at, "Pause"));
 	await at.screen.findByText(/^Paused\. /);
 	assert.deepEqual(calls(at, "pause"), [{ paused: true }]);
@@ -1946,12 +1951,11 @@ it("says that a project's bot was deleted, and offers a new one", async () => {
 	await button(at, "Make its bot");
 });
 
-it("gives an unedited bot a look of its own, the same each time, and keeps one that was picked", () => {
+it("gives a bot nobody picked a look for one of its own, the same each time, and keeps one that was picked", () => {
 	const first: Look = { color: "#6366f1", shape: "round", expression: "curious", motion: "calm" };
 	assert.deepEqual(lookOf("a", { edited: false, look: first }), lookFrom("a"));
 	assert.notDeepEqual(lookFrom("a"), lookFrom("b"));
-	assert.deepEqual(lookOf("a", { edited: false, look: LOOK }), LOOK);
-	assert.deepEqual(lookOf("a", { edited: true, look: first }), first);
+	assert.deepEqual(lookOf("a", { edited: true, look: LOOK }), LOOK);
 });
 
 it("sends only the setting that was changed, not the ones beside it", async () => {

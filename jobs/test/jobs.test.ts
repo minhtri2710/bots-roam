@@ -73,6 +73,7 @@ import {
 	JobsForMe,
 	LeaveRequest,
 	NO_STANDING,
+	type Profile,
 	QUESTION_MS,
 	QUESTIONS_AN_HOUR,
 	QUESTIONS_OPEN,
@@ -90,6 +91,8 @@ import { BotsStore } from "../../src/store.ts";
 import { StopAll, type StopShown } from "../../stopall/contract.ts";
 import { StopStore } from "../../stopall/store.ts";
 import { takenNames } from "../../test/taken.ts";
+import { lookOf } from "../../view/data.ts";
+import { lookFrom } from "../../view/look.ts";
 import { askPeople, mainOf, raiseAt } from "../asked.ts";
 import { AskedStore, leaveKey, questionKey } from "../asked-store.ts";
 import { readChanges } from "../changes.ts";
@@ -2521,6 +2524,9 @@ it("changes a role or soul only when a person applies it, and only the text it w
 		asOwner(async (ctx) => withTicks(await ctx.get(Request, { request }), "respond")!.answer({ answer: {} }, ctx));
 	const profile = () => editBot(project, async (held) => held.profile.value);
 	const before = await profile();
+	/** Nobody picked a look here: the bot keeps the one of its own, whoever changes its words. */
+	const hasOwnFace = async () => assert.deepEqual(lookOf(bot, await profile()), lookFrom(bot));
+	await hasOwnFace();
 
 	await propose("Old.");
 	const old = await proposal("Old.", isOpen);
@@ -2533,6 +2539,7 @@ it("changes a role or soul only when a person applies it, and only the text it w
 	await apply(next.request!);
 	assert.equal((await proposal("Terse.", ({ state }) => state !== "open")).state, "applied");
 	assert.deepEqual([(await profile()).soul, (await profile()).rev], ["Terse.", before.rev + 1]);
+	await hasOwnFace();
 
 	await propose("Loud.");
 	const { request } = await proposal("Loud.", isOpen);
@@ -2564,7 +2571,7 @@ it("changes a role or soul only when a person applies it, and only the text it w
 		await withTicks(await ctx.get(Request, { request: now!.request! }), "respond")!.answer({ answer: {} }, ctx);
 		return until(one.profile, ({ role }) => role === "Herds.", within("the role", ctx));
 	});
-	assert.ok(own);
+	assert.deepEqual(lookOf(boss.coordinator, own as Profile), lookFrom(boss.coordinator));
 	await bossProposes({ project: app, role: "Builds." });
 	await proposal("A person's.", isOpen);
 	await setPrivate(app, true);
