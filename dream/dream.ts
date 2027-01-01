@@ -62,8 +62,21 @@ async function stillOpen(bot: Bot, sessions: readonly SessionId[], ctx: Call): P
 	return true;
 }
 
+/** The longest a dream waits for having failed. An interval that is longer by itself stays. */
+const WAIT_MAX_HOURS = 12;
+/** Ends that say nothing of whether the next one works: what people did meanwhile, or nothing it may read. */
+const NO_FAULT: readonly string[] = [PAUSED, DROPPED, UNASKED, FORGOTTEN, PERSONAL];
+
+/** The interval, twice as long for each failure since the last dream that went well. */
+function waitHours(runs: DreamRow["runs"], everyHours: number): number {
+	const told = runs.filter(({ error }) => !NO_FAULT.includes(error));
+	const good = told.findIndex(({ error }) => error === "");
+	const failed = good === -1 ? told.length : good;
+	return Math.max(everyHours, Math.min(WAIT_MAX_HOURS, everyHours * 2 ** failed));
+}
+
 export const isDue = ({ open, runs }: Pick<DreamRow, "open" | "runs">, everyHours: number, now: number): boolean =>
-	open === null && now - (runs[0]?.at ?? 0) >= everyHours * 3_600_000;
+	open === null && now - (runs[0]?.at ?? 0) >= waitHours(runs, everyHours) * 3_600_000;
 
 /** What was said in `row`'s session after entry `after`, the newest that fits `budget` bytes, and the last entry seen. */
 async function read(row: Row, after: number, budget: number, ctx: Call): Promise<{ told: Told; last: number }> {

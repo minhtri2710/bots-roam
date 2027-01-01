@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { it } from "node:test";
 import type { EpochMs } from "@earendil-works/pi-roam/v1";
-import { type Entry, MEMORY_MAX } from "../../contract.ts";
+import { type Entry, MEMORY_MAX, PERSONAL } from "../../contract.ts";
 import { isDue } from "../dream.ts";
 import { ownersOf } from "../programs.ts";
 import { editOf, lineOf, promptOf, SYSTEM, stillFits } from "../text.ts";
@@ -174,4 +174,29 @@ it("is due once the interval is over, and never while a run is open", () => {
 	assert.equal(isDue({ open: null, runs: [run] }, 24, at + 24 * 3_600_000), true);
 	const open = { id: "o", startedAt: at, by: { kind: "plugin" as const }, sessions: [], tries: 1, answer: null };
 	assert.equal(isDue({ open, runs: [run] }, 24, at + 99 * 3_600_000), false);
+});
+
+/** After how many hours the next dream is due, `errors` being the last ones' ends, the newest first. */
+function waitAfter(errors: readonly string[], everyHours: number): number {
+	const runs = errors.map((error, n) => ({
+		...{ id: `r${n}`, by: { kind: "plugin" as const }, sessions: [], tokens: 0, error },
+		at: (at - n * 3_600_000) as EpochMs,
+	}));
+	for (let hours = 0; ; hours++) if (isDue({ open: null, runs }, everyHours, at + hours * 3_600_000)) return hours;
+}
+
+it("waits twice as long after each failure, 12 hours at most, and as before once one went well", () => {
+	const failed = (times: number) => Array.from({ length: times }, () => "no credit");
+	assert.deepEqual(
+		[0, 1, 2, 3, 4, 20].map((times) => waitAfter([...failed(times), ""], 1)),
+		[1, 2, 4, 8, 12, 12],
+	);
+	assert.equal(waitAfter(failed(2), 1), 4, "also where none went well yet");
+	assert.equal(waitAfter(["", ...failed(5)], 1), 1);
+	assert.deepEqual([waitAfter(failed(3), 12), waitAfter(failed(3), 24)], [12, 24], "never sooner than the interval");
+});
+
+it("counts neither a pause nor a session it may not read as a failure, nor as a success", () => {
+	assert.equal(waitAfter([PERSONAL, "the bot is paused", ""], 1), 1);
+	assert.equal(waitAfter([PERSONAL, "no credit", "the bot is paused", "no credit", ""], 1), 4);
 });

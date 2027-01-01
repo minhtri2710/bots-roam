@@ -504,8 +504,17 @@ it("tells why a run failed, changes nothing, and reads the same again", async ()
 	const failed = await settled(app, 1);
 	assert.match(failed.runs[0]!.error, /not the JSON/);
 	assert.equal(failed.entries.length, 0);
-	await dreamsOn(provider);
-	await dreamNow(app);
+	// By itself it comes again only after twice the interval.
+	await setSettings({ dream: { ...FIRST_SETTINGS.dream, on: true, everyHours: 1, model: choice(provider) } });
+	const startsAfter = (hours: number) =>
+		asServer(async (ctx) => {
+			await startDue(Date.now() + hours * HOUR, ctx);
+			const { thing } = await botIn(app, ctx);
+			return (await (await ctx.get(DreamStore, {})).rows.of.page({ thing }, 1, ctx)).items[0]!.open !== null;
+		});
+	assert.deepEqual([await startsAfter(1.5), await startsAfter(2)], [false, true]);
+	// The loop looks once a minute: a restart makes it look now.
+	t = await t.restart(context);
 	const again = await settled(app, 2);
 	await setSettings({ dream: FIRST_SETTINGS.dream });
 	assert.deepEqual([again.runs[0]!.error, again.runs[0]!.sessions, again.entries.length], ["", [session], 1]);
