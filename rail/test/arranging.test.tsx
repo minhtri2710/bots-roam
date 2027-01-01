@@ -597,6 +597,19 @@ it("arranges on a phone through a sheet", async () => {
 	await at.loaded();
 });
 
+it("keeps a hidden project's focus away from the coordinator fold", async () => {
+	const { at, dot } = await world();
+	for (const name of ["Pia", "Quin"]) await newCoordinator(at.team, name);
+	await store(at, { pinned: [{ bot: dot.bot, project: dot.project }], sections: [], rest: [] });
+	tree = {};
+	draw(at);
+	await at.loaded();
+	assert.ok(document.querySelector("[data-rail-fold] button"));
+	await pick(at, "Dot", "Unpin");
+	await at.loaded();
+	assert.ok(document.activeElement === linkOf("Ann"));
+});
+
 it("focuses the fold a coordinator went into", async () => {
 	const { at } = await world();
 	for (const name of ["Pia", "Quin", "Rex"]) await newCoordinator(at.team, name);

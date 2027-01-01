@@ -64,7 +64,7 @@ export const MoveDown: Command = {
 /** Where a dragged bot would go: beside a bot, or into a group. */
 type Mark = { readonly group: string; readonly spot?: Spot };
 /** A bot that was moved, for the focus and the words that follow it. */
-type Moved = { readonly thing: string; readonly name: string; readonly focus: "chat" | "menu" | "none" };
+type Moved = Dragged & { readonly focus: "chat" | "menu" | "none" };
 type Dragged = { readonly one: ArrangedBot; readonly name: string };
 type Arranging = {
 	readonly now: Arrangement;
@@ -122,19 +122,20 @@ export function Arranging({ children }: { readonly children: ReactNode }) {
 	// biome-ignore lint/correctness/useExhaustiveDependencies: after its row's own effect, which has cleared it where it is drawn
 	useLayoutEffect(() => {
 		if (moved.current === undefined) return;
-		const group = groupOf(now, moved.current.thing);
+		const { one } = moved.current;
+		const group = groupOf(now, thingOf(one));
 		const head = document.querySelector(`[data-rail-head="${CSS.escape(group)}"]`);
 		if (group === REST) {
 			// A project's bot is at its project's row again, whose face is in a button; a coordinator may be folded.
-			const face = document.querySelector(`[data-rail-face="${CSS.escape(moved.current.thing)}"]`);
-			const other =
-				document.querySelector<HTMLElement>("[data-rail-fold] button") ??
-				document.querySelector<HTMLElement>("[data-rail-chat]");
-			settle(group, face?.closest("button") ?? other);
+			const target =
+				"bot" in one
+					? document.querySelector(`[data-rail-face="${CSS.escape(one.bot)}"]`)?.closest("button")
+					: document.querySelector<HTMLElement>("[data-rail-fold] button");
+			settle(group, target ?? document.querySelector<HTMLElement>("[data-rail-chat]"));
 		} else if (now.sections.find(({ id }) => id === group)?.folded) settle(group, head?.querySelector("button"));
 	}, [now]);
 	const drop: Arranging["drop"] = ({ one, name }, { group, spot }, shown) => {
-		change(put(now, one, group, spot, shown), { thing: thingOf(one), name, focus: "none" });
+		change(put(now, one, group, spot, shown), { one, name, focus: "none" });
 		drag(undefined);
 		over(undefined);
 	};
@@ -195,8 +196,7 @@ const besideOf = (from: Element, by: -1 | 1): Spot | undefined => {
 function usePlaces(one: ArrangedBot, name: string, group: string): readonly Item[] {
 	const { t } = useMessages(messages);
 	const { now, change, ask } = useArranging();
-	const thing = thingOf(one);
-	const to = (id: string) => () => change(put(now, one, id), { thing, name, focus: "menu" });
+	const to = (id: string) => () => change(put(now, one, id), { one, name, focus: "menu" });
 	const inSection = now.sections.find(({ id }) => id === group);
 	return [
 		group === PINNED
@@ -212,7 +212,7 @@ function usePlaces(one: ArrangedBot, name: string, group: string): readonly Item
 			Icon: FolderIcon,
 			act: () => {
 				const id = uuidv7();
-				change(put(addSection(now, id, t("firstName")), one, id), { thing, name, focus: "none" });
+				change(put(addSection(now, id, t("firstName")), one, id), { one, name, focus: "none" });
 				ask({ kind: "rename", section: id });
 			},
 		},
@@ -253,7 +253,8 @@ export function useMoves(one: ArrangedBot, name: string, openPage: () => void) {
 	// Where a bot is pinned or put into a section, its row comes a moment later than the change.
 	// biome-ignore lint/correctness/useExhaustiveDependencies: with each change
 	useLayoutEffect(() => {
-		if (moved.current?.thing !== thing || groupOf(now, thing) !== group.id) return;
+		if (moved.current === undefined || thingOf(moved.current.one) !== thing || groupOf(now, thing) !== group.id)
+			return;
 		const row = at.current!.closest("[data-rail-thing]")!;
 		const rows = rowsAround(row);
 		const target = moved.current.focus === "menu" ? "[data-rail-more]" : "[data-rail-chat]";
@@ -261,7 +262,7 @@ export function useMoves(one: ArrangedBot, name: string, openPage: () => void) {
 		settle(group.id, row.querySelector<HTMLElement>(target), place);
 	}, [now]);
 	const step = (spot: Spot | undefined, focus: Moved["focus"]) => {
-		if (spot !== undefined) change(put(now, one, group.id, spot, group.shown), { thing, name, focus });
+		if (spot !== undefined) change(put(now, one, group.id, spot, group.shown), { one, name, focus });
 	};
 
 	const markAt = (event: DragEvent<HTMLElement>): Mark | undefined => {
