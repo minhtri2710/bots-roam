@@ -222,7 +222,7 @@ for (const [version, commit] of [
 			await run(before);
 			assert.deepEqual(await all(old), stored, "the way back keeps what was there");
 			await run(ROOT);
-			assert.deepEqual(await all({ contract: now, jobs: nowJobs }), { ...stored, jobs });
+			assert.deepEqual(await all({ contract: now, jobs: nowJobs }), { ...stored, settings: settingsNow, jobs });
 			const kept = await asServer(async (ctx) =>
 				(await ctx.get(nowJobs.JobStore, {})).model.of.page({ id: made }, 1, ctx),
 			);
