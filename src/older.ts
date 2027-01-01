@@ -25,9 +25,10 @@ const members = {
 /** By the version each contract had then. */
 export const OLDER_BOT = { 4: members, 5: {} };
 export const OLDER_ABOUT = { 2: members };
-/** Names no job: a page of then has a line for the request and one for the job. */
+/** Without since when it waits; the first one names no job either: a page of then has a line for the request and one for the job. */
 export const OLDER_ASKS = {
-	1: { methods: { open: { result: (now: Ask[]) => now.map(({ job: _, ...rest }) => rest) } } },
+	1: { methods: { open: { result: (now: Ask[]) => now.map(({ job: _, raisedAt: __, ...rest }) => rest) } } },
+	2: { methods: { open: { result: (now: Ask[]) => now.map(({ raisedAt: _, ...rest }) => rest) } } },
 };
 export const OLDER_COORDINATOR = {
 	7: {

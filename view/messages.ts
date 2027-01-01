@@ -234,6 +234,7 @@ const en = {
 	needsYou: "Needs you",
 	inboxUnread: "The Inbox couldn't be read, so more may wait for you there. Reload the page to try again.",
 	requestIn: (place: string) => `A question in ${place}`,
+	waitsSince: (at: number) => `Waiting since ${formatTime(at, WHEN)}`,
 	jobs: "Jobs",
 	jobsLine: "Work a coordinator hands to a new session of this project.",
 	jobsLineCoordinator: "Work it handed to new sessions in projects.",
@@ -543,6 +544,8 @@ const vi: Partial<typeof en> = {
 	openAsking: "Mở phiên đang hỏi",
 	openRequest: "Mở yêu cầu",
 	unnamed: "Có việc đang chờ bạn",
+	requestIn: (place) => `Câu hỏi trong ${place}`,
+	waitsSince: (at) => `Chờ từ ${formatTime(at, WHEN)}`,
 	typed: "Phần bạn đã viết",
 	typedStays:
 		"Câu hỏi này giờ chỉ hiện trong phiên của nó, vì phiên đó biết hoặc có thể biết lời trong lịch, nên không gửi được gì từ đây: hãy chép phần bạn đã viết rồi trả lời ở đó.",

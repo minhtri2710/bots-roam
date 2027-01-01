@@ -32,11 +32,11 @@ export async function asksOf(
 		(root) =>
 			Promise.all(
 				rows.map(async (view): Promise<Ask> => {
-					const { request, type, conversation, workspace, description, place } = view;
+					const { request, type, conversation, workspace, description, place, raisedAt } = view;
 					const named = await mayName(view, server, root);
 					const job = jobOf(view);
 					return {
-						...{ request, type, session: conversation?.session ?? null, workspace, named },
+						...{ request, type, session: conversation?.session ?? null, workspace, named, raisedAt },
 						...(job !== undefined && { job }),
 						...(named ? { description, place } : { description: "", place: "" }),
 					};

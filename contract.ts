@@ -989,7 +989,9 @@ const ASK_V1 = {
 	place: str(),
 };
 /** `job`: the job it is about. Only a session's agent has its session on a request, not the server that asks for a job. */
-export const Ask = obj({ ...ASK_V1, job: opt(str()) });
+const ASK_V2 = { ...ASK_V1, job: opt(str()) };
+/** `raisedAt`: since when it waits. */
+export const Ask = obj({ ...ASK_V2, raisedAt: EpochMs });
 export type Ask = Static<typeof Ask>;
 const AsksForMeV1 = botsPlugin.remote("asks-for-me", {
 	version: 1,
@@ -1001,7 +1003,8 @@ const AsksForMeV1 = botsPlugin.remote("asks-for-me", {
 	/** What the reader may answer now, the newest first. */
 	methods: { open: method(obj({}), arr(obj(ASK_V1))) },
 });
-export const AsksForMe = evolve(AsksForMeV1, (e) => e.result("open", arr(Ask)));
+const AsksForMeV2 = evolve(AsksForMeV1, (e) => e.result("open", arr(obj(ASK_V2))));
+export const AsksForMe = evolve(AsksForMeV2, (e) => e.result("open", arr(Ask)));
 
 /** The jobs of all projects that wait for the reader: waiting, failed, stopped or reported, where they are Editor. */
 export const JobsForMe = botsPlugin.remote("jobs-for-me", {

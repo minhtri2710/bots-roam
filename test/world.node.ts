@@ -289,10 +289,11 @@ export async function jobNow(id: string) {
 	return asServer(async (ctx) => (await (await ctx.get(JobStore, {})).jobs.one.page({ id }, 1, ctx)).items[0]!);
 }
 
-/** A question the session's agent asks. */
-export async function ask(session: SessionId, question: string, choices?: string[]): Promise<RequestId> {
+/** A question the session's agent asks. `agoMs`: how long ago it did. */
+export async function ask(session: SessionId, question: string, choices?: string[], agoMs = 0): Promise<RequestId> {
 	const input = { question, ...(choices && { choices }) };
-	return agentAsks(caseServer().host, session, Question, { input, why: "It has to know." }, context);
+	const asked = { input, why: "It has to know." };
+	return earlier(agoMs, () => agentAsks(caseServer().host, session, Question, asked, context));
 }
 
 /** The session's agent takes its question back. */

@@ -41,6 +41,13 @@ it(
 		await symlink(join(ROOT, "node_modules"), join(before, "node_modules"));
 		await symlink(before, plugin);
 		const old: typeof now = await import(join(before, "contract.ts"));
+		// The last version whose requests didn't say since when they wait.
+		const between = join(folder, "between");
+		await mkdir(between);
+		execFileSync("git", ["archive", "-o", tar, "35f5c7a"], { cwd: ROOT });
+		execFileSync("tar", ["-xf", tar, "-C", between]);
+		await symlink(join(ROOT, "node_modules"), join(between, "node_modules"));
+		const timeless: typeof now = await import(join(between, "contract.ts"));
 
 		let t = await testServer({ plugins: [plugin] }, context);
 		test.after(() => t.close(context));
@@ -120,8 +127,13 @@ it(
 			await raiseAsServer(await ctx.get(Things, {}), now.JobRequest, ask as never, ctx);
 		}, context);
 		const asked = (code: typeof now) => asOwner(async (ctx) => (await ctx.get(code.AsksForMe, {})).open({}, ctx));
-		assert.equal((await asked(now))[0]!.job, "a-job");
-		assert.equal((await asked(old)).length, 1);
+		const [ask] = await asked(now);
+		assert.equal(ask!.job, "a-job");
+		assert.ok(Math.abs(Date.now() - ask!.raisedAt) < 60_000);
+		const { raisedAt: _, ...untimed } = ask!;
+		assert.deepEqual(await asked(timeless), [untimed]);
+		const { job: __, ...unlinked } = untimed;
+		assert.deepEqual(await asked(old), [unlinked]);
 		assert.equal(given.push?.person, owner.person);
 		await run(before);
 		await setOld("on");
