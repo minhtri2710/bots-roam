@@ -1156,7 +1156,6 @@ const lookingAt = async (one: Boss, project: WorkspaceId) => (look: Look) =>
 	t.host.root(async (ctx) => (await workingAs(one, ctx)).lookAt({ project, ...look }, ctx), context, {
 		principal: { kind: "worker", session: one.session },
 	});
-/** A git repository at "path" with one commit of these files. */
 /** An index of git's with one entry, for the file at `path`. */
 function indexOf(path: string): Buffer {
 	const head = Buffer.from("DIRC\0\0\0\x02\0\0\0\x01", "latin1");
@@ -1169,6 +1168,7 @@ function indexOf(path: string): Buffer {
 	return Buffer.concat([body, createHash("sha1").update(body).digest()]);
 }
 
+/** A git repository at "path" with one commit of these files. */
 async function repository(path: string, files: Record<string, string>): Promise<void> {
 	await mkdir(path, { recursive: true });
 	const git = (...args: string[]) =>

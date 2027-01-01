@@ -10,6 +10,7 @@ export type Output = { exitCode: number; stdout: string; stderr: string; cut: bo
 
 const TIME_S = 20;
 const STDERR_MAX = 4_096;
+const AWAY = "git's index names a file outside of this repository";
 const NAMES_MAX = 64 * 1_024;
 /** For the paths of all files of a repository. */
 const PATHS_MAX = 64 * 1_024 * 1_024;
@@ -31,6 +32,9 @@ const GIT_OPTIONS = [
 		"core.quotepath=off",
 		"core.pager=cat",
 		"diff.external=",
+		"diff.orderFile=/dev/null",
+		// Of folders it remembers, which can be made up, git lists the files wherever they are.
+		"core.untrackedCache=false",
 		// Diff would write the index anew.
 		"diff.autoRefreshIndex=false",
 		// An index over many packs can name packs of another repository. Each pack has an index of its own.
@@ -129,7 +133,10 @@ export async function git(
 		vars[`GIT_CONFIG_KEY_${at}`] = key;
 		vars[`GIT_CONFIG_VALUE_${at}`] = value;
 	}
-	return run(on, ["git", ...GIT_OPTIONS, ...args], { cwd, vars, limit, from }, context);
+	const out = await run(on, ["git", ...GIT_OPTIONS, ...args], { cwd, vars, limit, from }, context);
+	// Words of a .gitattributes, which a link can have git read elsewhere; the last line may be cut before it says so.
+	const lines = out.stderr.split("\n").slice(0, out.stderr.length < STDERR_MAX ? undefined : -1);
+	return { ...out, stderr: lines.filter((line) => !line.includes(" is not a valid attribute name")).join("\n") };
 }
 
 /** Runs `gh <args>` away from any repository: name the one meant with `--repo`. */
@@ -160,13 +167,33 @@ export async function leadsAway(on: On, dir: string, context: Context): Promise<
 	return found.split("\0").some((path) => path !== "" && !`${path}/`.startsWith(`${dir}/hooks/`));
 }
 
-/** Fails where the index of the repository that `cwd` is in names a file outside of it: status and diff would read that one. */
+/**
+ * Fails where the index of the repository that `cwd` is in names a file outside of it, by its path or behind a link: status and
+ * diff would read that one.
+ */
 export async function checkIndex(on: On, cwd: string, context: Context): Promise<void> {
 	// From the top, wherever in the repository the folder is.
 	const args = ["--no-literal-pathspecs", "ls-files", "-z", "--full-name", ":/"];
 	const paths = (await whole(git(on, cwd, args, PATHS_MAX, context), "git")).split("\0");
 	if (paths.some((path) => path.startsWith("/") || (path.includes("..") && path.split("/").includes(".."))))
-		throw new Error("git's index names a file outside of this repository");
+		throw new Error(AWAY);
+	// Git takes a file behind a link for deleted, and yet diff can read it there.
+	const top = (await whole(git(on, cwd, ["rev-parse", "--show-toplevel"], NAMES_MAX, context), "git")).replace(
+		/\n$/,
+		"",
+	);
+	const gone = ["diff-files", "-z", "--name-only", "--no-relative", "--diff-filter=D"];
+	const files = (await whole(git(on, cwd, gone, PATHS_MAX, context), "git")).split("\0");
+	const folders = new Set(
+		files.filter((path) => path.includes("/")).map((path) => path.slice(0, path.lastIndexOf("/"))),
+	);
+	const own = await on.env.canonicalPath(top, context);
+	for (const folder of folders) {
+		const at = await on.env.canonicalPath(`${top}/${folder}`, context);
+		// A name that can't be told can't be looked up either.
+		if (folder.includes("\ufffd") || !own.ok || (at.ok && !`${at.value}/`.startsWith(`${own.value}/`)))
+			throw new Error(AWAY);
+	}
 }
 
 /** The stdout of a program that has to end well and whole; else its first words of complaint. */
