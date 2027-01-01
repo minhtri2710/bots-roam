@@ -12,6 +12,7 @@ const BARE = [
 		"LeaveDescription",
 		"ProfileDescription",
 		"QuestionDescription",
+		"QuietDescription",
 	],
 	...["SideName", "StrayClicks"],
 	...["BotSide", "MoveDown", "MoveUp", "OpenDoor", "RAIL_ACTIONS", "REMEMBER_TOOLS", "SETTINGS_READ"],
