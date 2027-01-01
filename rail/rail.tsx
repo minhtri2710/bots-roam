@@ -578,25 +578,22 @@ function useLead(project: WorkspaceId, known: Known) {
 	const at = working && sessionOf(working.row);
 	const inChat = (session: SessionId | undefined, beside = false): Lead =>
 		session === undefined ? { workspace: project, to: TO_CODING } : { workspace: session, to: toChat(beside) };
-	const leadOf = ({ from }: State): Lead => {
+	const leadOf = ({ from }: State): Lead | undefined => {
 		if ("request" in from) return { workspace: project, to: { ...TO_CODING, piece: ["~inbox", from.request] } };
 		if ("session" in from) return inChat(from.session);
 		const { job } = from;
 		if (!job.hidden && job.session !== null) return inChat(job.session);
 		// A job without a session its reader can open is in the view beside the bot's chat, else beside its coordinator's.
+		if (list.kind === "loading" || (last === undefined && known.talks === undefined)) return undefined;
 		const asker = known.talks?.find((one) => one.coordinator === job.coordinator && one.session !== null);
 		return inChat(last ?? asker?.session ?? undefined, true);
 	};
-	const fallback = state && "job" in state.from && (state.from.job.hidden || state.from.job.session === null);
+	const lead = state === undefined ? (isRead ? inChat(at ?? last) : undefined) : leadOf(state);
 	const line: Line | undefined =
 		state ?? (isRead && working !== undefined ? { text: t("workingOn", working.name) } : undefined);
 	return {
 		line,
-		lead: state === undefined ? inChat(at ?? last) : leadOf(state),
-		/** Nothing better is known yet. */
-		isPending: fallback
-			? list.kind === "loading" || (last === undefined && known.talks === undefined)
-			: need === undefined && !isRead,
+		lead,
 		isWorking: working !== undefined || jobs?.running.find((one) => one.project === project)?.state === "running",
 		inInbox: state !== undefined && "request" in state.from,
 	};
@@ -608,11 +605,11 @@ function FindChat({
 	known,
 	onFound,
 }: Pick<BotProps, "project" | "known"> & { readonly onFound: (lead: Lead) => void }) {
-	const { lead, isPending } = useLead(project, known);
-	const tell = useEffectEvent(() => onFound(lead));
+	const { lead } = useLead(project, known);
+	const tell = useEffectEvent(onFound);
 	useEffect(() => {
-		if (!isPending) tell();
-	}, [isPending]);
+		if (lead !== undefined) tell(lead);
+	}, [lead]);
 	return null;
 }
 
@@ -623,18 +620,18 @@ function BotRow({ bot, project, name, known, model }: BotProps & { readonly name
 	const pausedHere = useAllPaused(project);
 	const home = useWorkspace(project, INFO);
 	const projectName = home.kind === "ready" ? home.held.data.info.name : name;
-	const { line, lead, isPending, isWorking, inInbox } = useLead(project, known);
+	const { line, lead, isWorking, inInbox } = useLead(project, known);
 	const { jobs } = known;
 	const data = hold.kind === "ready" ? hold.held.data : undefined;
 	const paused = data?.paused === true || pausedHere;
 	const rest = () => {
-		if (data === undefined || jobs === undefined || isPending) return undefined;
+		if (data === undefined || jobs === undefined || lead === undefined) return undefined;
 		const done = jobs.done.find((one) => one.project === project && isDone(one));
 		return restOf({ paused, done, role: data.profile.role }, t);
 	};
 	return (
 		<Row
-			chat={links.href({ kind: "workspace", workspace: lead.workspace }, lead.to)}
+			chat={lead && links.href({ kind: "workspace", workspace: lead.workspace }, lead.to)}
 			line={line ?? rest()}
 			look={data === undefined ? lookFrom(bot) : lookOf(bot, data.profile)}
 			model={model}
@@ -642,7 +639,7 @@ function BotRow({ bot, project, name, known, model }: BotProps & { readonly name
 			one={{ bot, project }}
 			openPage={() => links.open({ kind: "workspace", workspace: project }, TO_BOTS)}
 			projectName={projectName === name ? undefined : projectName}
-			shows={inInbox ? undefined : lead.workspace}
+			shows={inInbox ? undefined : lead?.workspace}
 			working={isWorking}
 		/>
 	);
