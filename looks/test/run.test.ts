@@ -191,6 +191,13 @@ it("compares no files of a working tree that the configuration puts in another f
 		assert.match(plain("diff", "HEAD"), /TOPSECRET/, "a plain git does read it");
 		await assert.rejects(checkIndex(on, at, context), /working tree is in another folder/);
 	}
+	// Git that fails for another reason hasn't said that there is none.
+	const failing = Object.create(on.env) as typeof on.env;
+	failing.exec = async (argv, options, ctx) =>
+		argv.includes("--show-toplevel")
+			? ({ ok: true, value: { exitCode: 137 } } as never)
+			: on.env.exec(argv, options, ctx);
+	await assert.rejects(checkIndex({ env: failing }, at, context), /can't tell/);
 	plain("config", "--unset", "core.worktree");
 	// With none at all there are only commits to compare.
 	plain("config", "core.bare", "true");

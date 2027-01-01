@@ -710,7 +710,7 @@ Only a session's main agent can send. The receiver may answer each message once;
   (`core.excludesFile`) or as its list of branches (a reftable's `tables.list`). None of them is shown, but what git answers can
   confirm a guess at what such a file holds.
 - `look_at` gives no status and no diff of a repository where a tracked folder was replaced by a link that leads out of it, until that is
-  staged; log and show work.
+  staged, and none where the configuration puts the working tree in another folder that isn't around the project's; log and show work.
 - `look_at` runs no filter, so files that one changes on the way, such as those of Git LFS, can show as changed when they aren't.
 - What was committed in a worktree can be read in the repository that it shares, also where the worktree's folder is a Private
   project's. A Private project that is archived no longer keeps `look_at` out of its folder, when that lies in the folder of a
