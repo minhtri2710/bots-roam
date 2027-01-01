@@ -199,7 +199,7 @@ asks before a session remembers, the line comes only after the yes. A change mad
 page.
 
 **Standing roles**: Reviewer, Lander, Deployer, Design Reviewer, Critic, or your own. A role has an instruction for the
-project's other sessions ("ask Reviewer for every change that could break something") and a prompt for the session itself. People
+project's other sessions (when to ask it, and what to send it) and a prompt for the session itself. People
 set, write and edit roles. An agent can only take one of the five for its own session, unchanged
 (`beowulf__bots__bot__take_role`), and give up one an agent took; it can't change or give up a role a person set, or write an
 instruction that other sessions would follow. Names are unique in a project, and agents find the
