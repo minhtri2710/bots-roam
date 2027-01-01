@@ -196,7 +196,9 @@ it("keeps everything 0.1.0 stored", { timeout: 300_000 }, async () => {
 	t = await t.restart(context);
 	const { looks, retries, voice, quietJobs } = now.FIRST_SETTINGS;
 	const settingsNow = { ...before.settings, looks, retries, voice, quietJobs };
-	assert.deepEqual(await all({ contract: now, dreams: nowDreams }), { ...before, settings: settingsNow });
+	// Only their words were changed, which 0.1.0 noted as edited too: nobody picked their look.
+	const bots = before.bots.map((one) => ({ ...one, profile: { ...one.profile, edited: false } }));
+	assert.deepEqual(await all({ contract: now, dreams: nowDreams }), { ...before, bots, settings: settingsNow });
 	await asOwner(async (ctx) => {
 		const { project, bot } = projects[0]!;
 		const held = await ctx.get(now.BotKind.contract, { workspace: project, thing: bot });
