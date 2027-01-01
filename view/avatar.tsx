@@ -53,11 +53,7 @@ const EYES: Record<Look["expression"], ReactElement> = {
 			<circle r="8" {...placed(1, 0, [0, -6])} />
 		</>
 	),
-	happy: both((side) => (
-		<g key={side} {...placed(side)}>
-			{arch(10, 11)}
-		</g>
-	)),
+	happy: both((side) => <g {...placed(side)}>{arch(11, 13)}</g>),
 	// Small eyes close under level brows.
 	focused: both((side) => (
 		<>
@@ -74,7 +70,7 @@ const EYES: Record<Look["expression"], ReactElement> = {
 			<circle r="4" />
 		</g>
 	)),
-	excited: both((side) => <g {...placed(side)}>{sparkle(15)}</g>),
+	excited: both((side) => <g {...placed(side)}>{sparkle(13)}</g>),
 	laughing: both((side) => <g {...placed(side)}>{line(`M${side * 8} -9L${side * -6} 0L${side * 8} 9`)}</g>),
 	angry: both((side) => <g {...placed(side, side * -26)}>{lidded(13, 1)}</g>),
 	sad: both((side) => <g {...placed(side, side * 30, [1, 1])}>{lidded(13, 2)}</g>),

@@ -10,10 +10,10 @@ const LOOK: Look = { color: "#000000", shape: "round", expression: "happy", moti
 /** What the later states of a bot are to be told by. */
 const STATES = ["surprised", "sad", "sleepy", "focused", "happy"] as const;
 
-/** How much of each pixel `markup` covers, drawn `size` pixels wide. */
-async function covered(markup: string, size: number): Promise<number[]> {
+/** How much of each pixel `markup` covers, drawn `size` pixels wide, with `room` units round the face's own box. */
+async function covered(markup: string, size: number, room = 0): Promise<number[]> {
 	const image = new Image();
-	const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="${size}" height="${size}">${markup}</svg>`;
+	const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${-room} ${-room} ${100 + 2 * room} ${100 + 2 * room}" width="${size}" height="${size}">${markup}</svg>`;
 	image.src = `data:image/svg+xml,${encodeURIComponent(svg)}`;
 	await image.decode();
 	const canvas = document.createElement("canvas");
@@ -50,14 +50,17 @@ async function drawn() {
 
 it("has every expression whole inside every shape, with an edge round it", async () => {
 	const face = await drawn();
-	const size = 200;
+	const room = 50;
+	const size = 400;
 	const edge = 5;
 	const outside: string[] = [];
 	for (const shape of SHAPES) {
-		const body = await covered(face(shape, "happy").body, size);
+		const body = await covered(face(shape, "happy").body, size, room);
 		for (const expression of EXPRESSIONS) {
-			const eyes = await covered(face(shape, expression).eyes, size);
-			assert.ok(sum(eyes) > 100, `${shape} ${expression} has eyes`);
+			const eyes = await covered(face(shape, expression).eyes, size, room);
+			const left = eyes.filter((_, at) => at % size < size / 2);
+			for (const eye of [sum(left), sum(eyes) - sum(left)])
+				assert.ok(eye > 50, `${shape} ${expression} has two eyes`);
 			const isOut = eyes.some(
 				(part, at) =>
 					part > 0.5 &&
@@ -69,21 +72,34 @@ it("has every expression whole inside every shape, with an edge round it", async
 	assert.deepEqual(outside, []);
 });
 
-it("has expressions that can be told apart at every size a page shows", async () => {
+/** How differently two drawings cover their pixels, 0 to 1, where the second is moved to fit the first best. */
+function apart(one: readonly number[], other: readonly number[], size: number): number {
+	const reach = Math.max(1, Math.round(size / 20));
+	const moves = Array.from({ length: 2 * reach + 1 }, (_, at) => at - reach);
+	const all = sum(one) + sum(other);
+	return Math.min(
+		...moves.flatMap((dx) =>
+			moves.map((dy) => sum(one.map((part, at) => Math.abs(part - (other[at + dx + dy * size] ?? 0)))) / all),
+		),
+	);
+}
+
+it("has expressions that can be told apart by their form at every size a page shows", async () => {
 	const face = await drawn();
 	const alike: string[] = [];
-	for (const size of [20, 28, 44, 64]) {
-		const eyes = new Map<string, number[]>();
-		for (const expression of EXPRESSIONS) eyes.set(expression, await covered(face("round", expression).eyes, size));
-		for (const [at, one] of EXPRESSIONS.entries())
-			for (const other of EXPRESSIONS.slice(at + 1)) {
-				const [a, b] = [eyes.get(one)!, eyes.get(other)!];
-				/** 0 where both cover the same, 1 where they share nothing. */
-				const apart = sum(a.map((part, pixel) => Math.abs(part - b[pixel]!))) / (sum(a) + sum(b));
-				const isState = [one, other].every((each) => (STATES as readonly string[]).includes(each));
-				if (apart < (isState ? 0.4 : 0.25)) alike.push(`${one} and ${other} at ${size}: ${apart.toFixed(2)}`);
-			}
-	}
+	// The triangle has the smallest eyes.
+	for (const shape of ["round", "triangle"] as const)
+		for (const size of [20, 28, 44, 64]) {
+			const eyes = new Map<string, number[]>();
+			for (const expression of EXPRESSIONS) eyes.set(expression, await covered(face(shape, expression).eyes, size));
+			for (const [at, one] of EXPRESSIONS.entries())
+				for (const other of EXPRESSIONS.slice(at + 1)) {
+					const by = apart(eyes.get(one)!, eyes.get(other)!, size);
+					const areStates = [one, other].every((each) => (STATES as readonly string[]).includes(each));
+					if (by < (areStates ? 0.3 : 0.15))
+						alike.push(`${one} and ${other} in ${shape} at ${size}: ${by.toFixed(2)}`);
+				}
+		}
 	assert.deepEqual(alike, []);
 });
 
