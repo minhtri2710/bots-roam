@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
-import { mkdtemp, readFile, rm, utimes, writeFile } from "node:fs/promises";
+import { appendFile, mkdir, mkdtemp, readFile, rm, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, it } from "node:test";
@@ -30,7 +30,7 @@ after(() => rm(folder, { recursive: true, force: true }));
 it("runs no filter, whatever its name", async () => {
 	const mark = join(folder, ".git", "ran");
 	const config = (key: string, value: string) => execFileSync("git", ["config", key, value], { cwd: folder });
-	for (const name of ["plain", "with=sign", "with.dot"]) {
+	for (const name of ["", "plain", "with=sign", "with.dot"]) {
 		config(`filter.${name}.clean`, `sh -c 'echo ran >> "${mark}"; cat'`);
 		config(`filter.${name}.required`, "true");
 		await writeFile(join(folder, ".gitattributes"), `a.txt filter=${name}\n`);
@@ -43,6 +43,72 @@ it("runs no filter, whatever its name", async () => {
 		assert.ok(existsSync(mark), `a plain git does run ${name}`);
 		await rm(mark);
 	}
+});
+
+it("looks at nothing where a filter's name can't be told, so that it can't be turned off", async () => {
+	const at = join(folder, "unnamed");
+	const mark = join(folder, ".git", "ran-unnamed");
+	await mkdir(at);
+	const plain = (...args: string[]) =>
+		execFileSync("git", ["-c", "user.name=T", "-c", "user.email=t@example.com", ...args], { cwd: at, stdio: "pipe" });
+	plain("init", "-q");
+	await writeFile(join(at, "a.txt"), "one\n");
+	plain("add", ".");
+	plain("commit", "-qm", "one");
+	const odd = (before: string, after: string) =>
+		Buffer.concat([Buffer.from(before), Buffer.of(0xff), Buffer.from(after)]);
+	await appendFile(join(at, ".git", "config"), odd('[filter "', `"]\n\tclean = "touch '${mark}'; cat"\n`));
+	await writeFile(join(at, ".gitattributes"), odd("a.txt filter=", "\n"));
+	await writeFile(join(at, "a.txt"), "two\n");
+	for (const what of ["status", "diff"]) await assert.rejects(git(on, at, [what], 10_000, context), /can't be told/);
+	assert.equal(existsSync(mark), false);
+	plain("diff");
+	assert.ok(existsSync(mark), "a plain git does run it");
+	await rm(at, { recursive: true });
+});
+
+it("reads no pack that an index over many packs names in another repository", async () => {
+	const [theirs, own] = [join(folder, "theirs"), join(folder, "own-packs")];
+	const plain = (cwd: string, ...args: string[]) =>
+		execFileSync("git", ["-c", "user.name=T", "-c", "user.email=t@example.com", ...args], { cwd, encoding: "utf8" });
+	for (const at of [theirs, own]) {
+		await mkdir(at);
+		plain(at, "init", "-q");
+		await writeFile(join(at, "a.txt"), at === theirs ? "secret\n" : "own\n");
+		plain(at, "add", ".");
+		plain(at, "commit", "-qm", "one");
+		plain(at, "repack", "-qad");
+	}
+	plain(theirs, "multi-pack-index", "write");
+	const packs = join(theirs, ".git", "objects", "pack");
+	const index = await readFile(join(packs, "multi-pack-index"));
+	// A head of 12 bytes, then each chunk's name and start, 12 bytes each, and an end without a name.
+	const count = index[6]!;
+	const chunks = Array.from({ length: count + 1 }, (_, n) => ({
+		name: index.toString("latin1", 12 + n * 12, 16 + n * 12),
+		start: Number(index.readBigUInt64BE(16 + n * 12)),
+	}));
+	const table = Buffer.from(index.subarray(0, chunks[0]!.start));
+	const bodies = chunks.slice(0, count).map(({ name, start }, n) => {
+		const body = index.subarray(start, chunks[n + 1]!.start);
+		if (name !== "PNAM") return body;
+		const path = `../../../../theirs/.git/objects/pack/${body.toString("latin1").split("\0")[0]}`;
+		return Buffer.from(path.padEnd(Math.ceil((path.length + 1) / 4) * 4, "\0"));
+	});
+	let start = table.length;
+	for (let n = 0; n <= count; n++) {
+		table.writeBigUInt64BE(BigInt(start), 16 + n * 12);
+		start += bodies[n]?.length ?? 0;
+	}
+	const ending = index.subarray(chunks[count]!.start);
+	await writeFile(join(own, ".git", "objects", "pack", "multi-pack-index"), Buffer.concat([table, ...bodies, ending]));
+	const secret = `${plain(theirs, "rev-parse", "HEAD").trim()}:a.txt`;
+	assert.equal(plain(own, "show", secret), "secret\n", "a plain git does read it");
+	const out = await git(on, own, ["show", secret], 10_000, context);
+	assert.notEqual(out.exitCode, 0);
+	assert.doesNotMatch(out.stdout, /secret/);
+	assert.equal((await git(on, own, ["show", "HEAD:a.txt"], 10_000, context)).stdout, "own\n");
+	for (const at of [theirs, own]) await rm(at, { recursive: true });
 });
 
 it("runs no hook that the configuration names, and leaves the index as it is", async () => {

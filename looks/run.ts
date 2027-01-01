@@ -31,6 +31,8 @@ const GIT_OPTIONS = [
 		"diff.external=",
 		// Diff would write the index anew.
 		"diff.autoRefreshIndex=false",
+		// An index over many packs can name packs of another repository. Each pack has an index of its own.
+		"core.multiPackIndex=false",
 		// Names come from the commits, not from a file that the configuration names.
 		"log.mailmap=false",
 		// A submodule has a configuration of its own, which nothing here turns off: git isn't to go into one.
@@ -104,9 +106,12 @@ export async function git(
 	const list = ["git", ...GIT_OPTIONS, "config", "-z", "--name-only", "--get-regexp", "^(filter|hook)\\."];
 	const named = await run(on, list, { cwd, vars: GIT_ENV, limit: NAMES_MAX }, context);
 	if (named.cut) throw new Error("git has too many filters and hooks in this repository's configuration");
+	// Turned off under another name it would still run.
+	if (named.stdout.includes("\ufffd"))
+		throw new Error("git has a filter or hook in this repository's configuration whose name can't be told");
 	const keys = named.stdout.split("\0");
-	const drivers = new Set(keys.flatMap((key) => /^filter\.(.+)\.[^.]+$/s.exec(key)?.[1] ?? []));
-	const hooks = new Set(keys.flatMap((key) => /^hook\.(.+)\.[^.]+$/s.exec(key)?.[1] ?? []));
+	const drivers = new Set(keys.flatMap((key) => /^filter\.(.*)\.[^.]+$/s.exec(key)?.[1] ?? []));
+	const hooks = new Set(keys.flatMap((key) => /^hook\.(.*)\.[^.]+$/s.exec(key)?.[1] ?? []));
 	// As variables, not as -c: a name with "=" in it would end the key there and keep its filter.
 	const off = [
 		...[...drivers].flatMap((name) => [
@@ -143,10 +148,11 @@ export async function leadsAway(on: On, dir: string, context: Context): Promise<
 	const argv = ["find", dir, "-type", "l", "-print0"];
 	const find = () => whole(run(on, argv, { cwd: dir, vars: { LC_ALL: "C" }, limit: NAMES_MAX }, context), "find");
 	// Git at work there takes files away while find goes through them.
-	const found = await find().catch((error: Error) => {
+	const again = (error: Error) => {
 		if (/No such file/.test(error.message)) return find();
 		throw error;
-	});
+	};
+	const found = await find().catch(again).catch(again).catch(again);
 	return found.split("\0").some((path) => path !== "" && !`${path}/`.startsWith(`${dir}/hooks/`));
 }
 

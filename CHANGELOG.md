@@ -7,6 +7,7 @@
 - `look_at` can look at a repository inside a project's folder that is none itself, and lists them when none was named. It takes only one
   that lies in that folder with its files and its git data; a path or a link that leads out is refused.
 - `look_at` tells the commit a pull request stands at.
+- `look_at` runs no hook that a repository's configuration names, and no filter without a name; before, a diff could. It writes no index.
 - A coordinator is told to ask with `ask_person` and not with Pi's own question, whose answer has never counted as your start, so you were
   asked a second time; and to give a script no time limit where a call in it may wait for your yes, since the limit runs on meanwhile.
 - Applying a role or soul that an agent proposed no longer gives a bot the one face all bots start with: it keeps its own until someone

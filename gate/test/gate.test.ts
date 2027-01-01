@@ -1303,6 +1303,11 @@ it("looks at a repository in a project's folder that is none, and at nothing out
 	// More folders than are looked into, none of them a repository.
 	await Promise.all(Array.from({ length: 250 }, (_, n) => mkdir(join(at, `a${n}`))));
 	assert.ok((await look({ what: "status", repo: "nowhere" })).text.endsWith(list));
+	// Git data beside the worktrees that share them: the folder has no files of its own.
+	git(join(at, "cart"), "clone", "-q", "--bare", ".", join(at, ".bare"));
+	await writeFile(join(at, ".git"), "gitdir: ./.bare\n");
+	assert.ok((await look({ what: "status" })).text.endsWith(list));
+	await rm(join(at, ".git"));
 	// Not the repository that a folder without one happens to be in.
 	git(at, "init", "-q");
 	assert.equal((await look({ what: "status", repo: "plain" })).ok, "no");
