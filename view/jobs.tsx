@@ -196,7 +196,7 @@ function JobRules({ held }: { readonly held: BotHeld }) {
 									checked={grant !== null}
 									disabled={action.pending}
 									key={rule}
-									label={t(RULE[rule])}
+									label={<span className={styles.whole}>{t(RULE[rule])}</span>}
 									{...(description !== "" && { description })}
 									{...(allow && {
 										onChange: (on: boolean) => void action.run((ctx) => allow({ rule, on }, ctx)),
