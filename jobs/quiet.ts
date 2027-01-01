@@ -92,7 +92,6 @@ async function tell(job: AtWork, { telling, quietMs, doing }: Quiet, host: Serve
 	const said = progress !== undefined && (await mayStandOutside(session, ctx)) ? progress.text : "";
 	const minutes = Math.floor(quietMs / MINUTE_MS);
 	const isMarked = (await markOf(asker, ctx)) !== null || (await markOf(session, ctx)) !== null;
-	const why = "Bots noticed it, no agent asks. The job may be busy with something long, and goes on either way.";
 	const { request } = await asWorker(
 		session,
 		host,
@@ -101,7 +100,8 @@ async function tell(job: AtWork, { telling, quietMs, doing }: Quiet, host: Serve
 				{
 					type: QuietRequest.name,
 					input: { job: id, project: projectName, title, minutes, doing, said },
-					why: isMarked ? `${why}\n${WHY_PASSED_ON}` : why,
+					// What there is to say stands in the form, in the reader's language.
+					why: isMarked ? WHY_PASSED_ON : "",
 					origin: { conversation: main, toolCall: telling! },
 					invocation: NO_TASK,
 				},

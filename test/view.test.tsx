@@ -1193,7 +1193,7 @@ it("marks a job at work that had nothing new, with what is known and no guess", 
 });
 
 it("asks of a quiet job with Stop and Keep waiting, in both languages", async () => {
-	const at = await componentPage();
+	const at = await componentPage({ expectErrors: "most texts here have no Vietnamese" });
 	const sent: unknown[] = [];
 	const input = {
 		...{ job: "x", project: "Shop", title: "Fix the cart", minutes: 20 },

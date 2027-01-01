@@ -251,7 +251,7 @@ const en = {
 	lastKnown: "Last known",
 	agentSaid: "Its agent last said",
 	quietJobLine:
-		"Whether it hangs or is busy with something long, Bots can't tell. Stop ends its work, as Stop on its row does. If you keep waiting, you are told again after another hour like this. Once the job has something new, this goes by itself.",
+		"Bots noticed this; no agent asks. Whether the job hangs or is busy with something long, Bots can't tell. Stop ends its work, as Stop on its row does. If you keep waiting, you are told again after another hour like this. Once the job has something new, this goes by itself.",
 	keepWaiting: "Keep waiting",
 	stopJob: "Stop the job",
 	questionRequest: (project: string, title: string, question: string) =>
@@ -460,7 +460,7 @@ const vi: Partial<typeof en> = {
 	lastKnown: "Việc cuối cùng biết được",
 	agentSaid: "Câu gần nhất agent của nó nói",
 	quietJobLine:
-		"Bots không biết được nó bị treo hay đang bận việc dài. Dừng sẽ kết thúc việc, như nút Dừng trên dòng của nó. Nếu chờ tiếp, sau một giờ nữa vẫn như vậy bạn sẽ được báo lại. Khi việc có gì mới, mục này tự mất.",
+		"Bots tự thấy điều này, không phải agent hỏi. Bots không biết được việc bị treo hay đang bận việc dài. Dừng sẽ kết thúc việc, như nút Dừng trên dòng của nó. Nếu chờ tiếp, sau một giờ nữa vẫn như vậy bạn sẽ được báo lại. Khi việc có gì mới, mục này tự mất.",
 	keepWaiting: "Chờ tiếp",
 	stopJob: "Dừng việc",
 	quietJobs: "Báo khi một việc không có gì mới",
