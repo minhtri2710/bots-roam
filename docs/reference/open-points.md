@@ -9,6 +9,8 @@ Faults and limits that were known when work paused on 2026-12-31, and that nobod
 - **An answer given on another device** drops the draft on this one without a word. (read)
 - **After a Drop** an answer that still waited in line stays on its card, but the agent never gets it, and nothing says so. (seen)
 - **A choice of Pi's own question can miss a press** in the moment Pi draws the question anew. The test "answers over the chat what a job waits for" failed now and then for this reason under load. (seen)
+- **Stop all work** can take a stopped job off its list in the moment between a late message's end and the run of what others had in line behind it, as it reads the session's row before it asks whether such an end is under way (`stopall/server.ts`, `endJob`). Hundreds of tries didn't hit it. (read)
+- **A message a person writes just after Stop all work** to the session of a job it stopped, while a late message is being ended there, joins a run that counts from before the press, and ends with it. The session of a closed job isn't touched. (read)
 - **The coordinator's prompt** tells it to ask by a decision card and end its turn, as only then the answer counts as the person's word. Whether models follow that wasn't tried with a real one.
 
 ## Plugins beside Bots
