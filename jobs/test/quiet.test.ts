@@ -334,6 +334,52 @@ it("lets no agent and nobody without Editor answer", async () => {
 	await stop(at);
 });
 
+it("takes the notice back from the Inbox when the job is gone with its bot", async () => {
+	const at = await atWork();
+	await pass(21);
+	const { request } = await one(at.job);
+	await asServer(async (ctx) => (await ctx.get(Things, {})).remove({ thing: at.bot as never }, ctx));
+	await look();
+	assert.deepEqual(await told(at.job), []);
+	assert.equal((await outcome(request)).kind, "closed");
+	assert.equal(await kept(at.job), undefined);
+});
+
+it("goes on asking the project's Editors when one of the session alone answers", async () => {
+	const at = await atWork();
+	const guest = await person(t, { name: "Gus", in: [place(at.session)], role: "editor" }, context);
+	await pass(21);
+	for (const isStop of [true, false]) {
+		const { request } = await one(at.job);
+		await answer(request, isStop, guest);
+		await look();
+		assert.notEqual((await one(at.job)).request, request);
+		assert.equal((await rowOf(at.job)).state, "running");
+	}
+	await stop(at);
+	await look();
+	assert.deepEqual(await told(at.job), []);
+});
+
+it("finds what it asked just before the server stopped, also where Pi would take it for another request", async () => {
+	const at = await atWork();
+	await pass(21);
+	const { request } = await one(at.job);
+	const row = (await kept(at.job))!;
+	await asServer(async (ctx) =>
+		(await ctx.get(QuietStore, {})).put(
+			{ row: { ...row, telling: "another", request: null, rev: row.rev + 1 } },
+			ctx,
+		),
+	);
+	await look();
+	assert.equal((await one(at.job)).request, request);
+	assert.equal((await kept(at.job))!.request, request);
+	await stop(at);
+	await look();
+	assert.equal((await outcome(request)).kind, "closed");
+});
+
 it("tells nobody of a job that is paused, waits, reported, ended or is switched off, and takes back what it told", async () => {
 	type Change = [string, (at: At) => Promise<unknown>];
 	const step = (to: object) => (at: At) =>

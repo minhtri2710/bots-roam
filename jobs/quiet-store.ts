@@ -13,6 +13,7 @@ import {
 	type PiRoamPrincipal,
 	queries,
 	query,
+	SessionId,
 	type Static,
 	str,
 	union,
@@ -22,6 +23,8 @@ import { botsPlugin } from "../plugin.ts";
 
 export const Quiet = obj({
 	id: JobId,
+	/** The job's: what people are asked there is taken back also once the job is gone with its bot. */
+	session: SessionId,
 	/** What its agents did at the last look: `Pulse`. */
 	mark: str(),
 	doing: Doing,

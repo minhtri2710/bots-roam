@@ -29,7 +29,7 @@ import { botsPlugin } from "../plugin.ts";
 import { peopleOnly } from "../src/people.ts";
 import { attachHeld, givenAt } from "../src/roles.ts";
 import { JobPulse, JobQuiet, type Pulse } from "./contract.ts";
-import { answered, endStopped, leaveOf, mayEdit, pausedAt, questionsOf, stopStep } from "./follow.ts";
+import { answered, endStopped, leaveOf, mayEdit, openRequests, pausedAt, questionsOf, stopStep } from "./follow.ts";
 import { type Quiet, QuietStore, serveQuietStore } from "./quiet-store.ts";
 import { allOf, isAsking, isOpen, type JobRow, JobStore } from "./store.ts";
 
@@ -92,9 +92,17 @@ async function pulseOf(session: SessionId, ctx: Call): Promise<Pulse | undefined
 const asWorker = <A>(session: SessionId, host: Server, act: (own: Call) => Promise<A>, ctx: Call): Promise<A> =>
 	host.root(act, ctx, { principal: { kind: "worker", session } });
 
+const openIn = async (session: SessionId, host: Server, ctx: Call): Promise<RequestId[]> =>
+	(await openRequests(session, host, ctx))
+		.filter(({ type }) => type === QuietRequest.name)
+		.map(({ request }) => request);
+
 /** Asks at the session, where the project's Editors are too; asked again after a crash it is the same request. */
 async function tell(job: AtWork, { telling, quietMs, doing }: Quiet, host: Server, ctx: Call): Promise<RequestId> {
 	const { id, session, projectName, title, asker } = job;
+	// To Pi it is another one once the session has another main conversation.
+	const [open] = await openIn(session, host, ctx);
+	if (open !== undefined) return open;
 	const main = (await rowNow(session, ctx))?.summary?.main;
 	if (main === undefined) throw new Error(`the session of job ${id} has no main agent`);
 	const progress = (await (await ctx.get(JobStore, {})).progress.of.page({ id }, 1, ctx)).items[0];
@@ -134,21 +142,32 @@ async function stopFor(request: RequestId, job: JobRow | undefined, ctx: Call): 
 	return true;
 }
 
+/** Whether who answered may say that the job goes on; true too where nobody did. Editors of its session alone are asked as well. */
+async function mayKeep(request: RequestId, job: JobRow | undefined, ctx: Call): Promise<boolean> {
+	const outcome = await outcomeOf(request, ctx);
+	const person =
+		outcome.kind === "resolved" ? outcome.answers[0]?.person : outcome.kind === "declined" ? outcome.by : undefined;
+	return person === undefined || job === undefined || (await mayEdit(person, job.bot, job.project, ctx));
+}
+
 /** Withdraws what people are asked about the job; an answer that came first counts. */
 async function takeBack(row: Quiet, job: JobRow | undefined, host: Server, ctx: Call): Promise<void> {
-	if (row.telling === null || job === undefined || job.session === null) return;
-	const { session } = job;
-	// Raised just before the server stopped: asked again it says which one that is. A session that is gone asks nothing.
-	if (row.request === null && (await rowNow(session, ctx)) === undefined) return;
-	const request = row.request ?? (await tell({ ...job, session }, row, host, ctx));
-	if ((await outcomeOf(request, ctx)).kind === "open")
-		await asWorker(
-			session,
-			host,
-			async (own) => (await own.get(SessionRequestWrites, { session })).withdraw({ request }, own),
-			ctx,
-		);
-	await stopFor(request, job, ctx);
+	if (row.telling === null) return;
+	const { session } = row;
+	let { request } = row;
+	// A session that is gone asks nothing.
+	if ((await rowNow(session, ctx)) !== undefined) {
+		// Raised just before the server stopped: asked again it says which one that is.
+		if (request === null && job !== undefined) request = await tell({ ...job, session }, row, host, ctx);
+		for (const open of await openIn(session, host, ctx))
+			await asWorker(
+				session,
+				host,
+				async (own) => (await own.get(SessionRequestWrites, { session })).withdraw({ request: open }, own),
+				ctx,
+			);
+	}
+	if (request !== null && job !== undefined) await stopFor(request, job, ctx);
 }
 
 /** One look at one job; what people are asked about it by now. */
@@ -167,7 +186,8 @@ async function lookAt(id: string, now: number, host: Server, ctx: Call): Promise
 			await store.drop({ id }, ctx);
 			return null;
 		}
-		if ((await put({ ...row, telling: null, request: null, tellMs: row.quietMs + WAIT_MS })) === null) return null;
+		const tellMs = row.quietMs + ((await mayKeep(row.request, job, ctx)) ? WAIT_MS : 0);
+		if ((await put({ ...row, telling: null, request: null, tellMs })) === null) return null;
 	}
 	const pulse = (await isWatched(job, ctx)) ? await pulseOf(job!.session!, ctx) : null;
 	const lookedAt = now as EpochMs;
@@ -184,7 +204,16 @@ async function lookAt(id: string, now: number, host: Server, ctx: Call): Promise
 	}
 	if (row === undefined || row.mark !== pulse.mark) {
 		if (row !== undefined) await takeBack(row, job, host, ctx);
-		await put({ id, ...pulse, quietMs: 0, tellMs: QUIET_MS, lookedAt, telling: null, request: null });
+		await put({
+			id,
+			session: job!.session!,
+			...pulse,
+			quietMs: 0,
+			tellMs: QUIET_MS,
+			lookedAt,
+			telling: null,
+			request: null,
+		});
 		return null;
 	}
 	const passed = now - row.lookedAt;

@@ -645,9 +645,9 @@ export async function lastAnswer(session: SessionId, ctx: Call) {
 	return { outcome: "none", summary, evidence: "" } as const;
 }
 
-/** A request of the session that a person has to answer for it to go on; null for none. */
-export async function openRequest(session: SessionId, host: Server, ctx: Call): Promise<RequestId | null> {
-	const open = await host.root(
+/** What the session still asks people. */
+export const openRequests = (session: SessionId, host: Server, ctx: Call) =>
+	host.root(
 		async (own) => {
 			const requests = await own.get(SessionRequests, { session });
 			return allOf(async ({ after }) => {
@@ -659,7 +659,10 @@ export async function openRequest(session: SessionId, host: Server, ctx: Call): 
 		// As the session's worker, whose requests alone these are.
 		{ principal: { kind: "worker", session } },
 	);
-	return open.find(({ type }) => !ASIDE.includes(type))?.request ?? null;
+
+/** A request of the session that a person has to answer for it to go on; null for none. */
+export async function openRequest(session: SessionId, host: Server, ctx: Call): Promise<RequestId | null> {
+	return (await openRequests(session, host, ctx)).find(({ type }) => !ASIDE.includes(type))?.request ?? null;
 }
 
 /**

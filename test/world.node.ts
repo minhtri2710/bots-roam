@@ -166,9 +166,11 @@ export async function sayProgress(id: string, text: string): Promise<void> {
 export async function beQuiet(id: string, minutes: number, doing: Quiet["doing"]): Promise<void> {
 	const quietMs = minutes * 60_000;
 	const row = { id, mark: "m", doing, quietMs, tellMs: 2 * quietMs, lookedAt: Date.now() as EpochMs };
-	await asServer(async (ctx) =>
-		(await ctx.get(QuietStore, {})).put({ row: { ...row, telling: null, request: null, rev: 1 } }, ctx),
-	);
+	await asServer(async (ctx) => {
+		const job = (await (await ctx.get(JobStore, {})).jobs.one.page({ id }, 1, ctx)).items[0]!;
+		const first = { ...row, session: job.session!, telling: null, request: null, rev: 1 };
+		await (await ctx.get(QuietStore, {})).put({ row: first }, ctx);
+	});
 }
 
 /** The job at work needs these, which people are asked for at the next look. */
