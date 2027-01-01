@@ -447,7 +447,9 @@ it("has a busy bot beyond the first fifty once, pinned or in a folded section, a
 it("gives a bot that is above for a while only no place in an order", async () => {
 	const { at, ada, bob, by } = await world();
 	tree = {};
-	for (const one of [ada, bob]) await newJob({ ...by, ...one }, "Fix it", { state: "running" });
+	// The newest first: two of the same millisecond would have no order.
+	await newJob({ ...by, ...ada }, "Fix it", { state: "running" }, 1_000);
+	await newJob({ ...by, ...bob }, "Fix it", { state: "running" });
 	draw(at);
 	await has({ ...FIRST, [BOTS]: "Bob Ada" });
 	linkOf("Ada").focus();
