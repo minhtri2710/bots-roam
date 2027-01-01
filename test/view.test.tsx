@@ -49,18 +49,20 @@ import {
 	ask,
 	askCall,
 	askJob,
+	askLeave,
 	askQuestion,
+	beginLeave,
 	beQuiet,
 	dreamt,
 	editBot,
 	editCoordinator,
-	followOnce,
 	type JobOf,
 	jobNow,
 	letJobsBegin,
 	lookAtJob,
 	memoryOf,
 	moveSession,
+	nameLeave,
 	needLeave,
 	newCoordinator,
 	newJob,
@@ -1408,8 +1410,7 @@ it("counts a job once that waits for what it asks people itself, and has its ans
 	const at = await world();
 	const session = await at.session("Fix the cart");
 	const job = await newJob(await at.otto(), "Job wait", { state: "running", session, openedAt: Date.now() as never });
-	await needLeave(job, ["push"]);
-	await followOnce(job);
+	await askLeave(job, ["push"]);
 	await stepJob(job, { state: "waiting" });
 	await opened(at);
 	const needs = await region(at, "Needs you");
@@ -1775,6 +1776,35 @@ it("offers no yes on a job's question that is over", async () => {
 	at.render(<LeaveForm {...props} request={"over" as never} />);
 	await at.screen.findByText(/^The job no longer asks for this/);
 	assert.equal(((await button(at, "Allow for this job")) as HTMLButtonElement).disabled, true);
+	at.render(<LeaveForm {...props} input={{ ...props.input, job: "gone" }} request={"over" as never} />);
+	await at.screen.findByText(/^There is no job here that you can answer for/);
+	assert.equal(((await button(at, "Allow for this job")) as HTMLButtonElement).disabled, true);
+});
+
+it("says of a job's question that is just being asked neither that it is over nor offers a yes", async () => {
+	const at = await world();
+	const session = await at.session("Fix the cart");
+	const job = await newJob(await at.otto(), "Job new", { state: "running", session, openedAt: Date.now() as never });
+	// Raised already, while the job doesn't name the request yet.
+	const round = await beginLeave(job, ["push"]);
+	const input = { job, workspace: at.shop.project, bot: at.shop.bot, project: "Shop", title: "Job new", goal: "Go." };
+	const props = formProps<Parameters<typeof LeaveForm>[0]>({ ...input, needs: ["push"] }, []);
+	at.render(<LeaveForm {...props} request={"new" as never} />);
+	await at.loaded();
+	const allow = (await button(at, "Allow for this job")) as HTMLButtonElement;
+	assert.equal(allow.disabled, true);
+	assert.ok(at.screen.queryByText(/^The job no longer asks for this/) === null);
+	await nameLeave(job, round, "new");
+	await waitFor(() => assert.equal(allow.disabled, false));
+	// The job takes the answer before the page hears that it was sent.
+	at.render(<LeaveForm {...props} pending request={"new" as never} />);
+	await stepJob(job, { state: "stopped" });
+	await at.loaded();
+	await waitFor(async () => assert.equal((await jobNow(job)).state, "stopped"));
+	await at.loaded();
+	assert.ok(at.screen.queryByText(/^The job no longer asks for this/) === null);
+	at.render(<LeaveForm {...props} request={"new" as never} />);
+	await at.screen.findByText(/^The job no longer asks for this/);
 });
 
 /** The form of a proposed text for Mara, as her session's agent asks. */

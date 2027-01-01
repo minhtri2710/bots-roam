@@ -36,6 +36,7 @@ import {
 	type CoordinatorId,
 	CoordinatorKind,
 	type DreamRun,
+	LeaveRequest,
 	type MemoryEdit,
 	type ProfileEdit,
 	type Proposal,
@@ -46,6 +47,7 @@ import {
 } from "../contract.ts";
 import { DreamStore } from "../dream/store.ts";
 import { CallRequest } from "../gate/contract.ts";
+import { raiseAt } from "../jobs/asked.ts";
 import { followJob, followProposal } from "../jobs/follow.ts";
 import { type Quiet, QuietStore } from "../jobs/quiet-store.ts";
 import { JobStore, type Step } from "../jobs/store.ts";
@@ -209,6 +211,30 @@ export async function stepJob(id: string, to: Step): Promise<void> {
 		const [job] = (await store.jobs.one.page({ id }, 1, ctx)).items;
 		await store.step({ id, from: [job!.state], to }, ctx);
 	});
+}
+
+/** Begins the question of a job at work for what it may do, as just before it is raised; its round. */
+export async function beginLeave(id: string, kinds: StandingKind[]): Promise<number> {
+	return asServer(async (ctx) => {
+		const store = await ctx.get(JobStore, {});
+		await store.need({ id, kinds }, ctx);
+		return (await store.askLeave({ id }, ctx))!.round;
+	});
+}
+
+/** Stores which request asks it. */
+export async function nameLeave(id: string, round: number, request: string): Promise<void> {
+	const row = { id, round, request: request as never };
+	await asServer(async (ctx) => (await ctx.get(JobStore, {})).leaveAsked(row, ctx));
+}
+
+/** People are asked for what the job at work needs, in a session of which no agent ran. */
+export async function askLeave(id: string, kinds: StandingKind[]): Promise<void> {
+	const round = await beginLeave(id, kinds);
+	const { session, project, bot, projectName, title, goal } = await jobNow(id);
+	const input = { job: id, workspace: project, bot, project: projectName, title, goal, needs: kinds };
+	const ask = { type: LeaveRequest.name, input, why: "", conversation: "77", call: uuidv7() };
+	await nameLeave(id, round, await asServer((ctx) => raiseAt(session!, ask, caseServer().host, ctx)));
 }
 
 /** Sends the reported job back as `person`. */

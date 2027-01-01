@@ -275,6 +275,7 @@ const en = {
 		"For this job's own work alone, until it is closed. A deploy, publish, tag, release, change in production, force-push, other deletion, secret or setting is never part of it. The job's agent is told: it is an instruction, not a wall.",
 	leaveStale:
 		"The job no longer asks for this: it is over, or somebody has allowed it. A yes here would change nothing.",
+	notYours: "There is no job here that you can answer for: it is gone, or you aren't Editor in its project.",
 	allowJob: "Allow for this job",
 	allowMore: "Allow this job more",
 	jobAsksLine: (what: string) => `Asks to be allowed: ${what}.`,
@@ -488,6 +489,8 @@ const vi: Partial<typeof en> = {
 	leaveLine:
 		"Chỉ với phần việc của chính việc này, đến khi nó đóng. Triển khai, phát hành, gắn tag, đổi trên production, force-push, xóa thứ khác, đổi secret hay cài đặt không bao giờ nằm trong đó. Điều này được nói với agent của việc: đó là chỉ dẫn, không phải tường chắn.",
 	leaveStale: "Việc này không còn xin điều đó: nó đã xong, hoặc có người đã cho phép. Đồng ý ở đây không đổi gì.",
+	notYours:
+		"Không có việc nào ở đây mà bạn trả lời được: nó đã bị xóa, hoặc bạn không có quyền Editor trong dự án của nó.",
 	allowJob: "Cho phép với việc này",
 	allowMore: "Cho phép việc này làm thêm",
 	jobAsksLine: (what) => `Xin được phép: ${what}.`,

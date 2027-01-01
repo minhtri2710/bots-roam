@@ -63,6 +63,7 @@ import { EVERY } from "../src/store.ts";
 import { byShown, UNNAMED } from "../src/stored.ts";
 import { titled } from "../src/words.ts";
 import { stopNow } from "../stopall/store.ts";
+import { AskedStore, serveAskedStore } from "./asked-store.ts";
 import { readChanges } from "./changes.ts";
 import {
 	BACK_UNSENT,
@@ -82,6 +83,7 @@ import {
 	answered,
 	archivedAtOf,
 	botOf,
+	closeAsked,
 	endStopped,
 	followJob,
 	followProposal,
@@ -128,6 +130,8 @@ type Runtime = Watchable<{ readonly host: Pick<Host<PiRoamPrincipal>, "root" | "
 
 const BUSY_MS = 2_000;
 const LOOK_MS = 60_000;
+/** While people are asked something for a job: whatever ends the job takes that back soon. */
+const ASKED_MS = 5_000;
 const PAGE = 100;
 /** Closed jobs a page gets. */
 const CLOSED_SHOWN = 20;
@@ -624,6 +628,7 @@ export async function jobsGone(
 	ctx: Call,
 ): Promise<void> {
 	await (await storeOf(ctx)).gone({ what }, ctx);
+	ring();
 }
 
 /** Whether a look finds nothing to do until somebody acts: also when telling or archiving has been kept up for a minute. */
@@ -786,6 +791,7 @@ const NEEDS: readonly JobRow["state"][] = ["waiting", "failed", "stopped", "repo
 
 export function serveJobs(host: FacetHost<PiRoamPrincipal>): void {
 	serveJobStore(host);
+	serveAskedStore(host);
 	const since = epochNow();
 	host.serve(
 		JobsForMe,
@@ -1019,6 +1025,8 @@ export function serveJobs(host: FacetHost<PiRoamPrincipal>): void {
 						await edited(root);
 						if (!(await store.allow({ id, kinds: needs, by: await grantOf(person, host, root) }, root)))
 							throw notBack("only a job that has begun and isn't over can be allowed more", "allowOver");
+						// At once, not when the loop comes to it.
+						await closeAsked(host, root, id);
 					}, ctx);
 					ring();
 					return null;
@@ -1095,6 +1103,10 @@ export function serveJobs(host: FacetHost<PiRoamPrincipal>): void {
 				const rung = bell.promise;
 				const waiting: RequestId[] = [];
 				let busy = false;
+				let lookMs = LOOK_MS;
+				const closeOver = () =>
+					attempt("closing what jobs no longer ask", (ctx) => closeAsked(runtime.value.host, ctx));
+				await closeOver();
 				await attempt("looking at the jobs", async (ctx) => {
 					const store = await storeOf(ctx);
 					const jobs = await allOf((options) => store.jobs.active.page({}, PAGE, ctx, options));
@@ -1157,10 +1169,16 @@ export function serveJobs(host: FacetHost<PiRoamPrincipal>): void {
 						if (await isDue(row.proposal.request))
 							await attempt("following a proposal", async (one) => void (await followProposal(row, one)));
 				});
+				// Also of a job that ended during this look.
+				await closeOver();
+				await attempt("looking whether people are asked", async (ctx) => {
+					const { items } = await (await ctx.get(AskedStore, {})).asked.all.page({}, 1, ctx);
+					if (items.length > 0) lookMs = ASKED_MS;
+				});
 				const { context, cancel } = withCancel(live);
 				const answer = (request: RequestId) =>
 					runtime.value.host.root((ctx) => answered(request, ctx), context).catch(() => sleep(LOOK_MS, context));
-				await Promise.race([rung, sleep(busy ? BUSY_MS : LOOK_MS, context), ...waiting.map(answer)]);
+				await Promise.race([rung, sleep(busy ? BUSY_MS : lookMs, context), ...waiting.map(answer)]);
 				cancel();
 			}
 		}

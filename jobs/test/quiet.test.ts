@@ -63,6 +63,8 @@ const ROOT = fileURLToPath(new URL("../../", import.meta.url));
 const MINUTE = 60_000;
 /** What people ran before they were told of quiet jobs. */
 const BEFORE = "f09f80b";
+/** What people ran before the requests of jobs at work left the Inbox by themselves. */
+const BEFORE_CLOSING = "f6f5d11";
 
 const { now: realNow } = Date;
 let moved = 0;
@@ -539,5 +541,71 @@ it("leaves the version before nothing to answer that outlives 12 hours, and has 
 	await look();
 	assert.deepEqual(await told(at.job), []);
 	assert.equal((await outcome(request)).kind, "closed");
+	assert.deepEqual(t.errors, []);
+});
+
+it("lets the version before take the answer to what jobs ask, and closes what it left open after the way back", async () => {
+	const older = join(versions, "older");
+	await mkdir(older);
+	const tar = join(versions, "older.tar");
+	execFileSync("git", ["archive", "-o", tar, BEFORE_CLOSING], { cwd: ROOT });
+	execFileSync("tar", ["-xf", tar, "-C", older]);
+	await symlink(join(ROOT, "node_modules"), join(older, "node_modules"));
+	const old: typeof jobStore = await import(join(older, "jobs", "store.ts"));
+	const needs = (code: typeof jobStore, { job }: At) =>
+		asServer(async (ctx) => (await ctx.get(code.JobStore, {})).need({ id: job, kinds: ["push"] }, ctx));
+	const leave = (code: typeof jobStore, { job }: At) =>
+		asServer(async (ctx) => (await (await ctx.get(code.JobStore, {})).leave.of.page({ id: job }, 1, ctx)).items[0]);
+	const asked = async (code: typeof jobStore, at: At) => {
+		await needs(code, at);
+		for (let tries = 0; tries < 400; tries++) {
+			const request = (await leave(code, at))?.open?.request;
+			if (request != null) return request;
+			await sleep(50);
+		}
+		assert.fail("nobody was asked");
+	};
+	const isOpen = async (request: string) => (await outcome(request)).kind === "open";
+	const allowRow = (code: typeof jobStore, { job }: At) =>
+		asServer(async (ctx) => {
+			const by = { person: owner.person, name: "Owner", at: Date.now() as never };
+			await (await ctx.get(code.JobStore, {})).allow({ id: job, kinds: ["push"], by }, ctx);
+		});
+	const [answered, onRow, stuck] = [await atWork(), await atWork(), await atWork()];
+	const [first, second] = [
+		await asked({ ...old, JobStore } as never, answered),
+		await asked({ ...old, JobStore } as never, onRow),
+	];
+
+	await use(older);
+	t = await t.restart(context);
+	assert.deepEqual([await isOpen(first), await isOpen(second)], [true, true]);
+	await asPerson(owner, async (ctx) =>
+		withTicks(await ctx.get(Request, { request: first }), "respond")!.answer({ answer: {} }, ctx),
+	);
+	while ((await leave(old, answered))?.open != null) await sleep(50);
+	assert.equal((await leave(old, answered))?.allowed.push?.person, owner.person);
+	await allowRow(old, onRow);
+	const third = await asked(old, stuck);
+	await allowRow(old, stuck);
+
+	await use(ROOT);
+	t = await t.restart(context);
+	for (let tries = 0; await isOpen(second); tries++) {
+		assert.ok(tries < 200, "left open by the version before");
+		await sleep(50);
+	}
+	assert.equal((await outcome(first)).kind, "resolved");
+	// The server of the version before raised it: nobody can take it back, but a person can decline it.
+	assert.equal(await isOpen(third), true);
+	await asPerson(owner, async (ctx) =>
+		withTicks(await ctx.get(Request, { request: third }), "respond")!.decline({}, ctx),
+	);
+	assert.equal(
+		(await leave({ ...old, JobStore } as never, stuck))?.allowed.push?.person,
+		owner.person,
+		"still allowed",
+	);
+	for (const at of [answered, onRow, stuck]) await stop(at);
 	assert.deepEqual(t.errors, []);
 });

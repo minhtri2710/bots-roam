@@ -153,17 +153,30 @@ export function JobForm(form: JobProps) {
 	);
 }
 
-/** One yes to all the job asks for. Once it is over, or somebody allowed it on the job's row, it asks for nothing any more. */
+/**
+ * One yes to all the job asks for. Bots closes the request once the job is over or somebody allowed it on its row; one that
+ * an older version raised stays, and says so.
+ */
 export function LeaveForm(form: LeaveProps) {
 	const { t } = useMessages(messages);
-	const { input, pending, answer, canAnswer, request } = form;
+	const { input, pending, refreshing, answer, canAnswer, request } = form;
 	const terms = useTerms(canAnswer ? input.job : undefined);
 	const now = terms.kind === "ready" ? terms.held.data.terms : undefined;
-	const stale = now !== undefined && now?.request !== request;
+	const hold = useThing(BotKind, input.workspace, canAnswer ? input.bot : undefined, JOBS);
+	const job = hold.kind === "ready" ? hold.held.data.jobs.find(({ id }) => id === input.job) : undefined;
+	const mayAnswer = now != null && now.request === request;
+	// Raised just now, and the job doesn't name it yet.
+	const isComing =
+		now != null &&
+		now.request === null &&
+		input.needs.every((kind) => now.asks.includes(kind)) &&
+		(hold.kind !== "ready" || job?.state === "running" || job?.state === "waiting");
+	// The job takes an answer before this page hears that it was sent.
+	const stale = now != null && !mayAnswer && !isComing && !pending && !refreshing;
 	return (
 		<Form
 			acts={
-				<Button disabled={pending || now === undefined || stale} onClick={() => void answer({})}>
+				<Button disabled={pending || !mayAnswer} onClick={() => void answer({})}>
 					{t("allowJob")}
 				</Button>
 			}
@@ -175,7 +188,11 @@ export function LeaveForm(form: LeaveProps) {
 				<Fact name={t("leaveAsks")} text={inWords(input.needs, t)} />
 			</dl>
 			{terms.kind === "failed" ? <ErrorLine text={terms.error} /> : null}
-			{stale ? <ErrorLine text={t("leaveStale")} /> : <p className={styles.quiet}>{t("leaveLine")}</p>}
+			{stale || now === null ? (
+				<ErrorLine text={t(stale ? "leaveStale" : "notYours")} />
+			) : (
+				<p className={styles.quiet}>{t("leaveLine")}</p>
+			)}
 		</Form>
 	);
 }

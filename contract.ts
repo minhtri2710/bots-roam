@@ -578,6 +578,8 @@ export const LeaveRequest = botsPlugin.request("job-leave", {
 	answer: obj({}),
 	answeredBy: { atLeast: editor },
 	raisedBy: "agents",
+	// Only what a session's worker raised can be withdrawn.
+	workerRaise: true,
 	title: messages.message("requestLeave"),
 	describe: ({ project, title }) => `A job in ${project} asks to be allowed more: ${title}`,
 	waiting: "Waiting for a person to allow a job more",
@@ -619,7 +621,7 @@ export const QUESTION = {
 export const QUESTION_MS = 600_000;
 /** So many questions of one job go to its coordinator within an hour; each further one goes to a person. */
 export const QUESTIONS_AN_HOUR = 10;
-/** So many questions of one job may be open at once: a request to a person can't be withdrawn. */
+/** So many questions of one job may be open at once. */
 export const QUESTIONS_OPEN = 5;
 /**
  * Why a question went to a person. `handed`: the coordinator said so. `away`: it is paused, or its session let it go.
@@ -636,6 +638,8 @@ export const QuestionRequest = botsPlugin.request("job-question", {
 	answer: obj({ choice: opt(str({ max: 200 })), text: opt(str({ max: ANSWER_MAX })) }),
 	answeredBy: { atLeast: editor },
 	raisedBy: "agents",
+	// Only what a session's worker raised can be withdrawn.
+	workerRaise: true,
 	title: messages.message("requestQuestion"),
 	describe: ({ project, title, question }) => `A job in ${project} (${title}) asks: ${question}`,
 	waiting: "Waiting for a person to answer a job's question",

@@ -28,7 +28,7 @@ import {
 import { Project } from "@earendil-works/pi-roam/v1/coding";
 import { ThisDevice } from "@earendil-works/pi-roam/v1/environments";
 import { makeThing, makeWorkspace, OneThing, RolePersons, Things } from "@earendil-works/pi-roam/v1/server";
-import { AgentConversation, SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
+import { AgentConversation, SessionControl, SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import {
 	agentAsks,
 	ids,
@@ -254,6 +254,15 @@ it("names a job once that waits for what it asks people itself", async () => {
 	const boss = await newBoss(true);
 	const shop = await asServer((ctx) => projectIn(boss.place, "Shop", ctx));
 	const session = await asServer((ctx) => sessionIn(shop, "Fix the cart", boss.provider, ctx));
+	// As every job at work, its session has begun: people are asked from its conversation.
+	await asServer(async (ctx) => {
+		const hello = { text: "Hello.", author: owner, requestId: "hello", whenBusy: "followUp" };
+		await (await ctx.get(SessionControl, { session })).send(hello as never, ctx);
+	});
+	for (let tries = 0; (await asServer((ctx) => rowNow(session, ctx)))?.summary?.main === undefined; tries++) {
+		assert.ok(tries < 200, "the session never began");
+		await sleep(50);
+	}
 	const job = await newJob(boss, shop, "Waits", { state: "running" }, session);
 	await asServer(async (ctx) => {
 		const store = await ctx.get(JobStore, {});

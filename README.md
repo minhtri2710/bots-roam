@@ -73,7 +73,7 @@ Only a person with Editor in the project can change them, never an agent. The pa
 which of them the goal needs. What the project doesn't allow in advance people are asked in one question: with the job's own
 approval where it asks first, else in Pi's Inbox while the job is at work already. Until somebody answers, the job does what needs no
 permission; with nothing else left it waits, and goes on by itself after the answer. A job that reports or stops first asks for nothing
-any more; sent back, it asks anew. Its agent can ask for more in the same way
+any more; sent back, it asks anew. The question leaves the Inbox by itself once it is settled: allowed on the job's row, or the job is over. Its agent can ask for more in the same way
 (`beowulf__bots__bot__ask_leave`), and on the job's row under Details you can allow it more unasked.
 
 - Only a person with Editor in the project allows it. What an agent writes, in the goal too, allows nothing, also where it says that you agreed.
@@ -89,7 +89,7 @@ leaves the question to a person. Then it is in Pi's Inbox, and your answer goes 
 
 - A person is asked by itself when the coordinator is paused or its session let it go, when either session has read a calendar, after 10 minutes
   without an answer, and from the 11th question of one job within an hour on. At most 5 questions of
-  one job are open at once. Bots can't withdraw such a request, so one that is still in your Inbox when the job is over stays there: its form says so.
+  one job are open at once. One that is still in your Inbox when the job is over leaves it by itself.
 - Each question is answered once, and is over when the job reports, stops or is closed. Under Details the job's row shows all of them, with who answered, to
   who can open the job's session.
 - **No answer on this way allows a job anything**, neither the coordinator's nor yours: it changes no permission that Bots keeps. The coordinator's
@@ -730,8 +730,11 @@ Only a session's main agent can send. The receiver may answer each message once;
   wasn't kept. A session that got its goal before keeps the old wording in its history.
 - A report is the word of the job's agent. Nothing checks its evidence but the coordinator or you.
 - Once a job is approved, its session is open to everyone in the project, like any session made there.
-- If a job is dropped, or a proposal replaced, while its request is still open, the request stays in the Inbox: a plugin
-  can't take one back. Approving it then does nothing.
+- If a job is dropped before it was approved, or a proposal replaced, while its request is still open, the request stays in the
+  Inbox: a plugin can't take one back that no session at work raised. Approving it then does nothing. So does what a job at work
+  asked before this version, or while the agents of its session had less than Participant there,
+  or where of several owners of Pi only some have a role of their own there and no other Editor can be asked: the form says that it is over, and
+  declining it takes it out.
 - A job whose session is archived, deleted or made Private is closed as dropped. The coordinator learns only that it can't be
   seen any more.
 - A coordinator's agent reads the report of an accepted job as long as it may read the job's session. After that its list says

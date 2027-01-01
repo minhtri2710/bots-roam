@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+- What a job at work asks you, to be allowed more or a question, leaves the Inbox, "Needs you" and the counts by itself once it is settled:
+  you allowed it on the job's row, or the job reported, stopped or was closed. An answer you gave before that counts. A request
+  that is just being asked no longer says that it is over. One left from an earlier version stays until you decline it.
 - In the coding rail a project and its bot are one line: "Bots of projects" is gone. The menu of the project's line has "Bot's chat", which
   opens where the bot needs you, and "Arrange bot…" to pin it or put it into a section. Above stay the coordinators and the bots you
   arranged; a bot that needs you or has a job at work is there only while its project's line isn't in sight. Pins and sections stay as they
