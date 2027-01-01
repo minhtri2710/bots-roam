@@ -27,7 +27,7 @@ import {
 } from "@earendil-works/pi-roam/v1";
 import { Project } from "@earendil-works/pi-roam/v1/coding";
 import { ThisDevice } from "@earendil-works/pi-roam/v1/environments";
-import { makeThing, makeWorkspace, OneThing, Things } from "@earendil-works/pi-roam/v1/server";
+import { makeThing, makeWorkspace, OneThing, raiseAsServer, Things } from "@earendil-works/pi-roam/v1/server";
 import { AgentKind, SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import { agentAsks, caseServer } from "@earendil-works/pi-roam/v1/testing";
 import {
@@ -235,6 +235,19 @@ export async function askLeave(id: string, kinds: StandingKind[]): Promise<void>
 	const input = { job: id, workspace: project, bot, project: projectName, title, goal, needs: kinds };
 	const ask = { type: LeaveRequest.name, input, why: "", conversation: "77", call: uuidv7() };
 	await nameLeave(id, round, await asServer((ctx) => raiseAt(session!, ask, caseServer().host, ctx)));
+}
+
+/** The same asked at the job's project, as where its session can't ask for it. */
+export async function askLeaveAtProject(id: string, kinds: StandingKind[]): Promise<RequestId> {
+	const round = await beginLeave(id, kinds);
+	const { session, project, bot, projectName, title, goal } = await jobNow(id);
+	const input = { job: id, workspace: project, bot, project: projectName, title, goal, needs: kinds };
+	const ask = { workspace: project, input, why: "", by: { kind: "agent", session }, key: uuidv7() };
+	const { request } = await asServer(async (ctx) =>
+		raiseAsServer(await ctx.get(Things, {}), LeaveRequest, ask as never, ctx),
+	);
+	await nameLeave(id, round, request);
+	return request;
 }
 
 /** Sends the reported job back as `person`. */
