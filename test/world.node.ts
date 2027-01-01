@@ -48,7 +48,8 @@ import {
 import { DreamStore } from "../dream/store.ts";
 import { CallRequest } from "../gate/contract.ts";
 import { raiseAt } from "../jobs/asked.ts";
-import { followJob, followProposal } from "../jobs/follow.ts";
+import { AskedStore, leaveKey } from "../jobs/asked-store.ts";
+import { closeAsked, followJob, followProposal, leaveOf } from "../jobs/follow.ts";
 import { type Quiet, QuietStore } from "../jobs/quiet-store.ts";
 import { JobStore, type Step } from "../jobs/store.ts";
 import { botsPlugin } from "../plugin.ts";
@@ -248,6 +249,21 @@ export async function askLeaveAtProject(id: string, kinds: StandingKind[]): Prom
 	);
 	await nameLeave(id, round, request);
 	return request;
+}
+
+/** `person` allows on the job's row what `askLeave` asked, and Bots takes the request back. */
+export async function allowOnRow(id: string, kinds: StandingKind[], person: PersonId): Promise<void> {
+	const { session, project, bot, projectName, title, goal } = await jobNow(id);
+	await asServer(async (ctx) => {
+		const { round, open } = (await leaveOf(id, ctx))!;
+		const input = { job: id, workspace: project, bot, project: projectName, title, goal, needs: kinds };
+		const at = { job: id, project, session: session!, conversation: "77", call: "", why: "" };
+		const row = { ...at, kind: "leave", key: leaveKey(id, round), round, request: open!.request, input } as const;
+		await (await ctx.get(AskedStore, {})).begin({ row }, ctx);
+		const by = { name: "Ann", person, at: Date.now() as EpochMs };
+		await (await ctx.get(JobStore, {})).allow({ id, kinds, by }, ctx);
+		await closeAsked(caseServer().host, ctx, id);
+	});
 }
 
 /** Sends the reported job back as `person`. */

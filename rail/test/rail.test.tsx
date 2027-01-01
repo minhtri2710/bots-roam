@@ -18,6 +18,7 @@ import type { Step } from "../../jobs/store.ts";
 import { SIDE_PIECE } from "../../side/side.tsx";
 import { clockOfPage } from "../../test/clock.ts";
 import {
+	allowOnRow,
 	archivePlace,
 	ask,
 	askJob,
@@ -707,6 +708,38 @@ it("opens a waiting job's request where it was raised: in its session, else in t
 	assert.equal((await opens(shop.project))[0].workspace, inSession);
 	const [place, to] = await opens(atlas.project);
 	assert.deepEqual([place.workspace, to.piece], [atlas.project, ["~inbox", request]]);
+});
+
+it("tells of what a job at work asks once, in its own project, until it is allowed on the job's row", async () => {
+	const { at, by, shop } = await world();
+	const atlas = await newProject(at.team, "Atlas");
+	const one = await newSession(shop.project, "Job one");
+	const two = await newSession(shop.project, "Job two");
+	await newJob(by, "Job one", { state: "running", session: one });
+	const job = await newJob(by, "Job two", { state: "running", session: two });
+	drawWithTree(at, [shop, atlas]);
+	await treeSays("Shop", "Working");
+	await askLeave(job, ["push"]);
+	await treeSays("Shop", "Needs you");
+	await waitFor(() => assert.equal(waitsOf("Otto"), "1"));
+	assert.equal(treeOf("Shop").querySelector("[title]")!.getAttribute("title"), "Mara: Needs you: Job two");
+	await treeSays("Atlas", undefined);
+	assert.deepEqual(names(), ["Otto"], "its row in the tree tells of it");
+	assert.equal((await opens(shop.project))[0].workspace, two);
+	// The job then waits for it: one thing still, its row and its request.
+	await stepJob(job, { state: "waiting" });
+	await at.loaded();
+	assert.equal(waitsOf("Otto"), "1");
+	assert.equal((await opens(shop.project))[0].workspace, two);
+	drawWithTree(at, [atlas]);
+	await says("Mara", "Needs you: Job two");
+	await leadsTo("Mara", two);
+	drawWithTree(at, [shop, atlas]);
+	await stepJob(job, { state: "running" });
+	await allowOnRow(job, ["push"], at.person);
+	await treeSays("Shop", "Working");
+	await waitFor(() => assert.equal(waitsOf("Otto"), undefined));
+	assert.deepEqual(names(), ["Otto"]);
 });
 
 it("says what a bot did last or is for where its project's menu arranges it", async () => {
