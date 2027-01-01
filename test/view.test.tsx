@@ -1776,6 +1776,9 @@ it("offers no yes on a job's question that is over", async () => {
 	at.render(<LeaveForm {...props} request={"over" as never} />);
 	await at.screen.findByText(/^The job no longer asks for this/);
 	assert.equal(((await button(at, "Allow for this job")) as HTMLButtonElement).disabled, true);
+	at.render(<LeaveForm {...props} input={{ ...props.input, job: "gone" }} request={"over" as never} />);
+	await at.screen.findByText(/^There is no job here that you can answer for/);
+	assert.equal(((await button(at, "Allow for this job")) as HTMLButtonElement).disabled, true);
 });
 
 it("says of a job's question that is just being asked neither that it is over nor offers a yes", async () => {

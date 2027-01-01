@@ -266,7 +266,7 @@ const en = {
 	questionAdvice: "What the job's agent would do",
 	questionLine: "Your answer goes to the job's agent. It allows the job nothing: no push, merge, deploy or deletion.",
 	questionStale:
-		"The job no longer waits for this answer: it is over, or was sent back. An answer here would change nothing. Don't answer takes this out of your Inbox.",
+		"The job no longer waits for this answer: it is over, or was sent back. An answer here would change nothing.",
 	noAnswer: "Don't answer",
 	leaveRequest: (project: string, title: string) => `A job in ${project} asks to be allowed more: ${title}`,
 	jobTitle: "Job",
@@ -274,7 +274,8 @@ const en = {
 	leaveLine:
 		"For this job's own work alone, until it is closed. A deploy, publish, tag, release, change in production, force-push, other deletion, secret or setting is never part of it. The job's agent is told: it is an instruction, not a wall.",
 	leaveStale:
-		"The job no longer asks for this: it is over, or somebody has allowed it. A yes here would change nothing. Decline takes this out of your Inbox.",
+		"The job no longer asks for this: it is over, or somebody has allowed it. A yes here would change nothing.",
+	notYours: "There is no job here that you can answer for: it is gone, or you aren't Editor in its project.",
 	allowJob: "Allow for this job",
 	allowMore: "Allow this job more",
 	jobAsksLine: (what: string) => `Asks to be allowed: ${what}.`,
@@ -480,16 +481,16 @@ const vi: Partial<typeof en> = {
 	questionAdvice: "Agent của việc này sẽ tự làm",
 	questionLine:
 		"Câu trả lời được gửi cho agent của việc này. Nó không cho phép việc làm thêm gì: không push, merge, triển khai hay xóa.",
-	questionStale:
-		"Việc này không còn chờ câu trả lời: nó đã xong hoặc bị trả lại. Trả lời ở đây không đổi gì. Bấm Không trả lời để bỏ nó khỏi Hộp thư.",
+	questionStale: "Việc này không còn chờ câu trả lời: nó đã xong hoặc bị trả lại. Trả lời ở đây không đổi gì.",
 	noAnswer: "Không trả lời",
 	leaveRequest: (project, title) => `Một việc trong ${project} xin được làm thêm: ${title}`,
 	jobTitle: "Việc",
 	leaveAsks: "Việc này xin được",
 	leaveLine:
 		"Chỉ với phần việc của chính việc này, đến khi nó đóng. Triển khai, phát hành, gắn tag, đổi trên production, force-push, xóa thứ khác, đổi secret hay cài đặt không bao giờ nằm trong đó. Điều này được nói với agent của việc: đó là chỉ dẫn, không phải tường chắn.",
-	leaveStale:
-		"Việc này không còn xin điều đó: nó đã xong, hoặc có người đã cho phép. Đồng ý ở đây không đổi gì. Bấm Từ chối để bỏ nó khỏi Hộp thư.",
+	leaveStale: "Việc này không còn xin điều đó: nó đã xong, hoặc có người đã cho phép. Đồng ý ở đây không đổi gì.",
+	notYours:
+		"Không có việc nào ở đây mà bạn trả lời được: nó đã bị xóa, hoặc bạn không có quyền Editor trong dự án của nó.",
 	allowJob: "Cho phép với việc này",
 	allowMore: "Cho phép việc này làm thêm",
 	jobAsksLine: (what) => `Xin được phép: ${what}.`,

@@ -17,6 +17,7 @@ import {
 	type Static,
 	str,
 	union,
+	WorkspaceId,
 } from "@earendil-works/pi-roam/v1";
 import { JobId, LeaveRequest, QuestionRequest, RequestIdSchema } from "../contract.ts";
 import { botsPlugin } from "../plugin.ts";
@@ -25,6 +26,7 @@ const ASKED = {
 	/** What it asks: `leaveKey`, `questionKey`. */
 	key: str(),
 	job: JobId,
+	project: WorkspaceId,
 	session: SessionId,
 	/** With `call` what makes it the same request to Pi when it is raised again after a crash. */
 	conversation: str(),

@@ -3,13 +3,15 @@
 import {
 	type Ctx,
 	type Host,
+	isChordError,
+	type PersonId,
 	type PiRoamPrincipal,
 	type RequestId,
 	type SessionId,
 	SessionRequestWrites,
 	uuidv7,
 } from "@earendil-works/pi-roam/v1";
-import { RequestOutcomeOf } from "@earendil-works/pi-roam/v1/server";
+import { RequestOutcomeOf, raiseAsServer, Things } from "@earendil-works/pi-roam/v1/server";
 import { LeaveRequest, QuestionRequest } from "../contract.ts";
 import { rowNow } from "../dream/places.ts";
 import { type Asked, AskedStore } from "./asked-store.ts";
@@ -41,15 +43,24 @@ type Raise = {
 	readonly why: string;
 	readonly conversation: string;
 	readonly call: string;
+	/** Left out: who may answer at the session. */
+	readonly to?: readonly PersonId[];
 };
 /** The same `conversation` and `call` give the same request. */
 export async function raiseAt(
 	session: SessionId,
-	{ type, input, why, conversation, call }: Raise,
+	{ type, input, why, conversation, call, to }: Raise,
 	host: Server,
 	ctx: Call,
 ): Promise<RequestId> {
-	const ask = { type, input, why, origin: { conversation, toolCall: call }, invocation: NO_TASK };
+	const ask = {
+		type,
+		input,
+		why,
+		origin: { conversation, toolCall: call },
+		invocation: NO_TASK,
+		...(to && { to: [...to] }),
+	};
 	return (await asWorker(session, host, (writes, own) => writes.raise(ask, own), ctx)).request;
 }
 
@@ -61,33 +72,61 @@ export async function withdrawAt(session: SessionId, request: RequestId, host: S
 export const outcomeOf = async (request: RequestId, ctx: Call) =>
 	(await ctx.get(RequestOutcomeOf, { request })).outcome.value;
 
-type Ask = Pick<Asked, "key" | "job" | "session" | "why"> &
+type Ask = Pick<Asked, "key" | "job" | "project" | "session" | "why"> &
 	(Pick<Of<"leave">, "kind" | "round" | "input"> | Pick<Of<"question">, "kind" | "number" | "input">);
 type Of<K extends Asked["kind"]> = Extract<Asked, { kind: K }>;
-/** Asks people, once for each `key`, wherever the server stopped. */
-export async function askPeople(ask: Ask, host: Server, ctx: Call): Promise<RequestId> {
+/** Asks `to`, the Editors of the project, once for each `key`, wherever the server stopped. */
+export async function askPeople(ask: Ask, to: readonly PersonId[], host: Server, ctx: Call): Promise<RequestId> {
 	const store = await ctx.get(AskedStore, {});
 	const at = { conversation: await mainOf(ask.session, ctx), call: uuidv7(), request: null };
-	return raised(await store.begin({ row: { ...ask, ...at } }, ctx), host, ctx);
-}
-
-/** The request of what is kept as asked; raised now where the server stopped before it knew of one. */
-async function raised(row: Asked, host: Server, ctx: Call): Promise<RequestId> {
+	const row = await store.begin({ row: { ...ask, ...at } }, ctx);
 	if (row.request !== null) return row.request;
-	const { key, call } = row;
-	const of = row.kind === "leave" ? LeaveRequest : QuestionRequest;
-	const request = await raiseAt(row.session, { ...row, type: of.name }, host, ctx);
-	await (await ctx.get(AskedStore, {})).raised({ key, call, request }, ctx);
+	const request = await raiseTo(row, to, host, ctx);
+	await store.raised({ key: row.key, call: row.call, request }, ctx);
 	return request;
 }
 
-/** Closes what is still asked; its request, or null where its session went before it was known. */
-export async function takeBackAsked(row: Asked, host: Server, ctx: Call): Promise<RequestId | null> {
+const typeOf = ({ kind }: Asked) => (kind === "leave" ? LeaveRequest : QuestionRequest);
+const again = (row: Asked, host: Server, ctx: Call, to?: readonly PersonId[]) =>
+	raiseAt(row.session, { ...row, type: typeOf(row).name, ...(to && { to }) }, host, ctx);
+
+async function raiseTo(row: Asked, to: readonly PersonId[], host: Server, ctx: Call): Promise<RequestId> {
+	try {
+		return await again(row, host, ctx, to).catch((error: unknown) => {
+			// Pi names no owner who only stands in for others beside them, nor who can't answer there. Then it picks itself.
+			if (!isChordError(error, "invalid")) throw error;
+			return again(row, host, ctx);
+		});
+	} catch (error) {
+		if (!isChordError(error, "forbidden")) throw error;
+		// People gave the session's agents less than Participant. It is asked all the same, though nobody can take it back.
+		const { project, session, why, key } = row;
+		const ask = { workspace: project, input: row.input, why, by: { kind: "agent", session }, key } as const;
+		return (await raiseAsServer(await ctx.get(Things, {}), typeOf(row) as typeof LeaveRequest, ask as never, ctx))
+			.request;
+	}
+}
+
+/**
+ * Closes what is still asked. `request`: null where nobody can tell it any more. `stays`: it can't be taken back.
+ */
+export async function takeBackAsked(
+	row: Asked,
+	host: Server,
+	ctx: Call,
+): Promise<{ readonly request: RequestId | null; readonly stays: boolean }> {
+	let { request } = row;
 	// A session that is gone asks nothing: Pi closed it.
-	if ((await rowNow(row.session, ctx)) === undefined) return row.request;
-	const request = await raised(row, host, ctx);
-	await withdrawAt(row.session, request, host, ctx);
-	return request;
+	if ((await rowNow(row.session, ctx)) === undefined) return { request, stays: false };
+	try {
+		// Raised just before the server stopped: asked again it says which one that is.
+		request ??= await again(row, host, ctx);
+		await withdrawAt(row.session, request, host, ctx);
+		return { request, stays: false };
+	} catch (error) {
+		if (!isChordError(error, "forbidden")) throw error;
+		return { request, stays: true };
+	}
 }
 
 /** Its answer is taken, or nobody can give one any more. */

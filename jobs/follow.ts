@@ -10,6 +10,7 @@ import {
 	isChordError,
 	Person,
 	type PersonId,
+	PI_WORKSPACE,
 	type PiRoamPrincipal,
 	type RequestId,
 	reportError,
@@ -25,7 +26,7 @@ import {
 	withCancel,
 	withTicks,
 } from "@earendil-works/pi-roam/v1";
-import { makeWorkspace, RequestOutcomeOf, raiseAsServer, Things } from "@earendil-works/pi-roam/v1/server";
+import { makeWorkspace, RequestOutcomeOf, RolePersons, raiseAsServer, Things } from "@earendil-works/pi-roam/v1/server";
 import { SessionControl, SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import { markOf, note, noteTold } from "../calendar/mark.ts";
 import { WHY_PASSED_ON, WHY_PROPOSED, WHY_SEEN, WHY_UNREAD } from "../calendar/text.ts";
@@ -335,8 +336,17 @@ async function followQuestion(
 			const said = `${WHY_HANDED[handed]} The answer allows the job nothing.`;
 			const why = isMarked ? `${said}\n${WHY_PASSED_ON}` : said;
 			const input = { job: id, project: job.projectName, title: job.title, question, choices, advice, handed };
-			const ask = { kind: "question", key: questionKey(id, number), job: id, session, number, input, why } as const;
-			const request = await askPeople(ask, host, ctx);
+			const ask = {
+				kind: "question",
+				key: questionKey(id, number),
+				job: id,
+				project: job.project,
+				session,
+				number,
+				input,
+				why,
+			} as const;
+			const request = await askPeople(ask, await editorsOf(job, ctx), host, ctx);
 			await store.questionStep({ id, number, from: ["person"], to: { request } }, ctx);
 			return;
 		}
@@ -364,6 +374,13 @@ async function followQuestion(
 		await endWork(session, after?.stopAt ?? after?.changedAt ?? epochNow(), ctx);
 }
 
+/** Who may answer for the job's project, wherever their role comes from. */
+async function editorsOf({ bot, project }: JobRow, ctx: Call): Promise<PersonId[]> {
+	const { persons } = await ctx.get(RolePersons, { workspace: PI_WORKSPACE });
+	const may = await Promise.all(persons.value.map((person) => mayEdit(person, bot, project, ctx)));
+	return persons.value.filter((_, at) => may[at]);
+}
+
 /** `none`: nobody answered it, and nobody can any more. `outsider`: somebody did who isn't Editor in the project. */
 type Reply =
 	| { readonly kind: "open" | "none" | "outsider" | "declined" }
@@ -374,8 +391,8 @@ async function replyTo(request: RequestId, job: JobRow, host: Server, ctx: Call)
 	if (outcome.kind === "open") return { kind: "open" };
 	if (outcome.kind !== "resolved" && outcome.kind !== "declined") return { kind: "none" };
 	const person = outcome.kind === "resolved" ? outcome.answers[0]?.person : outcome.by;
-	// Removed since: nothing says any more who it was.
-	if (person === undefined) return { kind: "none" };
+	// Removed from Pi since: nothing says any more who it was. Their no still counts, a yes needs somebody who gave it.
+	if (!person) return { kind: outcome.kind === "declined" ? "declined" : "none" };
 	if (!(await mayEdit(person, job.bot, job.project, ctx))) return { kind: "outsider" };
 	if (outcome.kind === "declined") return { kind: "declined" };
 	return { kind: "yes", by: await grantOf(person, host, ctx), result: outcome.result };
@@ -423,12 +440,12 @@ export async function closeAsked(host: Server, ctx: Call, job?: string): Promise
 }
 
 async function closeOne(row: Asked, host: Server, ctx: Call): Promise<void> {
-	const request = await takeBackAsked(row, host, ctx);
+	const { request, stays } = await takeBackAsked(row, host, ctx);
 	const store = await ctx.get(JobStore, {});
 	const job = (await store.jobs.one.page({ id: row.job }, 1, ctx)).items[0];
 	if (request !== null && job !== undefined) {
 		const reply = await replyTo(request, job, host, ctx);
-		if (reply.kind === "open") return;
+		if (reply.kind === "open" && !stays) return;
 		const answer = row.kind === "question" ? answerIn(reply) : null;
 		if (row.kind === "leave") await takeLeave(row.job, row.round, row.input.needs, reply, ctx);
 		else if (answer !== null) {
@@ -476,8 +493,9 @@ async function followLeave(followed: JobRow, host: Server, ctx: Call): Promise<v
 	const said = `For its own work alone, until it is closed: ${asksFor(asked.open.kinds)}.`;
 	const why = isMarked ? `${said}\n${WHY_PASSED_ON}` : said;
 	const input = { job: id, workspace: project, bot, project: projectName, title, goal, needs: asked.open.kinds };
-	const ask = { kind: "leave", key: leaveKey(id, round), job: id, session, round, input, why } as const;
-	await store.leaveAsked({ id, round, request: await askPeople(ask, host, ctx) }, ctx);
+	const ask = { kind: "leave", key: leaveKey(id, round), job: id, project, session, round, input, why } as const;
+	const request = await askPeople(ask, await editorsOf(job, ctx), host, ctx);
+	await store.leaveAsked({ id, round, request }, ctx);
 }
 
 /** Takes the answer that came to what the session's job asks for: once the job is reported nobody looks for it. */

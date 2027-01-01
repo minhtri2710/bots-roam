@@ -172,7 +172,7 @@ export function LeaveForm(form: LeaveProps) {
 		input.needs.every((kind) => now.asks.includes(kind)) &&
 		(hold.kind !== "ready" || job?.state === "running" || job?.state === "waiting");
 	// The job takes an answer before this page hears that it was sent.
-	const stale = now !== undefined && !mayAnswer && !isComing && !pending && !refreshing;
+	const stale = now != null && !mayAnswer && !isComing && !pending && !refreshing;
 	return (
 		<Form
 			acts={
@@ -188,7 +188,11 @@ export function LeaveForm(form: LeaveProps) {
 				<Fact name={t("leaveAsks")} text={inWords(input.needs, t)} />
 			</dl>
 			{terms.kind === "failed" ? <ErrorLine text={terms.error} /> : null}
-			{stale ? <ErrorLine text={t("leaveStale")} /> : <p className={styles.quiet}>{t("leaveLine")}</p>}
+			{stale || now === null ? (
+				<ErrorLine text={t(stale ? "leaveStale" : "notYours")} />
+			) : (
+				<p className={styles.quiet}>{t("leaveLine")}</p>
+			)}
 		</Form>
 	);
 }

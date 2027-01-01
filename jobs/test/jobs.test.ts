@@ -91,7 +91,7 @@ import { StopAll, type StopShown } from "../../stopall/contract.ts";
 import { StopStore } from "../../stopall/store.ts";
 import { takenNames } from "../../test/taken.ts";
 import { askPeople, mainOf, raiseAt } from "../asked.ts";
-import { AskedStore, leaveKey } from "../asked-store.ts";
+import { AskedStore, leaveKey, questionKey } from "../asked-store.ts";
 import { readChanges } from "../changes.ts";
 import {
 	BACK_UNSENT,
@@ -4689,6 +4689,7 @@ async function raisedUnknown(job: string, round: number) {
 		kind: "leave",
 		key: leaveKey(job, round),
 		job,
+		project,
 		session: session!,
 		round,
 		request: null,
@@ -4713,8 +4714,8 @@ it("asks no second time where the server stopped before it knew its request, and
 		const store = await ctx.get(JobStore, {});
 		await store.need({ id: job, kinds: ["push"] }, ctx);
 		const { round } = (await store.askLeave({ id: job }, ctx))!;
-		const ask = { kind: "leave", key: leaveKey(job, round), job, session, round, input, why: "" } as const;
-		await assert.rejects(askPeople(ask, { root } as never, ctx), /the server stopped/);
+		const ask = { kind: "leave", key: leaveKey(job, round), job, project, session, round, input, why: "" } as const;
+		await assert.rejects(askPeople(ask, [owner.person], { root } as never, ctx), /the server stopped/);
 	});
 	t = await t.restart(context);
 	assert.equal(await leaveAsked(job), request);
@@ -4750,23 +4751,56 @@ it("counts what a person answered before the request is taken back, and only an 
 		assert.deepEqual([await inboxOf(job), await keptAsked(job)], [[], []], what);
 		await closeOwn(boss, job, "dropped");
 	}
-	// Who was let into the job's session alone may answer there, not for the project: its Editors are asked anew.
+	// Who was let into the job's session alone isn't asked, and a yes of theirs that came all the same counts for nothing.
 	const at = await atWork(boss);
 	const guest = await person(t, { name: "Sam", in: [at.session as unknown as WorkspaceId], role: "editor" }, context);
-	await asServer((ctx) => takeNeeds(at.session, ["push"], ctx));
-	const first = await leaveAsked(at.job);
+	const { request: first, keep } = await raisedUnknown(at.job, 1);
+	assert.deepEqual(await inboxOf(at.job, guest), [first]);
 	await yes(first, guest);
-	let again = first;
+	await keep();
+	await asServer((ctx) => takeNeeds(at.session, ["push"], ctx));
+	let again = await leaveAsked(at.job);
 	for (let tries = 0; again === first; tries++) {
 		assert.ok(tries < 200, "nobody was asked anew");
 		await sleep(50);
 		again = (await leaveNow(at.job))?.request ?? first;
 	}
-	assert.deepEqual([await kindsOf(at.job), await inboxOf(at.job)], [[], [again]]);
+	assert.deepEqual([await kindsOf(at.job), await inboxOf(at.job), await inboxOf(at.job, guest)], [[], [again], []]);
 	await yes(again);
 	while ((await leaveNow(at.job))?.request != null) await sleep(50);
 	assert.deepEqual([await kindsOf(at.job), await inboxOf(at.job)], [["push"], []]);
 	await closeOwn(boss, at.job, "dropped");
+});
+
+it("asks people all the same where the session's agents may ask nobody, and tries nothing for ever", async () => {
+	const boss = await newCoordinator();
+	const { project, job, session } = await atWork(boss);
+	const party = { kind: "agent", session } as const;
+	await asPerson(owner, async (ctx) => {
+		const held = await ctx.get(Workspace, { workspace: session as unknown as WorkspaceId });
+		await withTicks(held, "share")!.setRole({ party, role: "viewer" }, ctx);
+	});
+	await asServer((ctx) => takeNeeds(session, ["push"], ctx));
+	const request = await leaveAsked(job);
+	assert.deepEqual(await inboxOf(job), [request]);
+	await yes(request);
+	while ((await leaveNow(job))?.request != null) await sleep(50);
+	assert.deepEqual([await kindsOf(job), await keptAsked(job)], [["push"], []]);
+	// Nobody can take this one back: it stays until somebody declines it, as all did before.
+	await asServer((ctx) => takeNeeds(session, ["merge"], ctx));
+	const left = await leaveAsked(job);
+	await allowJob(job, ["merge"]);
+	assert.deepEqual([await inboxOf(job), await keptAsked(job)], [[left], []]);
+	await asServer(async (ctx) => {
+		const said = { question: "Q?", choices: [], advice: "", handed: "late" as const };
+		const input = { job, project: "App", title: "T", ...said };
+		const at = { job, project: project.app, session, conversation: "1", call: uuidv7(), why: "", request: null };
+		const row = { ...at, kind: "question", key: questionKey(job, 9), number: 9, input } as const;
+		await (await ctx.get(AskedStore, {})).begin({ row }, ctx);
+		await closeAsked(t.host, ctx);
+	});
+	assert.deepEqual([await inboxOf(job), await keptAsked(job)], [[left], []]);
+	await closeOwn(boss, job, "dropped");
 });
 
 it("keeps a person's yes that came just before the job's report", async () => {

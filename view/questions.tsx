@@ -78,7 +78,7 @@ export function QuestionForm(form: QuestionProps) {
 		(one) => one.state === "person" && one.request === null && one.question === input.question,
 	);
 	// The job takes an answer before this page hears that it was sent.
-	const stale = now !== undefined && !mayAnswer && !isComing && !pending && !refreshing;
+	const stale = now?.waiting != null && !mayAnswer && !isComing && !pending && !refreshing;
 	return (
 		<AnswerForm
 			choices={input.choices}
@@ -94,6 +94,7 @@ export function QuestionForm(form: QuestionProps) {
 			</dl>
 			{hold.kind === "failed" ? <ErrorLine text={hold.error} /> : null}
 			{stale ? <ErrorLine text={t("questionStale")} /> : null}
+			{now?.waiting === null ? <ErrorLine text={t("notYours")} /> : null}
 		</AnswerForm>
 	);
 }
