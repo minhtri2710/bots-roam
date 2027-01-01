@@ -1,13 +1,22 @@
 // The form of a coordinator's question or news, in Pi's Inbox: pick an answer, write one, or dismiss the matter.
 import { Button, ControlAndLabel, TextArea } from "@earendil-works/elanor-react";
 import type { Static } from "@earendil-works/pi-roam/v1";
-import { plugin, type RequestFormProps, useMe, useMessages, usePageSlot } from "@earendil-works/pi-roam/v1/web";
+import {
+	ErrorLine,
+	plugin,
+	type RequestFormProps,
+	useMe,
+	useMessages,
+	usePageSlot,
+} from "@earendil-works/pi-roam/v1/web";
 import { type ReactNode, useEffect } from "react";
 import { botsPlugin } from "../plugin.ts";
 import { Fact } from "../view/jobs.tsx";
 import { Form } from "../view/requests.tsx";
 import styles from "../view/view.module.css";
 import { ANSWER_MAX, type PersonRequest } from "./contract.ts";
+import { HeldLine, useHeldAnswer } from "./held.tsx";
+import type { Answer } from "./held-contract.ts";
 import { messages } from "./messages.ts";
 
 type AskProps = RequestFormProps<Static<typeof PersonRequest.input>, Static<typeof PersonRequest.answer>>;
@@ -52,8 +61,10 @@ export function AnswerForm({
 	readonly children: ReactNode;
 }) {
 	const { t } = useMessages(messages);
-	const { answer, canAnswer, refreshing, request, mine, status } = form;
-	const pending = form.pending || isOff;
+	const { canAnswer, refreshing, request, mine, status } = form;
+	const held = useHeldAnswer(canAnswer || refreshing ? request : undefined);
+	const answer = (said: Answer) => held.give(said, form.answer);
+	const pending = form.pending || held.pending || isOff;
 	const me = useMe();
 	const person = me?.kind === "person" ? me.person : undefined;
 	const [text, setText] = usePageSlot(Written, `${person ?? ""}:${request}`);
@@ -62,6 +73,13 @@ export function AnswerForm({
 		if (isOver) setText("");
 	}, [isOver, setText]);
 	const written = text.trim();
+	if (held.now !== undefined)
+		return (
+			<div className={styles.request}>
+				{form.compact ? null : children}
+				<HeldLine held={held} />
+			</div>
+		);
 	return (
 		<Form
 			acts={
@@ -85,6 +103,7 @@ export function AnswerForm({
 			form={form}
 		>
 			{children}
+			{held.error === undefined ? null : <ErrorLine text={held.error} />}
 			{canAnswer || refreshing ? (
 				<>
 					<ControlAndLabel label={t("answer")}>

@@ -14,6 +14,7 @@ import {
 } from "@earendil-works/pi-roam/v1/web";
 import { cloneElement, isValidElement, type ReactNode, type RefObject, useEffect, useRef, useState } from "react";
 import type { Ask, Job } from "../contract.ts";
+import { useHeldAnswer } from "../looks/held.tsx";
 import { messages } from "./messages.ts";
 import { InboxLink, UnnamedLink } from "./parts.tsx";
 import { BackForm } from "./sendback.tsx";
@@ -87,13 +88,19 @@ function Over(props: OverProps) {
 	const [typed, setTyped] = useState("");
 	const [hasPicked, setHasPicked] = useState(false);
 	const [call, setCall] = useState<Call>();
+	const isHeld = useHeldAnswer(props.request).now !== undefined;
+	const [wasHeld, setWasHeld] = useState(false);
 	if (now?.named === false && unnamed === undefined) setUnnamed(now);
+	// With its words there, it is taken back or sent in the form itself.
+	if (isHeld !== wasHeld && (isHeld || unnamed === undefined)) setWasHeld(isHeld);
 	if (unnamed === undefined)
 		return <Named {...props} onPicked={() => setHasPicked(true)} onSend={setCall} onTyped={setTyped} />;
 	const isTyped = typed.trim() !== "";
+	const isOff = call !== undefined || wasHeld;
+	const gone = call ?? (isHeld ? undefined : HELD_BEFORE);
 	return (
 		<SheetFrame onClose={props.onClose} title={t("needsYou")}>
-			{call === undefined && (isTyped || hasPicked) ? (
+			{!isOff && (isTyped || hasPicked) ? (
 				<p className={styles.text}>{t(isTyped ? "typedStays" : "pickedUnsent")}</p>
 			) : null}
 			{call?.declines && isTyped ? <p className={styles.text}>{t("typedUnsent")}</p> : null}
@@ -102,13 +109,17 @@ function Over(props: OverProps) {
 					<TextArea readOnly rows={4} value={typed} />
 				</ControlAndLabel>
 			) : null}
-			{call === undefined ? <UnnamedLink ask={unnamed} /> : <Sent ask={unnamed} call={call} />}
+			{isOff && gone === undefined ? <output className={styles.text}>{t("answerSending")}</output> : null}
+			{isOff && gone !== undefined ? <Sent ask={unnamed} call={gone} /> : <UnnamedLink ask={unnamed} />}
 		</SheetFrame>
 	);
 }
 
 /** An answer or a refusal that was sent off; `ended` whichever way. */
 type Call = { readonly declines: boolean; readonly ended: Promise<unknown> };
+
+/** One the server kept and no longer does. */
+const HELD_BEFORE: Call = { declines: false, ended: Promise.resolve() };
 
 /** What became of it, as the server has it: the form that sent it is gone. */
 function Sent({ ask, call }: { readonly ask: Ask; readonly call: Call }) {

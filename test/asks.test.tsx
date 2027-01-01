@@ -2,7 +2,14 @@
 // the way there, and answers nothing. On a page of a real browser with a real server.
 import assert from "node:assert/strict";
 import { it } from "node:test";
-import { Request, type SessionId, type WorkspaceId } from "@earendil-works/pi-roam/v1";
+import {
+	BACKGROUND_CONTEXT as context,
+	Request,
+	type RequestId,
+	type SessionId,
+	type WorkspaceId,
+	withTicks,
+} from "@earendil-works/pi-roam/v1";
 import { type ComponentPage, componentPage } from "@earendil-works/pi-roam/v1/testing/component";
 import { componentOf, slotOf, useThing } from "@earendil-works/pi-roam/v1/web";
 import { TitleBarItem } from "@earendil-works/pi-roam/v1/web/chrome";
@@ -11,6 +18,7 @@ import { waitFor, within } from "@testing-library/dom";
 import type { ReactNode } from "react";
 import { BotKind } from "../contract.ts";
 import { Written } from "../looks/ask.tsx";
+import { HeldAnswers } from "../looks/held-contract.ts";
 import { BotsRail } from "../rail/rail.tsx";
 import { mark } from "../remind/test/page.node.ts";
 import { BotPage } from "../view/bot.tsx";
@@ -168,8 +176,10 @@ const cart = async (viewport = WIDE) => {
 		await waitFor(() => assert.equal(at.screen.queryByRole("dialog"), null));
 	};
 	const kept = () => slotOf(at.host, Written, `${at.person}:${request}`).read();
-	return { at, chat, shop, marked, needs, open, close, kept };
+	return { at, chat, shop, marked, needs, request, open, close, kept };
 };
+/** Longer than an answer can be taken back. */
+const SENT = { timeout: 8_000 };
 
 for (const viewport of [WIDE, { ...NARROW, width: 380 }])
 	it(`goes on taking what is typed to a coordinator while another request arrives, at ${viewport.width}`, async () => {
@@ -196,15 +206,101 @@ it("has what was written to a coordinator there again when the sheet was closed,
 it("keeps what was written to a coordinator when sending fails, and drops it once it went out", async () => {
 	const { at, open, close, kept } = await cart();
 	await at.user.type((await open()).field, "The red one");
-	at.calls.refuse(Request, "answer", new Error("The link was lost."));
+	at.calls.refuse(HeldAnswers, "hold", new Error("The link was lost."));
 	await at.user.click(at.screen.getByRole("button", { name: "Send" }));
-	await at.screen.findByText("Your answer wasn't saved. Try again.");
+	await waitFor(() => assert.ok(document.querySelector("[role=dialog] [role=alert]")));
 	await close();
 	const { sheet, field } = await open();
 	assert.equal(field.value, "The red one");
 	await at.user.click(await sheet.findByRole("button", { name: "Send" }));
-	await waitFor(() => assert.equal(rowOf("Which cart?"), undefined));
+	await waitFor(() => assert.equal(at.screen.queryByRole("dialog"), null), SENT);
 	await waitFor(() => assert.equal(kept(), ""));
+});
+
+/** How the request ended, as the page's person may read it. */
+const answerOf = (at: ComponentPage, request: RequestId) =>
+	at.host.root(async (ctx) => {
+		const { outcome } = await withTicks(await ctx.get(Request, { request }), "view")!.read({}, ctx);
+		return outcome as { answers?: { answer: unknown }[] } | null;
+	}, context);
+
+it("takes back a wrong press within 3 seconds: nothing is sent, and the form is as it was", async () => {
+	const { at, request, open } = await cart();
+	const { sheet, field } = await open();
+	await at.user.type(field, "The red one");
+	await at.user.click(await sheet.findByRole("button", { name: "Leave it" }));
+	await sheet.findByText("Your answer goes out in 3 seconds: Leave it");
+	assert.equal(sheet.queryByRole("button", { name: "Yes" }), null);
+	await at.user.click(await sheet.findByRole("button", { name: "Take back" }));
+	assert.equal((await sheet.findByRole<HTMLTextAreaElement>("textbox")).value, "The red one");
+	await new Promise((resolve) => setTimeout(resolve, 4_000));
+	assert.equal(await answerOf(at, request), null);
+	await sheet.findByRole("button", { name: "Yes" });
+});
+
+it("sends a choice by itself after 3 seconds, once, and closes the sheet", async () => {
+	const { at, request, open } = await cart();
+	const { sheet } = await open();
+	const began = Date.now();
+	await at.user.click(await sheet.findByRole("button", { name: "Yes" }));
+	await sheet.findByText("Your answer goes out in 3 seconds: Yes");
+	assert.equal(await answerOf(at, request), null);
+	await waitFor(() => assert.equal(at.screen.queryByRole("dialog"), null), SENT);
+	assert.ok(Date.now() - began >= 3_000);
+	assert.deepEqual(
+		(await answerOf(at, request))?.answers?.map(({ answer }) => answer),
+		[{ choice: "Yes" }],
+	);
+	assert.equal(at.calls.log.filter(({ method }) => method === "answer").length, 0, "the server alone sends it");
+});
+
+for (const [how, hide] of [
+	["hidden", () => document.dispatchEvent(new Event("visibilitychange"))],
+	["closed", () => window.dispatchEvent(new PageTransitionEvent("pagehide"))],
+] as const)
+	it(`sends it at once when the page is ${how}`, async () => {
+		const { at, request, open } = await cart();
+		const { sheet } = await open();
+		await at.user.click(await sheet.findByRole("button", { name: "Yes" }));
+		await sheet.findByRole("button", { name: "Take back" });
+		const began = Date.now();
+		if (how === "hidden") Object.defineProperty(document, "visibilityState", { configurable: true, value: "hidden" });
+		try {
+			hide();
+			await waitFor(async () => assert.notEqual(await answerOf(at, request), null));
+			assert.ok(Date.now() - began < 2_000, "not by the clock");
+		} finally {
+			Reflect.deleteProperty(document, "visibilityState");
+		}
+	});
+
+it("leaves the 3 seconds to the page that answered when another one that shows the question is hidden", async () => {
+	const { at, request, open } = await cart();
+	const { sheet } = await open();
+	const began = Date.now();
+	Object.defineProperty(document, "visibilityState", { configurable: true, value: "hidden" });
+	try {
+		// As another page of the same person does.
+		await at.host.root(async (ctx) => {
+			await (await ctx.get(HeldAnswers, {})).hold({ request, answer: { choice: "Yes" } }, ctx);
+		}, context);
+		await sheet.findByRole("button", { name: "Take back" });
+		window.dispatchEvent(new PageTransitionEvent("pagehide"));
+		await waitFor(async () => assert.notEqual(await answerOf(at, request), null), SENT);
+		assert.ok(Date.now() - began >= 3_000);
+	} finally {
+		Reflect.deleteProperty(document, "visibilityState");
+	}
+});
+
+it("says that it was sent when the session is marked while it can be taken back", async () => {
+	const { at, chat, open } = await cart();
+	const { sheet } = await open();
+	await at.user.click(await sheet.findByRole("button", { name: "Yes" }));
+	await sheet.findByRole("button", { name: "Take back" });
+	await mark(chat);
+	await at.screen.findByText("Your answer is being sent.");
+	await at.screen.findByText("Your answer was sent.", {}, SENT);
 });
 
 it("drops what was written to a coordinator once the question was dismissed", async () => {
