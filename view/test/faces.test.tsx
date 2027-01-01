@@ -72,16 +72,20 @@ it("has every expression whole inside every shape, with an edge round it", async
 	assert.deepEqual(outside, []);
 });
 
-/** How differently two drawings cover their pixels, 0 to 1, where the second is moved to fit the first best. */
+/** How differently two drawings cover their pixels, 0 to 1, each eye of the second moved to fit the first best. */
 function apart(one: readonly number[], other: readonly number[], size: number): number {
 	const reach = Math.max(1, Math.round(size / 20));
 	const moves = Array.from({ length: 2 * reach + 1 }, (_, at) => at - reach);
-	const all = sum(one) + sum(other);
-	return Math.min(
-		...moves.flatMap((dx) =>
-			moves.map((dy) => sum(one.map((part, at) => Math.abs(part - (other[at + dx + dy * size] ?? 0)))) / all),
-		),
-	);
+	const eyes = [0, 1].map((side) => {
+		const only = (face: readonly number[]) =>
+			face.map((part, at) => (Math.floor((at % size) / (size / 2)) === side ? part : 0));
+		const [a, b] = [only(one), only(other)];
+		const fits = moves.flatMap((dx) =>
+			moves.map((dy) => sum(a.map((part, at) => Math.abs(part - (b[at + dx + dy * size] ?? 0))))),
+		);
+		return Math.min(...fits) / (sum(a) + sum(b));
+	});
+	return Math.max(...eyes);
 }
 
 it("has expressions that can be told apart by their form at every size a page shows", async () => {
