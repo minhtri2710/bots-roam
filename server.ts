@@ -62,11 +62,13 @@ import {
 	ProfileRequest,
 	ProfileV1,
 	QuestionRequest,
+	QuietRequest,
 	RailBots,
 	type RoleSet,
-	Settings,
+	type Settings,
 	SettingsKind,
 	type SettingsV1,
+	SettingsV2,
 	Standing,
 	WorkingSessions,
 } from "./contract.ts";
@@ -77,6 +79,7 @@ import { CallRequest } from "./gate/contract.ts";
 import { AllNamed, serveLookalikes } from "./gate/lookalikes.ts";
 import { removeMembers } from "./gate/remove.ts";
 import { gateMembers, serveApprover, serveBringer, serveGate } from "./gate/server.ts";
+import { serveQuiet } from "./jobs/quiet.ts";
 import { botMembers, coordinatorMembers, jobsGone, serveJobs } from "./jobs/server.ts";
 import { PersonRequest } from "./looks/contract.ts";
 import { looksGone, looksMembers, serveLooks } from "./looks/server.ts";
@@ -141,14 +144,21 @@ const BotStanding = botsPlugin.thingValue(BotKind, "bot-standing", {
 const CoordinatorWho = botsPlugin.thingValue(CoordinatorKind, "coordinator-who", who);
 const CoordinatorDrawn = botsPlugin.thingValue(CoordinatorKind, "coordinator-drawn", drawn);
 const CoordinatorMemory = botsPlugin.thingValue(CoordinatorKind, "coordinator-memory", memory);
+const { quietJobs: FIRST_QUIET, ...FIRST_CHOICES } = FIRST_SETTINGS;
 const SettingsValue = botsPlugin.thingValue(SettingsKind, "choices", {
 	version: 2,
-	schema: Settings,
-	empty: FIRST_SETTINGS,
-	migrate: (old): Settings => {
-		const { looks, retries, voice } = FIRST_SETTINGS;
+	schema: SettingsV2,
+	empty: FIRST_CHOICES,
+	migrate: (old): SettingsV2 => {
+		const { looks, retries, voice } = FIRST_CHOICES;
 		return { ...(old as SettingsV1), looks, retries, voice };
 	},
+});
+/** Apart from the other settings: an older Bots refuses a newer version of those. */
+const QuietJobs = botsPlugin.thingValue(SettingsKind, "quiet-jobs", {
+	version: 1,
+	schema: obj({ on: bool() }),
+	empty: { on: FIRST_QUIET },
 });
 
 const firstWho = ({ look = FIRST_LOOK, ...input }: Partial<Pick<Profile, "role" | "soul" | "look">>): Who => ({
@@ -296,13 +306,14 @@ export default defineFacet((host, self) => {
 	serveProjectBots(host);
 	serveDreams(host);
 	serveJobs(host);
+	serveQuiet(host);
 	serveGate(host);
 	serveApprover(host);
 	serveBringer(host);
 	serveLookalikes(host);
 	// A plugin adds its request types in one call.
 	serveRequestTypes(self, [
-		...[JobRequest, LeaveRequest, QuestionRequest, ProfileRequest, CallRequest, PersonRequest],
+		...[JobRequest, LeaveRequest, QuestionRequest, QuietRequest, ProfileRequest, CallRequest, PersonRequest],
 	]);
 	serveLooks(host);
 	serveWaits(host);
@@ -454,13 +465,16 @@ export default defineFacet((host, self) => {
 		},
 	});
 	thingServer(host, SettingsKind, {
-		values: [SettingsValue],
+		values: [SettingsValue, QuietJobs],
 		implement: ({ thing, self }) => {
 			const stored = SettingsValue.at(self, thing);
+			const quiet = QuietJobs.at(self, thing);
 			return {
-				settings: () => stored.value,
-				set: (next, ctx) =>
-					stored.update(
+				settings: () =>
+					self.derive([stored.value, quiet.value], ([now, { on }]): Settings => ({ ...now, quietJobs: on })),
+				set: async ({ quietJobs: on, ...next }, ctx) => {
+					if (on !== undefined) await quiet.update(() => ({ on }), ctx);
+					return stored.update(
 						(now) => ({
 							paused: next.paused ?? now.paused,
 							dream: { ...now.dream, ...next.dream },
@@ -470,11 +484,14 @@ export default defineFacet((host, self) => {
 							voice: { ...now.voice, ...next.voice },
 						}),
 						ctx,
-					),
+					);
+				},
 			};
 		},
 		making: async ({ thing, input }, ctx) => {
-			await SettingsValue.start(thing, input.settings ?? FIRST_SETTINGS, ctx);
+			const { quietJobs: on, ...rest } = input.settings ?? FIRST_SETTINGS;
+			await SettingsValue.start(thing, rest, ctx);
+			await QuietJobs.start(thing, { on }, ctx);
 		},
 	});
 });

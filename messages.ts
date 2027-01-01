@@ -35,6 +35,7 @@ const en = {
 	requestJob: "Open a job",
 	requestLeave: "Allow a job more",
 	requestQuestion: "Answer a job's question",
+	requestQuiet: "A job has had nothing new",
 	requestProfile: "Change a bot's role or soul",
 	requestCall: "Allow one call",
 	requestAsk: "A coordinator asks you",

@@ -72,9 +72,9 @@ it(
 			await symlink(code, plugin);
 			t = await t.restart(context);
 		};
-		const kept = () =>
+		const kept = (at = settingsAt) =>
 			asServer(async (ctx) => {
-				const { dream, retries } = await settingsAt(off!, ctx);
+				const { dream, retries } = await at(off!, ctx);
 				return { dream, retries };
 			});
 		const stored = { dream: { ...own, on: false }, retries: 0 };
@@ -88,7 +88,7 @@ it(
 		assert.deepEqual(dreams, [{ ...ofPi, on: false }, ofPi, ofPi]);
 		assert.deepEqual(await kept(), stored, "what isn't Dream Mode's stays the project's own");
 		await run(before);
-		assert.deepEqual(await kept(), stored);
+		assert.deepEqual(await kept((await import(join(before, "dream", "places.ts"))).settingsAt), stored);
 		assert.deepEqual(t.errors, []);
 	},
 );

@@ -33,7 +33,15 @@ import {
 	within,
 } from "@earendil-works/pi-roam/v1/testing";
 import { AboutMe } from "../about/contract.ts";
-import { type BotId, BotKind, CoordinatorKind, FIRST_SETTINGS, JobsForMe, SettingsKind } from "../contract.ts";
+import {
+	type BotId,
+	BotKind,
+	CoordinatorKind,
+	FIRST_SETTINGS,
+	JobsForMe,
+	type Settings,
+	SettingsKind,
+} from "../contract.ts";
 import { Talks, Today } from "../door/contract.ts";
 import { DreamStore } from "../dream/store.ts";
 import { JobStore } from "../jobs/store.ts";
@@ -510,6 +518,7 @@ it("changes only the settings' fields it is given", async () => {
 			edit.set({ looks: { wakesPerDay: 2 } }, ctx),
 			edit.set({ retries: 0 }, ctx),
 			edit.set({ voice: { language: "vi" } }, ctx),
+			edit.set({ quietJobs: false }, ctx),
 		]);
 		const { dream, archive, looks, voice } = FIRST_SETTINGS;
 		const changed = {
@@ -519,8 +528,10 @@ it("changes only the settings' fields it is given", async () => {
 			voice: { ...voice, language: "vi" },
 			dream: { ...dream, everyHours: 6, model },
 			archive: { ...archive, idleHours: 24 },
+			quietJobs: false,
 		};
-		await until(edit.settings, (now) => now.voice.language === "vi" && now.paused, within("the settings", ctx));
+		const isAll = (now: Settings) => now.voice.language === "vi" && now.paused && !now.quietJobs;
+		await until(edit.settings, isAll, within("the settings", ctx));
 		assert.deepEqual(edit.settings.value, changed);
 		await edit.set({ dream: { model: null } }, ctx);
 		await until(edit.settings, ({ dream: now }) => now.model === null, within("no model", ctx));

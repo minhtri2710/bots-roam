@@ -39,6 +39,7 @@ import { dreamsIdle, lookOf } from "../view/data.ts";
 import { JobsPart } from "../view/jobs.tsx";
 import { lookFrom } from "../view/look.ts";
 import { QuestionForm } from "../view/questions.tsx";
+import { QuietForm } from "../view/quiet.tsx";
 import { RAIL_ACTIONS } from "../view/rail.tsx";
 import { JobForm, LeaveForm, ProfileForm } from "../view/requests.tsx";
 import { Settings } from "../view/settings.tsx";
@@ -49,6 +50,7 @@ import {
 	askCall,
 	askJob,
 	askQuestion,
+	beQuiet,
 	dreamt,
 	editBot,
 	editCoordinator,
@@ -1171,6 +1173,44 @@ it("shows where a job at work stands, in its agent's words, and no more once it 
 	await waitFor(() => assert.ok(jobs.queryByText(/tests pass/) === null));
 });
 
+it("marks a job at work that had nothing new, with what is known and no guess", async () => {
+	const at = await world({ expectErrors: "most texts here have no Vietnamese" });
+	const session = await at.session("Fix the cart");
+	const job = await newJob(await at.otto(), "Fix the cart", {
+		...{ state: "running", session, openedAt: Date.now() as EpochMs },
+	});
+	await opened(at, at.inShop);
+	const jobs = await region(at, "Jobs");
+	await jobs.findByText("Fix the cart");
+	assert.ok(jobs.queryByText(/^Nothing new/) === null);
+	await beQuiet(job, 23, { kind: "lane", ahead: 2 });
+	await jobs.findByText(
+		/^Nothing new for 23 minutes\. A command waits for its turn in the heavy lane, 2 ahead of it\./,
+	);
+	at.setLanguage("vi");
+	await jobs.findByText(/^23 phút chưa có gì mới\. Một lệnh đang chờ tới lượt trong Heavy lane/);
+	await stepJob(job, REPORTED);
+	await waitFor(() => assert.ok(jobs.queryByText(/chưa có gì mới/) === null));
+});
+
+it("asks of a quiet job with Stop and Keep waiting, in both languages", async () => {
+	const at = await componentPage({ expectErrors: "most texts here have no Vietnamese" });
+	const sent: unknown[] = [];
+	const input = {
+		...{ job: "x", project: "Shop", title: "Fix the cart", minutes: 20 },
+		...{ doing: { kind: "tool", name: "bash" }, said: "tests run" },
+	};
+	at.render(<QuietForm {...formProps<Parameters<typeof QuietForm>[0]>(input, sent)} />);
+	await at.screen.findByText("The tool bash is running.");
+	at.screen.getByText("tests run");
+	await at.user.click(await at.screen.findByRole("button", { name: "Keep waiting" }));
+	await at.user.click(await at.screen.findByRole("button", { name: "Stop the job" }));
+	assert.deepEqual(sent, ["declined", { choice: "stop" }]);
+	at.setLanguage("vi");
+	await at.screen.findByRole("button", { name: "Chờ tiếp" });
+	await at.screen.findByRole("button", { name: "Dừng việc" });
+});
+
 it("lets a person allow things in advance once jobs begin by themselves, and says who did", async () => {
 	const at = await world({ expectErrors: "most texts here have no Vietnamese" });
 	await opened(at, at.inShop);
@@ -1879,7 +1919,7 @@ it("sends only the setting that was changed, not the ones beside it", async () =
 	);
 	await at.screen.findByRole("switch", { name: /^Use the model of/ });
 	for (const name of [
-		...[/^Pause every bot/, /^Look at projects/, /^Try a failed job/],
+		...[/^Pause every bot/, /^Look at projects/, /^Try a failed job/, /^Tell me when a job/],
 		...[/^Dream Mode/, /^Use the model of/, /^Archive idle sessions/],
 	]) {
 		const before = sent.length;
@@ -1890,6 +1930,7 @@ it("sends only the setting that was changed, not the ones beside it", async () =
 		{ paused: true },
 		{ looks: { on: true } },
 		{ retries: 0 },
+		{ quietJobs: false },
 		{ dream: { on: true } },
 		{ dream: { model: null } },
 		{ archive: { on: true } },

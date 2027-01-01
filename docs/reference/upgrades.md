@@ -13,6 +13,7 @@ This page lists what Bots could learn from the six projects, and how far each po
 | 5. A running job says where it stands | done |
 | 7. Jobs that end together make one message | not needed: Pi does it |
 | 10. The coordinator answers a job's question first | done, on a way of its own |
+| A word when a job stands still | done on 2027-01-01 in another form: people are told, and only how long nothing was new |
 | 9, 11, 12 | not begun; Beowulf decided on 2026-12-31 not to build them for now |
 
 On the same day he asked for part of it after all: numbers 5, 7 and 10 were looked at again, and what became of each stands there. Ask him before you take up any of the others. How to set up, check and test is in the README under "Develop". Faults that are known and not mended, here and in the plugins beside Bots, are in [open points](open-points.md).
@@ -97,11 +98,13 @@ On the same day he asked for part of it after all: numbers 5, 7 and 10 were look
 - **Size:** small. **Risk:** low. Little gain while Dream Mode is off, as it is at first (`contract.ts:881`).
 - **Not there yet:** `isDue` looks at the last run's time and never at its error (`dream/dream.ts:65-66`).
 
-### Asked for on 2026-12-31 and not built: a word when a job stands still
+### A word when a job stands still
 
-- **You would get:** the coordinator hears once when a running job made no progress for 20 minutes.
-- **Why not:** it can't be told for certain, which was the condition. A command that hangs and one that is only long look the same to Pi: a tool that runs. The same holds for one that waits in the heavy lane, a sleep, and a script that calls other tools. What would be left is a model that says nothing for 20 minutes, and that looks the same as one that thinks for long.
-- **What helps instead:** the age of the line of number 5. It says how long ago the agent last said something, and claims no more.
+- **State:** refused on 2026-12-31 for the reason below, and done on 2027-01-01 after Beowulf accepted it: the notice says "nothing new for 20 minutes" and never that a job hangs. It goes to people, not to the coordinator, with Stop and Keep waiting. See `jobs/pulse.ts` for what counts as new, `jobs/quiet.ts` for the rest.
+- **What Pi shows:** the live state of each conversation, on the session's worker: what the model writes, each tool's state, a running tool's output. The server's own row of a session has none of it, so the server asks the worker once a minute.
+- **First asked for:** the coordinator hears once when a running job made no progress for 20 minutes.
+- **Why it was refused:** it can't be told for certain, which was the condition. A command that hangs and one that is only long look the same to Pi: a tool that runs. The same holds for one that waits in the heavy lane, a sleep, and a script that calls other tools. What would be left is a model that says nothing for 20 minutes, and that looks the same as one that thinks for long.
+- **What helps beside it:** the age of the line of number 5. It says how long ago the agent last said something, and claims no more.
 - **Not there yet:** searched "stall", "stuck" and "no progress" in Schedule, Swarm, Teamwork, Lane and Orchestrator: no hit in their code.
 
 ## Not for now, by Beowulf's decision

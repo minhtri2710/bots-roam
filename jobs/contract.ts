@@ -17,7 +17,7 @@ import {
 	union,
 } from "@earendil-works/pi-roam/v1";
 import { ModelChoice } from "@earendil-works/pi-roam/v1/harness";
-import { Grant, JobId, JobModel, JobReport, RequestIdSchema, STANDING, StandingKinds } from "../contract.ts";
+import { Doing, Grant, JobId, JobModel, JobReport, RequestIdSchema, STANDING, StandingKinds } from "../contract.ts";
 import { botsPlugin } from "../plugin.ts";
 
 export const BACK_NOTE_MAX = 4_000;
@@ -151,6 +151,35 @@ export const JobRun = botsPlugin.remote("job-run", {
 	hostAddress: () => Server(),
 	admission: obj({}),
 	methods: { stopped: method() },
+});
+
+/** For people; null where the job had something new of late, isn't at work, or its session isn't theirs to open. */
+export const JobQuiet = botsPlugin.remote("job-quiet", {
+	version: 1,
+	params: { job: JobId },
+	hostAddress: () => Server(),
+	admission: obj({}),
+	state: {
+		quiet: union([
+			/** `request`: what people are asked about it; null once somebody chose to keep waiting. */
+			obj({ minutes: int({ min: 1 }), doing: Doing, request: union([RequestIdSchema, nul()]) }),
+			nul(),
+		]),
+	},
+});
+
+/**
+ * For the server alone, on the worker of a job's session: what its agents do now. `mark` is another one as soon as any of
+ * them had something new: a piece of an answer, a tool that began or ended, output of one. Null: none of them works.
+ */
+export const Pulse = union([obj({ mark: str(), doing: Doing }), nul()]);
+export type Pulse = Static<typeof Pulse>;
+export const JobPulse = botsPlugin.remote("job-pulse", {
+	version: 1,
+	params: { session: SessionId },
+	hostAddress: ({ session }) => Session({ session }),
+	admission: obj({}),
+	methods: { read: method(obj({}), Pulse) },
 });
 
 /** For the server alone, on the worker of a job's session. */

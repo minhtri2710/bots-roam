@@ -27,6 +27,7 @@ import {
 	LeaveRequest,
 	ProfileRequest,
 	QuestionRequest,
+	QuietRequest,
 } from "../contract.ts";
 import { botsNow, type Call, type Row, sessionsOf } from "../dream/places.ts";
 import { CallRequest } from "../gate/contract.ts";
@@ -98,6 +99,7 @@ const OURS: readonly string[] = [
 	JobRequest,
 	LeaveRequest,
 	QuestionRequest,
+	QuietRequest,
 	ProfileRequest,
 	CallRequest,
 	PersonRequest,
@@ -152,7 +154,7 @@ const asPerson = <A>(host: Server, person: PersonId, act: (ctx: Call) => Promise
 function fromOf({ type, conversation, workspace, input }: RequestView): From {
 	// Where a session itself is the place, it is the one that asks.
 	const sessions = [workspace as unknown as SessionId, ...(conversation === undefined ? [] : [conversation.session])];
-	if (type === JobRequest.name || type === LeaveRequest.name || type === QuestionRequest.name)
+	if ([JobRequest, LeaveRequest, QuestionRequest, QuietRequest].some(({ name }) => name === type))
 		return { sessions, job: (input as { job: string }).job };
 	if (type === PersonRequest.name) return { sessions, matter: (input as { matter: string }).matter };
 	if (type === ProfileRequest.name) {

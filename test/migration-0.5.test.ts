@@ -175,7 +175,8 @@ for (const [version, commit] of [
 			...{ stopAt: null, left: "", approvedBy: null },
 			...(job as object),
 		})) as nowJobs.JobRow[];
-		assert.deepEqual(await all({ contract: now, jobs: nowJobs }), { ...stored, jobs });
+		const settingsNow = { ...stored.settings, quietJobs: true };
+		assert.deepEqual(await all({ contract: now, jobs: nowJobs }), { ...stored, settings: settingsNow, jobs });
 		// How a job of before was approved isn't known.
 		for (const job of jobs)
 			for (const text of [goalText(job), retryText(job)]) assert.match(text, /Don't push, publish/);
@@ -221,7 +222,7 @@ for (const [version, commit] of [
 			await run(before);
 			assert.deepEqual(await all(old), stored, "the way back keeps what was there");
 			await run(ROOT);
-			assert.deepEqual(await all({ contract: now, jobs: nowJobs }), { ...stored, jobs });
+			assert.deepEqual(await all({ contract: now, jobs: nowJobs }), { ...stored, settings: settingsNow, jobs });
 			const kept = await asServer(async (ctx) =>
 				(await ctx.get(nowJobs.JobStore, {})).model.of.page({ id: made }, 1, ctx),
 			);

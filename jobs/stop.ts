@@ -78,7 +78,7 @@ function isOwn(entry: Parameters<typeof inputAuthor>[0]): boolean {
 	return author?.kind === "subagent" || author?.kind === "conversation";
 }
 
-async function conversationsOf(tx: Tx): Promise<ConversationRecord[]> {
+export async function conversationsOf(tx: Tx): Promise<ConversationRecord[]> {
 	const all: ConversationRecord[] = [];
 	let cursor: Parameters<Tx["scanConversations"]>[2];
 	do {

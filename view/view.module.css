@@ -476,6 +476,12 @@
 	gap: var(--semantic-dimension-space-gap-small);
 }
 
+/* A row's label on as many lines as it needs, where Pi's own cuts it at one. */
+.whole {
+	display: block;
+	white-space: normal;
+}
+
 @media (width < 48rem) {
 	.app {
 		grid-template-columns: minmax(0, 1fr);
