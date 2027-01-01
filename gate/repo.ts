@@ -2,7 +2,7 @@
 // working tree and with what git keeps of it, and in no folder of a project that is hidden from the coordinator.
 import type { Context } from "@earendil-works/pi-roam/v1";
 import type { MachineHost } from "@earendil-works/pi-roam/v1/server/environments";
-import { git, leadsOf, whole } from "../looks/run.ts";
+import { git, leadsAway, whole } from "../looks/run.ts";
 import { REPO_MAX } from "./contract.ts";
 import { isPathDown } from "./look.ts";
 
@@ -21,8 +21,10 @@ export async function repoIn({ machine, folder, hidden }: Place, repo: string, c
 	const [top, at, ...away] = await Promise.all([folder, `${folder}/${repo}`, ...hidden].map(real));
 	const isIn = (path: string | undefined, outer: string | undefined) =>
 		outer !== undefined && path?.startsWith(`${outer}/`) === true;
-	const isHidden = away.some((one) => isIn(one, top) && (at === one || isIn(at, one)));
-	if (at === undefined || !isIn(at, top) || isHidden) return undefined;
+	const inner = away.filter((one) => isIn(one, top));
+	const isOpen = (path: string | undefined): path is string =>
+		isIn(path, top) && !inner.some((one) => path === one || isIn(path, one));
+	if (!isOpen(at)) return undefined;
 	const asked = ["rev-parse", "--path-format=absolute", "--show-toplevel", "--absolute-git-dir", "--git-common-dir"];
 	const said = await whole(git(machine, at, asked, PATHS_MAX, context), "git").catch((error: Error) => {
 		if (/not a git repository/.test(error.message)) return "";
@@ -30,14 +32,9 @@ export async function repoIn({ machine, folder, hidden }: Place, repo: string, c
 	});
 	// Git goes up to the next repository, and a repository can name a working tree or a place for its data anywhere.
 	const [tree, ...data] = await Promise.all(said.trimEnd().split("\n").map(real));
-	const own = data.filter((path) => path !== undefined && isIn(path, top)) as string[];
+	const own = data.filter(isOpen);
 	if (tree !== at || data.length !== 2 || own.length !== 2) return undefined;
-	const leads = (await whole(leadsOf(machine, [...new Set(own)], PATHS_MAX, context), "find"))
-		.split("\n")
-		.slice(0, -1);
-	// Borrowed objects can be borrowed on, so none are taken. A link may lead to another place in the folder.
-	if (leads.some((path) => path.endsWith("/objects/info/alternates"))) return undefined;
-	return (await Promise.all(leads.map(real))).every((path) => isIn(path, top)) ? at : undefined;
+	return (await leadsAway(machine, [...new Set(own)], context)) ? undefined : at;
 }
 
 /** The repositories that lie right in the folder, by what `repoIn` takes, and whether there may be more. */

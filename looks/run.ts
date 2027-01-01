@@ -123,12 +123,20 @@ export const gh = (
 	from?: number,
 ) => run(on, ["gh", ...args], { cwd: on.home, vars: GH_ENV, limit, from }, context);
 
-/** What in the folders `dirs`, full paths of git's own data, leads elsewhere: links but for hooks, and lists of borrowed objects. */
-export const leadsOf = (on: On, dirs: readonly string[], limit: number, context: Context): Promise<Output> => {
-	const leads = ["(", "-type", "l", "-o", "-path", "*/objects/info/alternates", ")", "-print"];
-	const argv = ["find", ...dirs, "-name", "hooks", "-prune", "-o", ...leads];
-	return run(on, argv, { cwd: dirs[0]!, vars: { LC_ALL: "C" }, limit }, context);
-};
+/**
+ * Whether git's own data in the folders `dirs`, full paths, may go on elsewhere: a link, wherever it leads, as another can
+ * follow there, or a list of borrowed objects. Hooks don't count: none runs here.
+ */
+export async function leadsAway(on: On, dirs: readonly string[], context: Context): Promise<boolean> {
+	const leads = ["(", "-type", "l", "-o", "-path", "*/objects/info/alternates", ")", "-print0"];
+	const vars = { LC_ALL: "C" };
+	const found = await whole(
+		run(on, ["find", ...dirs, ...leads], { cwd: dirs[0]!, vars, limit: NAMES_MAX }, context),
+		"find",
+	);
+	const isHook = (path: string) => dirs.some((dir) => `${path}/`.startsWith(`${dir}/hooks/`));
+	return found.split("\0").some((path) => path !== "" && !isHook(path));
+}
 
 /** The stdout of a program that has to end well and whole; else its first words of complaint. */
 export async function whole(running: Promise<Output>, what: string): Promise<string> {

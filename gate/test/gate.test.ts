@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
-import { chmod, cp, mkdir, mkdtemp, readFile, realpath, rename, rm, symlink, writeFile } from "node:fs/promises";
+import { chmod, cp, mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, it } from "node:test";
@@ -1226,24 +1226,28 @@ it("looks at a repository in a project's folder that is none, and at nothing out
 	git(outside, "worktree", "add", "-q", "-b", "fix", join(at, "theirs"));
 	await mkdir(join(at, "moved"));
 	await symlink(join(outside, ".git"), join(at, "moved", ".git"));
-	await repository(join(at, "turned"), { "a.txt": "x\n" });
-	git(join(at, "turned"), "config", "core.worktree", outside);
-	// Their own git data leads on to another's.
-	await repository(join(at, "borrows"), { "a.txt": "x\n" });
-	await writeFile(
-		join(at, "borrows", ".git", "objects", "info", "alternates"),
-		`${join(outside, ".git", "objects")}\n`,
-	);
+	// The rest lies one folder down, so that not every list goes through it again.
+	const odd = (name: string, ...parts: string[]) => join(at, "odd", name, ".git", ...parts);
+	for (const name of ["turned", "borrows", "objects", "refs", "onward", "ref", "split", "broken"])
+		await repository(join(at, "odd", name), { "a.txt": "x\n" });
+	git(join(at, "odd", "turned"), "config", "core.worktree", outside);
+	await writeFile(odd("borrows", "objects", "info", "alternates"), `${join(outside, ".git", "objects")}\n`);
 	for (const part of ["objects", "refs"]) {
-		await repository(join(at, `linked-${part}`), { "a.txt": "x\n" });
-		await rm(join(at, `linked-${part}`, ".git", part), { recursive: true });
-		await symlink(join(outside, ".git", part), join(at, `linked-${part}`, ".git", part));
+		await rm(odd(part, part), { recursive: true });
+		await symlink(join(outside, ".git", part), odd(part, part));
 	}
-	await repository(join(at, "broken"), { "a.txt": "x\n" });
-	await writeFile(join(at, "broken", ".git", "config"), "[core\n");
-	// A link that stays inside, and hooks, which never run here, keep none out.
-	await rename(join(at, "cart", ".git", "description"), join(at, "description"));
-	await symlink(join(at, "description"), join(at, "cart", ".git", "description"));
+	// To a place in the folder, and from there out of it.
+	await mkdir(join(at, "store"));
+	await symlink(join(outside, ".git", "objects", "pack"), join(at, "store", "pack"));
+	await rm(odd("onward", "objects", "pack"), { recursive: true });
+	await symlink(join(at, "store", "pack"), odd("onward", "objects", "pack"));
+	await symlink(join(outside, ".git", "refs", "heads"), odd("ref", "refs", "heads", "hooks"));
+	// A name that reads as two paths, both of them harmless.
+	const hooks = join(`${odd("split", "refs", "heads", "main")}\n`, await realpath(odd("split", "hooks")));
+	await mkdir(hooks, { recursive: true });
+	await symlink(outside, join(hooks, "x"));
+	await writeFile(odd("broken", "config"), "[core\n");
+	// Hooks never run here: a link to one keeps nothing out.
 	await symlink(outside, join(at, "cart", ".git", "hooks", "theirs"));
 	const look = await lookingAt(await boss("Done."), project);
 
@@ -1261,14 +1265,14 @@ it("looks at a repository in a project's folder that is none, and at nothing out
 	for (const repo of [
 		...["..", "../outside", "cart/../../outside", "cart/..", ".", "./cart", "cart/", "", "a\\b", "cart\n"],
 		...[outside, join(at, "cart"), "~", "link", "up/outside", "up/many/cart/../../outside"],
-		...["theirs", "moved", "turned", "plain", "cart/.git", "nowhere"],
-		...["borrows", "linked-objects", "linked-refs"],
+		...["theirs", "moved", "plain", "cart/.git", "nowhere"],
+		...["turned", "borrows", "objects", "refs", "onward", "ref", "split"].map((name) => `odd/${name}`),
 	]) {
 		const seen = await look({ what: "status", repo }).catch((error: Error) => ({ ok: "no", text: error.message }));
 		assert.equal(seen.ok, "no", repo);
 		assert.doesNotMatch(seen.text, /##|secret/, repo);
 	}
-	assert.match((await look({ what: "status", repo: "broken" })).text, /bad config/);
+	assert.match((await look({ what: "status", repo: "odd/broken" })).text, /bad config/);
 	// More folders than are looked into, none of them a repository.
 	await Promise.all(Array.from({ length: 250 }, (_, n) => mkdir(join(at, `a${n}`))));
 	assert.ok((await look({ what: "status", repo: "nowhere" })).text.endsWith(list));
@@ -1283,6 +1287,10 @@ it("looks at no Private project through one whose folder holds it", async () => 
 	await repository(join(at, "hidden"), { "a.txt": "hidden\n" });
 	await repository(join(at, "hidden", "inner"), { "a.txt": "hidden\n" });
 	const hidden = await projectAt(pi, "Hidden", join(at, "hidden"));
+	execFileSync("git", ["worktree", "add", "-q", "-b", "fix", join(at, "fix")], {
+		cwd: join(at, "hidden"),
+		stdio: "pipe",
+	});
 	// One around it, or in the very same folder, takes nothing away from what the project itself shows.
 	const around = [await projectAt(pi, "Around", await realpath(t.home)), await projectAt(pi, "Same", at)];
 	const look = await lookingAt(await boss("Done."), project);
@@ -1291,7 +1299,7 @@ it("looks at no Private project through one whose folder holds it", async () => 
 		await asOwner(async (ctx) =>
 			withTicks(await ctx.get(Workspace, { workspace }), "share")!.setPrivate({ private: true } as never, ctx),
 		);
-	for (const repo of ["hidden", "hidden/inner"]) {
+	for (const repo of ["hidden", "hidden/inner", "fix"]) {
 		const { ok, text } = await look({ what: "show", ref: "main:a.txt", repo });
 		assert.equal(ok, "no");
 		assert.ok(text.endsWith("as repo: open"), text);

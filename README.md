@@ -322,8 +322,9 @@ the rest from there on, to the end. A pull request comes with the commit it stan
 
 Where the project's folder holds several repositories, or is none itself, the agent names one by its path in the folder (`repo`);
 without that the error lists those right in the folder. Only a repository that lies in the project's folder itself is taken, with its
-files and its git data: no `..`, no full path, no link or worktree that leads out of the folder, none that borrows objects from another
-repository (`git clone --shared`), and none in the folder of a project that is Private to the coordinator.
+files and its git data: no `..`, no full path, no link or worktree that leads out of the folder, none whose git data hold
+a link (hooks aside) or borrow objects from another repository (`git clone --shared`), and none in the folder of a project that is
+Private to the coordinator.
 
 **A script that waits for your yes** rests and goes on after it, also hours later and after a restart of Pi; what ran before isn't run
 again. Its own time limit (`timeout_ms`) runs on meanwhile: when it is over, the call is dropped, what ran before stays done, and
