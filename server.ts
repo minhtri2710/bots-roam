@@ -108,6 +108,10 @@ import { serveWaits, waitsMembers } from "./waits/server.ts";
 type Call = Ctx<PiRoamPrincipal>;
 
 type KeptLook = Static<typeof ProfileV1>["look"];
+/**
+ * Stored for a bot nobody picked a look for: pages show one made from its id instead. It is told by this look alone, as
+ * older versions noted a bot as `edited` when only its words changed, and not when it was made with a look.
+ */
 const FIRST_LOOK: KeptLook = { color: "#6366f1", shape: "round", expression: "curious", motion: "calm" };
 const Who = obj({ profile: ProfileV1, paused: bool() });
 type Who = Static<typeof Who>;
@@ -122,10 +126,17 @@ type Drawn = Static<typeof Drawn>;
 const drawn = { version: 1, schema: Drawn, empty: null } as const;
 const STAND_IN = "round";
 const drawnOf = ({ shape }: Look): Drawn => DRAWN.find((one) => one === shape) ?? null;
-const keptLook = (look: Look): KeptLook =>
-	({ ...look, shape: drawnOf(look) === null ? look.shape : STAND_IN }) as KeptLook;
-const shownProfile = (profile: Static<typeof ProfileV1>, shape: Drawn): Profile =>
-	shape === null || profile.look.shape !== STAND_IN ? profile : { ...profile, look: { ...profile.look, shape } };
+const isFirst = (look: Look): boolean =>
+	(Object.keys(FIRST_LOOK) as (keyof Look)[]).every((field) => look[field] === FIRST_LOOK[field]);
+/** A look someone picked, as it is stored: the very one of `FIRST_LOOK` with its colour in capitals, to be told from it. */
+const keptLook = (look: Look): KeptLook => {
+	const kept = { ...look, shape: drawnOf(look) === null ? look.shape : STAND_IN } as KeptLook;
+	return isFirst(kept) ? { ...kept, color: kept.color.toUpperCase() } : kept;
+};
+const shownProfile = (profile: Static<typeof ProfileV1>, shape: Drawn): Profile => {
+	const look = shape === null || profile.look.shape !== STAND_IN ? profile.look : { ...profile.look, shape };
+	return { ...profile, look, edited: !isFirst(look) };
+};
 const memory = { version: 1, schema: KeptV1, empty: NO_MEMORY } as const;
 
 const BotWho = botsPlugin.thingValue(BotKind, "bot-who", who);
@@ -162,9 +173,9 @@ const QuietJobs = botsPlugin.thingValue(SettingsKind, "quiet-jobs", {
 	empty: { on: FIRST_QUIET },
 });
 
-const firstWho = ({ look = FIRST_LOOK, ...input }: Partial<Pick<Profile, "role" | "soul" | "look">>): Who => ({
+const firstWho = ({ look, ...input }: Partial<Pick<Profile, "role" | "soul" | "look">>): Who => ({
 	...NOBODY,
-	profile: { ...NOBODY.profile, ...input, look: keptLook(look) },
+	profile: { ...NOBODY.profile, ...input, ...(look && { look: keptLook(look), edited: true }) },
 });
 
 /** The last edit of each thing's look since the server started. */
@@ -217,8 +228,9 @@ function shared(
 			let next = NOBODY.profile;
 			await stored.who.update((now) => {
 				if (now.profile.rev !== rev) throw refused(new Error("the bot changed since you read it: read it again"));
-				next = { ...plain(now.profile), ...fields, rev: rev + 1, edited: true };
+				next = { ...plain(now.profile), ...fields, rev: rev + 1 };
 				if (look !== undefined) next.look = keptLook(look);
+				next.edited = shownProfile(next, stored.drawn.value.value).edited;
 				return { ...now, profile: next };
 			}, ctx);
 			if (look !== undefined) {

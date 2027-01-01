@@ -199,7 +199,7 @@ asks before a session remembers, the line comes only after the yes. A change mad
 page.
 
 **Standing roles**: Reviewer, Lander, Deployer, Design Reviewer, Critic, or your own. A role has an instruction for the
-project's other sessions ("message Reviewer before you land") and a prompt for the session itself. People
+project's other sessions (when to ask it, and what to send it) and a prompt for the session itself. People
 set, write and edit roles. An agent can only take one of the five for its own session, unchanged
 (`beowulf__bots__bot__take_role`), and give up one an agent took; it can't change or give up a role a person set, or write an
 instruction that other sessions would follow. Names are unique in a project, and agents find the
@@ -664,6 +664,7 @@ Only a session's main agent can send. The receiver may answer each message once;
   Pi may ask a model to shorten it before the run is ended. What other plugins send isn't held, nor are schedules in sessions
   without a bot or coordinator. If Pi ends in the moment a run is skipped, a message that waited behind it stays in the queue
   until the next one comes.
+- Messages to a paused bot are not held back: a plugin can't stop Agent to agent's messages from arriving.
 - A coordinator's session sees the names, bots, memories and sessions of every project below the coordinator's place, also
   for people in that session who can't open those projects; the looks' news and questions come there too. What is Private, or
   inside a Private place, never shows. Give a coordinator only to a session whose people may know this.
@@ -927,13 +928,6 @@ Only a session's main agent can send. The receiver may answer each message once;
 - A program an agent started in the background with `bash` doesn't keep its session from being archived.
 - Pinned and unread sessions are archived like others: a plugin can't see those marks.
 - A message that arrives at the moment of archiving is archived with its session, and goes on when you restore it.
-
-## Differences from the original (bb-bots)
-
-- Messages to a paused bot are not held back: a plugin can't stop Agent to agent's messages from arriving.
-- Memory is a list of entries, not a Markdown file.
-- The original's shared standing rules, its PR merge setting and its bot files folder are not here: AGENTS.md and Pi Roam's
-  Instructions do that.
 
 ## Develop
 

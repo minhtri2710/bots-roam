@@ -231,10 +231,15 @@ function EditBot({
 			changed={profile.rev !== first.rev}
 			first={first.draft}
 			onClose={onClose}
-			onSave={async ({ name, ...fields }) => {
+			onSave={async ({ name, look: picked, ...fields }) => {
 				// A rename elsewhere has no revision to be refused by: the name goes along only when it was changed here.
 				const renamed = name === first.draft.name ? {} : { name };
-				const done = await action.run((ctx) => edit({ rev: first.rev, ...fields, ...renamed }, ctx));
+				// A look that is sent counts as picked.
+				const isPicked = (Object.keys(picked) as (keyof Look)[]).some(
+					(field) => picked[field] !== first.draft.look[field],
+				);
+				const looked = isPicked ? { look: picked } : {};
+				const done = await action.run((ctx) => edit({ rev: first.rev, ...fields, ...renamed, ...looked }, ctx));
 				if (done.kind === "done") onClose();
 			}}
 			title={t("editBot", first.draft.name)}

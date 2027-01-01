@@ -15,7 +15,7 @@ import {
 	SettingsKind,
 } from "../contract.ts";
 import { Today } from "../door/contract.ts";
-import { COLORS, lookFrom } from "./look.ts";
+import { lookFrom } from "./look.ts";
 import type { Words } from "./messages.ts";
 
 export const BOT_READ = ["name", "profile", "paused", "memory", "dreams", "roles", "jobSettings", "standing"] as const;
@@ -26,11 +26,9 @@ export type BotHeld = ThingViewProps<typeof BotKind, typeof BOT_READ>["held"];
 export type CoordinatorHeld = ThingViewProps<typeof CoordinatorKind, typeof COORDINATOR_READ>["held"];
 export type AnyHeld = BotHeld | CoordinatorHeld;
 
-const OURS: readonly string[] = Object.values(COLORS);
-
-/** A bot as made has the one first look all share, in a colour not among ours: until someone picks one, it gets its own. */
+/** A bot as made has the one first look all share: until someone picks one, it gets its own. */
 export const lookOf = (id: string, { edited, look }: Pick<Profile, "edited" | "look">): Look =>
-	edited || OURS.includes(look.color) ? look : lookFrom(id);
+	edited ? look : lookFrom(id);
 
 const SETTINGS_READ = ["settings"] as const;
 

@@ -106,7 +106,8 @@ it("makes a project's bot, which a person edits at the revision they read", () =
 		assert.equal(edit.profile.value.edited, false);
 		await edit.editProfile({ rev: 0, name: "Ada", role: "Keeper of App", soul: "Terse." }, ctx);
 		await until(edit.name, (name) => name === "Ada", within("the name", ctx));
-		await until(edit.profile, ({ role, edited }) => role === "Keeper of App" && edited, within("the role", ctx));
+		const { edited } = await until(edit.profile, ({ role }) => role === "Keeper of App", within("the role", ctx));
+		assert.equal(edited, false, "nobody picked its look");
 		await assert.rejects(edit.editProfile({ rev: 0, soul: "Chatty." }, ctx), /read it again/);
 		await edit.pause({ paused: true }, ctx);
 		await until(edit.paused, (paused) => paused, within("the pause", ctx));

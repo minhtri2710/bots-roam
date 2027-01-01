@@ -2,6 +2,15 @@
 
 ## [Unreleased]
 
+- Applying a role or soul that an agent proposed no longer gives a bot the one face all bots start with: it keeps its own until someone
+  picks another. Bots this happened to have their own face back after the update. A colour of your own, given to a coordinator as it is
+  made, now shows at once.
+- The faces are drawn anew. Each bot keeps its shape, expression, colour and motion, and looks a little different; the expressions can
+  be told apart where they are small, and no eye sticks out of its shape any more. Three shapes are called Round, Blob and Rounded
+  square now.
+- The ready-made roles have new texts. What each may do is unchanged. A session that has such a role already keeps the text it was given:
+  take the role away and give it again for the new one.
+- An agent that proposes a role is told that it may have 120 characters.
 - An answer to a question of a coordinator or a job can be taken back for 3 seconds: **Take back** stands where the buttons were. Then it
   goes out by itself, at once when you leave the page or hide it, and also when the page is closed or Pi restarts meanwhile. Declining, and a
   yes to anything else, goes out with the press as before.

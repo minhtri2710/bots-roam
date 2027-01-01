@@ -35,7 +35,7 @@ import {
 } from "@earendil-works/pi-roam/v1/testing";
 import { fauxAssistantMessage, fauxToolCall } from "@earendil-works/pi-roam/v1/worker";
 import type { HeldThing } from "@earendil-works/pi-roam/v1/worker/harness";
-import { type BotId, BotKind, CoordinatorKind } from "../contract.ts";
+import { type BotId, BotKind, CoordinatorKind, NAME_MAX } from "../contract.ts";
 import { ROLE_PRESETS } from "../presets.ts";
 
 type Call = Ctx<PiRoamPrincipal>;
@@ -278,8 +278,8 @@ it("tells the others what a session with a role asks for, and the session itself
 	await edit((one, ctx) => one.setRole({ session: sibling, ...reviewer }, ctx));
 	await follows<unknown[]>("roles", (roles) => roles.length === 1);
 	const others = (await say()).get("project_roles")!;
-	assert.match(others, new RegExp(`## Reviewer \\(session ${sibling}\\)\\nBefore landing`));
-	assert.doesNotMatch(others, /You are the Reviewer/);
+	assert.ok(others.includes(`## Reviewer (session ${sibling})\n${reviewer.instruction}`), others);
+	assert.ok(!others.includes(reviewer.prompt));
 	const found = await script(`return await ${B}roles({ name: "reviewer" })`);
 	assert.ok(found.text.includes(sibling), found.text);
 	const network = await script("return await tools.pi__agent_to_agent__messages__list({})");
@@ -289,9 +289,17 @@ it("tells the others what a session with a role asks for, and the session itself
 	const taken = await script(`return await ${B}take_role({ preset: "Critic" })`);
 	assert.equal(taken.isError, false, taken.text);
 	await follows<unknown[]>("roles", (roles) => roles.length === 2);
-	assert.match((await say()).get("project_roles")!, /This session is the project's Critic\.[\s\S]*devil's advocate/);
+	const own = (await say()).get("project_roles")!;
+	const { prompt } = ROLE_PRESETS.find(({ name }) => name === "Critic")!;
+	assert.match(own, /This session is the project's Critic\./);
+	assert.ok(own.includes(prompt), own);
 	await script(`return await ${B}leave_role({})`);
 	await follows<unknown[]>("roles", (roles) => roles.length === 1);
+});
+
+it("tells an agent how long a role it proposes may be", async () => {
+	const { text } = await script(`return await api("${B.slice("tools.".length)}propose_profile")`);
+	assert.ok(text.includes(`${NAME_MAX} characters at most`), text);
 });
 
 it("lets an agent set only a preset as it is, and not in place of a person's role", async () => {
