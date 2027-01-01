@@ -143,6 +143,14 @@ it("pins a bot above all others and takes it back, and keeps that for its reader
 	await waitFor(() => assert.equal(document.activeElement, row, "where the bot is now"));
 	await pick(at, "Otto", "Unpin");
 	await has(FIRST);
+	await pick(at, "Dot", "Pin");
+	await has({ Pinned: "Dot", ...FIRST });
+	// Folded away in the tree: the focus stays in the group.
+	tree = {};
+	draw(at);
+	await pick(at, "Dot", "Unpin");
+	await has(FIRST);
+	await waitFor(() => assert.equal(document.activeElement, linkOf("Ann")));
 	await at.loaded();
 });
 

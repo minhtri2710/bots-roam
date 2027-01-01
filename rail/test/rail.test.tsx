@@ -10,6 +10,7 @@ import {
 	type ComponentPageOptions,
 	componentPage,
 } from "@earendil-works/pi-roam/v1/testing/component";
+import { useHeld } from "@earendil-works/pi-roam/v1/web";
 import { type RailRow, SessionFrame } from "@earendil-works/pi-roam/v1/web/coding";
 import { waitFor, within } from "@testing-library/dom";
 import type { BotId } from "../../contract.ts";
@@ -34,6 +35,7 @@ import {
 } from "../../test/world.node.ts";
 import { RAIL_ACTIONS } from "../../view/rail.tsx";
 import { RailArrangement } from "../contract.ts";
+import { Faces } from "../faces.ts";
 import { BotsRail } from "../rail.tsx";
 import { PROJECT_ROWS } from "../tree.tsx";
 
@@ -512,6 +514,46 @@ it("has a bot above whose project its reader can't open, which has no menu in th
 	assert.ok(treeOf("Shop").querySelector("[data-bot-avatar]") === null, "once alone");
 	await pin(at, shop);
 	await waitFor(() => assert.deepEqual(names(), ["Mara", "Otto"]));
+});
+
+it("has the bot above where the rail is its project's own, which has no row there", async () => {
+	const { at, shop } = await world();
+	draw(at, shop.project);
+	await waitFor(() => assert.ok(names().includes("Mara")));
+	await says("Mara", "Keeper of the shop");
+	await ask(await newSession(shop.project, "Fix the cart"), "Which?");
+	await says("Mara", "Needs you: Fix the cart");
+	assert.equal(names().filter((name) => name === "Mara").length, 1);
+});
+
+it("says in the row of a guest's project that a session works there", async () => {
+	const { at, shop } = await world({ as: "outsider" });
+	const party = { kind: "person", person: at.person } as const;
+	const by = { kind: "plugin", plugin: "test" } as const;
+	const role = { workspace: shop.project, party, role: "viewer", source: { kind: "manual" }, by } as const;
+	await at.things.setRole(role as never);
+	drawWithTree(at, [shop]);
+	await treeSays("Shop", "Mara");
+	const row = (await newSession(shop.project, "Look")) as unknown as WorkspaceId;
+	await at.things.setFacts({ row, kind: "pi.sessions.session", attention: "working", summary: undefined } as never);
+	await treeSays("Shop", "Working");
+	assert.deepEqual(names(), []);
+});
+
+it("tells who can't open a bot's project not that all work there is stopped", async () => {
+	const { at, shop } = await world({ as: "viewer" });
+	const atlas = await newProject(at.team, "Atlas");
+	await shareBotAlone(shop, at.person);
+	await setSettings({ paused: true });
+	const Told = () => {
+		const hold = useHeld(Faces, {}, ["faces"] as const);
+		const faces = hold.kind === "ready" ? hold.held.data.faces : [];
+		return <output>{faces.map(({ project, paused }) => `${project} ${paused}`).join()}</output>;
+	};
+	at.render(<Told />);
+	const told = () => document.querySelector("output")!.textContent!;
+	await waitFor(() => assert.ok(told().includes(`${atlas.project} true`)));
+	assert.ok(told().includes(`${shop.project} false`), told());
 });
 
 const itemsOf = (row: RailRow) => RAIL_ACTIONS.filter((one) => one.appliesTo!(row));

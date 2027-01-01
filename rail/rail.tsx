@@ -69,6 +69,7 @@ import { type Lead, useAnswerMenus } from "./menu.ts";
 import { messages, type Words } from "./messages.ts";
 import styles from "./rail.module.css";
 import { type Shown, useDrawn, useTellTree } from "./tree.tsx";
+import { untoldOf } from "./untold.ts";
 
 type RailProps = ComponentProps<CodingRailSection["component"]>;
 type Model = RailProps["model"];
@@ -157,18 +158,31 @@ function Bots({ root, model }: RailProps) {
 	const busy = new Set([...waited, ...working]);
 	const faces = useHeld(Faces, {}, FACES);
 	const known = faces.kind === "ready" ? faces.held.data.faces : [];
-	const alone = known.flatMap(({ alone, bot, project }) => (alone ? [{ bot, project }] : []));
+	// No row in the tree is theirs: their reader can't open the project, or the rail is the project's own.
+	const alone = known.flatMap(({ alone, bot, project }) => (alone || project === root ? [{ bot, project }] : []));
 	const open = new Map(known.flatMap((face) => (face.alone ? [] : [[face.project, face]])));
 	const drawn = useDrawn();
 	const isReading = faces.kind === "loading";
-	const isUntold = (project: WorkspaceId) => !drawn[project] || !(isReading || open.has(project));
 	const level = model.source.useLevel(root, model.rootPath);
-	// What works can wait for the tree, which mostly tells of it; who needs the reader can't.
-	const atWork = level.kind === "loading" || isReading ? [] : working;
-	const untold = new Set([...waited, ...atWork].filter(isUntold));
+	const untold = untoldOf({
+		needs: waited,
+		working,
+		isRead: level.kind !== "loading" && !isReading,
+		tells: (project) => drawn[project] !== undefined && drawn[project] > 0 && open.has(project),
+	});
 	for (const { project } of alone) untold.delete(project);
 	const others = alone.filter(({ bot }) => groupOf(now, bot) === REST);
-	const tree = useTree(root, { jobs, asking, requests }, isReading ? undefined : [...open.values()]);
+	const sessions = useSelection(WorkingSessions, { workspace: root, ...SCREEN });
+	// Who isn't in the rail's own place is told of each project they are in.
+	const isGuest = sessions.kind !== "ready" && sessions.kind !== "loading";
+	const [there, setThere] = useState<ReadonlyMap<WorkspaceId, string | undefined>>(new Map());
+	const workingIn = (project: WorkspaceId) =>
+		sessions.kind === "ready"
+			? sessions.rows.find(({ parent }) => parent === project)?.name
+			: isGuest
+				? there.get(project)
+				: undefined;
+	const tree = useTree({ jobs, asking, requests }, workingIn, isReading ? undefined : [...open.values()]);
 	const [chat, setChat] = useState<{ readonly project: WorkspaceId; readonly tell: (lead: Lead) => void }>();
 	const [arranged, arrange] = useState<WorkspaceId>();
 	useAnswerMenus({
@@ -208,6 +222,15 @@ function Bots({ root, model }: RailProps) {
 					session={session}
 				/>
 			))}
+			{isGuest
+				? [...open.keys()].map((project) => (
+						<WorkingIn
+							key={project}
+							onTold={(name) => setThere((now) => new Map(now).set(project, name))}
+							project={project}
+						/>
+					))
+				: null}
 			{now.pinned.length === 0 ? null : (
 				<div className={styles.pinned}>
 					<GroupHead group={PINNED} />
@@ -299,20 +322,22 @@ function jobOf(project: WorkspaceId, { jobs }: Known, t: Words): State | undefin
 }
 
 /** Tells the tree's rows what they show of their bots, and answers it. `faces`: undefined while they are read. */
-function useTree(root: WorkspaceId, known: Known, faces: readonly Face[] | undefined): ReadonlyMap<WorkspaceId, Shown> {
+function useTree(
+	known: Known,
+	workingIn: (project: WorkspaceId) => string | undefined,
+	faces: readonly Face[] | undefined,
+): ReadonlyMap<WorkspaceId, Shown> {
 	const { t } = useMessages(messages);
-	const sessions = useSelection(WorkingSessions, { workspace: root, ...SCREEN });
-	const atWork = sessions.kind === "ready" ? sessions.rows : [];
 	const shown = (faces ?? []).map((face): [WorkspaceId, Shown] => {
 		const { project, bot, name, paused, role } = face;
 		const state = needOf(project, known, t) ?? jobOf(project, known, t);
-		const session = atWork.find(({ parent }) => parent === project);
+		const session = workingIn(project);
 		const job = known.jobs?.running.find((one) => one.project === project);
 		const [says, whole] =
 			state !== undefined
 				? [state.short, state.text]
 				: session !== undefined
-					? [t("working"), t("workingOn", session.name)]
+					? [t("working"), t("workingOn", session)]
 					: [
 							paused ? t("paused") : "",
 							restOf(
@@ -466,7 +491,22 @@ function saysOf(job: Job) {
 /** A session that asks its reader something, and the project it is in. */
 type Asking = { readonly session: SessionId; readonly name: string; readonly project: WorkspaceId };
 
-/** Tells where a session is that asks something: its request names the session alone, and its bot may be folded. */
+/** Tells the name of a session at work in the project. */
+function WorkingIn({
+	project,
+	onTold,
+}: {
+	readonly project: WorkspaceId;
+	readonly onTold: (name: string | undefined) => void;
+}) {
+	const list = useSelection(WorkingSessions, { workspace: project, ...SCREEN });
+	const name = list.kind === "ready" ? list.rows.find(({ parent }) => parent === project)?.name : undefined;
+	const tell = useEffectEvent(onTold);
+	useEffect(() => tell(name), [name]);
+	return null;
+}
+
+/** Tells where a session is that asks something: its request names the session alone. */
 function PlaceOf({ session, onTold }: { readonly session: SessionId; readonly onTold: (place: Asking) => void }) {
 	const hold = useWorkspace(session, INFO);
 	const { parent, name } = hold.kind === "ready" ? hold.held.data.info : { parent: null, name: "" };

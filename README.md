@@ -479,11 +479,11 @@ Each project has one line, its own in the tree, and that line shows its bot:
 - **The face** stands where the folder was. With the mouse on it, or the focus, it is the arrow that folds the project. On a
   phone the arrow is always there, and the face stands after it, before the name.
 - **A word** at the end says how the bot is: "Needs you", "Working", "Waits", "Opening", "Stopping" or "Paused". If none is
-  true, the bot's name is there where it isn't the project's. Hover it for the whole, such as which job.
+  true, the bot's name is there where it isn't the project's. Hover it, left of "...", for the whole, such as which job.
 - **A press** opens the project, as before.
-- **"..." at its end** has "Bot's chat", which opens where the bot needs you, else its job, else its last active chat; "Bot", its
-  page; and "Arrange bot…", to pin it, put it into a section or take it out again. Under the bot's name there stands what it does,
-  did last or is for.
+- **"..." at its end** has "Bot's chat", which opens where the bot needs you, else its job, else a session at work, else its last
+  active chat; "Bot", its page; and "Arrange bot…", to pin it, put it into a section or take it out again. Under the bot's name
+  there stands always what it does, did last or is for.
 
 Above the tree, under the heading "Bots", are the coordinators with a larger face and the bots you pinned or put into sections.
 A project's bot that needs you or has a job at work is there too, but only while its project's line isn't in sight: in a folded

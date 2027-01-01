@@ -127,7 +127,8 @@ export function Arranging({ children }: { readonly children: ReactNode }) {
 		if (group === REST) {
 			// A project's bot is at its project's row again, whose face is in a button; a coordinator may be folded.
 			const face = document.querySelector(`[data-rail-face="${CSS.escape(moved.current.thing)}"]`);
-			settle(group, face?.closest("button") ?? document.querySelector<HTMLElement>("[data-rail-fold] button"));
+			const other = document.querySelector<HTMLElement>("[data-rail-fold] button, [data-rail-chat]");
+			settle(group, face?.closest("button") ?? other);
 		} else if (now.sections.find(({ id }) => id === group)?.folded) settle(group, head?.querySelector("button"));
 	}, [now]);
 	const drop: Arranging["drop"] = ({ one, name }, { group, spot }, shown) => {
@@ -263,8 +264,8 @@ export function useMoves(one: ArrangedBot, name: string, openPage: () => void) {
 
 	const markAt = (event: DragEvent<HTMLElement>): Mark | undefined => {
 		if (dragged === undefined || thingOf(dragged.one) === thing || group.passing) return undefined;
-		// The others are two lists, coordinators and projects' bots: a bot goes back to its own.
-		if (group.id === REST && "bot" in dragged.one !== "bot" in one)
+		// The others are the coordinators: a project's bot goes back to its project's line.
+		if (group.id === REST && "bot" in dragged.one)
 			return groupOf(now, thingOf(dragged.one)) === REST ? undefined : { group: REST };
 		const { top, height } = event.currentTarget.getBoundingClientRect();
 		return { group: group.id, spot: { by: thing, side: event.clientY < top + height / 2 ? "before" : "after" } };

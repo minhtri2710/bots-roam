@@ -71,7 +71,9 @@ const attachFaces = (host: () => Server, caller: Caller) => {
 			});
 			if (profile === undefined || paused === undefined) return [];
 			const { look, edited, role } = profile;
-			return [{ project, bot, name, look, edited, role, paused: paused || (await pausedAt(project)), alone }];
+			// Of a project its reader can't open nothing is told, nor that all work there is stopped.
+			const isPaused = paused || (!alone && (await pausedAt(project)));
+			return [{ project, bot, name, look, edited, role, paused: isPaused, alone }];
 		});
 		return (await Promise.all(faces)).flat();
 	});
