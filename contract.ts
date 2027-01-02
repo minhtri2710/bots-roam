@@ -33,7 +33,7 @@ import {
 import { Project } from "@earendil-works/pi-roam/v1/coding";
 import { ModelChoice } from "@earendil-works/pi-roam/v1/harness";
 import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
-import { LOOK, LOOK_V1, LookedAt, LookedAtV1 } from "./gate/contract.ts";
+import { LOOK, LOOK_V1, LOOK_V2, LookedAt, LookedAtV1 } from "./gate/contract.ts";
 import { ANSWER_MAX, Asked, CHOICES_MAX, Looks, Mute, PersonAsk } from "./looks/contract.ts";
 import { messages } from "./messages.ts";
 import { botsPlugin } from "./plugin.ts";
@@ -971,7 +971,9 @@ const CoordinatorKindV9 = CoordinatorKindV8.evolve((e) =>
 		}),
 );
 
-export const CoordinatorKind = CoordinatorKindV9.evolve((e) => e.method("lookAt", obj(LOOK), LookedAt));
+const CoordinatorKindV10 = CoordinatorKindV9.evolve((e) => e.method("lookAt", obj(LOOK_V2), LookedAt));
+
+export const CoordinatorKind = CoordinatorKindV10.evolve((e) => e.args("lookAt", obj(LOOK)));
 
 /**
  * An open request as Bots' pages may show it. Not `named`: a session with a calendar's mark has to do with it, or that can't

@@ -40,7 +40,7 @@ import { PersonRequest } from "../looks/contract.ts";
 import { checkIndex, gh, git, githubRepo, whole } from "../looks/run.ts";
 import { BotsStore } from "../src/store.ts";
 import { Approver, Bringer, CallRequest, Gate, type LOOK_AT, LOOKED_MAX, type LookedAt } from "./contract.ts";
-import { commandOf, wholeOf } from "./look.ts";
+import { commandOf, inRepo, wholeOf } from "./look.ts";
 import { repoIn, reposOf } from "./repo.ts";
 
 type Call = Ctx<PiRoamPrincipal>;
@@ -284,7 +284,7 @@ export function gateMembers(
 						const remotes = git(machine, folder, ["remote", "-v"], LOOKED_MAX, root);
 						const address = githubRepo(await whole(remotes, "git"));
 						if (address === null) throw new Error("the project has no repository on github.com");
-						return gh(machine, [...args, `--repo=github.com/${address}`], LOOKED_MAX, root, from);
+						return gh(machine, inRepo(args, address), LOOKED_MAX, root, from);
 					};
 					const { exitCode, stdout, stderr, cut } = await (program === "git"
 						? git(machine, folder, args, LOOKED_MAX, root, from)
