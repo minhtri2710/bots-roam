@@ -230,22 +230,29 @@ a job that failed, which is on. Changing them needs Admin. A project may have it
 Mode they have only the switch.
 
 **Dream Mode** reads, at an interval or on "Dream now", what was said in a bot's sessions since the last time, asks a model
-once what is worth keeping, and changes the memory. After each dream that failed the next one by itself waits twice as long, 12
+once what is worth keeping, and changes the memory. By itself it runs only once there are about 2,000 tokens of news, or some
+has waited for 3 days; "Dream now" always runs. What doesn't fit into a run is read in the next ones, each message once and the
+oldest first, while every other session with news gets its share of each run. Of one session it keeps three whole runs' worth; what
+is older is left out for good, and the run says so. After each dream that failed the next one by itself waits twice as long, 12
 hours at most or the interval where that is longer, until one goes well. How often, how much it reads and with which model is set in Pi's own Bots
 settings, for every bot; a project's own settings can only switch it off there. Off in Pi, no bot dreams by itself. "Dream now"
 works with the switch off too, on the same model. It has no tools, never changes an entry a person wrote, and never reads
-Private sessions. If a session it read is made Private, moved or archived before the model is asked, it is not asked; before the
+Private sessions or one that a person archived. If a session it read is made Private, moved or archived by a person before the model is asked, it is not asked; before the
 memory changes, the answer is dropped. The run says so. It also leaves out every session whose agent was ever told what is
 known about a person, and every session with a coordinator that only one person can open. The same goes for a session that read
 a calendar, or was given words of one that did. Others can read a bot's memory, so nothing personal may get there.
 This holds for a coordinator's dreams and for a project bot's. So where you are the only person, a coordinator's own dreams
 read nothing of its sessions. If nothing else has news, the run reads nothing, asks no
-model, and the page says why. Each run shows what it read, its tokens and what it changed, and can be undone. When a bot's
+model, and the page says why. The bot's page lists the last runs: each with the number of sessions read, its tokens, how many entries it added, changed
+and removed, or why there was nothing, and what it left for the next run; a change can be undone under Changes. When a bot's
 last 5 dreams went well and changed nothing, its page says so. When all 5 failed, it says that instead, with why the last one did.
 
 **Archiving** puts away sessions idle for the time you set. Never the newest of a bot, one with a role, one at work, one
 waiting for a person, one whose last run was stopped, one with a job that isn't closed, one with a terminal still open (a
-program or just a shell), or one of a paused bot. Nothing is deleted: restore a session from the coding rail's Archive,
+program or just a shell), or one of a paused bot. Nor one that a bot's Dream Mode is still to read, as nobody can read an archived
+session: Bots archives it once it was read, also the session of a closed job. It waits 3 days and two intervals of Dream Mode at most,
+5 days at the usual one; then it archives the session all the same, and the bot's page says that it was not read to its end. A session
+of an accepted job that a person wrote in meanwhile stays. Nothing is deleted: restore a session from the coding rail's Archive,
 and it has the full idle time again.
 
 ### Safe
@@ -909,7 +916,8 @@ Only a session's main agent can send. The receiver may answer each message once;
   empty one of its own. Dreams don't read it, Bots doesn't archive it and no coordinator can take it on, also after you wrote in it. If you moved it
   to a project, the next dream takes it back to Pi. Where you archived that whole project with it inside, another is made.
 - Where the model is gone, only a project has it, its provider isn't signed in, or a project may not use that provider, the run ends with an error and
-  nothing is sent. A run keeps the model it began to ask. Without a pick it is the model of the session read first.
+  nothing is sent. A run keeps the model it began to ask. Without a pick it is the model of the session read first, with its thinking
+  level, however expensive those are. To spend less, pick a cheap model in the settings; Bots never switches by itself.
 - A dream or the check before archiving starts a session's worker. A model call cut off by a restart may be paid twice; its
   changes are made once.
 - What looks like a secret is left out of what a dream reads and writes, also of old entries and of the names of the bot and its

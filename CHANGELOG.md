@@ -2,6 +2,15 @@
 
 ## [Unreleased]
 
+- Dream Mode reads a session before Bots archives it: one idle for long, and the session of a closed job. Before, what was said there
+  since the last dream was never read. Bots waits 3 days and two intervals at most, then archives it and says on the bot's page that it was
+  not read to its end. Sessions that a person archives stay unread. An accepted job's session that a person wrote in meanwhile stays.
+- What doesn't fit into a dream is read in the next ones, and no longer skipped. Only what is older than three whole runs' worth of a
+  session is left out; the run says so.
+- Bots archives no session while a dream that read it is under way, which cost the whole answer before.
+- By itself a dream runs only with about 2,000 tokens of news, or once some has waited for 3 days. "Dream now" always runs.
+- A bot's page lists its last dreams: sessions read, tokens, entries added, changed and removed, or why there was nothing.
+- The settings say that without a pick Dream Mode runs on the model and thinking level of a session, which may be expensive.
 - A coordinator's `look_at` reads a long file, diff or any other answer to its end: it gives 20,000 characters at once, says when there is
   more, and goes on from there. Before, the rest was out of its reach. Indents and empty lines at either end stay now.
 - `look_at` can look at a repository inside a project's folder that is none itself, and lists them when none was named. It takes only one
