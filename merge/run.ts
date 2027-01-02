@@ -36,9 +36,12 @@ const SUITE_S = 3 * 3_600;
 const LANE_MS = 12 * 3_600_000;
 /** How often it is looked whether the run is still wanted. */
 const LOOK_MS = 2_000;
+const START_TRIES = 60;
 const SETTLE_TRIES = 6;
 const SETTLE_MS = 3_000;
 const LOG_MAX = 32 * 1_024 * 1_024;
+/** Masked beyond what is kept, so that no secret is cut where it isn't known for one any more. */
+const LOG_MARGIN = 16_000;
 const LOG_HEAD = 20_000;
 const LOG_TAIL = 80_000;
 const DETAIL_MAX = 1_500;
@@ -63,7 +66,8 @@ const SAYS: Record<Why, string> = {
 	review: "The reviewer didn't clear this commit.",
 	github: "GitHub can't be read, or refused.",
 	restarted: "Pi restarted during this, so its evidence is gone. Another try is a person's decision.",
-	unknown: "Nobody can say whether it was merged. It isn't tried again: a person looks at the pull request.",
+	unknown:
+		"Nobody can say whether it was merged. The merge isn't sent again for this commit: a person looks at the pull request.",
 	stopped: "It was ended before it was over.",
 	different:
 		"It was merged, but the merge isn't what was tested: the main branch changed at that moment. Tell a person at once.",
@@ -77,7 +81,8 @@ export const landingOf = ({ state, why, detail, sha, suite, review: read, merged
 		return landing(state, why, `Merged as ${merged}. To undo it: git revert -m 1 ${merged}`, sha);
 	if (state === "testing")
 		return landing(state, "", suite.state === "waiting" ? "It waits for its turn." : "The suite runs.", sha);
-	if (state !== "refused" && state !== "unclear") return landing(state, "", "", sha);
+	if (state === "reviewing") return landing(state, "", "A reviewer reads it; the suite comes after that.", sha);
+	if (state === "merging") return landing(state, "", "", sha);
 	return landing(state, why, why === "review" ? read.text : detail, sha);
 };
 
@@ -108,7 +113,9 @@ async function wanted(
 	ctx: Call,
 ) {
 	const now = await ruleOf(bot, rule.repo, ctx);
-	if (now?.on !== true || now.rev !== rule.rev) throw new Not("off", "It was switched off or changed.");
+	// A rule that was removed and set anew begins at the same revision.
+	const isSame = now?.rev === rule.rev && now.at === rule.at && now.command === rule.command;
+	if (now?.on !== true || !isSame) throw new Not("off", "It was switched off or changed.");
 	const its = await jobOf(session, ctx);
 	if (its?.id !== job || !AT_WORK.includes(its.state)) throw new Not("job", "The job is over.");
 	if (await isPaused({ thing: bot as never, coordinator: false, workspace: project, name: "" }, ctx))
@@ -129,6 +136,7 @@ async function owned(job: JobRow, { branch, repo, createdAt }: Pulled, pull: num
 	// GitHub tells whole seconds.
 	if (createdAt + 1_000 < job.askedAt) throw new Not("branch", "The pull request is older than the job.");
 	if ((await runsOf(repo, ctx)).some((run) => run.pull === pull && run.job !== job.id)) throw new Not("other", "");
+	return own.from;
 }
 
 /** The runs at work in this process, each with what ends it. */
@@ -209,15 +217,19 @@ async function begin(
 		}
 		const now = await pulled(at, asked, pull, ctx);
 		const before = mine.find(({ sha }) => sha === now.sha);
-		if (before !== undefined && !again) return landingOf(before);
-		await owned(job, now, pull, server.keep, ctx);
+		if (before !== undefined && (!again || before.why === "unknown")) return landingOf(before);
+		const from = await owned(job, now, pull, server.keep, ctx);
 		const clone = new Clone(at);
 		await clone.fetch(now, pull, ctx);
+		// Made from the main branch, and not from a branch that was there before.
+		if (!(await clone.holds(now.base, from, ctx)))
+			throw new Not("branch", "The job didn't make its branch from the main branch.");
 		const tree = await fit(clone, now, ctx);
 		const run = await (await storeOf(ctx)).begin(
 			{
 				...{ bot: job.bot, project: job.project, job: job.id, session, repo: now.repo, pull },
 				...{ branch: now.branch, sha: now.sha, tree, main: now.main, base: now.base, command: rule.command, again },
+				folder: at.folder,
 			},
 			ctx,
 		);
@@ -251,7 +263,10 @@ async function follow(one: Case, server: Server, live: Context): Promise<void> {
 	const { run, rule } = one;
 	const { context, cancel } = withCancel(live);
 	let ended: Not | undefined;
+	let isSent = false;
 	const end = (why: Not) => {
+		// It may be under way at GitHub: nothing ends it, it is only asked after.
+		if (isSent) return;
 		ended ??= why;
 		cancel();
 	};
@@ -267,17 +282,19 @@ async function follow(one: Case, server: Server, live: Context): Promise<void> {
 		if (context.abortSignal?.aborted !== true) end(error instanceof Not ? error : new Not("stopped", words(error)));
 	});
 	try {
-		await server.host.root((ctx) => decide(one, step, server, live, () => going.delete(run.id), ctx), context);
+		const sent = () => {
+			isSent = true;
+		};
+		await server.host.root((ctx) => decide(one, step, server, live, sent, ctx), context);
 	} catch (error) {
 		live.abortSignal?.throwIfAborted();
 		const why = ended ?? error;
 		const detail = masked(words(why));
-		// A merge that was sent is settled, whatever was thrown since.
 		const now = await server.host.root(
 			async (ctx) => (await runsOf(run.repo, ctx)).find(({ id }) => id === run.id),
 			live,
 		);
-		if (now?.state === "merging") return settle(one.at, now, detail, server, live);
+		if (now !== undefined && isSent) return settle(one.at, now, detail, server, live);
 		const { suite, review: read } = now ?? run;
 		await step({
 			...(why instanceof Not ? { state: "refused", why: why.why } : { state: "unclear", why: "stopped" }),
@@ -308,7 +325,10 @@ async function alone<A>(repo: string, act: () => Promise<A>): Promise<A> {
 	}
 }
 
-/** Runs the suite, has the change read, and merges: each only after the one before passed, in this very call. */
+/**
+ * Has the change read, runs the suite, and merges: each only after the one before passed, in this very call. Read first:
+ * nothing of the branch has run until then, so nothing of it can change what the reviewer is shown.
+ */
 async function decide(
 	one: Case,
 	step: (to: Step) => Promise<MergeRun | null>,
@@ -318,10 +338,17 @@ async function decide(
 	ctx: Call,
 ): Promise<void> {
 	const { run, rule, job, now, at, failed } = one;
-	const work = await ctx.get(MergeWork, { session: run.session });
-	const suite = await runSuite(one, work, step, ctx);
-	if (suite.state !== "passed") throw new Not("suite", suite.why);
-	if ((await step({ state: "reviewing", review: { state: "running", text: "", endedAt: null } })) === null) return;
+	const own = await workOf(run.session, ctx);
+	// Also after the run was ended: what it holds in the worker is let go.
+	const last = <A>(act: (held: Work, root: Call) => Promise<A>) =>
+		server.host.root(async (root) => act(await workOf(run.session, root), root), live);
+	const work: Work = {
+		turn: (args, root) => own.turn(args, root),
+		seat: (args, root) => own.seat(args, root),
+		forget: (args) => last((held, root) => held.forget(args, root)),
+		leave: (args) => last((held, root) => held.leave(args, root)),
+	};
+	if ((await step({ review: { state: "running", text: "", endedAt: null } })) === null) return;
 	const verdict = await read(one, work, failed, ctx);
 	const seen = { ...verdict, text: masked(verdict.text), endedAt: epochNow() };
 	if ((await step({ review: seen })) === null) return;
@@ -329,6 +356,9 @@ async function decide(
 		await step({ state: verdict.state === "blocked" ? "refused" : "unclear", why: "review" });
 		return;
 	}
+	if ((await step({ state: "testing" })) === null) return;
+	const suite = await runSuite(one, work, step, ctx);
+	if (suite.state !== "passed") throw new Not("suite", suite.why);
 	await alone(run.repo, async () => {
 		const last = await pulled(at, run.repo, run.pull, ctx);
 		if (last.sha !== now.sha || last.branch !== now.branch)
@@ -341,7 +371,6 @@ async function decide(
 		await wanted(run, rule, ctx);
 		// Stored first: a server that stops from here on looks what became of it, and sends nothing again.
 		if ((await step({ state: "merging" })) === null) return;
-		// From here on nothing ends it: it may be under way at GitHub.
 		ctx.abortSignal?.throwIfAborted();
 		isSent();
 		const said = await merge(at, run.repo, run.pull, run.sha, live).catch((error: unknown) => {
@@ -377,11 +406,17 @@ async function settle(at: At, run: MergeRun, said: string, server: Server, live:
 	await server.host.root(async (ctx) => (await storeOf(ctx)).settle({ id: run.id, to: end }, ctx), live);
 }
 
-type Work = Awaited<ReturnType<typeof workOf>>;
+type Work = Pick<Awaited<ReturnType<typeof workOf>>, "turn" | "forget" | "seat" | "leave">;
 const workOf = (session: SessionId, ctx: Call) => ctx.get(MergeWork, { session });
 
 async function read({ run, clone }: Case, work: Work, failed: number, ctx: Call): Promise<Verdict> {
-	const conversation = (await rowNow(run.session, ctx))?.summary?.main;
+	const main = async () => (await rowNow(run.session, ctx))?.summary?.main;
+	let conversation = await main();
+	// A session whose worker only starts says it a little later.
+	for (let tries = 0; conversation === undefined && tries < START_TRIES; tries++) {
+		await sleep(LOOK_MS / 4, ctx);
+		conversation = await main();
+	}
 	if (conversation === undefined) return { state: "unclear", text: "The job's session has no model to ask." };
 	const id = uuidv7();
 	try {
@@ -396,6 +431,21 @@ async function read({ run, clone }: Case, work: Work, failed: number, ctx: Call)
 		await work.forget({ id }, ctx).catch(() => {});
 	}
 }
+
+const logOf = (output: string): { text: string; cut: boolean } => {
+	if (output.length <= LOG_HEAD + LOG_TAIL) return { text: masked(output), cut: false };
+	const head = masked(output.slice(0, LOG_HEAD + LOG_MARGIN)).slice(0, -LOG_MARGIN);
+	const tail = masked(output.slice(-LOG_TAIL - LOG_MARGIN)).slice(LOG_MARGIN);
+	return { text: `${head}\n[…]\n${tail}`, cut: true };
+};
+
+/** The command, and after it the end of what it left running in its process group. */
+const ending = (command: string): string => `(
+${command}
+)
+code=$?
+for left in $(ps -A -o pid=,pgid= | awk -v own=$$ '$2 == own && $1 != own { print $1 }'); do kill -KILL "$left" 2>/dev/null; done
+exit $code`;
 
 /** Runs the person's command in a clean checkout of the commit, once the heavy lane lets it, and keeps what came out. */
 export async function runSuite(
@@ -431,12 +481,13 @@ export async function runSuite(
 		await step({ suite });
 		const own = withCancel(ctx);
 		let isStopped = false;
+		const hasLane = turn === "go";
+		// Its seat once given: whatever else it answers now, the seat is gone.
 		const watch = async () => {
-			for (; turn === "go"; turn = await work.seat(seat, own.context)) await sleep(LOOK_MS, own.context);
-			if (turn === "stopped") {
-				isStopped = true;
-				own.cancel();
-			}
+			if (!hasLane) return;
+			while ((await work.seat(seat, own.context)) === "go") await sleep(LOOK_MS, own.context);
+			isStopped = true;
+			own.cancel();
 		};
 		void watch().catch(() => {
 			if (own.context.abortSignal?.aborted === true) return;
@@ -445,7 +496,7 @@ export async function runSuite(
 		});
 		let output = "";
 		const done = await at.env.exec(
-			run.command,
+			ending(run.command),
 			{
 				...{ cwd: folder, timeout: limitS },
 				onOutput: (text) => {
@@ -456,9 +507,8 @@ export async function runSuite(
 			own.context,
 		);
 		own.cancel();
-		const cut = output.length > LOG_HEAD + LOG_TAIL;
-		const text = cut ? `${output.slice(0, LOG_HEAD)}\n[…]\n${output.slice(-LOG_TAIL)}` : output;
-		if (ctx.abortSignal?.aborted !== true) await store.keepLog({ id: run.id, log: { text: masked(text), cut } }, ctx);
+		if (ctx.abortSignal?.aborted !== true) await store.keepLog({ id: run.id, log: logOf(output) }, ctx);
+		if (hasLane && !isStopped && ctx.abortSignal?.aborted !== true) isStopped = (await work.seat(seat, ctx)) !== "go";
 		const tests = countTests(output);
 		if (!done.ok) {
 			ctx.abortSignal?.throwIfAborted();
@@ -493,8 +543,9 @@ export async function recover(server: Server, live: Context): Promise<void> {
 	const end = (run: MergeRun, to: Step) =>
 		server.host.root(async (ctx) => (await storeOf(ctx)).settle({ id: run.id, to }, ctx), live);
 	for (const run of open) {
+		const { env } = await server.host.root((ctx) => device(server.keep, ctx), live);
+		if (/\/bots-merge-[^/]+$/.test(run.folder)) await env.remove(run.folder, { recursive: true, force: true }, live);
 		if (run.state === "merging") {
-			const { env } = await server.host.root((ctx) => device(server.keep, ctx), live);
 			await settle({ env, folder: "/" }, run, SAYS.restarted, server, live);
 			continue;
 		}

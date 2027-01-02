@@ -60,6 +60,7 @@ if (args[0] === "pr" && args[1] === "merge") {
 	const pull = said.pulls[args[2]];
 	const head = git(name, "rev-parse", "refs/heads/" + pull.branch);
 	if (flag("match-head-commit") !== head) end("Head branch was modified. Review and try the merge again.");
+	if (said.slow) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, said.slow);
 	if (said.refuses) end("GraphQL: Pull Request is not mergeable");
 	if (said.races) git(name, "update-ref", "refs/heads/main", said.races);
 	const main = git(name, "rev-parse", "refs/heads/main");

@@ -81,6 +81,8 @@ export const ASKED = {
 	main: str(),
 	base: str(),
 	command: str(),
+	/** Where the server works on it, so that a later start can clear it away. */
+	folder: str(),
 };
 export const RunState = oneOf("testing", "reviewing", "merging", "merged", "refused", "unclear");
 /** One try to merge one commit. It is a record for people: nothing is merged on the strength of what is stored. */

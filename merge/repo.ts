@@ -44,6 +44,10 @@ async function run(env: ExecutionEnv, argv: string[], { cwd, seconds, vars }: Ho
 	return { exitCode: done.value.exitCode, ...out };
 }
 
+/** Else git on a Mac takes a path for another spelling of it, and finds no change there. */
+const AS_STORED = ["-c", "core.precomposeunicode=false"];
+/** No filter of the account's own, such as Git LFS: the suite gets the files that the reviewer reads. */
+const NO_ACCOUNT = { GIT_CONFIG_GLOBAL: "/dev/null" };
 export type At = { readonly env: ExecutionEnv; readonly folder: string };
 
 /** What GitHub's API answers; throws for anything but an answer. */
@@ -142,7 +146,8 @@ async function checkless(at: At, { repo, main, base, sha, pages }: Repo, ctx: Co
 				? "required checks"
 				: false;
 		}),
-		list(`/rules/branches/${main}`).then((rules) =>
+		list(`/rules/branches/${main}?per_page=100`).then((rules) =>
+			rules.length === 100 ||
 			rules.some((one) =>
 				["required_status_checks", "workflows", "required_deployments", "code_scanning", "merge_queue"].includes(
 					String((one as { type?: unknown }).type),
@@ -176,7 +181,7 @@ export class Clone {
 
 	async #run(args: string[], ctx: Context, seconds = GIT_S, cwd = this.folder): Promise<Ran> {
 		const vars = { ...GIT_ENV, GIT_INDEX_FILE: `${this.folder}/index` };
-		return run(this.#env, ["git", ...GIT_OPTIONS, ...args], { cwd, seconds, vars }, ctx);
+		return run(this.#env, ["git", ...GIT_OPTIONS, ...AS_STORED, ...args], { cwd, seconds, vars }, ctx);
 	}
 	async git(args: string[], ctx: Context, seconds?: number): Promise<string> {
 		const ran = await this.#run([`--git-dir=${this.#git}`, ...args], ctx, seconds);
@@ -188,6 +193,12 @@ export class Clone {
 		const { exitCode, stderr } = await this.#run([`--git-dir=${this.#git}`, ...args], ctx);
 		if (exitCode > 1) throw new Error(`git ${args[0]}: ${stderr.trim().slice(0, SAID_MAX)}`);
 		return exitCode === 0;
+	}
+
+	/** Whether `commit` is known here and a part of `sha`. */
+	async holds(sha: string, commit: string, ctx: Context): Promise<boolean> {
+		const args = [`--git-dir=${this.#git}`, "merge-base", "--is-ancestor", commit, sha];
+		return (await this.#run(args, ctx)).exitCode === 0;
 	}
 
 	/** Gets both commits from GitHub; throws `Not` when they aren't those GitHub's API named. */
@@ -219,6 +230,19 @@ export class Clone {
 		const said = await this.git(["diff", "--no-ext-diff", "--no-renames", "--name-status", "-z", base, sha], ctx);
 		const parts = said.split("\0");
 		return parts.flatMap((how, at) => (at % 2 === 0 && how !== "" ? [{ how, path: parts[at + 1]! }] : []));
+	}
+	/** Files that a commit on the way changed and that are in the end as they were. */
+	async undone(base: string, sha: string, ctx: Context): Promise<string[]> {
+		const said = await this.git(
+			["log", "-m", "--no-renames", "--name-only", "--format=", "-z", `${base}..${sha}`],
+			ctx,
+		);
+		const ended = new Set((await this.changed(base, sha, ctx)).map(({ path }) => path));
+		const before = new Set(await this.paths(base, ctx));
+		const after = new Set(await this.paths(sha, ctx));
+		return [...new Set(said.split("\0"))].filter(
+			(path) => path !== "" && !ended.has(path) && !(before.has(path) && after.has(path)),
+		);
 	}
 	/** The change of one file; `--text`, as a .gitattributes of the branch may call a file of code binary. */
 	diff = (base: string, sha: string, path: string, ctx: Context): Promise<string> =>
@@ -260,8 +284,8 @@ export class Clone {
 		await git(["clone", "--quiet", "--no-hardlinks", "--no-checkout", "--branch=head", this.#git, to], FETCH_S);
 		await git(["remote", "set-url", "origin", `https://github.com/${repo}.git`], GIT_S, to);
 		// With an index of its own, not the one this clone compares with.
-		const vars = { ...GIT_ENV, GIT_INDEX_FILE: `${to}/.git/index` };
-		const argv = ["git", "-c", "core.hooksPath=/dev/null", "checkout", "--quiet", "--detach", sha];
+		const vars = { ...GIT_ENV, ...NO_ACCOUNT, GIT_INDEX_FILE: `${to}/.git/index` };
+		const argv = ["git", ...AS_STORED, "-c", "core.hooksPath=/dev/null", "checkout", "--quiet", "--detach", sha];
 		const ran = await run(this.#env, argv, { cwd: to, seconds: FETCH_S, vars }, ctx);
 		if (ran.exitCode !== 0) throw new Error(`git checkout: ${ran.stderr.trim().slice(0, SAID_MAX)}`);
 		return to;
@@ -290,8 +314,11 @@ export async function fit(clone: Clone, { repo, base, sha }: Pulled, ctx: Contex
 	if (checks.length > 0) throw new Not("ci", `the repository has ${shortly(checks)}`);
 	const deploys = deployFiles(all);
 	if (deploys.length > 0) throw new Not("deploys", `the repository has ${shortly(deploys)}`);
-	const plugins = [await clone.file(base, "plugin.json", ctx), await clone.file(sha, "plugin.json", ctx)];
-	const kinds = plugins.map((text) => kindOf(repo, text === undefined ? undefined : nameIn(text)));
+	const kinds = [kindOf(repo, undefined)];
+	// A plugin may lie in a folder of a larger repository.
+	for (const [commit, paths] of [[base, before] as const, [sha, after] as const])
+		for (const path of paths.filter((one) => /(?:^|\/)plugin\.json$/.test(one)))
+			kinds.push(kindOf(repo, nameIn((await clone.file(commit, path, ctx)) ?? "")));
 	const changed = (await clone.changed(base, sha, ctx)).map(({ path }) => path);
 	const asks = [...new Set(kinds.flatMap((kind) => guarded(kind, changed)))];
 	if (asks.length > 0) throw new Not("guarded", `it changes ${shortly(asks)}`);
@@ -310,13 +337,16 @@ const SHORT = 5;
 const shortly = (paths: readonly string[]): string =>
 	paths.slice(0, SHORT).join(", ") + (paths.length > SHORT ? ` and ${paths.length - SHORT} more` : "");
 
-/** The branch and repository of the git worktree at `folder`, made after `since`; a `Not` says why there is none. */
+/**
+ * The branch and repository of the git worktree at `folder`, both made after `since`; a `Not` says why there is none.
+ * `from`: the commit the branch was made at.
+ */
 export async function ownBranch(
 	env: ExecutionEnv,
 	folder: string,
 	since: number,
 	ctx: Context,
-): Promise<{ branch: string; repo: string | undefined }> {
+): Promise<{ branch: string; repo: string | undefined; from: string }> {
 	const git = async (...args: string[]) => {
 		const how = { cwd: folder, seconds: GIT_S, vars: GIT_ENV };
 		const ran = await run(env, ["git", ...GIT_OPTIONS, ...args], how, ctx);
@@ -331,7 +361,12 @@ export async function ownBranch(
 	if (!link.ok || link.value.mtimeMs < since) throw new Not("branch", "the worktree is older than the job");
 	const branch = await git("symbolic-ref", "--quiet", "--short", "HEAD");
 	if (branch === undefined) throw new Not("branch", "the job's worktree is on no branch");
-	return { branch, repo: repoOf((await git("config", "--get", "remote.origin.url")) ?? "") };
+	const log = await git("reflog", "show", "--date=unix", "--format=%H %gd", `refs/heads/${branch}`, "--");
+	const [, from, at] = /^([\da-f]{40}) .*@\{(\d+)\}$/.exec(log?.split("\n").at(-1) ?? "") ?? [];
+	// It tells whole seconds.
+	if (from === undefined || (Number(at) + 1) * 1_000 <= since)
+		throw new Not("branch", "nothing shows that the job made its branch");
+	return { branch, from, repo: repoOf((await git("config", "--get", "remote.origin.url")) ?? "") };
 }
 
 export type Merged = { sha: string; tree: string; parents: string[] };

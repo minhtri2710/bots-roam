@@ -81,7 +81,11 @@ export function serveMerging(host: FacetHost<PiRoamPrincipal>): void {
 							if (ticks === undefined || !ticks.includes("read")) return null;
 							const mayEdit = ticks.includes("edit");
 							// Which session asked is for nobody here: it may be a Private one.
-							const runs = all.map((run) => ({ ...(mayEdit ? run : forReader(run)), session: UNNAMED }));
+							const runs = all.map((run) => ({
+								...(mayEdit ? run : forReader(run)),
+								session: UNNAMED,
+								folder: "",
+							}));
 							return { mayEdit, rules: mayEdit ? its : its.map((rule) => ({ ...rule, command: "" })), runs };
 						},
 					),

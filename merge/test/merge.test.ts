@@ -1,10 +1,12 @@
 // Merging without CI on a real server, with a made-up GitHub, real git and the test model as the reviewer.
 import assert from "node:assert/strict";
+import { existsSync } from "node:fs";
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { after, before, describe, it } from "node:test";
+import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
-import { BACKGROUND_CONTEXT as context } from "@earendil-works/pi-roam/v1";
+import { BACKGROUND_CONTEXT as context, epochNow } from "@earendil-works/pi-roam/v1";
 import { SessionControl } from "@earendil-works/pi-roam/v1/sessions";
 import {
 	callAnswer,
@@ -116,7 +118,7 @@ describe("merges nothing", { concurrency: 4 }, () => {
 		await refused(job, main, /The suite didn't pass/);
 		const [run, ...others] = await w.runs(shop.repo);
 		assert.equal(others.length, 0);
-		assert.deepEqual([run!.suite.state, run!.review.state], ["failed", "none"]);
+		assert.deepEqual([run!.suite.state, run!.review.state], ["failed", "passed"]);
 		// The same files in a new commit are the same evidence.
 		git(job.folder, "commit", "-q", "--allow-empty", "-m", "Again");
 		git(job.folder, "push", "-q", "origin", job.branch);
@@ -146,7 +148,7 @@ describe("merges nothing", { concurrency: 4 }, () => {
 				const { shop, job, main } = await ready(FIXED, script);
 				await refused(job, main, /The reviewer didn't clear/);
 				const [run] = await w.runs(shop.repo);
-				assert.deepEqual([run!.suite.state, run!.review.state], ["passed", state]);
+				assert.deepEqual([run!.suite.state, run!.review.state], ["waiting", state]);
 			}),
 		);
 	});
@@ -172,7 +174,7 @@ describe("merges nothing", { concurrency: 4 }, () => {
 		assert.equal(w.main(shop.repo), main);
 		await w.ask(job);
 		const fresh = await w.when(shop.repo, (run) => run.sha === next);
-		assert.equal(fresh.review.state, "none");
+		assert.equal(fresh.suite.exitCode, null);
 	});
 
 	it("once the main branch changed", async () => {
@@ -274,6 +276,44 @@ describe("merges nothing", { concurrency: 4 }, () => {
 		}
 	});
 
+	it("of a branch that was there before the job, whose worktree is new", async () => {
+		const shop = await w.shop();
+		await w.set(shop, { repo: shop.repo });
+		git(shop.folder, "checkout", "-q", "-b", "theirs");
+		await put(shop.folder, { "theirs.js": "" });
+		git(shop.folder, "push", "-q", "origin", "theirs");
+		git(shop.folder, "checkout", "-q", "main");
+		// Long enough before the job: a reflog tells whole seconds.
+		await sleep(2_000);
+		for (const branch of ["theirs", "mine"]) {
+			const job = await w.job(shop);
+			const folder = `${job.folder}-${branch}`;
+			git(shop.folder, "worktree", "add", "-q", ...(branch === "mine" ? ["-b", "mine"] : []), folder, "theirs");
+			git(folder, "push", "-q", "origin", "HEAD");
+			await w.moveTo(job.session, folder);
+			hub.sayPull(shop.repo, { branch });
+			await refused(job, w.main(shop.repo), /nothing shows that the job made|didn't make its branch from/);
+			git(shop.folder, "worktree", "remove", folder);
+		}
+		assert.deepEqual(await w.runs(shop.repo), []);
+	});
+
+	it("on a rule that was removed and set anew while it began", async () => {
+		const { shop, job, main } = await ready(waits(join(hub.home, "never-rule")));
+		await w.ask(job);
+		await w.when(shop.repo, (run) => run.suite.state === "running");
+		// In the store alone, as a run that only begins isn't ended by the page's call.
+		await w.asServer(async (ctx) => {
+			const store = await ctx.get(MergeStore, {});
+			const { items } = await store.rules.of.page({ bot: shop.bot }, 1, ctx);
+			await store.remove({ bot: shop.bot, repo: shop.repo }, ctx);
+			const rule = { ...items[0]!, command: "exit 1", at: epochNow() };
+			await store.set({ bot: shop.bot, project: shop.project, rule }, ctx);
+		});
+		const run = await w.when(shop.repo, (one) => one.endedAt !== null);
+		assert.deepEqual([run.state, run.why, w.main(shop.repo)], ["refused", "off", main]);
+	});
+
 	it("of the second of two jobs whose evidence is from before the first was merged", async () => {
 		const shop = await w.shop();
 		await w.set(shop, { repo: shop.repo });
@@ -292,6 +332,9 @@ describe("merges nothing", { concurrency: 4 }, () => {
 		assert.deepEqual([now.state, w.main(shop.repo)], ["unclear", main]);
 		hub.say(shop.repo, { refuses: false });
 		assert.equal((await w.over(job)).state, "unclear");
+		const [run] = await w.runs(shop.repo);
+		const at = { bot: shop.bot, project: shop.project };
+		await assert.rejects(w.asOwner(async (ctx) => (await ctx.get(Merging, at)).again({ run: run!.id }, ctx)));
 		assert.equal(w.merges(shop.repo), 1);
 	});
 });
@@ -302,6 +345,17 @@ describe("knows how a merge ended", { concurrency: 2 }, () => {
 		hub.say(shop.repo, { silent: true });
 		assert.equal((await w.over(job)).state, "merged");
 		assert.equal(w.merges(shop.repo), 1);
+	});
+	it("also where it was switched off while the merge was under way", async () => {
+		const { shop, job } = await ready();
+		hub.say(shop.repo, { slow: 5_000 });
+		await w.ask(job);
+		await w.when(shop.repo, (run) => run.state === "merging");
+		await w.set(shop, { repo: shop.repo, on: false, rev: 1 });
+		await w.when(shop.repo, (run) => run.state === "merged");
+		await sleep(4_000);
+		const [run] = await w.runs(shop.repo);
+		assert.deepEqual([run!.state, run!.why, run!.merged], ["merged", "", w.main(shop.repo)]);
 	});
 	it("and says at once when the main branch moved in that very moment", async () => {
 		const { shop, job } = await ready();
@@ -368,9 +422,11 @@ it("merges on nothing from before a restart, and then asks GitHub what became of
 	const { shop, job, main } = await ready(waits(go));
 	await w.ask(job);
 	const run = await w.when(shop.repo, (one) => one.suite.state === "running");
+	assert.ok(existsSync(run.folder));
 	t = await t.restart(context);
 	const now = await w.when(shop.repo, (one) => one.endedAt !== null);
 	assert.deepEqual([now.state, now.why, now.suite.state], ["unclear", "restarted", "unclear"]);
+	assert.equal(existsSync(run.folder), false);
 	assert.match((await w.over(job)).say, /Pi restarted/);
 	assert.equal((await w.runs(shop.repo)).length, 1);
 
@@ -396,6 +452,7 @@ it("merges on nothing from before a restart, and then asks GitHub what became of
 				base,
 				command: "node --test",
 				again: false,
+				folder: "",
 			};
 			const made = await store.begin({ ...of, ...on }, ctx);
 			await store.step({ id: made!.id, to: { state: "merging" } }, ctx);

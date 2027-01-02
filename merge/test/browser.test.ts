@@ -131,7 +131,7 @@ for (const language of ["en", "vi"] as const)
 						};
 						const on = { repo: REPO, branch: "fix", sha, tree: hex(`${sha[0]}1`), main: "main", base: hex("9a") };
 						const run = (await store.begin(
-							{ ...of, ...on, pull, command: "npm ci && npm test", again: false },
+							{ ...of, ...on, pull, command: "npm ci && npm test", again: false, folder: "" },
 							ctx,
 						))!;
 						await store.keepLog(

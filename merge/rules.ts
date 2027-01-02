@@ -16,17 +16,16 @@ export function repoOf(url: string): string | undefined {
 /** Files of services that check or deploy a repository by themselves. */
 const SERVICES = [
 	/^\.github\/(?:workflows|actions)\//,
-	/^\.(?:circleci|buildkite|semaphore|gitea|forgejo|woodpecker|teamcity)\//,
-	/^(?:\.gitlab-ci|\.travis|\.appveyor|appveyor|\.cirrus|\.drone|azure-pipelines|bitbucket-pipelines|cloudbuild|buildspec|codefresh|\.woodpecker)\.ya?ml$/,
-	/^Jenkinsfile$/,
+	/^\.(?:circleci|buildkite|semaphore|gitea|forgejo|woodpecker|teamcity|tekton|azure-pipelines)\//,
+	/(?:^|\/)(?:\.gitlab-ci|\.travis|\.?appveyor|\.cirrus|\.drone|\.?azure-pipelines|bitbucket-pipelines|cloudbuild|buildspec|codefresh|\.woodpecker|bitrise|codemagic|\.?zuul)\.ya?ml$/,
+	/(?:^|\/)(?:Jenkinsfile[^/]*|\.drone\.(?:star|jsonnet)|\.cirrus\.star)$/,
 ];
 const DEPLOYS = [
-	/^(?:vercel|netlify|firebase|now|app|railway)\.(?:jsonc?|toml)$/,
-	/(?:^|\/)wrangler\.(?:toml|jsonc?)$/,
-	/^(?:fly|railway|nixpacks|render)\.(?:toml|ya?ml)$/,
-	/^(?:serverless|app|amplify|render)\.ya?ml$/,
-	/^(?:Procfile|CNAME|\.releaserc.*|release\.config\.\w+|\.goreleaser\.ya?ml)$/,
-	/^(?:\.do|\.vercel|\.netlify|\.ebextensions|\.platform)\//,
+	/(?:^|\/)(?:vercel|netlify|firebase|now|app|railway|wrangler|fly|nixpacks|render)\.(?:jsonc?|toml)$/,
+	/(?:^|\/)(?:vercel|sst|alchemy)(?:\.config)?\.[cm]?[jt]s$/,
+	/(?:^|\/)(?:serverless|app|amplify|render|fly|railway|nixpacks)\.ya?ml$/,
+	/(?:^|\/)(?:Procfile|CNAME|\.releaserc[^/]*|release\.config\.\w+|\.goreleaser\.ya?ml)$/,
+	/(?:^|\/)(?:\.do|\.vercel|\.netlify|\.ebextensions|\.platform)\//,
 ];
 /** As `DEPLOYS`, but of a kind that by itself starts nothing at a merge. */
 const DEPLOY_FILES = [
@@ -43,11 +42,10 @@ export const checkFiles = (paths: readonly string[]): string[] => paths.filter((
 export const deployFiles = (paths: readonly string[]): string[] => paths.filter((path) => any(DEPLOYS, path));
 
 /**
- * In Bots itself: what lets an agent do something, this way of merging, and what both stand on. Kept wide: a file here only
- * means that a person is asked.
+ * In Bots itself: the files that neither let an agent do something, nor merge, nor carry what does. All else, and what comes
+ * later, is a person's to merge. A test follows the imports.
  */
-const BOTS_OWN =
-	/^(?:gate|merge|jobs|stopall)\/|^src\/(?:people|place|roles|store|stored|secrets|names|words)\.ts$|^dream\/(?:places|dream|store)\.ts$|^[^/]+\.(?:tsx?|json|mjs)$/;
+const BOTS_FREE = /^(?:README|CHANGELOG)\.md$|^(?:docs|view|door|side|rail)\//;
 export type Kind = "bots" | "guards" | "other";
 
 /** What the repository is, by its name and by the id of the plugin it holds: a copy by another name is one too. */
@@ -62,7 +60,7 @@ export const guarded = (kind: Kind, changed: readonly string[]): string[] =>
 	changed.filter(
 		(path) =>
 			kind === "guards" ||
-			(kind === "bots" && BOTS_OWN.test(path)) ||
+			(kind === "bots" && !BOTS_FREE.test(path)) ||
 			any(SERVICES, path) ||
 			any(DEPLOY_FILES, path) ||
 			/^\.github\//.test(path) ||
@@ -71,21 +69,28 @@ export const guarded = (kind: Kind, changed: readonly string[]): string[] =>
 
 const COUNTS = [
 	// node --test, as spec and as TAP.
-	/^(?:ℹ|#) tests (\d+)$/gm,
+	/^(?:ℹ|#) tests (\d+)$/,
 	// Jest and Vitest.
-	/^\s*Tests:?\s.*?(\d+) (?:total|passed \(\d+\))/gm,
+	/^\s*Tests:?\s.*?(\d+) (?:total|passed \(\d+\))/,
 	// pytest.
-	/^=+ .*?(\d+) passed.* in [\d.]+.*=+$/gm,
+	/^=+ .*?(\d+) passed.* in [\d.]+.*=+$/,
 ];
+/** The output is a stranger's, and this runs in Pi's server: only so much of it, and no long line. */
+const COUNT_MAX = 1_000_000;
+const LINE_MAX = 300;
 // biome-ignore lint/suspicious/noControlCharactersInRegex: a terminal's colours begin with it.
 const COLOURS = /\x1b\[[\d;]*m/g;
 
 /** How many tests the output says it ran; null where it doesn't say it in a way known here. */
 export function countTests(output: string): number | null {
-	const text = output.replace(COLOURS, "");
+	const lines = output
+		.slice(-COUNT_MAX)
+		.split("\n")
+		.filter((line) => line.length <= LINE_MAX && /\d/.test(line))
+		.map((line) => line.replace(COLOURS, ""));
 	for (const rule of COUNTS) {
-		const found = [...text.matchAll(rule)];
-		if (found.length > 0) return found.reduce((sum, one) => sum + Number(one[1]), 0);
+		const found = lines.flatMap((line) => rule.exec(line)?.[1] ?? []);
+		if (found.length > 0) return found.reduce((sum, one) => sum + Number(one), 0);
 	}
 	return null;
 }

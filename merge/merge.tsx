@@ -268,7 +268,7 @@ function RunRow({ held, run, mayEdit }: { readonly held: Held; readonly run: Mer
 						{t("log")}
 					</Button>
 				) : null}
-				{mayEdit && !isGoing(run) && state !== "merged" ? (
+				{mayEdit && !isGoing(run) && state !== "merged" && why !== "unknown" ? (
 					<Button
 						disabled={action.pending}
 						hierarchy="tertiary"

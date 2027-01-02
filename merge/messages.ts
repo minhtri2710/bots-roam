@@ -21,7 +21,7 @@ const enWhys: Words = {
 	review: "the reviewer didn't clear it",
 	github: "GitHub can't be read, or refused",
 	restarted: "Pi restarted",
-	unknown: "GitHub doesn't show that it was merged. Look at the pull request; Bots sends it only once",
+	unknown: "GitHub doesn't show that it was merged. Look at the pull request; Bots doesn't send it again",
 	stopped: "ended before it was over",
 	different: "The merge isn't what was tested: look at it now",
 };
@@ -43,7 +43,7 @@ const viWhys: Words = {
 	review: "reviewer không cho qua",
 	github: "không đọc được GitHub, hoặc GitHub từ chối",
 	restarted: "Pi khởi động lại",
-	unknown: "GitHub không cho thấy đã merge. Hãy mở pull request để xem; Bots chỉ gửi lệnh merge một lần",
+	unknown: "GitHub không cho thấy đã merge. Hãy mở pull request để xem; Bots không gửi lại lệnh merge",
 	stopped: "bị kết thúc giữa chừng",
 	different: "Bản merge không đúng với bản đã test: hãy xem ngay",
 };
@@ -98,7 +98,7 @@ const viReview: typeof enReview = {
 
 const en = {
 	title: "Merging without CI",
-	line: "In a repository without CI, Bots merges a job's own pull request without asking once its whole suite passed and a new reviewer found no blocker, both on that very commit. Off until you switch a repository on.",
+	line: "In a repository without CI, Bots merges a job's own pull request without asking once a new reviewer found no blocker and its whole suite passed, both on that very commit. Off until you switch a repository on.",
 	none: "No repository is set.",
 	add: "Add repository",
 	edit: "Edit",
@@ -109,7 +109,8 @@ const en = {
 	setBy: (name: string, when: string) => `Set by ${name}, ${when}`,
 	repo: "Repository (owner/name)",
 	commandLabel: "Command that runs the whole suite",
-	commandHelp: "It runs in a clean checkout, so begin with what it needs, such as npm ci.",
+	commandHelp:
+		"It runs in a clean checkout, so begin with what it needs, such as npm ci. Only its exit code says that it passed: with a pipe, begin with set -o pipefail.",
 	on: "Merge without asking",
 	risk: "An agent runs under the same account of this computer as Pi, and tests are code of the branch. This keeps out mistakes, not an agent that sets out to cheat.",
 	save: "Save",
@@ -145,7 +146,7 @@ const en = {
 };
 const vi: typeof en = {
 	title: "Merge khi không có CI",
-	line: "Ở repo không có CI, Bots tự merge pull request của chính việc đó mà không hỏi, khi trọn bộ test đạt và một reviewer mới không thấy lỗi chặn, cả hai trên đúng commit đó. Mặc định tắt, bạn bật từng repo.",
+	line: "Ở repo không có CI, Bots tự merge pull request của chính việc đó mà không hỏi, khi một reviewer mới không thấy lỗi chặn và trọn bộ test đạt, cả hai trên đúng commit đó. Mặc định tắt, bạn bật từng repo.",
 	none: "Chưa đặt repo nào.",
 	add: "Thêm repo",
 	edit: "Sửa",
@@ -156,7 +157,8 @@ const vi: typeof en = {
 	setBy: (name, when) => `${name} đặt, ${when}`,
 	repo: "Repo (chủ/tên)",
 	commandLabel: "Lệnh chạy trọn bộ test",
-	commandHelp: "Lệnh chạy trong một bản checkout sạch, nên hãy bắt đầu bằng phần cài đặt, như npm ci.",
+	commandHelp:
+		"Lệnh chạy trong một bản checkout sạch, nên hãy bắt đầu bằng phần cài đặt, như npm ci. Chỉ mã thoát cho biết có đạt hay không: nếu có dấu |, hãy bắt đầu bằng set -o pipefail.",
 	on: "Merge không hỏi",
 	risk: "Agent chạy cùng tài khoản máy với Pi, và test là code của nhánh. Cách này chặn sai sót, không chặn được một agent cố tình gian lận.",
 	save: "Lưu",

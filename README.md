@@ -103,12 +103,12 @@ whole suite, or switch it. No tool of an agent does any of this.
 
 The job's agent can only name the repository and the pull request (`beowulf__bots__bot__merge_without_ci`). Then Bots' server does the rest:
 
-1. It looks at GitHub: the pull request is open, into the main branch, of the branch that this job made in its own worktree, and its head holds
+1. It looks at GitHub: the pull request is open, into the main branch, of the branch that this job made from the main branch in its own worktree, and its head holds
    the main branch as it is now. So what is merged is exactly the files that were tested.
-2. It makes a clean checkout of that commit on Pi's own machine, waits for its turn in the Heavy lane if that plugin is there, and runs your command. It
+2. A new reviewer, on the model of the job's session, reads the change at that commit, before anything of the branch runs. It can only read. It isn't
+   shown the pull request's text, the commits' messages or anything the agent said, and it is asked above all whether tests, or what runs them, were loosened.
+3. It makes a clean checkout of that commit on Pi's own machine, waits for its turn in the Heavy lane if that plugin answers, and runs your command. It
    keeps the commit, its tree, the command, the exit code, the number of tests where the output tells it, and the output.
-3. A new reviewer, on the model of the job's session, reads the change at that commit. It can only read. It isn't shown the pull request's text, the
-   commits' messages or anything the agent said, and it is asked above all whether tests, or what runs them, were loosened.
 4. It looks at everything in step 1 and at your switch again, merges with `gh pr merge --merge --match-head-commit`, and compares the merge's files and
    both its parents with what was tested.
 
@@ -116,10 +116,11 @@ The job's agent can only name the repository and the pull request (`beowulf__bot
   says or leaves in a file does.
 - The same files are tried once. Another try of them is yours to press on the page, and a try that failed stays in the list.
 - A new commit, a change of the main branch, a changed or switched-off rule, a paused bot, a job that is over or a restart of Pi ends the evidence.
-- A merge is sent once. When nobody can tell how it ended, Bots asks GitHub and doesn't send it again.
+- A merge is sent once. When nobody can tell how it ended, Bots asks GitHub and doesn't send it again for that commit.
 - A repository with any workflow, check, status or required check keeps the rule above: only while the checks are green. A skipped check is a check too.
 - A person still merges: a change to workflows or to files of a deploy; in a repository with a webhook, GitHub Pages, deployments or a service
-  that deploys by itself; in Bots itself a change to the gate, to jobs, to this way of merging or to what they stand on; and in Guards any change.
+  that deploys by itself; in Bots itself any change but to its documents
+  and to the views in `view/`, `door/`, `side/` and `rail/`; in Guards any change; and any change of a file that isn't text, as no reviewer can read it.
 - The page lists each try with its evidence, when it was merged and how to undo it. Switch the repository off there and it ends at once, also in the middle of
   a suite. Only a merge that was sent already can't be called back.
 
@@ -128,7 +129,9 @@ The job's agent can only name the repository and the pull request (`beowulf__bot
 - A job's agent has a shell under the same system account as Pi. It could run `gh pr merge` itself, change files while the suite runs, write into Pi's
   database, or make itself a sign-in link and press the switch as you. Only an account of its own for Pi, or a rule on GitHub, prevents that.
 - Tests are the branch's own code and run with your command: they can say that they passed. Only the reviewer can notice.
-- The reviewer is a model. It can overlook something, or be talked round by what is written in the change.
+  Bots goes by your command's exit code: tests that were all skipped pass, if the command says so.
+- The reviewer is a model. It can overlook something, or be talked round by what is written in the change. It reads the
+  end of the branch, not each commit: of files that came and went on the way it is told only the names, and lines that did stay in the history unseen.
 - GitHub can't be told to hold the main branch still. If it changes in the second between the last look and the merge, Bots
   finds that out afterwards and says so on the page; it doesn't undo the merge.
 - What starts at a merge outside of what GitHub shows, such as a server that fetches the main branch by itself, Bots can't see. Don't switch on a repository like that.

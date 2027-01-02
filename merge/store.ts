@@ -106,7 +106,7 @@ export function serveMergeStore(host: FacetHost<PiRoamPrincipal>): void {
 		const change = (id: string, to: Step, always: boolean, ctx: Parameters<typeof self.tx>[1]) =>
 			self.tx(async (tx) => {
 				const now = (await tx.get(runs, { id }))?.row;
-				if (now === undefined || (!always && !isGoing(now))) return null;
+				if (now === undefined || now.state === "merged" || (!always && !isGoing(now))) return null;
 				const next: MergeRun = { ...now, ...to };
 				if (!isGoing(next)) next.endedAt = now.endedAt ?? epochNow();
 				const { bot, repo, at } = next;
@@ -145,7 +145,15 @@ export function serveMergeStore(host: FacetHost<PiRoamPrincipal>): void {
 						if ((row.sha === asked.sha || row.tree === asked.tree) && (isGoing(row) || !again)) return null;
 					const row: MergeRun = {
 						...asked,
-						...{ id: uuidv7(), at: epochNow(), endedAt: null, state: "testing", why: "", detail: "", merged: "" },
+						...{
+							id: uuidv7(),
+							at: epochNow(),
+							endedAt: null,
+							state: "reviewing",
+							why: "",
+							detail: "",
+							merged: "",
+						},
 						suite: { state: "waiting", exitCode: null, tests: null, startedAt: null, endedAt: null },
 						review: { state: "none", text: "", endedAt: null },
 					};
