@@ -37,12 +37,12 @@ import {
 import { agentsHoldWork } from "@earendil-works/pi-roam/v1/server/control";
 import { heldBot } from "../dream/places.ts";
 import { mayWrite } from "../gate/server.ts";
-import { holds } from "../jobs/follow.ts";
+import { holds, pausedAt } from "../jobs/follow.ts";
 import { askPerson } from "../looks/matters.ts";
 import { ring } from "../looks/server.ts";
 import { BotsStore } from "../src/store.ts";
 import { plain } from "../src/stored.ts";
-import { bare, written } from "../src/words.ts";
+import { written } from "../src/words.ts";
 import { LEAVE_MS, PluginUpdates, type Ran, type Update, UpdateRequest, type Updates } from "./contract.ts";
 import { printOf, repositoryOf } from "./print.ts";
 import { type Leave, serveUpdateStore, UpdateStore } from "./store.ts";
@@ -53,6 +53,7 @@ const refused = (text: string) => invalid("args", `bots: ${text}`);
 
 /** How long the gate waits for a source before a person is asked instead. */
 const LOOK_MS = 90_000;
+const NOTES_MS = 60_000;
 const limited = (ctx: Call, ms: number) => withAbortSignal(AbortSignal.timeout(ms), ctx);
 
 /** How long a server that just started may take to have its list of sources. */
@@ -77,6 +78,8 @@ const isFollowing = (one: ListedSource | undefined): one is Following =>
 	one.pending === null &&
 	one.state.kind === "ready";
 
+const namesOf = ({ plugins }: Staged): string[] => plugins.map(({ manifest }) => manifest.name);
+
 /** What the coordinator named, as the server finds it: what the request shows, and what is compared later. */
 async function updatesOf(
 	{
@@ -87,17 +90,26 @@ async function updatesOf(
 	sources: Sources,
 	ctx: Call,
 ): Promise<Updates> {
-	// Two a person can't tell apart would leave open what they said yes to.
-	const shown = new Set(choices.map((choice) => bare(choice).normalize("NFKC").toLowerCase()));
+	// Two a person can't tell apart would leave open what they said yes to: signs and capitals tell nothing apart.
+	const shown = new Set(
+		choices.map((choice) =>
+			choice
+				.normalize("NFKC")
+				.toLowerCase()
+				.replace(/[^\p{L}\p{N}]/gu, ""),
+		),
+	);
+	const scripts = [/\p{Script=Latin}/u, /\p{Script=Cyrillic}/u, /\p{Script=Greek}/u];
 	if (!choices.includes(yes)) throw refused("yes has to be one of the choices, word for word");
 	// One with a quote or a line of its own could say something else in the sentence that names it.
 	if (
 		shown.size < choices.length ||
 		shown.has("") ||
-		choices.some((choice) => written(choice) !== choice || /["“”„«»\n\t]/.test(choice))
+		choices.some((choice) => written(choice) !== choice || /["“”„«»‘‹›\n\t]/.test(choice)) ||
+		scripts.filter((script) => script.test(choices.join())).length > 1
 	)
 		throw refused(
-			"with updates the choices have to differ plainly, each on one line, without quotes or signs that don't show",
+			"with updates the choices have to differ plainly, each on one line, in one script, without quotes or signs that don't show",
 		);
 	if (new Set(plugins.map(({ source }) => source)).size < plugins.length)
 		throw refused("name each source once in updates");
@@ -109,14 +121,20 @@ async function updatesOf(
 				`${source} can't be allowed in advance: take a source from the plugins' sources tool that follows a git branch and is ready. Ask without updates instead`,
 			);
 		if (one.running.commit === commit) throw refused(`${source} runs ${commit} already`);
+		const now = await sources.stage(one.request, one.running, ctx);
+		if (now.kind !== "staged") throw refused(`what ${source} runs can't be fetched to compare: ${now.why}`);
+		await sources.discard(now, ctx);
+		const had = namesOf(now);
 		const staged = await sources.stage(one.request, { ...one.running, commit }, ctx);
 		if (staged.kind !== "staged")
 			throw refused(`${commit} of ${source} can't be fetched, or can't be installed: ${staged.why}. Push it first`);
 		try {
 			const print = await printOf(repositoryOf(staged), ctx);
-			const names = staged.plugins.map(({ manifest }) => manifest.name);
+			const names = namesOf(staged);
 			updates.push({
 				...{ source: one.source, label: one.label, plugins: names },
+				adds: names.filter((name) => !had.includes(name)),
+				drops: had.filter((name) => !names.includes(name)),
 				...{ from: one.running.commit, to: commit, print },
 			});
 		} finally {
@@ -183,6 +201,7 @@ async function allowed(
 		(await mayUpdate(person, root)) &&
 		(await mayWrite(session, person, root)) &&
 		(await holds({ coordinator, asker: session }, root)) &&
+		!(await pausedAt(coordinator, true, root)) &&
 		(await agentsHoldWork(session, root));
 	return may ? { leave, update } : null;
 }
@@ -201,11 +220,16 @@ const ranOf = ({ changes, rollout, restartNeeded }: Submitted): Ran =>
 const MOVED = "what a person allowed no longer holds, or the plugin's source changed a moment ago";
 
 /** Installs what `allowed` allows, and no other content. The leave is used by now, whatever comes of it. */
-async function update(which: Pick<Leave, "session" | "source">, runtime: ServerRuntime, root: Call): Promise<Ran> {
+async function update(
+	which: Pick<Leave, "session" | "source" | "request">,
+	runtime: ServerRuntime,
+	root: Call,
+): Promise<Ran> {
 	const { sources } = runtime.plugins;
 	const now = await allowed(which, runtime.host as Host<PiRoamPrincipal>, root);
-	const staged = now && (await fetched(now.update, sources, root));
-	if (staged === null) return { kind: "failed", why: MOVED };
+	// Another question was answered since: its yes is another one's to use.
+	const staged = now?.leave.request === which.request ? await fetched(now.update, sources, root) : null;
+	if (now === null || staged === null) return { kind: "failed", why: MOVED };
 	return ranOf(await sources.submit([{ kind: "update", staged }], root));
 }
 
@@ -262,15 +286,16 @@ export function serveUpdates(host: FacetHost<PiRoamPrincipal>): void {
 					if (!isMine) throw refused("this yes was used already, or is another call's");
 					// Not bound to this object: where the update is of this plugin, it is replaced while it waits here.
 					const going = now.host
-						.root((root) => update({ session, source }, now, root as Call), BACKGROUND_CONTEXT)
+						.root((root) => update({ session, source, request }, now, root as Call), BACKGROUND_CONTEXT)
 						.catch((error: unknown): Ran => {
 							reportError(`bots: updating ${source}`, error, BACKGROUND_CONTEXT);
 							return { kind: "failed", why: (error as Error).message };
 						})
 						.then(async (ended) => {
+							// An update back to a version without this store leaves nobody to tell.
 							await now.host.root(
 								async (root) => (await root.get(UpdateStore, {})).end({ request, source, ended }, root),
-								BACKGROUND_CONTEXT,
+								withAbortSignal(AbortSignal.timeout(NOTES_MS), BACKGROUND_CONTEXT),
 							);
 							return ended;
 						});

@@ -46,6 +46,9 @@ export const Update = obj({
 	source: PluginSourceKey,
 	label: str(),
 	plugins: arr(str()),
+	/** Of its plugins, those that commit `from` doesn't have; `drops`: those that only it has. */
+	adds: arr(str()),
+	drops: arr(str()),
 	from: str(),
 	to: str(),
 	print: str(),

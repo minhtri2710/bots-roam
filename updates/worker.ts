@@ -60,6 +60,8 @@ const isWhole = ({ stopped, steps }: Record): boolean =>
 	);
 
 const AGAIN = "That yes counts no more. Call the update again and a person is asked about it.";
+/** Nobody there to ask for so long: the update took this plugin to a version without `ended`. */
+const GONE_MS = 30_000;
 /** How long a rollout that replaced this plugin's own server code may take to say how it ended. */
 const ENDS_MS = 5 * 60_000;
 
@@ -78,11 +80,15 @@ export async function updateAllowed(
 		ran = await chord(async (ctx) => (await ctx.get(PluginUpdates, {})).run(which, ctx), context);
 	} catch (error) {
 		// Updating this plugin replaces what answers; the update itself goes on.
-		if (!isChordError(error, "released")) throw error;
+		if (!isChordError(error, "released") && !isChordError(error, "unavailable")) throw error;
 		const until = Date.now() + ENDS_MS;
-		while (ran === null && Date.now() < until) {
+		for (let heard = Date.now(); ran === null && Date.now() < until && Date.now() - heard < GONE_MS; ) {
 			await sleep(1_000, context);
-			ran = await chord(async (ctx) => (await ctx.get(PluginUpdates, {})).ended(which, ctx), context).catch(
+			ran = await chord(async (ctx) => (await ctx.get(PluginUpdates, {})).ended(which, ctx), context).then(
+				(now) => {
+					heard = Date.now();
+					return now;
+				},
 				() => null,
 			);
 			context.abortSignal?.throwIfAborted();

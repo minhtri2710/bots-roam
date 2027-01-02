@@ -20,9 +20,11 @@ export function UpdateAskForm(form: UpdateProps) {
 			<section className={styles.says} data-allows-updates="">
 				<h3 className={styles.newName}>{t("title")}</h3>
 				<p>{t("allows", yes, LEAVE_MS / 3_600_000)}</p>
-				{updates.map(({ source, label, plugins, from, to }) => (
+				{updates.map(({ source, label, plugins, adds, drops, from, to }) => (
 					<dl className={styles.facts} key={source}>
 						<Fact name={t("plugins")} text={written(plugins.join(", "))} />
+						{adds.length === 0 ? null : <Fact name={t("adds")} text={written(adds.join(", "))} />}
+						{drops.length === 0 ? null : <Fact name={t("drops")} text={written(drops.join(", "))} />}
 						<Fact name={t("source")} text={written(label)} />
 						<Fact name={t("from")} text={from} />
 						<Fact name={t("to")} text={to} />

@@ -26,15 +26,17 @@ async function hashOf(path: string, context: Context): Promise<string> {
 	return hash.digest("hex");
 }
 
-/** Of every file below `top`: its path, whether it can be run, and what is in it. */
+/** Of every file below `top`: its path, whether it can be run, and what is in it. A folder counts too: a submodule is an empty one. */
 export async function printOf(top: string, context: Context): Promise<string> {
 	const files: [path: string, runs: boolean, hash: string][] = [];
 	const walk = async (folder: string) => {
 		for (const entry of await readdir(join(top, folder), { withFileTypes: true })) {
 			context.abortSignal?.throwIfAborted();
 			const path = folder === "" ? entry.name : `${folder}/${entry.name}`;
-			if (entry.isDirectory()) await walk(path);
-			else if (entry.isFile())
+			if (entry.isDirectory()) {
+				files.push([`${path}/`, false, ""]);
+				await walk(path);
+			} else if (entry.isFile())
 				files.push([
 					path,
 					((await lstat(join(top, path))).mode & 0o100) !== 0,

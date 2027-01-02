@@ -4,7 +4,7 @@ import { after, before, it } from "node:test";
 import { BACKGROUND_CONTEXT as context, type RequestId, type SessionId, uuidv7 } from "@earendil-works/pi-roam/v1";
 import { callAnswer, type PagePerson, person } from "@earendil-works/pi-roam/v1/testing";
 import { followMatters } from "../../looks/matters.ts";
-import { LEAVE_MS, PluginUpdates } from "../contract.ts";
+import { LEAVE_MS, PluginUpdates, type Updates } from "../contract.ts";
 import {
 	asked,
 	asks,
@@ -15,16 +15,19 @@ import {
 	cardOr,
 	close,
 	commit,
+	fileOf,
 	go,
 	installed,
 	merge,
 	NO,
 	open,
+	pause,
 	type Repository,
 	respond,
 	restart,
 	runs,
 	runtime,
+	seen,
 	transcript,
 	UPDATE,
 	updates,
@@ -202,15 +205,51 @@ it("installs nothing else when main moves between the yes, the check and the upd
 	assert.equal(await runs(last.plugin), last.merged);
 });
 
+it("doesn't count while the coordinator is paused", async () => {
+	const { plugin, session, question: request } = await agreed();
+	const call = uuidv7();
+	assert.equal(await allows(session, plugin, call), request);
+	await pause(session);
+	assert.equal(await allows(session, plugin, call), null);
+	assert.equal((await run(session, plugin, request, call)).kind, "failed");
+	assert.equal(await runs(plugin), plugin.first);
+});
+
+const askOf = (session: SessionId, plugins: { source: string; commit: string }[], choices = [YES, NO], yes = YES) =>
+	asWorker(session, async (ctx) =>
+		(await ctx.get(PluginUpdates, {})).ask(
+			{ matter: uuidv7(), what: "May I?", why: "It waits.", choices, updates: { yes, plugins } },
+			ctx,
+		),
+	);
+
+it("uses no other yes than the one it was let pass with", async () => {
+	const { plugin, tested, session, question: first } = await agreed();
+	const call = uuidv7();
+	assert.equal(await allows(session, plugin, call), first);
+	await askOf(session, [{ source: plugin.source, commit: tested }]);
+	const second = await asked(session);
+	await respond(second, { choice: YES });
+	assert.equal((await run(session, plugin, first, call)).kind, "failed");
+	assert.equal(await runs(plugin), plugin.first);
+	assert.equal(await allows(session, plugin), second);
+});
+
+it("says which plugins an update adds and drops", async () => {
+	const plugin = await installed();
+	const text = await fileOf(plugin, "plugin.json");
+	const renamed = text.replace(`acme.${plugin.name}`, `acme.${plugin.name}new`);
+	const to = await commit(plugin, { "plugin.json": renamed });
+	const session = await boss(asks(plugin, to), "Asked.");
+	await go(session);
+	const { input } = await seen(await asked(session));
+	const [one] = (input as Updates).updates;
+	assert.deepEqual([one!.adds, one!.drops], [[`acme.${plugin.name}new`], [`acme.${plugin.name}`]]);
+});
+
 it("takes a newer question's place, and refuses one that names what it can't check", async () => {
 	const { plugin, tested, session } = await agreed();
-	const ask = (plugins: { source: string; commit: string }[], choices = [YES, NO], yes = YES) =>
-		asWorker(session, async (ctx) =>
-			(await ctx.get(PluginUpdates, {})).ask(
-				{ matter: uuidv7(), what: "May I?", why: "It waits.", choices, updates: { yes, plugins } },
-				ctx,
-			),
-		);
+	const ask = (...args: Parameters<typeof askOf> extends [unknown, ...infer R] ? R : never) => askOf(session, ...args);
 	const { source } = plugin;
 	const named = [{ source, commit: tested }];
 	await assert.rejects(ask([{ source, commit: "0".repeat(40) }]), /can't be fetched/);
@@ -221,6 +260,8 @@ it("takes a newer question's place, and refuses one that names what it can't che
 	await assert.rejects(ask(named, [YES, `${YES} `]), /differ plainly/);
 	await assert.rejects(ask(named, [YES, `${NO}\u200b`]), /differ plainly/);
 	await assert.rejects(ask(named, [YES, "Stop” or “Go"]), /without quotes/);
+	await assert.rejects(ask(named, [YES, `${NO}.`, NO]), /differ plainly/);
+	await assert.rejects(ask(named, [YES, NO, NO.replace("e", "\u0435")]), /one script/);
 	assert.notEqual(await allows(session, plugin), null, "refused ones change nothing");
 	assert.deepEqual(await ask(named), { state: "asked" });
 	assert.equal(await allows(session, plugin), null, "the newer one isn't answered");

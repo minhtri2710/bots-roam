@@ -38,6 +38,7 @@ import {
 	within,
 } from "@earendil-works/pi-roam/v1/testing";
 import { CoordinatorKind } from "../../contract.ts";
+import { BotsStore } from "../../src/store.ts";
 
 export type Call = Ctx<PiRoamPrincipal>;
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
@@ -169,6 +170,13 @@ export async function boss(...script: string[]): Promise<SessionId> {
 		return session;
 	});
 }
+export const pause = (session: SessionId) =>
+	asServer(async (ctx) => {
+		const { sessions } = await ctx.get(BotsStore, {});
+		const thing = (await sessions.of.page({ session }, 1, ctx)).items[0]!.coordinator;
+		const held = withTicks(await ctx.get(CoordinatorKind.contract, { workspace: world.pi, thing }), "edit")!;
+		await held.pause({ paused: true }, ctx);
+	});
 async function mainOf(session: SessionId, ctx: Call) {
 	const workspace = session as unknown as WorkspaceId;
 	const { list } = await ctx.get(ThingsList, { workspace, kind: AgentKind.name, from: "" });
@@ -222,6 +230,9 @@ export async function cardOr(session: SessionId, last = "Done."): Promise<string
 	}
 	assert.fail(`it never ended: ${(await transcript(session)).slice(-3_000)}`);
 }
+/** A request as the owner reads it. */
+export const seen = (request: RequestId) =>
+	asPerson(world.owner, async (ctx) => (await ctx.get(Request, { request })).read!({}, ctx));
 /** Null: dismissed. */
 export const respond = (request: RequestId, answer: object | null, who = world.owner) =>
 	asPerson(who, async (ctx) => {

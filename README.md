@@ -291,11 +291,11 @@ server looks up that this session's coordinator asked it, and who answered. A di
 
 **Plugin updates you allow with that answer**: a question of `ask_person` can name updates of plugins that come from git, each with its
 source and the commit that was tested, and the one choice that allows them. The server fetches each commit and the request says, in Bots' own
-words, which plugins go from which commit to the files of which one, and which choice allows it. After exactly that choice the coordinator's
+words, which plugins go from which commit to the files of which one, which plugins are new or gone with it, and which choice allows it. After exactly that choice the coordinator's
 own `pi__control__plugins__update` of that source runs once without a second request. A merge makes a new commit, so it is the files that
 have to be the same, all of them, as the server compares them itself; it then installs the very copy it compared. The yes counts for two
 hours, which leaves time for a merge and its checks, for the session that asked, and only from one of this Pi's owners. After another
-choice, words of your own, a dismissal, a newer question about the same source, or wherever something can't be checked, the call asks you as
+choice, words of your own, a dismissal, a newer question about the same source, while the coordinator is paused, or wherever something can't be checked, the call asks you as
 before. Nothing else can be allowed this way: no install, no removal, no switch.
 
 **Messages to its own jobs**: in every run, without asking, a coordinator's main agent also sends messages to the session of a job that this very

@@ -53,7 +53,18 @@ for (const [size, viewport] of [
 							choices: [YES, "Leave it"],
 						},
 						yes: YES,
-						updates: [{ source, label: source, plugins: ["beowulf.bots"], from: FROM, to: TO, print: "" }],
+						updates: [
+							{
+								source,
+								label: source,
+								plugins: ["beowulf.bots"],
+								adds: [],
+								drops: [],
+								from: FROM,
+								to: TO,
+								print: "",
+							},
+						],
 					};
 					const workspace = session as unknown as WorkspaceId;
 					const ask = { workspace, input, why: input.why, by: { kind: "agent", session }, key: "one" };
