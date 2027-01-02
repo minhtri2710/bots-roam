@@ -179,7 +179,7 @@ const LOOKS: ReadonlyMap<string, Flags> = new Map([
 ]);
 
 /** What picks files by their names may mean a secret's, with signs of a pattern in it too. */
-const picksSecret = (name: string) => mayHide(name) || /\.env(?![a-z])/i.test(name.replace(/[\\[\]]/g, ""));
+const picksSecret = (name: string) => mayHide(name) || /\.env(?![a-z])/i.test(name.replace(/[\\[\]{]/g, ""));
 const PICKS = /^(?:-g ?|--(?:i?glob|include)[= ]|-i?(?:name|path|wholename|regex) )/;
 const picking = (form: RegExp, takes: readonly string[]): Flags => ({
 	is: (flag) => {
@@ -195,13 +195,13 @@ const picking = (form: RegExp, takes: readonly string[]): Flags => ({
 	takes,
 });
 const GREP_TAKES = [
-	...["--include", "--exclude", "--exclude-dir", "--regexp", "--max-count", "--context", "--after-context"],
+	...["--include", "--exclude", "--exclude-dir", "--regexp", "--max-count", "--after-context"],
 	"--before-context",
 ];
 /** Not "-f", which reads what to look for from a file, nor a long flag cut short, which grep takes for the whole. */
 const GREP = picking(
 	new RegExp(
-		`^(?:--|-[\\da-eg-zA-Z]+(?: .+)?|(?:${GREP_TAKES.join("|")})[= ].*|--(?:recursive|line-number|(?:no-)?ignore-case|files-with-matches|files-without-match|count|only-matching|invert-match|word-regexp|line-regexp|extended-regexp|fixed-strings|perl-regexp|no-messages|quiet|with-filename|no-filename|text|null|colou?r(?:=[a-z]+)?))$`,
+		`^(?:--|-[\\da-eg-zA-Z]+(?: .+)?|(?:${GREP_TAKES.join("|")})[= ].*|--(?:recursive|line-number|(?:no-)?ignore-case|files-with-matches|files-without-match|count|only-matching|invert-match|word-regexp|line-regexp|extended-regexp|fixed-strings|perl-regexp|no-messages|quiet|with-filename|no-filename|text|null|context=\\d+|colou?r(?:=[a-z]+)?))$`,
 	),
 	["-A", "-B", "-C", "-m", "-e", "-d", "-D", ...GREP_TAKES],
 );
@@ -253,7 +253,7 @@ export type Instead = "look_at" | "read" | "search" | "ls";
 export function insteadOf(args: object): { readonly use: Instead; readonly paths: readonly string[] } | undefined {
 	const [name, ...words] = anyWordsOf(commandIn(args) ?? "") ?? [];
 	const found = (use: Instead, paths: readonly string[] | undefined, least = 0) =>
-		paths && paths.length >= least ? { use, paths } : undefined;
+		paths && paths.length >= least ? { use, paths: paths.length > 0 ? paths : ["."] } : undefined;
 	switch (name) {
 		case "git": {
 			const folders: string[] = [];
@@ -285,10 +285,12 @@ export function insteadOf(args: object): { readonly use: Instead; readonly paths
 			);
 		case "grep":
 		case "rg": {
-			// "-rne x" is "-rn -e x".
-			const each = words.flatMap((word) => (/^-[a-su-zA-SU-Z]+e$/.test(word) ? [word.slice(0, -1), "-e"] : [word]));
-			const rest = argumentsOf(each, name === "rg" ? RG : GREP);
-			const given = name === "rg" ? /^(?:-e|--regexp|--files$)/ : /^(?:-[a-zA-Z]*e|--regexp)/;
+			const isRg = name === "rg";
+			// "-rne x" is "-rn -e x", but in "-ename x" the value is there already.
+			const ends = isRg ? /^-[bchilnopqsuvwxFHILNPSU.0]+e$/ : /^-[abchilnoqrsvwxyzEFGHILPRSTUVZ]+e$/;
+			const each = words.flatMap((word) => (ends.test(word) ? [word.slice(0, -1), "-e"] : [word]));
+			const rest = argumentsOf(each, isRg ? RG : GREP);
+			const given = isRg ? /^(?:-e|--regexp|--files$)/ : /^(?:-[\da-zA-Z]*e|--regexp)/;
 			const isGiven = each.some((word) => given.test(word));
 			return found("search", isGiven ? rest : rest?.slice(1));
 		}

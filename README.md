@@ -273,8 +273,8 @@ folders at most and each of them would pass too. What runs is the command writte
 quotes, and for git with options that keep it from starting a program the repository's configuration names; the transcript shows it so.
 
 **Commands that something else reads as well** are refused at once, and nobody is asked: `git status`, `git diff` and `git show` (`look_at` has those;
-with `bash` a repository's filters could run), `cat`, `head` and `tail` (`read`), `grep`, `rg` and `find` (`ls` and `read`), and an `ls` that doesn't
-pass, such as an `ls -R` beyond those bounds. The error says what to use and how. Under the calendar's rule they ask as all of `bash` does. This too takes one plain command with options the gate knows to only read;
+with `bash` a repository's filters could run), `cat`, `head` and `tail` (`read`), `grep`, `rg` and `find` (`ls` and `read`), and an `ls` with other
+flags, flags after a path or a `~`, or an `ls -R` beyond those bounds. The error says what to use and how. Under the calendar's rule they ask as all of `bash` does. This too takes one plain command with options the gate knows to only read;
 `git diff --output`, `find -delete` or `-exec`, `rg --pre`, a pipe, a redirection, a pattern that the shell fills in, and a path that is hidden or named like
 a secret ask as before. Where `look_at` and `read` really can't read something, the agent makes the call again with the reason as a comment at its end
 (`git diff # why look_at can't`): then you are asked, and the request shows the reason.

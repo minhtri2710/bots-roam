@@ -370,6 +370,11 @@ it("leaves to a person what may do more than read, and what it can't tell", () =
 			"rg x -g '[.]env'",
 			"git diff -- ':(top).env'",
 			"grep --regex=x .env",
+			"rg -ename --pre=id .",
+			"rg -ename --pre id .",
+			"rg -rsome --pre=id x .",
+			"grep --context x .env",
+			"rg x -g '*.{env,ts}'",
 			"grep -r --include .env x .",
 			"grep -r --inc=.env x .",
 			"ls 'a (b)'",
@@ -386,6 +391,9 @@ it("leaves to a person what may do more than read, and what it can't tell", () =
 	assert.deepEqual(pathsOf("grep token .env"), [".env"], "what is looked for is no path");
 	assert.deepEqual(pathsOf("grep -e token .env"), [".env"]);
 	assert.deepEqual(pathsOf("grep -rne token .env"), [".env"]);
+	for (const command of ["grep -ename .env", "rg -ename .env", "grep -3eDB .env"])
+		assert.deepEqual(pathsOf(command), [".env"]);
+	for (const command of ["rg x", "git diff", "grep -r x"]) assert.deepEqual(pathsOf(command), ["."]);
 	assert.deepEqual(pathsOf("rg -tmake token .env"), [".env"]);
 	assert.deepEqual(pathsOf("rg --files .ssh"), [".ssh"]);
 	assert.deepEqual(pathsOf("find .ssh -name a"), [".ssh"]);
