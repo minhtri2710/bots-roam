@@ -51,16 +51,18 @@ export const DreamNotes = botsPlugin.remote("dream-notes", {
 });
 
 export const DreamWork = botsPlugin.remote("dream-work", {
-	version: 1,
+	version: 2,
 	params: { session: SessionId },
 	hostAddress: ({ session }) => Session({ session }),
 	admission: obj({}),
 	methods: {
-		/** One model call without tools; its tokens count as `conversation`'s. `model`: the one the session is set to; null: the conversation's own. */
+		/** Waits until the session can call a model. `setTo`: the one it was just set to; null: it keeps its own. */
+		ready: method(obj({ setTo: union([ModelChoice, nul()]) })),
+		/** One call of `model` and no other, without tools; its tokens count as `conversation`'s. */
 		ask: method(
 			obj({
 				conversation: ConversationKey,
-				model: union([ModelChoice, nul()]),
+				model: ModelChoice,
 				system: str(),
 				prompt: str(),
 			}),

@@ -22,6 +22,8 @@ import {
 } from "@earendil-works/pi-roam/v1";
 import { Project } from "@earendil-works/pi-roam/v1/coding";
 import { ThisDevice } from "@earendil-works/pi-roam/v1/environments";
+import type { ConversationKey, ModelChoice } from "@earendil-works/pi-roam/v1/harness";
+import { SessionModels } from "@earendil-works/pi-roam/v1/providers";
 import { makeThing, makeWorkspace, OneThing, Things } from "@earendil-works/pi-roam/v1/server";
 import { AgentConversation, SessionControl, SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import {
@@ -41,7 +43,7 @@ import { archiveIdle } from "../archive.ts";
 import { DreamWork } from "../contract.ts";
 import { dream, startDue } from "../dream.ts";
 import { DreamNotesStore } from "../notes.ts";
-import { botsNow, rowNow } from "../places.ts";
+import { agentOf, botsNow, rowNow } from "../places.ts";
 import { DreamStore } from "../store.ts";
 
 export type Call = Ctx<PiRoamPrincipal>;
@@ -111,20 +113,43 @@ export async function newWorld(plugins: string[] = [ROOT], said = "Fine.") {
 		asServer(async (ctx) => (await (await ctx.get(DreamStore, {})).rows.of.page({ thing }, 1, ctx)).items[0]);
 
 	type Said = { text: string; tokens: number; error: string };
+	type Question = { conversation: ConversationKey; model: ModelChoice; system: string; prompt: string };
+	type Ready = { setTo: ModelChoice | null };
 	/** Takes the bot's open run to its end, or one begun now. Answers each prompt. `asked`: what happens while the model is at work. */
 	const dreams = async (app: WorkspaceId, asked: () => Promise<unknown> = async () => {}, text = ANSWER) =>
 		dreamsOf(await thingOf(app), { asked, text });
-	/** `beforeAsking`: what happens once all was read and right before the last look. */
+	/** `ctx`, where `get` answers what `instead` does, unless that is undefined. */
+	const spiedOn = (ctx: Call, instead: (contract: unknown, params: never) => Promise<unknown> | undefined): Call =>
+		new Proxy(ctx, {
+			get: (target, name) => {
+				const own = Reflect.get(target, name, target);
+				if (name !== "get") return typeof own === "function" ? own.bind(target) : own;
+				return (contract: unknown, params: never, ...rest: unknown[]) =>
+					instead(contract, params) ??
+					(own as (...all: unknown[]) => unknown).call(target, contract, params, ...rest);
+			},
+		});
+	/** Nobody can tell which models `untold` may use. */
+	const isUntold = (contract: unknown, params: { workspace?: unknown }, untold: SessionId | undefined) =>
+		contract === SessionModels && untold !== undefined && params.workspace === untold;
+	/**
+	 * `starting`: what happens while the session that calls the model starts, after all was read. `sending`: what happens once
+	 * the model may be asked; the session's own worker asks it then, instead of this test.
+	 */
 	const dreamsOf = async (
 		thing: ThingId,
 		{
 			asked = async () => {},
-			beforeAsking = async () => {},
+			starting = async () => {},
+			sending,
 			text = ANSWER,
+			untold,
 		}: {
 			asked?: () => Promise<unknown>;
-			beforeAsking?: () => Promise<unknown>;
+			starting?: () => Promise<unknown>;
+			sending?: () => Promise<unknown>;
 			text?: string;
+			untold?: SessionId;
 		} = {},
 	) => {
 		const prompts: string[] = [];
@@ -132,21 +157,24 @@ export async function newWorld(plugins: string[] = [ROOT], said = "Fine.") {
 			const store = await ctx.get(DreamStore, {});
 			if (((await kept(thing))?.open ?? null) === null) await store.start({ thing, by: { kind: "plugin" } }, ctx);
 			const { open, read } = (await kept(thing))!;
-			const spied = new Proxy(ctx, {
-				get: (target, name) => {
-					const own = Reflect.get(target, name, target);
-					if (name !== "get") return typeof own === "function" ? own.bind(target) : own;
-					return (contract: unknown, ...rest: unknown[]) => {
-						if (contract !== DreamWork)
-							return (own as (...all: unknown[]) => unknown).call(target, contract, ...rest);
-						const ask = async ({ prompt }: { prompt: string }): Promise<Said> => {
-							prompts.push(prompt);
-							await asked();
-							return { text, tokens: 100, error: "" };
-						};
-						return beforeAsking().then(() => ({ ask }));
-					};
-				},
+			const spied = spiedOn(ctx, (contract, params) => {
+				if (isUntold(contract, params, untold)) return Promise.reject(new Error("the models can't be told"));
+				if (contract !== DreamWork) return undefined;
+				const ask = async (question: Question): Promise<Said> => {
+					prompts.push(question.prompt);
+					if (sending !== undefined) {
+						await sending();
+						return (await ctx.get(DreamWork, params)).ask(question, ctx);
+					}
+					await asked();
+					return { text, tokens: 100, error: "" };
+				};
+				const ready = async (args: Ready) => {
+					if (sending !== undefined) await (await ctx.get(DreamWork, params)).ready(args, ctx);
+					await starting();
+					return null;
+				};
+				return Promise.resolve({ ask, ready });
 			});
 			await dream((await botsNow(ctx)).find((one) => one.thing === thing)!, open!, read, spied);
 		});
@@ -170,8 +198,14 @@ export async function newWorld(plugins: string[] = [ROOT], said = "Fine.") {
 	};
 	/** Whether the schedule begins a run for the bot at `now`. */
 	const isDueAt = async (app: WorkspaceId, now: number): Promise<boolean> => isDueOf(await thingOf(app), now);
-	const isDueOf = async (thing: ThingId, now: number): Promise<boolean> => {
-		await asServer((ctx) => startDue(now, ctx));
+	const isDueOf = async (thing: ThingId, now: number, untold?: SessionId): Promise<boolean> => {
+		const fail = () => Promise.reject(new Error("the models can't be told"));
+		await asServer((ctx) =>
+			startDue(
+				now,
+				spiedOn(ctx, (contract, params) => (isUntold(contract, params, untold) ? fail() : undefined)),
+			),
+		);
 		return ((await kept(thing))?.open ?? null) !== null;
 	};
 	const notesOfThing = (thing: ThingId) =>
@@ -190,12 +224,21 @@ export async function newWorld(plugins: string[] = [ROOT], said = "Fine.") {
 			for (const session of sessions) await held.takeOn({ session }, ctx);
 			return thing as unknown as ThingId;
 		});
-	/** Whether the sessions of `app` may use the model. */
-	const offer = (app: WorkspaceId, shown: boolean) =>
+	/** Whether the sessions of `app` may use the models of `from`. */
+	const offer = (app: WorkspaceId, shown: boolean, from: ModelChoice["provider"] = provider) =>
 		asOwner(async (ctx) => {
 			const place = withTicks(await ctx.get(Workspace, { workspace: app }), "hide")!;
-			await place.hideThing({ thing: provider as unknown as ThingId, shown }, ctx);
+			await place.hideThing({ thing: from as unknown as ThingId, shown }, ctx);
 		});
+	/** Sets the main conversation of `session` to the model of `from`, as a person does in it. */
+	const setModel = async (session: SessionId, from: ModelChoice["provider"]) => {
+		const { main: conversation } = (await row(session))!.summary!;
+		await asServer(async (ctx) => {
+			const agent = withTicks((await agentOf(session, ctx))!, "configure")!;
+			const model = { provider: from, model: ids.model("faux-1"), thinking: "off" } as const;
+			await agent.setModel({ conversation, model }, ctx);
+		});
+	};
 
 	return {
 		acceptJob,
@@ -210,6 +253,7 @@ export async function newWorld(plugins: string[] = [ROOT], said = "Fine.") {
 		model: { provider, model: ids.model("faux-1"), thinking: "off" } as const,
 		notesOfThing,
 		offer,
+		setModel,
 		kept,
 		newProject,
 		newSession,

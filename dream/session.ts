@@ -16,6 +16,7 @@ import {
 	until,
 	Workspace,
 	WorkspaceId,
+	withAbortSignal,
 	withTicks,
 } from "@earendil-works/pi-roam/v1";
 import type { ConversationKey, ModelChoice } from "@earendil-works/pi-roam/v1/harness";
@@ -61,17 +62,26 @@ export function serveDreamSession(host: FacetHost<PiRoamPrincipal>): void {
 	});
 }
 
-/** Whether a new session at `workspace` may use `model`. */
-export const isOfferedAt = async (workspace: WorkspaceId, model: ModelChoice, ctx: Call): Promise<boolean> =>
-	listOffers(await ctx.get(SessionModels, { workspace, agents: "new" }), model, ctx);
+/** How long a place's models may take to be listed. */
+const OFFERS_MS = 10_000;
 
-/** Whether `session`'s own agents may use `model`, where it is now. */
-export const mayUse = async (session: SessionId, model: ModelChoice, ctx: Call): Promise<boolean> =>
-	listOffers(
-		await ctx.get(SessionModels, { workspace: session as unknown as WorkspaceId, agents: "own" }),
-		model,
-		ctx,
-	);
+async function offers(at: { workspace: WorkspaceId; agents: "new" | "own" }, model: ModelChoice, ctx: Call) {
+	const limit = AbortSignal.any([
+		AbortSignal.timeout(OFFERS_MS),
+		...(ctx.abortSignal === undefined ? [] : [ctx.abortSignal]),
+	]);
+	const list = await ctx.get(SessionModels, at);
+	await until(list.complete, (complete) => complete, withAbortSignal(limit, ctx));
+	return listOffers(list, model, ctx);
+}
+
+/** Whether a new session at `workspace` may use `model`. Throws where that can't be told. */
+export const isOfferedAt = (workspace: WorkspaceId, model: ModelChoice, ctx: Call): Promise<boolean> =>
+	offers({ workspace, agents: "new" }, model, ctx);
+
+/** Whether `session`'s own agents may use `model`, where it is now. Throws where that can't be told. */
+export const mayUse = (session: SessionId, model: ModelChoice, ctx: Call): Promise<boolean> =>
+	offers({ workspace: session as unknown as WorkspaceId, agents: "own" }, model, ctx);
 
 /** The model that `conversation` of `session` is set to. */
 export const modelOf = async (

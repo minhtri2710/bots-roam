@@ -458,9 +458,11 @@ it("neither writes nor stores an answer that comes after a text was forgotten fo
 		const slow = async (contract: unknown, params: unknown) => {
 			const held = await get(contract, params);
 			if (contract !== DreamWork) return held;
+			const work = held as Record<"ask" | "ready", (...all: unknown[]) => Promise<unknown>>;
 			return {
+				ready: (...args: unknown[]) => work.ready(...args),
 				ask: async (...args: unknown[]) => {
-					const said = await (held as { ask: (...all: unknown[]) => Promise<unknown> }).ask(...args);
+					const said = await work.ask(...args);
 					const { memory } = await bot.changeMemory({ add: [FACT] }, ctx);
 					const { id: entry, rev } = memory.entries[0]!;
 					const { change } = await bot.changeMemory({ remove: [{ id: entry, rev }] }, ctx);
@@ -994,6 +996,7 @@ for (const [when, meanwhile, asks] of [
 					return async (contract: unknown, params: never, ...more: never[]) => {
 						if (contract === DreamWork)
 							return {
+								ready: async () => null,
 								ask: async ({ prompt }: { prompt: string }) => {
 									prompts.push(prompt);
 									return { text: ANSWER, tokens: 5, error: "" };

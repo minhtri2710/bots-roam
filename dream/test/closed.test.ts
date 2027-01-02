@@ -1,17 +1,19 @@
 // What was said where a model may not be used never goes to that model, whichever session it runs in.
 import assert from "node:assert/strict";
 import { after, afterEach, before, it } from "node:test";
+import { setTimeout as sleep } from "node:timers/promises";
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/pi-roam/v1";
-import { person } from "@earendil-works/pi-roam/v1/testing";
+import { person, testModelProvider } from "@earendil-works/pi-roam/v1/testing";
 import { FIRST_SETTINGS } from "../../contract.ts";
 import { HOUR, newWorld } from "./world.node.ts";
 
+const NOTHING = JSON.stringify({ add: [], note: "Nothing." });
 let w: Awaited<ReturnType<typeof newWorld>>;
 before(async () => {
-	w = await newWorld();
+	w = await newWorld(undefined, NOTHING);
 });
 after(() => w?.close());
-afterEach(() => w.setSettings({ dream: FIRST_SETTINGS.dream }));
+afterEach(() => w.setSettings({ dream: FIRST_SETTINGS.dream, archive: FIRST_SETTINGS.archive }));
 
 const LONG = "word ".repeat(1_300);
 const has = (prompts: readonly string[], word: string) => prompts.join("\n").includes(word);
@@ -49,10 +51,10 @@ for (const picked of [true, false])
 		assert.deepEqual((await w.kept(chief))!.runs[0]!.sessions, [second]);
 	});
 
-it("sends nothing where the project is closed to the model in the last moment", async () => {
+it("sends nothing where the project is closed to the model while the session that calls it starts", async () => {
 	const { shut, chief } = await across();
 	await w.setSettings({ dream: { ...FIRST_SETTINGS.dream, on: true, model: w.model } });
-	const prompts = await w.dreamsOf(chief, { beforeAsking: () => w.offer(shut, false) });
+	const prompts = await w.dreamsOf(chief, { starting: () => w.offer(shut, false) });
 	assert.deepEqual(prompts, []);
 	assert.match((await w.kept(chief))!.runs[0]!.error, /the model was not asked/);
 });
@@ -77,4 +79,83 @@ it("begins no run by itself for a few lines beside much that the model may not g
 	await w.say(first, "A few words.");
 	assert.equal(await w.isDueOf(chief, Date.now() + 30 * HOUR), false);
 	assert.equal(await w.isDueOf(chief, Date.now() + 73 * HOUR), true, "once they waited three days");
+});
+
+it("says once what is closed to the model, so that it pushes no other dream out", async () => {
+	const { shut, second, chief } = await across();
+	await w.setSettings({ dream: { ...FIRST_SETTINGS.dream, on: true, model: w.model } });
+	await w.offer(shut, false);
+	await w.dreamsOf(chief);
+	assert.equal(await w.isDueOf(chief, Date.now() + 100 * HOUR), false, "the last dream said so");
+	await w.offer(shut, true);
+	assert.equal(await w.isDueOf(chief, Date.now() + 100 * HOUR), true, "it may be read again");
+	await w.dreamsOf(chief);
+	assert.deepEqual((await w.kept(chief))!.runs[0]!.sessions, [second]);
+});
+
+it("reads the others with a model of theirs where the last active session may no longer use its own", async () => {
+	const { shut, first, chief } = await across();
+	await w.setSettings({ dream: { ...FIRST_SETTINGS.dream, on: true, model: null } });
+	await w.offer(shut, false);
+	const prompts = await w.dreamsOf(chief);
+	assert.deepEqual([has(prompts, "OPEN-WORD"), has(prompts, "SHUT-WORD")], [true, false]);
+	const run = (await w.kept(chief))!.runs[0]!;
+	assert.deepEqual([run.error, run.sessions], ["", [first]]);
+	assert.equal((await w.notesOfThing(chief))[0]!.shut, 1);
+});
+
+it("asks the model it looked at, also where the session that lends it is set to another right then", async () => {
+	const { shut, first, chief } = await across();
+	const args = { workspace: w.pi, by: w.owner, name: "Other", script: ["From the other model."] };
+	const other = await testModelProvider(w.server(), args, context);
+	await w.say(first, "OPEN-NEWEST");
+	await w.setSettings({ dream: { ...FIRST_SETTINGS.dream, on: true, model: null } });
+	await w.offer(shut, false, other);
+	const sending = async () => {
+		await w.setModel(first, other);
+		await sleep(1_000);
+	};
+	const prompts = await w.dreamsOf(chief, { sending });
+	assert.equal(has(prompts, "SHUT-WORD"), true);
+	// The other one's answer is no JSON.
+	assert.equal((await w.kept(chief))!.runs[0]!.error, "");
+});
+
+it("leaves out a session of which nobody can tell what it may use, and reads the others", async () => {
+	const { first, second, chief } = await across();
+	await w.setSettings({ dream: { ...FIRST_SETTINGS.dream, on: true, model: w.model } });
+	assert.equal(await w.isDueOf(chief, Date.now(), second), true);
+	const prompts = await w.dreamsOf(chief, { untold: second });
+	assert.deepEqual([has(prompts, "OPEN-WORD"), has(prompts, "SHUT-WORD")], [true, false]);
+	assert.deepEqual((await w.kept(chief))!.runs[0]!.sessions, [first]);
+});
+
+it("keeps Bots from archiving what the model may not get for five days and no longer, and then says so", async () => {
+	const { shut, first, second, chief } = await across();
+	// Bots never archives the newest of a bot.
+	await w.say(await w.newSession(shut, "Newest"), "Hi.");
+	await w.say(first, "OPEN-NEWEST");
+	const archive = { on: true, idleHours: 1 };
+	await w.setSettings({ dream: { ...FIRST_SETTINGS.dream, on: true, model: w.model }, archive });
+	await w.offer(shut, false);
+	await w.sweep(Date.now() + 2 * HOUR);
+	await w.dreamsOf(chief);
+	const now = Date.now;
+	try {
+		Date.now = () => now() + 119 * HOUR;
+		await w.sweep(Date.now());
+		assert.equal(await w.isArchived(second), false);
+		Date.now = () => now() + 121 * HOUR;
+		await w.sweep(Date.now());
+	} finally {
+		Date.now = now;
+	}
+	assert.equal(await w.isArchived(second), true);
+	assert.deepEqual(
+		(await w.notesOfThing(chief)).map(({ unread, shut: closed }) => [unread, closed]),
+		[
+			[1, 0],
+			[0, 1],
+		],
+	);
 });
