@@ -34,7 +34,7 @@ const CALL_MS = 5 * 60_000;
 /** How long the worker may take to hear of a model that was just set. */
 const MODEL_MS = 30_000;
 
-type Question = { model: ModelChoice | null; system: string; prompt: string };
+type Question = { model: ModelChoice; system: string; prompt: string };
 type Answer = { text: string; error: string; tokens: number };
 
 const failed = (error: string): Answer => ({ text: "", error, tokens: 0 });
@@ -49,15 +49,11 @@ const DreamTask = defineTask<{ id: string }, { phase: "ask" }, null>({
 			const call = calls.get(task.input.id);
 			const question = call?.question;
 			const end = { status: "terminal", outcome: { status: "completed", result: null } } as const;
-			const agent = await runtime.agent(context);
-			const choice = question?.model ?? {
-				provider: agent.model?.provider ?? "",
-				model: agent.model?.modelId ?? "",
-				thinking: agent.thinkingLevel,
-			};
-			const model = runtime.models.getModel(choice.provider, choice.model);
-			if (question === undefined || model === undefined) {
-				if (call !== undefined) call.answer = failed(`the model ${choice.model} isn't available here`);
+			// Never the conversation's own as it is now: the server asked only of this one whether it may get what was said.
+			const choice = question?.model;
+			const model = choice && runtime.models.getModel(choice.provider, choice.model);
+			if (question === undefined || choice === undefined || model === undefined) {
+				if (call !== undefined) call.answer = failed(`the model ${choice?.model} isn't available here`);
 				await runtime.commit(() => end, context);
 				return;
 			}
@@ -126,8 +122,12 @@ export function dreamWorker(host: FacetHost<PiRoamPrincipal>): void {
 				return now.durable;
 			};
 			return {
+				ready: async ({ setTo }, ctx) => {
+					if (setTo !== null) await isSetTo(setTo, ctx);
+					await open(ctx);
+					return null;
+				},
 				ask: async ({ conversation, ...question }, ctx) => {
-					if (question.model !== null) await isSetTo(question.model, ctx);
 					const durable = await open(ctx);
 					const id = uuidv7();
 					const call = { question, answer: failed("the call was cut off") };

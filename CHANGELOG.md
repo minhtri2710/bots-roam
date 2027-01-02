@@ -5,6 +5,19 @@
 - A coordinator can ask you once about a merge and the plugin updates after it: the request names each plugin, the commit it runs and the one
   whose files it gets, and the choice that allows it. After that choice the update runs once without "Allow this call", if it has the same
   files, within two hours. An older version leaves such a request in the Inbox without a form, until it ends by itself after 7 days.
+- Dream Mode reads a session before Bots archives it: one idle for long, and the session of a closed job. Before, what was said there
+  since the last dream was never read. Bots waits 3 days and two intervals at most, then archives it and says on the bot's page that it was
+  not read to its end. Sessions that a person archives stay unread. An accepted job's session that a person wrote in meanwhile stays.
+- What doesn't fit into a dream is read in the next ones, and no longer skipped. Only what is older than three whole runs' worth of a
+  session, or than its last 5,000 entries, is left out; the run says so.
+- Bots archives no session while a dream that read it is under way, which cost the whole answer before.
+- A dream sends nothing from a session in a project that may not use the dream's model. Before, a coordinator's dream asked that only of the
+  coordinator's own place, and a dream without a picked model not at all. The run says how many sessions it left out,
+  reads the others, and asks exactly the model it looked at, also where the session that lends it is set to another meanwhile. Without
+  a picked model the sessions with news lend theirs in turn, no longer always the one that was active last.
+- By itself a dream runs only with about 2,000 tokens of news, or once some has waited for 3 days. "Dream now" always runs.
+- A bot's page lists its last dreams: sessions read, tokens, entries added, changed and removed, or why there was nothing.
+- The settings say that without a pick Dream Mode runs on the model and thinking level of a session, which may be expensive.
 - A bot's face shows how it is: surprised when it needs someone, sad over a job that failed, sleepy while paused, focused at work, and
   happy for 4 seconds when a job was just done. At rest it has the expression you picked, which stays as it is. The words beside the face
   always say the same. The larger faces blink, unless their motion is Still or your device asks for less motion.
