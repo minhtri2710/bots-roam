@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- `look_at` reads what reviewers wrote on pull requests (`review-threads`): all threads of one, or the unresolved ones of the 30 updated last.
+  Until now a coordinator had to ask for `bash` to read them. It is told to turn to `look_at` before `bash`.
 - The gate asks less about what does no harm. In every run of a session without a calendar's mark these pass now: a `bash` command that surely only
   reads (`git log`, `git rev-parse`, `git merge-base`, `gh pr view`, `gh pr checks`, `ls`, `wc`, `pwd`), Web search's read, code, docs and repo without a sign of a
   secret or a private address, the session's own documents and boards, and its own subagents. So does asking for plugin updates.

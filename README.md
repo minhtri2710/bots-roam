@@ -329,9 +329,14 @@ doesn't run. A call that differs from the one shown when it comes to run is refu
 whole (20,000 characters) is refused. A session that read the calendar asks for more: see Google Calendar.
 
 To check evidence without `bash` its agent has `look_at`: a project's status, log, diff, a commit or file, pull requests,
-runs and checks, each a fixed command that only reads, run on the project's machine in its folder. `gh` has to be signed in
-there for the last three. At most 20,000 characters come at once; the answer then says that there is more, and the agent asks for
+their review threads, runs and checks, each a fixed command that only reads, run on the project's machine in its folder. `gh` has to be
+signed in there for the last four. The agent is told to turn to it before `bash`. At most 20,000 characters come at once; the answer then says that there is more, and the agent asks for
 the rest from there on, to the end. A pull request comes with the commit it stands at (`headRefOid`).
+
+Review threads (`review-threads`) are what reviewers wrote on the code: with a pull request's number all threads of that one, without a number the
+unresolved ones of the 30 pull requests updated last, open, merged or closed. Each comes as a line of JSON with the pull request's number and state, file
+and line, whether it is resolved and outdated, and its comments with author, date and text. The first line counts them, and `cut` says what was
+left out. The query is part of the plugin: the agent gives the number and nothing else of it, and the repository is the project's own.
 
 Where the project's folder holds several repositories, or is none itself, the agent names one by its path in the folder (`repo`);
 without that the error lists those right in the folder. Only a repository that lies in the project's folder itself is taken, with its
@@ -736,7 +741,9 @@ Only a session's main agent can send. The receiver may answer each message once;
 - What was committed in a worktree can be read in the repository that it shares, also where the worktree's folder is a Private
   project's. A Private project that is archived no longer keeps `look_at` out of its folder, when that lies in the folder of a
   project the coordinator sees.
-- `look_at` finds pull requests, runs and checks only for a repository on github.com, and `log`, `diff` and `show` don't go into
+- Of a review thread `look_at` reads the first 100 comments, and of a pull request without its number the first 100 threads; it says so where there are
+  more. Each part is asked of GitHub anew, within 20 seconds: a pull request whose threads take longer gives an error and no part of a list.
+- `look_at` finds pull requests, review threads, runs and checks only for a repository on github.com, and `log`, `diff` and `show` don't go into
   submodules.
 - Removing or clearing entries keeps their text under Changes, so that you can undo it; it goes as newer changes push it out, or
   at once with "Forget for good".

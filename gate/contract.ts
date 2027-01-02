@@ -135,14 +135,16 @@ export const Lookalikes = botsPlugin.remote("lookalikes", {
 });
 
 /** The fixed read-only commands of look_at. */
-export const LOOK_AT = ["status", "log", "diff", "show", "pull-requests", "runs", "checks"] as const;
+const LOOK_AT_V1 = ["status", "log", "diff", "show", "pull-requests", "runs", "checks"] as const;
+export const LOOK_AT = [...LOOK_AT_V1, "review-threads"] as const;
 export const REF_MAX = 200;
 export const REPO_MAX = 200;
 export const LOOKED_MAX = 20_000;
 /** `ref`: a branch, commit, pull request or run, as `what` takes it. */
-export const LOOK_V1 = { project: WorkspaceId, what: oneOf(...LOOK_AT), ref: opt(str({ min: 1, max: REF_MAX })) };
+export const LOOK_V1 = { project: WorkspaceId, what: oneOf(...LOOK_AT_V1), ref: opt(str({ min: 1, max: REF_MAX })) };
 /** `repo`: the path of a repository within the project's folder; left out, the one that folder is in. `from`: a `next`. */
-export const LOOK = { ...LOOK_V1, repo: opt(str({ min: 1, max: REPO_MAX })), from: opt(int({ min: 0 })) };
+export const LOOK_V2 = { ...LOOK_V1, repo: opt(str({ min: 1, max: REPO_MAX })), from: opt(int({ min: 0 })) };
+export const LOOK = { ...LOOK_V2, what: oneOf(...LOOK_AT) };
 const LOOKED_V1 = { ok: oneOf("yes", "no"), text: str() };
 export const LookedAtV1 = obj(LOOKED_V1);
 /**

@@ -58,4 +58,5 @@ export const OLDER_COORDINATOR = {
 	},
 	8: { methods: { openJob, lookAt } },
 	9: { methods: { lookAt } },
+	10: { methods: { lookAt: { args: lookAt.args } } },
 };
