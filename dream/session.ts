@@ -16,7 +16,6 @@ import {
 	until,
 	Workspace,
 	WorkspaceId,
-	withAbortSignal,
 	withTicks,
 } from "@earendil-works/pi-roam/v1";
 import type { ConversationKey, ModelChoice } from "@earendil-works/pi-roam/v1/harness";
@@ -62,18 +61,27 @@ export function serveDreamSession(host: FacetHost<PiRoamPrincipal>): void {
 	});
 }
 
-/** How long a place's models may take to be listed. */
-const OFFERS_MS = 10_000;
+/** How long it may take to tell which models a place has. */
+const LOOK_MS = 10_000;
 
-async function offers(at: { workspace: WorkspaceId; agents: "new" | "own" }, model: ModelChoice, ctx: Call) {
+/** What `look` answers in time. One that hangs is left behind: it must not hold up the dreams of all bots. */
+function inTime<A>(look: Promise<A>, ctx: Call): Promise<A> {
 	const limit = AbortSignal.any([
-		AbortSignal.timeout(OFFERS_MS),
+		AbortSignal.timeout(LOOK_MS),
 		...(ctx.abortSignal === undefined ? [] : [ctx.abortSignal]),
 	]);
-	const list = await ctx.get(SessionModels, at);
-	await until(list.complete, (complete) => complete, withAbortSignal(limit, ctx));
-	return listOffers(list, model, ctx);
+	const over = new Promise<never>((_resolve, reject) => {
+		if (limit.aborted) reject(limit.reason);
+		limit.addEventListener("abort", () => reject(limit.reason), { once: true });
+	});
+	return Promise.race([look, over]);
 }
+
+const offers = (at: { workspace: WorkspaceId; agents: "new" | "own" }, model: ModelChoice, ctx: Call) =>
+	inTime(
+		ctx.get(SessionModels, at).then((list) => listOffers(list, model, ctx)),
+		ctx,
+	);
 
 /** Whether a new session at `workspace` may use `model`. Throws where that can't be told. */
 export const isOfferedAt = (workspace: WorkspaceId, model: ModelChoice, ctx: Call): Promise<boolean> =>
@@ -84,11 +92,11 @@ export const mayUse = (session: SessionId, model: ModelChoice, ctx: Call): Promi
 	offers({ workspace: session as unknown as WorkspaceId, agents: "own" }, model, ctx);
 
 /** The model that `conversation` of `session` is set to. */
-export const modelOf = async (
-	session: SessionId,
-	conversation: ConversationKey,
-	ctx: Call,
-): Promise<ModelChoice | null> => (await ctx.get(ConversationChoice, { session, conversation })).model.value;
+export const modelOf = (session: SessionId, conversation: ConversationKey, ctx: Call): Promise<ModelChoice | null> =>
+	inTime(
+		ctx.get(ConversationChoice, { session, conversation }).then(({ model }) => model.value),
+		ctx,
+	);
 
 /** The Dream session, set to `model`; null when no session in Pi may use that model. */
 export async function dreamSessionOn(

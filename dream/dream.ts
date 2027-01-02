@@ -53,8 +53,8 @@ async function hasNews(bot: Bot, kept: DreamRow | undefined, now: number, ctx: C
 	const bookmarks = kept?.read ?? [];
 	let left = bytesFor(NEWS_TOKENS);
 	let some = false;
-	const { rows, personal, shut, asked, lender } = await readable(bot, bookmarks, ctx);
-	for (const row of rows) {
+	const { rows, later, personal, shut, asked } = await readable(bot, bookmarks, ctx);
+	for (const row of [...rows, ...later]) {
 		try {
 			const { bytes, since } = await newsOf(row, bookmarks, left, ctx);
 			if (bytes === 0) continue;
@@ -69,11 +69,9 @@ async function hasNews(bot: Bot, kept: DreamRow | undefined, now: number, ctx: C
 	}
 	if (some) return false;
 	if (shut === 0) return personal;
-	// A lender without a word is passed over by a run, and the next one lends its model.
-	if (lender !== null && rows.length > 0) return true;
 	// The picked model is gone: a failure like any other, until someone picks another.
 	const pi = await piOf(ctx);
-	if (lender === null && asked !== null && !(await orNot(() => isOfferedAt(pi, asked, ctx), ctx))) return true;
+	if (asked !== null && !(await orNot(() => isOfferedAt(pi, asked, ctx), ctx))) return true;
 	const { items } = await (await ctx.get(DreamNotesStore, {})).notes.of.page({ thing: bot.thing }, 1, ctx);
 	const last = items[0]?.notes.find(({ id }) => id === kept?.runs[0]?.id);
 	return (last?.shut ?? 0) < shut;
@@ -91,8 +89,10 @@ async function orNot(look: () => Promise<boolean>, ctx: Call): Promise<boolean> 
 
 /**
  * The sessions with news that a run may read, the last active first, and `asked`, the model they would go to: the one picked
- * for the bot, else that of the last active one that may still use its own, whose conversation it runs in then (`lender`).
- * What was said where that model may not be used isn't read; `shut` counts those sessions.
+ * for the bot, else that of the session idle longest that has news and may still use its own. The run is in that one's
+ * conversation then (`lender`), and reads it: so each gets its turn, also where no model may be used in all their places.
+ * What was said where `asked` may not be used isn't read; `shut` counts those sessions. `later`: those of them that lend
+ * their own to another run.
  */
 async function readable(bot: Bot, bookmarks: readonly Bookmark[], ctx: Call) {
 	const open: Row[] = [];
@@ -105,23 +105,35 @@ async function readable(bot: Bot, bookmarks: readonly Bookmark[], ctx: Call) {
 	const { model } = await dreamAt(bot.workspace, ctx);
 	let asked = model;
 	let lender: Row | null = null;
-	if (model === null)
-		for (const row of open) {
-			let own: ModelChoice | null = null;
-			const isLender = async () => {
-				own = await modelOf(row.session, row.summary!.main, ctx);
-				return own !== null && (await mayUse(row.session, own, ctx));
-			};
-			if (!(await orNot(isLender, ctx))) continue;
-			asked = own;
-			lender = row;
-			break;
-		}
+	const lenders = model === null ? (await Promise.all(open.map((row) => lentBy(row, ctx)))).flat() : [];
+	for (const { row, own } of lenders.toReversed()) {
+		if (!(await orNot(async () => (await newsOf(row, bookmarks, 1, ctx)).bytes > 0, ctx))) continue;
+		asked = own;
+		lender = row;
+		break;
+	}
 	const may = await Promise.all(
 		open.map(async ({ session }) => asked !== null && (await orNot(() => mayUse(session, asked, ctx), ctx))),
 	);
 	const rows = open.filter((_row, at) => may[at]);
-	return { rows, personal, shut: open.length - rows.length, asked, lender };
+	const closed: Row[] = [];
+	for (const row of open)
+		if (!rows.includes(row) && !(await orNot(async () => (await newsOf(row, bookmarks, 1, ctx)).bytes === 0, ctx)))
+			closed.push(row);
+	const later = closed.filter((row) => lenders.some((one) => one.row === row));
+	return { rows, later, personal, shut: closed.length, asked, lender };
+}
+
+/** `row` with its own model, where its place still allows that one. */
+async function lentBy(row: Row, ctx: Call): Promise<{ row: Row; own: ModelChoice }[]> {
+	const { session, summary } = row;
+	const lent: { row: Row; own: ModelChoice }[] = [];
+	await orNot(async () => {
+		const own = await modelOf(session, summary!.main, ctx);
+		if (own !== null && (await mayUse(session, own, ctx))) lent.push({ row, own });
+		return true;
+	}, ctx);
+	return lent;
 }
 
 /** Whether all `sessions` are still the bot's, open to whoever sees its memory, and hold nothing known about a person. */
@@ -174,10 +186,11 @@ export async function dream(bot: Bot, run: OpenRun, bookmarks: readonly Bookmark
 		const isHeld = (row: Row) =>
 			awaited.some(({ session, touchedAt }) => session === row.session && touchedAt === row.touchedAt);
 		const waiting = rows.filter(isHeld).toReversed();
-		const fresh = inTurn(
+		const others = inTurn(
 			rows.filter((row) => !isHeld(row)),
 			waiting,
-		).slice(0, SESSIONS_MAX);
+		).filter((row) => row !== lender);
+		const fresh = [...(lender === null ? [] : [lender]), ...others].slice(0, SESSIONS_MAX);
 		fresh.sort((a, b) => b.touchedAt - a.touchedAt);
 		const why = async (model: ModelChoice) =>
 			(lender !== null || (await isOfferedAt(await piOf(ctx), model, ctx)) ? notAllowed : notOffered)(model.model);
@@ -223,7 +236,7 @@ export async function dream(bot: Bot, run: OpenRun, bookmarks: readonly Bookmark
 		const entries = inForce(held.memory.value, askedAt);
 		const sizeOf = (all: readonly Entry[]) => all.reduce((sum, { text }) => sum + text.length, 0);
 		const work = await ctx.get(DreamWork, { session: on.session });
-		// Before the last look, as a worker may take long to start: nothing is waited for between that look and the sending.
+		// Before the last look, as a worker may take long to start: that look comes right before the sending.
 		await work.ready({ setTo: lender === null ? model : null }, ctx);
 		// Asked again, as what was read may be newer than the first look. Where that can't be told it throws, and nothing is sent.
 		const isOpen = await inLine(async () => {

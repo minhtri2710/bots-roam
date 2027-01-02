@@ -34,7 +34,7 @@ async function across() {
 for (const picked of [true, false])
 	it(`sends a coordinator's ${picked ? "picked model" : "default model"} nothing from a project that may not use it`, async () => {
 		const { shut, first, second, chief } = await across();
-		// Without a pick the session that spoke last lends its model.
+		// The one in the closed project is idle longest then, and would lend its model if it could still use it.
 		if (!picked) await w.say(first, "OPEN-NEWEST");
 		await w.setSettings({ dream: { ...FIRST_SETTINGS.dream, on: true, model: picked ? w.model : null } });
 		await w.offer(shut, false);
@@ -108,7 +108,6 @@ it("asks the model it looked at, also where the session that lends it is set to 
 	const { shut, first, chief } = await across();
 	const args = { workspace: w.pi, by: w.owner, name: "Other", script: ["From the other model."] };
 	const other = await testModelProvider(w.server(), args, context);
-	await w.say(first, "OPEN-NEWEST");
 	await w.setSettings({ dream: { ...FIRST_SETTINGS.dream, on: true, model: null } });
 	await w.offer(shut, false, other);
 	const sending = async () => {
@@ -119,6 +118,23 @@ it("asks the model it looked at, also where the session that lends it is set to 
 	assert.equal(has(prompts, "SHUT-WORD"), true);
 	// The other one's answer is no JSON.
 	assert.equal((await w.kept(chief))!.runs[0]!.error, "");
+});
+
+it("gives each session its turn where no model may be used in all their projects", async () => {
+	const { open, shut, first, second, chief } = await across();
+	const args = { workspace: w.pi, by: w.owner, name: "Other", script: ["Unused."] };
+	const other = await testModelProvider(w.server(), args, context);
+	await w.setModel(second, other);
+	await w.offer(open, false, other);
+	await w.offer(shut, false);
+	await w.setSettings({ dream: { ...FIRST_SETTINGS.dream, on: true, model: null } });
+	const prompts = await w.dreamsOf(chief);
+	assert.deepEqual([has(prompts, "OPEN-WORD"), has(prompts, "SHUT-WORD")], [true, false]);
+	await w.say(first, "OPEN-AGAIN");
+	assert.equal(await w.isDueOf(chief, Date.now() + 30 * HOUR), true, "for what the other may read");
+	const next = await w.dreamsOf(chief);
+	assert.deepEqual([has(next, "OPEN-AGAIN"), has(next, "SHUT-WORD")], [false, true]);
+	assert.deepEqual((await w.kept(chief))!.runs[0]!.sessions, [second]);
 });
 
 it("leaves out a session of which nobody can tell what it may use, and reads the others", async () => {
