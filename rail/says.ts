@@ -107,9 +107,14 @@ export function botLines(
 	const working =
 		jobOf(project, known, t) ??
 		(session === undefined ? undefined : { text: t("workingOn", session), short: t("working") });
-	return {
+	const first = {
 		needs: needOf(project, known, t) ?? jobOf(project, known, t, true),
 		failed: failureOf(project, known, t),
+	};
+	// Until the jobs at work are read, it can't be told from one at rest.
+	if (known.running === undefined) return first;
+	return {
+		...first,
 		paused: paused ? pausedOf(working, t) : undefined,
 		working,
 		done: finishedOf(known.finished.find(isIts), t),
@@ -124,7 +129,7 @@ export function botLines(
 /** Of a coordinator, which counts its jobs. `asks`: its session that asks something; `works`: whether its chat is at work. */
 export function coordinatorLines(
 	coordinator: Job["coordinator"],
-	{ needs: waiting, broken, running = [], finished, done, requests }: Omit<Known, "questions" | "asking">,
+	{ needs: waiting, broken, running, finished, done, requests }: Omit<Known, "questions" | "asking">,
 	it: {
 		readonly asks: { readonly session: SessionId; readonly name: string } | undefined;
 		readonly paused: boolean;
@@ -134,7 +139,7 @@ export function coordinatorLines(
 	t: Words,
 ): Lines<Line> {
 	const isIts = (job: Job) => job.coordinator === coordinator;
-	const jobs = running.filter(isIts);
+	const jobs = running?.filter(isIts) ?? [];
 	const stops = jobs.filter(isStopping).length;
 	const works = jobs.length - stops;
 	const parts = [works > 0 && t("atWork", works), stops > 0 && t("jobsStopping", stops)];
@@ -145,7 +150,7 @@ export function coordinatorLines(
 	// Another person than the reader may have to answer.
 	const waits = jobs.filter(({ state }) => state === "waiting").length;
 	const needs = { short: t("needs"), needs: true } as const;
-	return {
+	const first = {
 		needs:
 			it.asks !== undefined
 				? { ...needs, text: isUnnamed(it.asks.session, requests) ? t("needs") : t("needsFor", it.asks.name) }
@@ -155,6 +160,10 @@ export function coordinatorLines(
 						? { text: t("jobsWait", waits), short: t("waitsNow") }
 						: undefined,
 		failed: failed === 0 ? undefined : { text: t("jobsFailed", failed), short: t("failed"), needs: true },
+	};
+	if (running === undefined) return first;
+	return {
+		...first,
 		paused: it.paused ? pausedOf(working, t) : undefined,
 		working,
 		done: finishedOf(finished.find(isIts), t),

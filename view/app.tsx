@@ -482,7 +482,13 @@ function ProjectRow({
 		},
 		t,
 	);
-	const now = stateOf(isPending ? { needs: lines.needs, idle: t("loading") } : lines);
+	const now = stateOf(
+		isPending
+			? { needs: lines.needs, idle: t("loading") }
+			: known.running === undefined
+				? { needs: lines.needs, failed: lines.failed, idle: t("loading") }
+				: lines,
+	);
 	const failing = new Set<string | null>([...known.needs, ...known.broken].map(({ session }) => session));
 	const failed = rows.filter(({ row, attention }) => attention === "failed" && !failing.has(row)).length;
 	const state = [

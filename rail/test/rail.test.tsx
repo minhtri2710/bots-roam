@@ -682,6 +682,25 @@ it("shows a failed job once while Today is loading", async () => {
 	assert.deepEqual([place.workspace, to?.piece], [chat, SIDE_PIECE]);
 });
 
+it("says nothing of a bot at rest while Today is loading, for it may be at work", async () => {
+	const { at, by, shop } = await world();
+	await newJob(by, "Fix the total", { state: "running" });
+	const { icon: Icon, line: Line } = PROJECT_ROWS;
+	const row = rowIn(shop.project);
+	at.render(
+		<>
+			<RailWithToday model={MODEL} root={at.team} today={undefined} />
+			<div data-tree="Shop">
+				{Icon && <Icon row={row} />}
+				{Line && <Line row={row} />}
+			</div>
+		</>,
+	);
+	await waitFor(() => assert.ok(treeOf("Shop").querySelector("[data-bot-avatar]")));
+	await at.loaded();
+	assert.equal(treeOf("Shop").querySelector("[title]")!.getAttribute("title"), "Mara");
+});
+
 it("shows in a project's own row its bot's face and in a word how it is", async () => {
 	const { at, by, shop } = await world();
 	const atlas = await newProject(at.team, "Atlas");
