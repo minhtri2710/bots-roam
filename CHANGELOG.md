@@ -4,7 +4,7 @@
 
 - The gate asks less about what does no harm. In every run of a session without a calendar's mark these pass now: a `bash` command that surely only
   reads (`git log`, `git rev-parse`, `git merge-base`, `gh pr view`, `gh pr checks`, `ls`, `wc`, `pwd`), Web search without a sign of a
-  secret or a private address, the session's own documents and boards, and its own subagents. Asking for plugin updates passes in any session.
+  secret or a private address, the session's own documents and boards, and its own subagents. So does asking for plugin updates.
 - Before a call that a person allowed runs, the server is asked whether they did, for that very call. Until now another plugin's code in the
   session's worker could say so in their place.
 - A coordinator's `look_at` reads a long file, diff or any other answer to its end: it gives 20,000 characters at once, says when there is

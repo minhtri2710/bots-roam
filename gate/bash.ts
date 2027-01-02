@@ -16,14 +16,15 @@ const COMMAND = new RegExp(`^ *${WORD.source}(?: +${WORD.source})* *$`);
 function wordsOf(command: string): string[] | undefined {
 	if (command.length > LONGEST || !COMMAND.test(command)) return undefined;
 	const words = command.match(new RegExp(WORD, "g"))!;
-	if (words.some((word) => word.startsWith("~"))) return undefined;
-	return words.map((word) => word.replace(/['"]/g, ""));
+	const read = words.map((word) => word.replace(/['"]/g, ""));
+	// To a shell, in quotes, a name like any other; to who looks it up a home folder or an address.
+	return read.some((word) => /^(?:~|file:)/i.test(word)) ? undefined : read;
 }
 
 const quoted = (words: readonly string[]) => words.map((word) => `'${word}'`).join(" ");
-/** What a commit is shown as. Not "%G…", for which git runs the program that checks signatures, nor "%(…)", which can run git. */
+/** What a commit is shown as. Not "%G…", for which git runs the program that checks signatures, nor "%(…)", which can run git, nor "%aN", which reads a file that the configuration names. */
 const FORMAT =
-	/^(?:oneline|short|medium|full|fuller|reference|(?:t?format:)?(?=.*%)(?:[^%]|%(?:[HhTtPpsbBdDn%]|[ac][nNeElLdDrtiIsh]|x[\da-f]{2}))*)$/;
+	/^(?:oneline|short|medium|full|fuller|reference|(?:t?format:)?(?=.*%)(?:[^%]|%(?:[HhTtPpsbBdDn%]|[ac][neldDrtiIsh]|x[\da-f]{2}))*)$/;
 /** The name "--format" takes could be one that the repository's configuration made up. */
 const isFormat = (flag: string) => {
 	const [, format] = /^--(?:format|pretty)=(.*)$/.exec(flag) ?? [];
@@ -104,6 +105,9 @@ function gh([thing, verb = "", ...rest]: readonly string[]): Read | undefined {
 /** `least`: without a file it would wait for one to be typed. */
 function files(name: string, words: readonly string[], flags: Flags, least: number): Read | undefined {
 	const paths = argumentsOf(words, flags);
+	// After a path, macOS takes a flag for another one.
+	const last = words.findLastIndex((word) => word.startsWith("-"));
+	if (words.slice(0, Math.max(0, last)).some((word) => !word.startsWith("-"))) return undefined;
 	if (!paths || paths.length < least) return undefined;
 	return { run: quoted([name, ...words]), paths: paths.length > 0 ? paths : ["."] };
 }
@@ -132,7 +136,9 @@ export function readOf(args: object): Read | undefined {
 
 /** A hidden file or folder (.env, .ssh, .git, Pi's own data), macOS' Library with its keychains, and names that speak of secrets. */
 const HIDING =
-	/^(?:\.(?!\.?$).*|library|dev|proc|sys)$|^id_|secret|credential|passw|token|key|vault|wallet|cert|\.(?:pem|p12|pfx|kdbx?|gpg|asc)$/i;
-/** Whether what stands at `path`, from the folder `from` on, may have to do with a secret, going by the names alone. */
-export const mayHide = (path: string, from: string): boolean =>
-	[path, from].some((one) => one.split(/[\\/]/).some((part) => HIDING.test(part)));
+	/^(?:\.(?!\.?$).*|library)$|^id_|secret|credential|passw|passphrase|token|key|vault|wallet|cert|netrc|kubeconfig|service.?account|cookie|login.?data|recovery|^auth\.json$|(?:^|[._-])(?:pass|pw|pwd)(?:[._-]|$)|\.(?:pem|der|p12|pfx|ppk|kdbx?|gpg|asc|ovpn|tfstate)(?:\.|$)/i;
+/** What is no file, and what the system connects to once it is looked at. */
+const SYSTEM = /^\/(?:private\/)?(?:dev|proc|sys|net|network)(?:\/|$)/i;
+/** Whether what stands at `path` may have to do with a secret, going by the names alone. */
+export const mayHide = (path: string): boolean =>
+	SYSTEM.test(path) || path.split(/[\\/]/).some((part) => HIDING.test(part));

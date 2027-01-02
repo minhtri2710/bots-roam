@@ -127,10 +127,7 @@ const READS: ReadonlyMap<string, readonly string[]> = new Map([
 	["pi.vcs.tools", of("pi.vcs.tools", ["comments", "config"])],
 	[
 		"pi.control.tools",
-		[
-			...of("pi.control.plugins", ["list", "errors", "sources", "check_updates"]),
-			...of("pi.control.tools", ["config"]),
-		],
+		[...of("pi.control.plugins", ["list", "errors", "sources"]), ...of("pi.control.tools", ["config"])],
 	],
 	["pi.model-tools.tools", of("pi.model-tools.tools", ["models", "config"])],
 	["pi.providers.model-provider@providers", of("pi.providers.model-provider", ["models"])],
@@ -139,7 +136,6 @@ const READS: ReadonlyMap<string, readonly string[]> = new Map([
 		...["pi.context.tools", "pi.docs.tools", "pi.harness.codemode", "pi.harness.places", "pi.ports.forwards"],
 		...["pi.prompt.agents-files", "pi.prompt.skills", "pi.prompt.templates", "pi.sessions.defaults"],
 		...["pi.subagents.tools", "pi.tools.coding", "beowulf.inbox.tools", "beowulf.lane.tools"],
-		...["beowulf.search.tools", "beowulf.search.lookup"],
 	].map((name) => [name, of(name, ["config"])] as const),
 	["beowulf.config.skills", of("beowulf.config.skills", ["search"])],
 	["beowulf.schedule.tools", of("beowulf.schedule.tools", ["list", "config"])],
@@ -148,8 +144,9 @@ const READS: ReadonlyMap<string, readonly string[]> = new Map([
 	["beowulf.teamwork.project", of("beowulf.teamwork.project", ["read"])],
 ]);
 /**
- * What passes in any run, in a session without a calendar's mark: cards and plans, which a person answers or approves, and
- * the session's own subagents, whose calls this same gate holds, on whatever machine they work.
+ * What passes in any run, in a session without a calendar's mark: cards and plans, which a person answers or approves,
+ * the session's own subagents, whose calls this same gate holds, on whatever machine they work, and what reads by asking
+ * a source of plugins.
  */
 const PLANS: ReadonlyMap<string, readonly string[]> = new Map([
 	["beowulf.inbox.tools", of("beowulf.inbox.tools", ["ask"])],
@@ -157,6 +154,9 @@ const PLANS: ReadonlyMap<string, readonly string[]> = new Map([
 	["beowulf.swarm.swarm", of("beowulf.swarm.swarm", ["plan", "tasks", "note", "finish"])],
 	["beowulf.teamwork.project", of("beowulf.teamwork.project", ["propose", "plan", "own", "halt"])],
 	["pi.subagents.tools", of("pi.subagents.tools", ["spawn", "send", "update", "stop"])],
+	["pi.control.tools", of("pi.control.plugins", ["check_updates"])],
+	["beowulf.search.tools", of("beowulf.search.tools", ["config"])],
+	["beowulf.search.lookup", of("beowulf.search.lookup", ["config"])],
 ]);
 /** What passes only in a run that people alone started, in a session without a calendar's mark. */
 const FOR_PEOPLE: ReadonlyMap<string, readonly string[]> = new Map([
@@ -371,8 +371,9 @@ async function readHere(
 		const env = location && (await harness.env(location, context));
 		if (env === undefined) return undefined;
 		for (const path of read.paths) {
+			if (mayHide(path)) return undefined;
 			const at = await env.canonicalPath(path, context);
-			if (!at.ok || mayHide(path, at.value)) return undefined;
+			if (!at.ok || mayHide(at.value)) return undefined;
 		}
 		return { command: read.run, ...(typeof args.timeout === "number" && { timeout: args.timeout }) };
 	} catch {
@@ -515,7 +516,8 @@ const heldBy =
 		if (settled?.kind === "value") {
 			if (settled.value.status !== "resolved") return { block: refusal(settled.value.status) };
 			// Any code in this worker can send the signal. Where the server can't tell, this throws, and the call doesn't run.
-			const meant = { request: asked!.request, tool: call.name, arguments: shown };
+			const its = { conversation: String(api.conversationId), toolCall: call.id };
+			const meant = { request: asked!.request, ...its, tool: call.name, arguments: shown };
 			if (!(await chord(async (ctx) => (await ctx.get(Approver, {})).allows(meant, ctx), context)))
 				return { block: refusal("") };
 			if (isMany) {

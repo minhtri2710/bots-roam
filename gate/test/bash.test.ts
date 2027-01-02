@@ -157,6 +157,15 @@ const ASKS = [
 		"wc --files0-from=x x",
 		"wc -L x",
 		"pwd -P",
+		"ls a -l",
+		"wc a -c",
+		"ls '~'",
+		"ls '~/x'",
+		"ls file:///tmp",
+		"ls 'FILE:/tmp'",
+		"git -C '~/x' log",
+		"git log --format=%aN",
+		"git log '--format=%cE'",
 		"cat x",
 		"find .",
 		"rm x",
@@ -213,11 +222,21 @@ it("takes a path for a secret's by its name, or by that of a folder around it", 
 			"/proc/1/environ",
 			"TOKEN",
 		],
+		...[
+			"passphrase.txt",
+			"pw.txt",
+			"auth.json",
+			"_netrc",
+			"kubeconfig",
+			"service-account.json",
+			"cookies.sqlite",
+			"Login Data",
+		],
+		...["private.der", "client.ovpn", "putty.ppk", "recovery-codes.txt", "terraform.tfstate.backup", "/net/host/a"],
 	];
-	for (const path of hide) assert.equal(mayHide(path, "/work"), true, path);
-	assert.equal(mayHide("a", "/home/a/.ssh"), true, "where it leads");
-	for (const path of [".", "..", "../a", "src/a.ts", "/work/app"])
-		assert.equal(mayHide(path, "/work/app"), false, path);
+	for (const path of hide) assert.equal(mayHide(path), true, path);
+	for (const path of [".", "..", "../a", "src/a.ts", "/work/app", "src/auth/pwa.ts"])
+		assert.equal(mayHide(path), false, path);
 });
 
 it("runs no program that a repository's configuration names, and writes nothing", () => {

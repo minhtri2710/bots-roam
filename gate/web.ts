@@ -30,27 +30,38 @@ const SENDS: ReadonlyMap<string, ReadonlyMap<string, readonly string[]>> = new M
 const MOST = 2_000;
 const DECODED = 3;
 
+/** What can be read of it is; a "%" that is only one stays. */
+const decoded = (text: string) =>
+	text.replaceAll("+", " ").replace(/(?:%[\da-f]{2})+/gi, (run) => {
+		try {
+			return decodeURIComponent(run);
+		} catch {
+			return run.replace(/%([\da-f]{2})/gi, (_sign, code) => String.fromCharCode(Number.parseInt(code, 16)));
+		}
+	});
 /** `text` and what stands in it behind the signs of an address; undefined where that has no end. */
 function readings(text: string): string[] | undefined {
 	const all = [text];
 	for (let times = 0; times < DECODED; times++) {
-		let next: string;
-		try {
-			next = decodeURIComponent(all.at(-1)!.replaceAll("+", " "));
-		} catch {
-			// A "%" that is only one.
-			return all;
-		}
+		const next = decoded(all.at(-1)!);
 		if (next === all.at(-1)) return all;
 		all.push(next);
 	}
 	return undefined;
 }
 
+/** A part of a path where asking alone may set something off: a hook, a build, a message. */
+const ACTS =
+	/^(?:(?:web|deploy|build)?[-_]?hooks?|deploy|trigger|publish|send\w*|unsubscribe|confirm|approve|delete|build(?:WithParameters)?)$/i;
 /** By the name alone: where it leads, Web search looks up itself, and refuses an address that isn't public. */
-function isPublic(text: unknown): boolean {
-	const url = typeof text === "string" ? URL.parse(text) : null;
+function isPublic(url: URL | null): boolean {
 	if (url === null || !/^https?:$/.test(url.protocol) || url.username !== "" || url.password !== "") return false;
+	if (
+		decoded(url.pathname)
+			.split("/")
+			.some((part) => ACTS.test(part))
+	)
+		return false;
 	const host = url.hostname.replace(/^\[|\]$/g, "").replace(/\.$/, "");
 	if (isIP(host) !== 0) return isPublicAddress(host);
 	return (
@@ -65,9 +76,13 @@ export function isHarmlessSend({ name, arguments: args }: { name: string; argume
 	const texts = Object.values(args)
 		.flat()
 		.filter((value) => typeof value === "string");
+	// A list's entries could be one text in pieces.
+	const parts = [texts, ...Object.values(args).filter(Array.isArray)].map((some) => some.join(""));
 	const all = texts.join("\n");
 	if (all.length > MOST) return false;
-	const read = [...texts, all, all.replaceAll("\n", " ")].map(readings);
+	// What is sent: an address loses its line breaks and tabs.
+	const url = name === READ ? URL.parse(String((args as { url?: unknown }).url)) : null;
+	const read = [...texts, all, texts.join(" "), ...parts, url?.href ?? ""].map(readings);
 	if (read.some((some) => some === undefined || some.some((text) => secretIn(text) !== undefined))) return false;
-	return name !== READ || isPublic((args as { url?: unknown }).url);
+	return name !== READ || isPublic(url);
 }

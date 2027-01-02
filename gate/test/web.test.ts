@@ -36,8 +36,29 @@ it("asks where a secret would go out, however it is written", () => {
 		}),
 		false,
 	);
+	const hidden = [...KEY].map((letter) => `%${letter.charCodeAt(0).toString(16)}`).join("");
+	for (const url of [
+		`https://example.com/?q=${hidden}&y=%`,
+		`https://example.com/%zz/${KEY.replace("_", "%5F")}`,
+		`https://example.com/%ff${hidden}`,
+		`https://example.com/${KEY.slice(0, 9)}\n${KEY.slice(9)}`,
+	])
+		assert.equal(passes(TOOLS, "read", { url }), false, url);
+	assert.equal(passes(TOOLS, "search", { query: `100% ${encodeURIComponent("password: hunter2X9")}` }), false);
+	assert.equal(passes(TOOLS, "search", { query: "x", sites: [KEY.slice(0, 9), KEY.slice(9)] }), false, "in two parts");
 	assert.equal(passes(LOOKUP, "docs", { library: "password:", topic: "hunter2X9" }), false, "in two arguments");
 	assert.equal(passes(TOOLS, "search", { query: "a ".repeat(1_001) }), false, "a whole text");
+});
+
+it("asks for an address that may set something off", () => {
+	for (const path of [
+		"topic/publish?message=x",
+		"job/a/build",
+		"v1/integrations/deploy/prj_a/b",
+		"%68ooks/a",
+		"webhook",
+	])
+		assert.equal(passes(TOOLS, "read", { url: `https://example.com/${path}` }), false, path);
 });
 
 it("asks for an address in here", () => {
