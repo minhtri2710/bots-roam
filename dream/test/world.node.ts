@@ -146,7 +146,7 @@ export async function newWorld(plugins: string[] = [ROOT], said = "Fine.") {
 			untold,
 		}: {
 			asked?: () => Promise<unknown>;
-			starting?: () => Promise<unknown>;
+			starting?: (session: SessionId) => Promise<unknown>;
 			sending?: () => Promise<unknown>;
 			text?: string;
 			untold?: SessionId;
@@ -171,7 +171,7 @@ export async function newWorld(plugins: string[] = [ROOT], said = "Fine.") {
 				};
 				const ready = async (args: Ready) => {
 					if (sending !== undefined) await (await ctx.get(DreamWork, params)).ready(args, ctx);
-					await starting();
+					await starting((params as { session: SessionId }).session);
 					return null;
 				};
 				return Promise.resolve({ ask, ready });

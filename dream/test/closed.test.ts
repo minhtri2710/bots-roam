@@ -93,17 +93,6 @@ it("says once what is closed to the model, so that it pushes no other dream out"
 	assert.deepEqual((await w.kept(chief))!.runs[0]!.sessions, [second]);
 });
 
-it("reads the others with a model of theirs where the last active session may no longer use its own", async () => {
-	const { shut, first, chief } = await across();
-	await w.setSettings({ dream: { ...FIRST_SETTINGS.dream, on: true, model: null } });
-	await w.offer(shut, false);
-	const prompts = await w.dreamsOf(chief);
-	assert.deepEqual([has(prompts, "OPEN-WORD"), has(prompts, "SHUT-WORD")], [true, false]);
-	const run = (await w.kept(chief))!.runs[0]!;
-	assert.deepEqual([run.error, run.sessions], ["", [first]]);
-	assert.equal((await w.notesOfThing(chief))[0]!.shut, 1);
-});
-
 it("asks the model it looked at, also where the session that lends it is set to another right then", async () => {
 	const { shut, first, chief } = await across();
 	const args = { workspace: w.pi, by: w.owner, name: "Other", script: ["From the other model."] };
@@ -128,13 +117,31 @@ it("gives each session its turn where no model may be used in all their projects
 	await w.offer(open, false, other);
 	await w.offer(shut, false);
 	await w.setSettings({ dream: { ...FIRST_SETTINGS.dream, on: true, model: null } });
-	const prompts = await w.dreamsOf(chief);
-	assert.deepEqual([has(prompts, "OPEN-WORD"), has(prompts, "SHUT-WORD")], [true, false]);
-	await w.say(first, "OPEN-AGAIN");
-	assert.equal(await w.isDueOf(chief, Date.now() + 30 * HOUR), true, "for what the other may read");
-	const next = await w.dreamsOf(chief);
-	assert.deepEqual([has(next, "OPEN-AGAIN"), has(next, "SHUT-WORD")], [false, true]);
-	assert.deepEqual((await w.kept(chief))!.runs[0]!.sessions, [second]);
+	const read: string[] = [];
+	for (let round = 0; round < 4; round++) {
+		// The first one always speaks first, and would be idle longest in every round.
+		await w.say(first, "OPEN-AGAIN");
+		await w.say(second, "SHUT-AGAIN");
+		const prompts = await w.dreamsOf(chief);
+		read.push(`${has(prompts, "OPEN-")} ${has(prompts, "SHUT-")}`);
+	}
+	assert.deepEqual(read, ["true false", "false true", "true false", "false true"]);
+	await w.say(second, `SHUT-MORE ${LONG}`);
+	assert.equal(await w.isDueOf(chief, Date.now() + 30 * HOUR), true, "also for news that another model is to get");
+	assert.equal(has(await w.dreamsOf(chief), "SHUT-"), false, "it is the other one's turn");
+});
+
+it("has another session lend its model after a dream that failed", async () => {
+	const app = await w.newProject();
+	const sessions = [await w.newSession(app, "First"), await w.newSession(app, "Second")];
+	for (const session of sessions) await w.say(session, LONG);
+	await w.setSettings({ dream: { ...FIRST_SETTINGS.dream, on: true, model: null } });
+	const lent: unknown[] = [];
+	for (let run = 0; run < 3; run++) {
+		await w.dreamsOf(await w.thingOf(app), { text: "No JSON.", starting: async (session) => lent.push(session) });
+		assert.match((await w.lastRun(app))!.error, /not the JSON/);
+	}
+	assert.deepEqual(lent, [sessions[0], sessions[1], sessions[0]]);
 });
 
 it("leaves out a session of which nobody can tell what it may use, and reads the others", async () => {

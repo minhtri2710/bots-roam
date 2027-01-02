@@ -11,7 +11,7 @@
 - A dream sends nothing from a session in a project that may not use the dream's model. Before, a coordinator's dream asked that only of the
   coordinator's own place, and a dream without a picked model not at all. The run says how many sessions it left out,
   reads the others, and asks exactly the model it looked at, also where the session that lends it is set to another meanwhile. Without
-  a picked model the session with news that is idle longest lends its own, no longer the one that was active last.
+  a picked model the sessions with news lend theirs in turn, no longer always the one that was active last.
 - By itself a dream runs only with about 2,000 tokens of news, or once some has waited for 3 days. "Dream now" always runs.
 - A bot's page lists its last dreams: sessions read, tokens, entries added, changed and removed, or why there was nothing.
 - The settings say that without a pick Dream Mode runs on the model and thinking level of a session, which may be expensive.

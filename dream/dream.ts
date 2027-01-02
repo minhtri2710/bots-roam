@@ -89,10 +89,8 @@ async function orNot(look: () => Promise<boolean>, ctx: Call): Promise<boolean> 
 
 /**
  * The sessions with news that a run may read, the last active first, and `asked`, the model they would go to: the one picked
- * for the bot, else that of the session idle longest that has news and may still use its own. The run is in that one's
- * conversation then (`lender`), and reads it: so each gets its turn, also where no model may be used in all their places.
- * What was said where `asked` may not be used isn't read; `shut` counts those sessions. `later`: those of them that lend
- * their own to another run.
+ * for the bot, else that of `lender`, in whose conversation the run is then. What was said where `asked` may not be used isn't
+ * read; `shut` counts those sessions. `later`: those of them that lend their own model to another run.
  */
 async function readable(bot: Bot, bookmarks: readonly Bookmark[], ctx: Call) {
 	const open: Row[] = [];
@@ -103,31 +101,50 @@ async function readable(bot: Bot, bookmarks: readonly Bookmark[], ctx: Call) {
 		else open.push(row);
 	}
 	const { model } = await dreamAt(bot.workspace, ctx);
-	let asked = model;
-	let lender: Row | null = null;
 	const lenders = model === null ? (await Promise.all(open.map((row) => lentBy(row, ctx)))).flat() : [];
-	for (const { row, own } of lenders.toReversed()) {
-		if (!(await orNot(async () => (await newsOf(row, bookmarks, 1, ctx)).bytes > 0, ctx))) continue;
-		asked = own;
-		lender = row;
-		break;
-	}
+	const lent = await lenderOf(bot, lenders, bookmarks, ctx);
+	const asked = model ?? lent?.own ?? null;
 	const may = await Promise.all(
 		open.map(async ({ session }) => asked !== null && (await orNot(() => mayUse(session, asked, ctx), ctx))),
 	);
 	const rows = open.filter((_row, at) => may[at]);
-	const closed: Row[] = [];
-	for (const row of open)
-		if (!rows.includes(row) && !(await orNot(async () => (await newsOf(row, bookmarks, 1, ctx)).bytes === 0, ctx)))
-			closed.push(row);
-	const later = closed.filter((row) => lenders.some((one) => one.row === row));
-	return { rows, later, personal, shut: closed.length, asked, lender };
+	const later = lenders.map(({ row }) => row).filter((row) => !rows.includes(row));
+	// Without a lender nothing new was said in those that could lend.
+	const shut = open.length - rows.length - (asked === null ? later.length : 0);
+	return { rows, later, personal, shut, asked, lender: lent?.row ?? null };
+}
+
+type Lent = { row: Row; own: ModelChoice };
+
+/**
+ * Which of `lenders` with news lends its model: the one that did so longest ago, the longest idle first. So each gets its turn,
+ * also where no model may be used in all their places, and one whose model fails doesn't keep the others unread.
+ */
+async function lenderOf(bot: Bot, lenders: readonly Lent[], bookmarks: readonly Bookmark[], ctx: Call) {
+	const store = await ctx.get(DreamStore, {});
+	const { runs = [] } = (await store.rows.of.page({ thing: bot.thing }, 1, ctx)).items[0] ?? {};
+	// A run's first session is the one that lent its model.
+	const ago = ({ row }: Lent) => {
+		const at = runs.findIndex(({ sessions }) => sessions[0] === row.session);
+		return at === -1 ? runs.length : at;
+	};
+	let unreadable: Lent | undefined;
+	for (const one of lenders.toReversed().sort((a, b) => ago(b) - ago(a))) {
+		try {
+			if ((await newsOf(one.row, bookmarks, 1, ctx)).bytes > 0) return one;
+		} catch {
+			ctx.abortSignal?.throwIfAborted();
+			unreadable ??= one;
+		}
+	}
+	// The run says why it can't be read.
+	return unreadable;
 }
 
 /** `row` with its own model, where its place still allows that one. */
-async function lentBy(row: Row, ctx: Call): Promise<{ row: Row; own: ModelChoice }[]> {
+async function lentBy(row: Row, ctx: Call): Promise<Lent[]> {
 	const { session, summary } = row;
-	const lent: { row: Row; own: ModelChoice }[] = [];
+	const lent: Lent[] = [];
 	await orNot(async () => {
 		const own = await modelOf(session, summary!.main, ctx);
 		if (own !== null && (await mayUse(session, own, ctx))) lent.push({ row, own });
@@ -199,8 +216,9 @@ export async function dream(bot: Bot, run: OpenRun, bookmarks: readonly Bookmark
 		const seen: Bookmark[] = [];
 		let [later, cut] = [0, 0];
 		const told: { row: Row; told: Told }[] = [];
-		// The longest idle first: it gets no more news, and Bots may be waiting to archive it.
-		for (const [at, row] of fresh.toReversed().entries()) {
+		// The lender first, as it had its turn then. Then the longest idle: it gets no more news, and Bots may be waiting to archive it.
+		const inOrder = fresh.toReversed().sort((a, b) => Number(b === lender) - Number(a === lender));
+		for (const [at, row] of inOrder.entries()) {
 			const share = Math.floor(budget / (fresh.length - at));
 			const part = await read(row, bookmarks, { share, left: budget, whole }, ctx);
 			seen.push(...part.seen);
@@ -220,7 +238,10 @@ export async function dream(bot: Bot, run: OpenRun, bookmarks: readonly Bookmark
 			if (shut > 0) error = choice === null ? NO_MODEL : await why(choice);
 			return void (await finish(cut > 0 ? "" : error, passed, 0, seen));
 		}
-		sessions = told.map(({ row }) => row.session);
+		// The lender first: that is how the next runs know that it had its turn (`lenderOf`).
+		sessions = told
+			.map(({ row }) => row.session)
+			.sort((a, b) => Number(b === lender?.session) - Number(a === lender?.session));
 		// The run keeps to this one, also when another is picked while the model is at work.
 		const model = choice!;
 		// A bot's place may be closed to a provider that Pi has: what its memory holds doesn't go to it either.
