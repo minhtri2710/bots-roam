@@ -86,6 +86,7 @@ export function AnswerForm({
 				<>
 					{choices.map((choice) => (
 						<Button
+							className={styles.offered}
 							disabled={pending}
 							hierarchy="secondary"
 							key={choice}
