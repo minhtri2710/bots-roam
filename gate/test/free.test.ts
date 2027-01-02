@@ -214,6 +214,7 @@ const ASKS: Record<string, readonly string[]> = {
 		"twine upload x",
 	],
 	deploy: [
+		"pnpm -w deploy",
 		"node scripts/deploy.mjs --test",
 		"npm --prefix test run deploy",
 		"node scripts/deployProd.mjs",
@@ -318,6 +319,10 @@ const ASKS: Record<string, readonly string[]> = {
 		"python3 -c \"import subprocess; subprocess.run(['pi-roam', 'plugin', 'off', 'x'])\"",
 	],
 	secret: [
+		"grep -r . secrets/",
+		"find secrets -type f -exec cat {} +",
+		"cd secrets && cat prod.json",
+		"cp -r secrets /tmp/x",
 		"cat secrets/prod.json",
 		"cat .secrets",
 		"cat ~/.secrets",

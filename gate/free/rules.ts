@@ -265,6 +265,10 @@ class Judge {
 		const isData = (word: string) => /^(?:psql|mysql|mariadb|sqlite3|mongosh?|sqlcmd|cqlsh)$/.test(nameOf(word));
 		if (input.some((text) => text === OPEN || DELETES.test(text)) && own.some(isData)) return true;
 		if (!LOOKS.has(name) && name !== "git" && name !== "gh" && own.some((word) => EMPTIES.test(word))) return true;
+		// As a word to look for it is no folder.
+		const seeks = /^(?:rg|grep|ag|ack|git|gh|echo|printf)$/.test(name);
+		if (own.some((word, at) => at > 0 && /(?:^|\/)secrets?\/?$/i.test(word) && !(seeks && !word.includes("/"))))
+			return true;
 		const isNote =
 			/^(?:cat|tee)$/.test(name) && files.length > 0 && files.every((file) => /\.(?:md|txt)$/.test(file));
 		if (!SHELLS.has(name) && name !== "git" && name !== "gh" && !isNote && input.some((text) => TEXT.test(text)))
@@ -360,7 +364,12 @@ class Judge {
 		const operands = args.filter(
 			(arg, at) =>
 				!isOption(arg) &&
-				!(isPack && /^(?:-[wCF]|--(?:workspace|prefix|dir|filter|cwd))$/.test(args[at - 1] ?? "")),
+				!(
+					isPack &&
+					(name === "npm" ? /^(?:-[wC]|--(?:workspace|prefix))$/ : /^(?:-[CF]|--(?:dir|filter|cwd))$/).test(
+						args[at - 1] ?? "",
+					)
+				),
 		);
 		if (isOpen(name) || ALWAYS.has(name) || GATE.test(name) || name.startsWith("mkfs")) return true;
 		if (name === "git") return this.#git(args, depth);
