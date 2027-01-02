@@ -12,6 +12,9 @@
 - The gate asks less about what does no harm. In every run of a session without a calendar's mark these pass now: a `bash` command that surely only
   reads (`git log`, `git rev-parse`, `git merge-base`, `gh pr view`, `gh pr checks`, `ls`, `wc`, `pwd`), Web search's read, code, docs and repo without a sign of a
   secret or a private address, the session's own documents and boards, and its own subagents. So does asking for plugin updates.
+- A coordinator's `bash` asks you less. `ls -R` passes where it goes into 500 folders at most, none of them hidden or named like a secret. A command that
+  only reads and that `look_at` or `read` can do (`git status`, `git diff`, `git show`, `cat`, `head`, `tail`, `grep`, `rg`, `find`) is refused at once with
+  what to use, without a request. Where those can't read it, the agent gives the reason as a comment in the command, and you are asked.
 - Before a call that a person allowed runs, the server is asked whether they did, for that very call. Until now another plugin's code in the
   session's worker could say so in their place.
 - A coordinator's `look_at` reads a long file, diff or any other answer to its end: it gives 20,000 characters at once, says when there is

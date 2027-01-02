@@ -63,7 +63,7 @@ import { BotKind, CoordinatorKind } from "../contract.ts";
 import { botsPlugin } from "../plugin.ts";
 import { ownExtension } from "../src/names.ts";
 import { blockOfFile, line } from "../src/words.ts";
-import { mayHide, readOf } from "./bash.ts";
+import { type Instead, insteadOf, LS_FLAGS, mayHide, readOf } from "./bash.ts";
 import {
 	Approver,
 	Bringer,
@@ -357,27 +357,78 @@ const asShown = (tool: string): Wrap => ({
 		},
 	}),
 });
-/** What to run for a call of bash that surely only reads, and nothing that may hide a secret; undefined: a person is asked. */
+/** How many folders `ls -R` may go into, all of them together. */
+const FOLDERS_MAX = 500;
+type Env = NonNullable<Awaited<ReturnType<OpenHarness["env"]>>>;
+/** Whether every folder that `ls -R` goes into from `tops` passes as one that is named does. */
+async function mayGoBelow(
+	env: Env,
+	tops: readonly string[],
+	below: "all" | "shown",
+	context: Context,
+): Promise<boolean> {
+	const folders = [...tops];
+	for (let at = 0; at < folders.length; at++) {
+		if (folders.length > FOLDERS_MAX) return false;
+		const held = await env.listDir(folders[at]!, context);
+		if (!held.ok && held.error.code === "not_directory") continue;
+		if (!held.ok) return false;
+		for (const { name, kind } of held.value) {
+			// Without "-L" it goes into no link.
+			if (kind !== "directory" || (below === "shown" && name.startsWith("."))) continue;
+			const path = resolve(folders[at]!, name);
+			if (mayHide(path)) return false;
+			folders.push(path);
+		}
+	}
+	return true;
+}
+
+const INSTEAD: Readonly<Record<Instead, string>> = {
+	look_at: `Use ${agentTool(CoordinatorKind.name, "look_at")}: project from list, what "status", "diff" or "show", and as ref a commit, a branch, a range such as main..fix, or for show commit:file. It takes no path: a diff comes with every file, and without a ref with all that isn't committed. repo names a repository inside the project's folder.`,
+	read: "Use read with the file's path, and offset and limit for a part of it.",
+	search:
+		"Find the files with ls, which goes into the folders below with -R, and look through them with read, many at once in a script.",
+	ls: `ls itself passes with the flags ${LS_FLAGS}, all of them before the paths. With -R it does where it goes into ${FOLDERS_MAX} folders at most, and into none that is hidden or named like a secret: so list fewer folders, or one by one without -R.`,
+};
+const refusedFor = (use: Instead) => ({
+	block: `This only reads, so no person was asked, and it didn't run. ${INSTEAD[use]} Only where that really can't read it, make the call again with the reason as a comment at its end, such as: git diff # why look_at can't. Then a person is asked and sees the reason.`,
+});
+
+/**
+ * The arguments to run for a call of bash that surely only reads, and nothing that may hide a secret; why it is refused where
+ * something else reads the same without a question; undefined: a person is asked.
+ */
 async function readHere(
 	open: Asks["open"],
 	args: { command?: unknown; timeout?: unknown },
 	api: HookApi,
 	context: Context,
-): Promise<{ command: string; timeout?: number } | undefined> {
+): Promise<{ arguments: { command: string; timeout?: number } } | { block: string } | undefined> {
 	const read = readOf(args);
+	const instead = read === undefined ? insteadOf(args) : undefined;
+	const named = read ?? instead;
 	const harness = open();
-	if (read === undefined || harness === undefined) return undefined;
+	if (named === undefined || harness === undefined) return undefined;
 	try {
 		const location = await harness.location(conversationKey(api.conversationId), context);
 		const env = location && (await harness.env(location, context));
 		if (env === undefined) return undefined;
-		for (const path of read.paths) {
+		const real = await env.canonicalPath(location!.folder, context);
+		// What is only refused may lie in the folder it runs in, whatever that is called: a coordinator's own is in Pi's data.
+		const hides = (path: string, folder: string) =>
+			mayHide(read === undefined && `${path}/`.startsWith(`${folder}/`) ? path.slice(folder.length) : path);
+		const tops: string[] = [];
+		for (const path of named.paths) {
 			// As it is written, before anything touches it: a look alone can have the system connect to another machine.
-			if (mayHide(resolve(location!.folder, path))) return undefined;
+			if (hides(resolve(location!.folder, path), location!.folder)) return undefined;
 			const at = await env.canonicalPath(path, context);
-			if (!at.ok || mayHide(at.value)) return undefined;
+			if (at.ok ? hides(at.value, real.ok ? real.value : location!.folder) : read !== undefined) return undefined;
+			if (at.ok) tops.push(at.value);
 		}
-		return { command: read.run, ...(typeof args.timeout === "number" && { timeout: args.timeout }) };
+		if (read === undefined) return refusedFor(instead!.use);
+		if (read.below && !(await mayGoBelow(env, tops, read.below, context))) return refusedFor("ls");
+		return { arguments: { command: read.run, ...(typeof args.timeout === "number" && { timeout: args.timeout }) } };
 	} catch {
 		context.abortSignal?.throwIfAborted();
 		return undefined;
@@ -503,10 +554,11 @@ const heldBy =
 		}
 		if (asked === undefined && mark === null && from !== undefined) {
 			const reads = from === BASH_FROM && call.name === BASH;
-			const args = reads ? await readHere(open, call.arguments, api, context) : undefined;
-			if (args !== undefined || isHarmlessSend(call, from)) {
-				await api.memo(PASSED, shownOf(args ?? call.arguments), context);
-				return args && { arguments: args };
+			const read = reads ? await readHere(open, call.arguments, api, context) : undefined;
+			if (read !== undefined && "block" in read) return read;
+			if (read !== undefined || isHarmlessSend(call, from)) {
+				await api.memo(PASSED, shownOf(read?.arguments ?? call.arguments), context);
+				return read;
 			}
 		}
 		const shown = shownOf(call.arguments);
