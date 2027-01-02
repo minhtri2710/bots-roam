@@ -1,15 +1,30 @@
-// What look_at runs, pure: fixed read-only commands. A ref is checked and is one argument of its own, never a shell's.
+// What look_at runs and how it cuts what that prints, pure: fixed read-only commands. A ref is checked and is one argument of
+// its own, never a shell's.
 import type { LOOK_AT } from "./contract.ts";
 
-/** A branch, a commit, a range or a file at a commit. Never an option, never a space or a control character. */
-const GIT_REF = /^[\p{L}\p{N}_@][\p{L}\p{N}_@./^~{}+=:#-]*$/u;
+/**
+ * A branch, a commit, a range or a file at a commit. Never an option, never a space or a control character, and no ".." as a
+ * part of a path: git's diff would take one that leads out of the repository for a file to compare.
+ */
+const GIT_REF = /^(?!(?:.*\/)?\.\.(?:\/|$))[\p{L}\p{N}_@][\p{L}\p{N}_@./^~{}+=:#-]*$/u;
 /** A branch, or a number; no address, which would name another repository. */
 const GH_REF = /^[\p{L}\p{N}_][\p{L}\p{N}_@./+=#-]*$/u;
 export const NUMBER = /^[1-9]\d{0,18}$/;
 
 const PATCH = ["--no-ext-diff", "--no-textconv", "--ignore-submodules=all", "--stat", "--patch"];
-const PULLS = "number,title,author,headRefName,baseRefName,isDraft,state,reviewDecision,updatedAt,url";
+const PULLS = "number,title,author,headRefName,headRefOid,baseRefName,isDraft,state,reviewDecision,updatedAt,url";
 const RUNS = "databaseId,workflowName,displayTitle,headBranch,headSha,event,status,conclusion,createdAt,url";
+
+/** A path that goes only down. Whether what is there lies in the folder too, past the links, only its machine can tell. */
+export const isPathDown = (path: string): boolean =>
+	!/[\\\p{Cc}]/u.test(path) && path.split("/").every((part) => part !== "" && part !== "." && part !== "..");
+
+/** How much of `text`, which is cut at its end, to give: its whole lines, or of a longer line whole signs. */
+export function wholeOf(text: string): number {
+	const lines = text.lastIndexOf("\n") + 1;
+	if (lines > 0) return lines;
+	return /[\ud800-\udbff]$/.test(text) ? text.length - 1 : text.length;
+}
 
 /** The command for `what`, or why there is none. */
 export function commandOf(what: (typeof LOOK_AT)[number], ref?: string): readonly string[] | { why: string } {

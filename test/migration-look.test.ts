@@ -46,11 +46,15 @@ it(
 		await symlink(join(ROOT, "node_modules"), join(before, "node_modules"));
 		await symlink(before, plugin);
 		const old: typeof now = await import(join(before, "view", "data.ts"));
+		const itsKind: typeof CoordinatorKind = (await import(join(before, "contract.ts"))).CoordinatorKind;
 
 		let t = await testServer({ plugins: [plugin] }, context);
 		test.after(() => t.close(context));
 		const by = { kind: "person", person: (await machineOwner(t, context)).person } as const;
+		/** As the server that runs now knows it: the version before serves an older contract. */
+		let Coordinator = itsKind;
 		const run = async (code: string) => {
+			Coordinator = code === before ? itsKind : CoordinatorKind;
 			await rm(plugin);
 			await symlink(code, plugin);
 			t = await t.restart(context);
@@ -61,10 +65,10 @@ it(
 				const things = await ctx.get(Things, {});
 				workspace = await things.pi({}, ctx);
 				const args = { workspace, name: "Goat", input: look ? { look } : {}, by };
-				return (await makeThing(things, CoordinatorKind, args, ctx)).thing as CoordinatorId;
+				return (await makeThing(things, Coordinator, args, ctx)).thing as CoordinatorId;
 			}, context);
 		const held = async (thing: CoordinatorId, ctx: Call) =>
-			withTicks(await ctx.get(CoordinatorKind.contract, { workspace, thing }), "edit")!;
+			withTicks(await ctx.get(Coordinator.contract, { workspace, thing }), "edit")!;
 		const edit = (thing: CoordinatorId, fields: Edit) =>
 			t.host.root(async (ctx: Call) => {
 				const one = await held(thing, ctx);

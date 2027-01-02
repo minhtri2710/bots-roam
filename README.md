@@ -271,7 +271,8 @@ schedule or another agent started that run or wrote into it. A dismissal is no y
 person's message or answer is in, and any other run it comes into asks. What an agent, a job, a schedule or a plugin writes
 counts for nothing, in a card's title and text too. Nor does a card that was withdrawn, that expired or that several people
 answered, an answer in a subagent's conversation, or any answer while the server can't tell. An answer to Pi's own question
-(`pi__things__workspace__ask`) doesn't count either.
+(`pi__things__workspace__ask`) doesn't count either: in the run it starts, these calls and a new job ask again, until you type a message into that run.
+The agent is told to ask with `ask_person` instead.
 
 Your answer to what a coordinator asked with `ask_person` counts in the same way and within the same bounds, for the run it comes into. The
 server looks up that this session's coordinator asked it, and who answered. A dismissed one sends nothing and counts for nothing.
@@ -316,7 +317,19 @@ whole (20,000 characters) is refused. A session that read the calendar asks for 
 
 To check evidence without `bash` its agent has `look_at`: a project's status, log, diff, a commit or file, pull requests,
 runs and checks, each a fixed command that only reads, run on the project's machine in its folder. `gh` has to be signed in
-there for the last three.
+there for the last three. At most 20,000 characters come at once; the answer then says that there is more, and the agent asks for
+the rest from there on, to the end. A pull request comes with the commit it stands at (`headRefOid`).
+
+Where the project's folder holds several repositories, or is none itself, the agent names one by its path in the folder (`repo`);
+without that the error lists those right in the folder. Only a repository that lies in the project's folder itself is taken, with its
+files and its git data: no `..`, no full path, no link or worktree that leads out of the folder, none whose git data hold
+a link (hooks aside) or borrow objects from another repository (`git clone --shared`), and none in, or around, the folder of a
+project that is Private to the coordinator.
+
+**A script that waits for your yes** rests and goes on after it, also hours later and after a restart of Pi; what ran before isn't run
+again. Its own time limit (`timeout_ms`) runs on meanwhile: when it is over, the call is dropped, what ran before stays done, and
+the request stays open though a yes to it then runs nothing. When you decline a call, the script ends there unless it catches
+the error, and other calls of it that still wait are dropped in the same way. A coordinator's agent is told to set no limit where a call may wait.
 
 ### Looks
 
@@ -690,6 +703,18 @@ Only a session's main agent can send. The receiver may answer each message once;
 - What a coordinator's agent says of you in its answers, and what it writes when it remembers something, is part of that
   conversation: somebody you let into the session later can read it. Dream Mode leaves that session out, but reads what the
   agent sends elsewhere, such as a job's text in a project's session.
+- Where a repository in a project's folder lies is checked just before `look_at` reads it. Who may write there can put a link in its
+  place in between. The repository that the project's own folder is in is taken as it is, wherever its git data lie
+  and also where its working tree is a folder around the project's.
+- A repository's own data can still name files elsewhere that git reads as settings (`include.path`), as names to ignore
+  (`core.excludesFile`) or as its list of branches (a reftable's `tables.list`). None of them is shown, but what git answers can
+  confirm a guess at what such a file holds.
+- `look_at` gives no status and no diff of a repository where a tracked folder was replaced by a link that leads out of it, until that is
+  staged, and none where the configuration puts the working tree in another folder that isn't around the project's; log and show work.
+- `look_at` runs no filter, so files that one changes on the way, such as those of Git LFS, can show as changed when they aren't.
+- What was committed in a worktree can be read in the repository that it shares, also where the worktree's folder is a Private
+  project's. A Private project that is archived no longer keeps `look_at` out of its folder, when that lies in the folder of a
+  project the coordinator sees.
 - `look_at` finds pull requests, runs and checks only for a repository on github.com, and `log`, `diff` and `show` don't go into
   submodules.
 - Removing or clearing entries keeps their text under Changes, so that you can undo it; it goes as newer changes push it out, or

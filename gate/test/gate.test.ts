@@ -2,6 +2,7 @@
 // can't get round it. A second plugin brings a tool this one was never told of.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
 import { chmod, cp, mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -1148,6 +1149,246 @@ it("says that the folder isn't there when it looks at a project without one", as
 		);
 		assert.deepEqual(seen, { ok: "no", text: "git can't run: the folder isn't there" });
 	}
+});
+
+type Look = { what: "show" | "diff" | "status" | "log"; ref?: string; repo?: string; from?: number };
+const lookingAt = async (one: Boss, project: WorkspaceId) => (look: Look) =>
+	t.host.root(async (ctx) => (await workingAs(one, ctx)).lookAt({ project, ...look }, ctx), context, {
+		principal: { kind: "worker", session: one.session },
+	});
+/** An index of git's with one entry, for the file at `path`. */
+function indexOf(path: string): Buffer {
+	const head = Buffer.from("DIRC\0\0\0\x02\0\0\0\x01", "latin1");
+	const entry = Buffer.alloc(Math.ceil((62 + path.length + 1) / 8) * 8);
+	entry.writeUInt32BE(0o100644, 24);
+	entry.fill(1, 40, 60);
+	entry.writeUInt16BE(path.length, 60);
+	entry.write(path, 62, "latin1");
+	const body = Buffer.concat([head, entry]);
+	return Buffer.concat([body, createHash("sha1").update(body).digest()]);
+}
+
+/** A git repository at "path" with one commit of these files. */
+async function repository(path: string, files: Record<string, string>): Promise<void> {
+	await mkdir(path, { recursive: true });
+	const git = (...args: string[]) =>
+		execFileSync("git", ["-c", "user.name=T", "-c", "user.email=t@example.invalid", ...args], { cwd: path });
+	git("init", "-q", "-b", "main");
+	for (const [name, text] of Object.entries(files)) await writeFile(join(path, name), text);
+	git("add", ".");
+	git("commit", "-qm", "First");
+}
+
+it("reads a long file and a long diff to their end, part by part, and says each time that there is more", async () => {
+	const { project, at } = await removable("long");
+	// Indented and empty lines stand at the seams too; the last line alone is longer than a part, of signs of two halves.
+	const lines = Array.from({ length: 4_000 }, (_, n) => (n % 3 === 0 ? "" : `\t  line ${n}`));
+	const long = `${lines.join("\n")}\n${"\u{1f600}".repeat(15_001)}\n`;
+	await repository(at, { "long.txt": long, "b.txt": "one\n" });
+	const one = await boss("Done.");
+	const look = await lookingAt(one, project);
+	const all = async (what: Look) => {
+		let text = "";
+		let parts = 0;
+		for (let from: number | undefined = 0; from !== undefined; parts++) {
+			const seen = await look({ ...what, from });
+			assert.equal(seen.ok, "yes", seen.text);
+			assert.ok(seen.text.length <= 20_000 && seen.text.isWellFormed());
+			text += seen.text;
+			assert.ok(seen.next === undefined || seen.next === text.length);
+			from = seen.next;
+		}
+		return { text, parts };
+	};
+	const shown = await all({ what: "show", ref: "main:long.txt" });
+	assert.equal(shown.text, long);
+	assert.ok(shown.parts > 2);
+	await writeFile(join(at, "long.txt"), "");
+	const changed = await all({ what: "diff" });
+	assert.ok(changed.text.endsWith(`-${"\u{1f600}".repeat(15_001)}\n`));
+	assert.equal((await look({ what: "show", ref: "main:b.txt" })).next, undefined);
+	assert.deepEqual(await look({ what: "show", ref: "main:b.txt", from: 100 }), { ok: "yes", text: "" });
+
+	const call = `${C}look_at({ project: "${project}", what: "show", ref: "main:long.txt"`;
+	const agents = await boss(
+		code(`const first = await ${call} });
+			const then = await ${call}, from: first.next });
+			return [first.more, then.text.split("\\n")[0]].join(" | ");`),
+		"Done.",
+	);
+	await go(agents);
+	const { next } = await look({ what: "show", ref: "main:long.txt" });
+	const start = long.slice(next).split("\n")[0];
+	const text = await hears(agents, "Done.");
+	assert.ok(text.includes(`from: ${next}`), text.slice(-2_000));
+	assert.ok(text.includes(JSON.stringify(`> ${start}`).slice(1, -1)), "the first line keeps its indent");
+});
+
+it("looks at a repository in a project's folder that is none, and at nothing outside of that folder", async () => {
+	const { project, at } = await removable("many");
+	const outside = join(t.home, "outside");
+	await repository(outside, { "secret.txt": "not theirs\n" });
+	await repository(join(at, "cart"), { "a.txt": "of the cart\n" });
+	await repository(join(at, "deep", "price"), { "a.txt": "of the price\n" });
+	await mkdir(join(at, "plain"));
+	await symlink(outside, join(at, "link"));
+	await symlink(t.home, join(at, "up"));
+	const git = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, stdio: "pipe" });
+	git(join(at, "cart"), "worktree", "add", "-q", "-b", "fix", join(at, "cart-fix"));
+	// Folders within whose repository is elsewhere.
+	git(outside, "worktree", "add", "-q", "-b", "fix", join(at, "theirs"));
+	await mkdir(join(at, "moved"));
+	await symlink(join(outside, ".git"), join(at, "moved", ".git"));
+	// The rest lies one folder down, so that not every list goes through it again.
+	const odd = (name: string, ...parts: string[]) => join(at, "odd", name, ".git", ...parts);
+	for (const name of ["turned", "borrows", "objects", "refs", "onward", "ref", "split", "broken"])
+		await repository(join(at, "odd", name), { "a.txt": "x\n" });
+	git(join(at, "odd", "turned"), "config", "core.worktree", outside);
+	await writeFile(odd("borrows", "objects", "info", "alternates"), `${join(outside, ".git", "objects")}\n`);
+	for (const part of ["objects", "refs"]) {
+		await rm(odd(part, part), { recursive: true });
+		await symlink(join(outside, ".git", part), odd(part, part));
+	}
+	// To a place in the folder, and from there out of it.
+	await mkdir(join(at, "store"));
+	await symlink(join(outside, ".git", "objects", "pack"), join(at, "store", "pack"));
+	await rm(odd("onward", "objects", "pack"), { recursive: true });
+	await symlink(join(at, "store", "pack"), odd("onward", "objects", "pack"));
+	await symlink(join(outside, ".git", "refs", "heads"), odd("ref", "refs", "heads", "hooks"));
+	// A name that reads as two paths, both of them harmless.
+	const hooks = join(`${odd("split", "refs", "heads", "main")}\n`, await realpath(odd("split", "hooks")));
+	await mkdir(hooks, { recursive: true });
+	await symlink(outside, join(hooks, "x"));
+	await writeFile(odd("broken", "config"), "[core\n");
+	// Its shared git data where its hooks are, and in a place whose name ends like no other.
+	for (const [name, shared] of [
+		["hooked", "hooks/x"],
+		["spaced", join(at, "twin ")],
+	] as const) {
+		await repository(join(at, "odd", name), { "a.txt": "x\n" });
+		await writeFile(odd(name, "commondir"), `${shared}\n`);
+		const there = shared.startsWith("/") ? shared : odd(name, shared);
+		await mkdir(there, { recursive: true });
+		for (const part of ["objects", "refs"]) await symlink(join(outside, ".git", part), join(there, part));
+	}
+	git(at, "init", "-q", "--bare", "twin");
+	// Where the file system takes one letter case for the other, git finds this list too.
+	await repository(join(at, "odd", "cased"), { "a.txt": "x\n" });
+	await writeFile(odd("cased", "objects", "info", "Alternates"), `${join(outside, ".git", "objects")}\n`);
+	const cased = existsSync(odd("cased", "objects", "info", "alternates")) ? ["odd/cased"] : [];
+	// Objects kept in another place, which newer versions of git can do.
+	await repository(join(at, "odd", "stored"), { "a.txt": "x\n" });
+	git(join(at, "odd", "stored"), "config", "core.repositoryformatversion", "1");
+	git(join(at, "odd", "stored"), "config", "extensions.objectStorage", `files://${join(outside, ".git", "objects")}`);
+	// An index that names a file outside.
+	await repository(join(at, "odd", "indexed"), { "a.txt": "x\n" });
+	await writeFile(odd("indexed", "index"), indexOf("../../../outside/secret.txt"));
+	// With a file of this name git compares two files, wherever they are.
+	await writeFile(join(at, "--"), "");
+	await writeFile(join(at, "cart", "--"), "");
+	// Hooks never run here: a link to one keeps nothing out.
+	await symlink(outside, join(at, "cart", ".git", "hooks", "theirs"));
+	const look = await lookingAt(await boss("Done."), project);
+
+	const list = "Name one of its repositories as repo: cart, cart-fix";
+	for (const what of ["status", "show", "diff"] as const) {
+		const none = await look({ what });
+		assert.equal(none.ok, "no");
+		assert.match(none.text, /not a git repository/);
+		assert.ok(none.text.endsWith(list), none.text);
+	}
+	for (const repo of ["cart", "cart-fix"])
+		assert.deepEqual(await look({ what: "show", ref: "main:a.txt", repo }), { ok: "yes", text: "of the cart\n" });
+	const deep = await look({ what: "show", ref: "main:a.txt", repo: "deep/price" });
+	assert.deepEqual(deep, { ok: "yes", text: "of the price\n" });
+	for (const repo of [
+		...["..", "../outside", "cart/../../outside", "cart/..", ".", "./cart", "cart/", "", "a\\b", "cart\n"],
+		...[outside, join(at, "cart"), "~", "link", "up/outside", "up/many/cart/../../outside"],
+		...["theirs", "moved", "plain", "cart/.git", "nowhere"],
+		...[
+			"turned",
+			"borrows",
+			"objects",
+			"refs",
+			"onward",
+			"ref",
+			"split",
+			"hooked",
+			"spaced",
+			"stored",
+			"indexed",
+		].map((name) => `odd/${name}`),
+		...cased,
+	]) {
+		const seen = await look({ what: "status", repo }).catch((error: Error) => ({ ok: "no", text: error.message }));
+		assert.equal(seen.ok, "no", repo);
+		assert.doesNotMatch(seen.text, /##|secret/, repo);
+	}
+	assert.match((await look({ what: "status", repo: "odd/broken" })).text, /bad config/);
+	const theirs = git(outside, "rev-parse", "HEAD").toString().trim();
+	const stored = await look({ what: "show", ref: `${theirs}:secret.txt`, repo: "odd/stored" });
+	assert.deepEqual([stored.ok, /not theirs/.test(stored.text)], ["no", false]);
+	// Words in a warning that a configuration value brings don't make a mistyped ref a missing repository.
+	git(join(at, "cart"), "config", "core.fsyncMethod", "not a git repository");
+	assert.doesNotMatch((await look({ what: "log", ref: "nowhere", repo: "cart" })).text, /Name one of/);
+	git(join(at, "cart"), "config", "--unset", "core.fsyncMethod");
+	for (const away of [
+		{ repo: "odd/indexed" },
+		{ ref: "link/secret.txt" },
+		{ ref: "a/../../outside/secret.txt", repo: "cart" },
+	]) {
+		const seen = await look({ what: "diff", ...away }).catch((error: Error) => ({ ok: "no", text: error.message }));
+		assert.equal(seen.ok, "no", JSON.stringify(away));
+		assert.doesNotMatch(seen.text, /not theirs/);
+	}
+	// More folders than are looked into, none of them a repository.
+	await Promise.all(Array.from({ length: 250 }, (_, n) => mkdir(join(at, `a${n}`))));
+	assert.ok((await look({ what: "status", repo: "nowhere" })).text.endsWith(list));
+	// Git data beside the worktrees that share them: the folder has no files of its own.
+	git(join(at, "cart"), "clone", "-q", "--bare", ".", join(at, ".bare"));
+	await writeFile(join(at, ".git"), "gitdir: ./.bare\n");
+	assert.ok((await look({ what: "status" })).text.endsWith(list));
+	assert.equal((await look({ what: "diff", ref: "main..main" })).ok, "yes");
+	assert.equal((await look({ what: "diff" })).ok, "no");
+	await rm(join(at, ".git"));
+	// Not the repository that a folder without one happens to be in.
+	git(at, "init", "-q");
+	assert.equal((await look({ what: "status", repo: "plain" })).ok, "no");
+});
+
+it("looks at no Private project through one whose folder holds it", async () => {
+	const { project, at } = await removable("holds");
+	await repository(join(at, "open"), { "a.txt": "open\n" });
+	await repository(join(at, "hidden"), { "a.txt": "hidden\n" });
+	await repository(join(at, "hidden", "inner"), { "a.txt": "hidden\n" });
+	const hidden = await projectAt(pi, "Hidden", join(at, "hidden"));
+	execFileSync("git", ["worktree", "add", "-q", "-b", "fix", join(at, "fix")], {
+		cwd: join(at, "hidden"),
+		stdio: "pipe",
+	});
+	// One around it, or in the very same folder, takes nothing away from what the project itself shows.
+	const around = [await projectAt(pi, "Around", await realpath(t.home)), await projectAt(pi, "Same", at)];
+	const look = await lookingAt(await boss("Done."), project);
+	assert.equal((await look({ what: "show", ref: "main:a.txt", repo: "hidden" })).text, "hidden\n");
+	for (const workspace of [hidden, ...around])
+		await asOwner(async (ctx) =>
+			withTicks(await ctx.get(Workspace, { workspace }), "share")!.setPrivate({ private: true } as never, ctx),
+		);
+	for (const repo of ["hidden", "hidden/inner", "fix"]) {
+		const { ok, text } = await look({ what: "show", ref: "main:a.txt", repo });
+		assert.equal(ok, "no");
+		assert.ok(text.endsWith("as repo: open"), text);
+	}
+	assert.equal((await look({ what: "show", ref: "main:a.txt", repo: "open" })).text, "open\n");
+	// Nor through a repository around it, which may hold its files.
+	await repository(join(at, "mono"), { "a.txt": "mono\n" });
+	await mkdir(join(at, "mono", "inner"));
+	const within = await projectAt(pi, "Within", join(at, "mono", "inner"));
+	assert.equal((await look({ what: "show", ref: "main:a.txt", repo: "mono" })).ok, "yes");
+	await asOwner(async (ctx) =>
+		withTicks(await ctx.get(Workspace, { workspace: within }), "share")!.setPrivate({ private: true } as never, ctx),
+	);
+	assert.equal((await look({ what: "show", ref: "main:a.txt", repo: "mono" })).ok, "no");
 });
 
 it("looks at nothing in a project that was made Private", async () => {

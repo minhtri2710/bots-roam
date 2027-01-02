@@ -8,6 +8,7 @@ import {
 	forbidden,
 	invalid,
 	type PersonId,
+	PI_WORKSPACE,
 	type PiRoamPrincipal,
 	type RequestId,
 	type Self,
@@ -28,15 +29,17 @@ import {
 } from "@earendil-works/pi-roam/v1/server";
 import { MachineConnections, reachMachine } from "@earendil-works/pi-roam/v1/server/environments";
 import { nearestDefaults } from "@earendil-works/pi-roam/v1/server/sessions";
-import type { CoordinatorId } from "../contract.ts";
+import { BotProjects, type CoordinatorId } from "../contract.ts";
+import { rowsOf } from "../dream/places.ts";
 import { endMessage, hindrance, holds, isSeen } from "../jobs/follow.ts";
 import { JobStore } from "../jobs/store.ts";
 import { wordsOf } from "../jobs/words.ts";
 import { PersonRequest } from "../looks/contract.ts";
-import { gh, git, githubRepo, whole } from "../looks/run.ts";
+import { checkIndex, gh, git, githubRepo, whole } from "../looks/run.ts";
 import { BotsStore } from "../src/store.ts";
 import { Approver, Bringer, CallRequest, Gate, type LOOK_AT, LOOKED_MAX, type LookedAt } from "./contract.ts";
-import { commandOf } from "./look.ts";
+import { commandOf, wholeOf } from "./look.ts";
+import { repoIn, reposOf } from "./repo.ts";
 
 type Call = Ctx<PiRoamPrincipal>;
 /** The request type of a decision card, as the plugin Inbox names it. */
@@ -193,6 +196,18 @@ export async function folderOf(project: WorkspaceId, root: Call) {
 	return location?.kind === "folder" ? location.location : undefined;
 }
 
+/** The folders on `machine` of the projects that the coordinator may not see. */
+async function hiddenOn(machine: string, of: { coordinator: CoordinatorId; session: null }, root: Call) {
+	const folders: string[] = [];
+	for (const { row } of await rowsOf(BotProjects.name, PI_WORKSPACE, root)) {
+		const project = row as WorkspaceId;
+		if (await isSeen({ ...of, project }, root)) continue;
+		const at = await folderOf(project, root);
+		if (at?.machine === machine) folders.push(at.folder);
+	}
+	return folders;
+}
+
 /** A coordinator's; `reader` answers the calling session, or refuses one that didn't take it on. */
 export function gateMembers(
 	self: Self<PiRoamPrincipal>,
@@ -202,7 +217,13 @@ export function gateMembers(
 	const machines = self.registry(MachineConnections);
 	return {
 		lookAt: (
-			{ project, what, ref }: { project: WorkspaceId; what: (typeof LOOK_AT)[number]; ref?: string },
+			{
+				project,
+				what,
+				ref,
+				repo,
+				from = 0,
+			}: { project: WorkspaceId; what: (typeof LOOK_AT)[number]; ref?: string; repo?: string; from?: number },
 			ctx: Call,
 		): Promise<Static<typeof LookedAt>> =>
 			runtime.value.host.root(async (root) => {
@@ -218,21 +239,44 @@ export function gateMembers(
 				const machine =
 					at && (await reachMachine(await root.get(Things, {}), machines.value, project, at.machine, root));
 				if (!at || !machine) throw refused("the project's machine can't be reached now");
+				const inside = async () => ({
+					...{ machine, folder: at.folder },
+					hidden: await hiddenOn(at.machine, { coordinator: thing, session: null }, root),
+				});
+				const named = async (why: string) => {
+					const { repos, more } = await reposOf(await inside(), root);
+					const all = repos.length > 0 ? repos.join(", ") : "there is none right in its folder";
+					const text = `${why.trim()}\nName one of its repositories as repo: ${all}${more ? ", and there may be more" : ""}`;
+					return { ok: "no" as const, text };
+				};
 				try {
+					const folder = repo === undefined ? at.folder : await repoIn(await inside(), repo, root);
+					if (folder === undefined)
+						return await named(`the project's folder has no repository of its own at ${repo}`);
+					// It fails where there is no repository, too: git's diff would compare plain files there.
+					if (what === "status" || what === "diff") await checkIndex(machine, folder, root);
 					const [program, ...args] = command;
-					const run = (more: readonly string[]) => git(machine, at.folder, more, LOOKED_MAX, root);
 					const github = async () => {
-						const repo = githubRepo(await whole(run(["remote", "-v"]), "git"));
-						if (repo === null) throw new Error("the project has no repository on github.com");
-						return gh(machine, [...args, `--repo=github.com/${repo}`], LOOKED_MAX, root);
+						const remotes = git(machine, folder, ["remote", "-v"], LOOKED_MAX, root);
+						const address = githubRepo(await whole(remotes, "git"));
+						if (address === null) throw new Error("the project has no repository on github.com");
+						return gh(machine, [...args, `--repo=github.com/${address}`], LOOKED_MAX, root, from);
 					};
-					const { exitCode, stdout, stderr, cut } = await (program === "git" ? run(args) : github());
+					const { exitCode, stdout, stderr, cut } = await (program === "git"
+						? git(machine, folder, args, LOOKED_MAX, root, from)
+						: github());
 					// gh answers the checks that wait or failed with an exit code of their own.
 					const ok = exitCode === 0 || (what === "checks" && stdout.trim() !== "");
-					return { ok: ok ? "yes" : "no", text: ok ? stdout + (cut ? "\n[cut]" : "") : stderr || stdout };
+					if (!ok) throw new Error(stderr || stdout);
+					if (!cut) return { ok: "yes", text: stdout };
+					const length = wholeOf(stdout);
+					return { ok: "yes", text: stdout.slice(0, length), next: from + length };
 				} catch (error) {
 					root.abortSignal?.throwIfAborted();
-					return { ok: "no", text: (error as Error).message };
+					const { message } = error as Error;
+					return /^(git: )?fatal: (not a git repository|this operation must be run in a work tree)/m.test(message)
+						? named(message)
+						: { ok: "no", text: message };
 				}
 			}, ctx),
 	};

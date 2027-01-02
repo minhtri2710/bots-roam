@@ -3,8 +3,9 @@
 /** Every control character but the tab counts as a line end, and so do Unicode's own: a model may take any for one. */
 const LINE_END = /\r\n|[^\P{Cc}\t]|[\u2028\u2029]/gu;
 
+const plain = (text: string): string => text.replace(LINE_END, "\n").replaceAll("<", "&lt;");
 /** `text` with plain line ends, and with tags that stay readable but open and close nothing. */
-export const quoted = (text: string): string => text.replace(LINE_END, "\n").replaceAll("<", "&lt;").trim();
+export const quoted = (text: string): string => plain(text).trim();
 
 /** The same on one line, so that it can't pass for a heading or for another entry. */
 export const line = (text: string): string => quoted(text).replace(/\s*\n\s*/g, " / ");
@@ -25,6 +26,9 @@ export const block = (text: string, max = Number.POSITIVE_INFINITY): string => {
 	const cut = all.length > max ? `${all.slice(0, max)} [cut]` : all;
 	return cut.replace(/^/gm, "> ");
 };
+
+/** The same of a file's text or a part of one, whose spaces and empty lines at either end count too. */
+export const blockOfFile = (text: string): string => plain(text).replace(/\n$/, "").replace(/^/gm, "> ");
 
 /** `text` as a title: one line, without marks that hide or turn round what it says; empty when it shows nothing. */
 export function titled(text: string): string {
