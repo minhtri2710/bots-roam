@@ -235,6 +235,7 @@ const en = {
 	dreamUndone: "undone since",
 	dreamLater: (n: number) => `${count(n, "session")} had more than one run takes: the next one reads on there`,
 	dreamCut: (n: number) => `Left out for good: the oldest messages of ${count(n, "long session")}`,
+	dreamShut: (n: number) => `Not read: ${count(n, "session")} in a place where the dream's model may not be used`,
 	dreamUnread: (n: number) => `Bots archived ${count(n, "session")} before Dream Mode had read all of it`,
 	dreamsIdle: (runs: number) => `The last ${runs} dreams changed nothing.`,
 	dreamsIdleOff: "To save tokens, turn Dream Mode off for this bot: in the Bots settings that apply here.",

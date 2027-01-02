@@ -34,6 +34,8 @@ export const DreamNote = obj({
 	later: int({ min: 0 }),
 	/** Sessions whose oldest news it left out for good. */
 	cut: int({ min: 0 }),
+	/** Sessions left unread where the model may not be used. */
+	shut: int({ min: 0 }),
 	/** Sessions Bots archived before all was read. */
 	unread: int({ min: 0 }),
 });

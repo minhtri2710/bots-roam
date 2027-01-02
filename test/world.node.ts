@@ -402,7 +402,7 @@ export async function dreamtWithNews(of: Bot): Promise<string[]> {
 		const update = [{ id: first!.id, rev: first!.rev, text: "A, now." }];
 		await held.changeMemory({ id, add: [draft("C.")], update, remove: [{ id: second!.id, rev: second!.rev }] }, ctx);
 		const notes = await ctx.get(DreamNotesStore, {});
-		await notes.left({ thing, id, later: 1, cut: 2 }, ctx);
+		await notes.left({ thing, id, later: 1, cut: 2, shut: 1 }, ctx);
 		await notes.unread({ things: [thing] }, ctx);
 		return [runs[1]!.id, id];
 	});

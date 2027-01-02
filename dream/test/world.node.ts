@@ -112,8 +112,21 @@ export async function newWorld(plugins: string[] = [ROOT], said = "Fine.") {
 
 	type Said = { text: string; tokens: number; error: string };
 	/** Takes the bot's open run to its end, or one begun now. Answers each prompt. `asked`: what happens while the model is at work. */
-	const dreams = async (app: WorkspaceId, asked: () => Promise<unknown> = async () => {}, text = ANSWER) => {
-		const thing = await thingOf(app);
+	const dreams = async (app: WorkspaceId, asked: () => Promise<unknown> = async () => {}, text = ANSWER) =>
+		dreamsOf(await thingOf(app), { asked, text });
+	/** `beforeAsking`: what happens once all was read and right before the last look. */
+	const dreamsOf = async (
+		thing: ThingId,
+		{
+			asked = async () => {},
+			beforeAsking = async () => {},
+			text = ANSWER,
+		}: {
+			asked?: () => Promise<unknown>;
+			beforeAsking?: () => Promise<unknown>;
+			text?: string;
+		} = {},
+	) => {
 		const prompts: string[] = [];
 		await asServer(async (ctx) => {
 			const store = await ctx.get(DreamStore, {});
@@ -131,7 +144,7 @@ export async function newWorld(plugins: string[] = [ROOT], said = "Fine.") {
 							await asked();
 							return { text, tokens: 100, error: "" };
 						};
-						return Promise.resolve({ ask });
+						return beforeAsking().then(() => ({ ask }));
 					};
 				},
 			});
@@ -156,18 +169,47 @@ export async function newWorld(plugins: string[] = [ROOT], said = "Fine.") {
 		return () => asServer((ctx) => followJob(id, t.host, ctx));
 	};
 	/** Whether the schedule begins a run for the bot at `now`. */
-	const isDueAt = async (app: WorkspaceId, now: number): Promise<boolean> => {
+	const isDueAt = async (app: WorkspaceId, now: number): Promise<boolean> => isDueOf(await thingOf(app), now);
+	const isDueOf = async (thing: ThingId, now: number): Promise<boolean> => {
 		await asServer((ctx) => startDue(now, ctx));
-		return ((await kept(await thingOf(app)))?.open ?? null) !== null;
+		return ((await kept(thing))?.open ?? null) !== null;
 	};
+	const notesOfThing = (thing: ThingId) =>
+		asServer(async (ctx) => {
+			const { items } = await (await ctx.get(DreamNotesStore, {})).notes.of.page({ thing }, 1, ctx);
+			return items[0]?.notes ?? [];
+		});
+	/** A new coordinator at Pi that took `sessions` on. */
+	const coordinatorOf = (sessions: SessionId[]): Promise<ThingId> =>
+		asOwner(async (ctx) => {
+			const args = { workspace: pi, name: "Goat", input: {}, by };
+			const { thing } = await asServer(async (root) =>
+				makeThing(await root.get(Things, {}), CoordinatorKind, args, root),
+			);
+			const held = withTicks(await ctx.get(CoordinatorKind.contract, { workspace: pi, thing }), "edit")!;
+			for (const session of sessions) await held.takeOn({ session }, ctx);
+			return thing as unknown as ThingId;
+		});
+	/** Whether the sessions of `app` may use the model. */
+	const offer = (app: WorkspaceId, shown: boolean) =>
+		asOwner(async (ctx) => {
+			const place = withTicks(await ctx.get(Workspace, { workspace: app }), "hide")!;
+			await place.hideThing({ thing: provider as unknown as ThingId, shown }, ctx);
+		});
 
 	return {
 		acceptJob,
 		asServer,
 		asOwner,
 		at,
+		coordinatorOf,
 		dreams,
+		dreamsOf,
 		isDueAt,
+		isDueOf,
+		model: { provider, model: ids.model("faux-1"), thinking: "off" } as const,
+		notesOfThing,
+		offer,
 		kept,
 		newProject,
 		newSession,
@@ -190,13 +232,7 @@ export async function newWorld(plugins: string[] = [ROOT], said = "Fine.") {
 			});
 			await rests(session, before.answeredAt);
 		},
-		notesOf: async (app: WorkspaceId) => {
-			const thing = await thingOf(app);
-			return asServer(async (ctx) => {
-				const { items } = await (await ctx.get(DreamNotesStore, {})).notes.of.page({ thing }, 1, ctx);
-				return items[0]?.notes ?? [];
-			});
-		},
+		notesOf: async (app: WorkspaceId) => notesOfThing(await thingOf(app)),
 		/** The last run once the server's own loop ended the `count`th. */
 		runEnded: async (app: WorkspaceId, count: number) => {
 			const thing = await thingOf(app);

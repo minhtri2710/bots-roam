@@ -8,6 +8,8 @@
 - What doesn't fit into a dream is read in the next ones, and no longer skipped. Only what is older than three whole runs' worth of a
   session, or than its last 5,000 entries, is left out; the run says so.
 - Bots archives no session while a dream that read it is under way, which cost the whole answer before.
+- A dream sends nothing from a session in a project that may not use the dream's model. Before, a coordinator's dream asked that only of the
+  coordinator's own place, and a dream without a picked model not at all. The run says how many sessions it left out.
 - By itself a dream runs only with about 2,000 tokens of news, or once some has waited for 3 days. "Dream now" always runs.
 - A bot's page lists its last dreams: sessions read, tokens, entries added, changed and removed, or why there was nothing.
 - The settings say that without a pick Dream Mode runs on the model and thinking level of a session, which may be expensive.

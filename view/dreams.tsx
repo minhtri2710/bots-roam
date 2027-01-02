@@ -78,6 +78,7 @@ export function DreamPart({
 		if (note === undefined) return [];
 		return [
 			...(note.later > 0 ? [t("dreamLater", note.later)] : []),
+			...(note.shut > 0 ? [t("dreamShut", note.shut)] : []),
 			...(note.cut > 0 ? [t("dreamCut", note.cut)] : []),
 		];
 	}

@@ -2,6 +2,7 @@
 // answer applied to the memory under the run's id. Each step finds what the one before stored, so a run cut off anywhere
 // goes on: the model is asked again only when its answer was not stored, and the memory takes a run's id only once.
 import type { SessionId } from "@earendil-works/pi-roam/v1";
+import type { ModelChoice } from "@earendil-works/pi-roam/v1/harness";
 import { isPersonal } from "../about/server.ts";
 import { type Entry, PERSONAL } from "../contract.ts";
 import { isVoid } from "../src/memory.ts";
@@ -12,7 +13,7 @@ import { inLine } from "./hold.ts";
 import { DreamNotesStore } from "./notes.ts";
 import { type Bot, botsNow, type Call, dreamAt, heldBot, piOf, type Row, sessionsOf, settingsAt } from "./places.ts";
 import { isFresh, newsOf, read } from "./read.ts";
-import { dreamSessionOn, isOfferedAt } from "./session.ts";
+import { dreamSessionOn, isOfferedAt, mayUse, modelOf } from "./session.ts";
 import { type Bookmark, type DreamRow, DreamStore, type OpenRun } from "./store.ts";
 import { bytesFor, bytesOf, editOf, inTurn, promptOf, SYSTEM, stillFits, type Told } from "./text.ts";
 
@@ -23,7 +24,8 @@ export const TRIES_MAX = 4;
 const PAUSED = "the bot is paused";
 const LEFT = "a session it read was made private, moved, archived or personal meanwhile, so";
 const DROPPED = `${LEFT} its answer was dropped`;
-const UNASKED = `${LEFT} the model was not asked`;
+const UNASKED =
+	"a session it read was closed to the model, made private, moved, archived or personal meanwhile, so the model was not asked";
 const FORGOTTEN = "a text was forgotten for good meanwhile, so its answer was dropped";
 
 export async function isPaused(bot: Bot, ctx: Call): Promise<boolean> {
@@ -47,14 +49,9 @@ export async function startDue(now: number, ctx: Call): Promise<void> {
 /** Whether there is enough new to ask a model, or some that has waited long enough; or nothing but what it may not read, which the run says. */
 async function hasNews(bot: Bot, bookmarks: readonly Bookmark[], now: number, ctx: Call): Promise<boolean> {
 	let left = bytesFor(NEWS_TOKENS);
-	let personal = false;
 	let some = false;
-	for (const row of await sessionsOf(bot, ctx)) {
-		if (!isFresh(bookmarks, row) || !(await openTo(bot.workspace, row.session, ctx))) continue;
-		if (await isPersonal(row.session, ctx)) {
-			personal = true;
-			continue;
-		}
+	const { rows, personal, shut } = await readable(bot, bookmarks, ctx);
+	for (const row of rows) {
 		try {
 			const { bytes, since } = await newsOf(row, bookmarks, left, ctx);
 			if (bytes === 0) continue;
@@ -67,8 +64,39 @@ async function hasNews(bot: Bot, bookmarks: readonly Bookmark[], now: number, ct
 			return true;
 		}
 	}
-	return personal && !some;
+	return !some && (personal || shut > 0);
 }
+
+/**
+ * The sessions with news that a run may read, the last active first, and `asked`, the model they would go to: the one picked
+ * for the bot, else that of the last active, whose conversation it runs in then (`lender`). What was said where that model
+ * may not be used isn't read; `shut` counts those sessions.
+ */
+async function readable(bot: Bot, bookmarks: readonly Bookmark[], ctx: Call) {
+	const open: Row[] = [];
+	let personal = false;
+	for (const row of await sessionsOf(bot, ctx)) {
+		if (!isFresh(bookmarks, row) || !(await openTo(bot.workspace, row.session, ctx))) continue;
+		if (await isPersonal(row.session, ctx)) personal = true;
+		else open.push(row);
+	}
+	const { model } = await dreamAt(bot.workspace, ctx);
+	let asked = model;
+	let lender: Row | null = null;
+	if (model === null)
+		for (const row of open) {
+			asked = await lentBy(row, ctx);
+			if (asked === null) continue;
+			lender = row;
+			break;
+		}
+	const rows: Row[] = [];
+	for (const row of open) if (asked !== null && (await mayUse(row.session, asked, ctx))) rows.push(row);
+	return { rows, personal, shut: open.length - rows.length, asked, lender };
+}
+
+const lentBy = async ({ session, summary }: Row, ctx: Call) =>
+	summary === null ? null : modelOf(session, summary.main, ctx);
 
 /** Whether all `sessions` are still the bot's, open to whoever sees its memory, and hold nothing known about a person. */
 async function stillOpen(bot: Bot, sessions: readonly SessionId[], ctx: Call): Promise<boolean> {
@@ -98,8 +126,8 @@ export const isDue = ({ open, runs }: Pick<DreamRow, "open" | "runs">, everyHour
 
 const notOffered = (model: string) =>
 	`the model Dream Mode is set to, ${model}, can't be used: it is gone, only a project has it, or its provider isn't signed in`;
-const notAllowed = (model: string) =>
-	`the sessions here may not use ${model}, the model Dream Mode is set to, so nothing was sent to it`;
+const NO_MODEL = "no session with news has a model, and none is picked for Dream Mode";
+const notAllowed = (model: string) => `the sessions here may not use ${model}, so nothing was sent to it`;
 
 /** Takes `run` of `bot` to its end. Throws when it was cut off: it stays open, to be taken up again. */
 export async function dream(bot: Bot, run: OpenRun, bookmarks: readonly Bookmark[], ctx: Call): Promise<void> {
@@ -114,24 +142,20 @@ export async function dream(bot: Bot, run: OpenRun, bookmarks: readonly Bookmark
 	if (answer === null) {
 		if (await hasForgotten()) return void (await finish(FORGOTTEN));
 		if (await isPaused(bot, ctx)) return void (await finish(PAUSED));
-		const fresh: Row[] = [];
-		let personal = false;
-		const rows = (await sessionsOf(bot, ctx)).filter((row) => isFresh(bookmarks, row));
+		const { rows, personal, shut, asked: choice, lender } = await readable(bot, bookmarks, ctx);
 		// Those that Bots waits with get every other place, the longest idle first: more recent ones never keep them out.
 		const awaited = await (await ctx.get(DreamNotesStore, {})).held({}, ctx);
 		const isHeld = (row: Row) =>
 			awaited.some(({ session, touchedAt }) => session === row.session && touchedAt === row.touchedAt);
 		const waiting = rows.filter(isHeld).toReversed();
-		for (const row of inTurn(
+		const fresh = inTurn(
 			rows.filter((row) => !isHeld(row)),
 			waiting,
-		)) {
-			if (fresh.length === SESSIONS_MAX) break;
-			if (!(await openTo(bot.workspace, row.session, ctx))) continue;
-			if (await isPersonal(row.session, ctx)) personal = true;
-			else fresh.push(row);
-		}
+		).slice(0, SESSIONS_MAX);
 		fresh.sort((a, b) => b.touchedAt - a.touchedAt);
+		const why = async (model: ModelChoice) =>
+			((await isOfferedAt(await piOf(ctx), model, ctx)) ? notAllowed : notOffered)(model.model);
+		if (fresh.length === 0 && shut > 0) return void (await finish(choice === null ? NO_MODEL : await why(choice)));
 		const whole = bytesFor((await dreamAt(bot.workspace, ctx)).maxTokens);
 		let budget = whole;
 		const seen: Bookmark[] = [];
@@ -149,34 +173,38 @@ export async function dream(bot: Bot, run: OpenRun, bookmarks: readonly Bookmark
 			budget -= part.told.lines.reduce((sum, line) => sum + bytesOf(line), 0);
 			told.unshift({ row, told: part.told });
 		}
-		const [first] = told;
 		const notes = await ctx.get(DreamNotesStore, {});
-		if (first === undefined) {
+		if (told.length === 0) {
 			// Nothing but work without a word for longer than is looked at: the run stays, to say that more is left out.
 			const passed = cut > 0 ? seen.map(({ session }) => session) : [];
-			await notes.left({ thing, id, later, cut }, ctx);
+			await notes.left({ thing, id, later, cut, shut }, ctx);
 			return void (await finish(personal && cut === 0 ? PERSONAL : "", passed, 0, seen));
 		}
 		sessions = told.map(({ row }) => row.session);
 		// The run keeps to this one, also when another is picked while the model is at work.
-		const { model } = await dreamAt(bot.workspace, ctx);
-		// A bot's place may be closed to a provider that Pi has: what was said there doesn't go to it either.
-		if (model !== null && !(await isOfferedAt(bot.workspace, model, ctx))) {
-			const why = (await isOfferedAt(await piOf(ctx), model, ctx)) ? notAllowed : notOffered;
-			return void (await finish(why(model.model), sessions));
-		}
+		const model = lender === null ? choice! : null;
+		// A bot's place may be closed to a provider that Pi has: what its memory holds doesn't go to it either.
+		if (model !== null && !(await isOfferedAt(bot.workspace, model, ctx)))
+			return void (await finish(await why(model), sessions));
 		const on =
-			model === null
-				? { session: first.row.session, conversation: first.row.summary!.main }
-				: await dreamSessionOn(model, ctx);
-		if (on === null) return void (await finish(notOffered(model!.model), sessions));
+			lender === null
+				? await dreamSessionOn(choice!, ctx)
+				: { session: lender.session, conversation: lender.summary!.main };
+		if (on === null) return void (await finish(notOffered(choice!.model), sessions));
 		await store.reading({ thing, id, sessions }, ctx);
-		const asked = Date.now();
-		const entries = inForce(held.memory.value, asked);
+		const askedAt = Date.now();
+		const entries = inForce(held.memory.value, askedAt);
 		const sizeOf = (all: readonly Entry[]) => all.reduce((sum, { text }) => sum + text.length, 0);
 		const work = await ctx.get(DreamWork, { session: on.session });
 		// Asked again, as what was read may be newer than the first look. Where that can't be told it throws, and nothing is sent.
-		const isOpen = await inLine(() => stillOpen(bot, sessions, ctx));
+		const isOpen = await inLine(async () => {
+			const its = lender === null ? sessions : [...sessions, lender.session];
+			if (!(await stillOpen(bot, its, ctx))) return false;
+			for (const session of its) if (!(await mayUse(session, choice!, ctx))) return false;
+			if (lender === null) return true;
+			const lent = await lentBy(lender, ctx);
+			return lent?.provider === choice!.provider && lent.model === choice!.model;
+		});
 		if (!isOpen) return void (await finish(UNASKED, sessions));
 		const said = await work.ask(
 			{
@@ -187,7 +215,7 @@ export async function dream(bot: Bot, run: OpenRun, bookmarks: readonly Bookmark
 					bot.name,
 					entries,
 					told.map((one) => one.told),
-					asked,
+					askedAt,
 					sizeOf(held.memory.value.entries) - sizeOf(entries),
 				),
 			},
@@ -199,7 +227,7 @@ export async function dream(bot: Bot, run: OpenRun, bookmarks: readonly Bookmark
 		} catch (error) {
 			return void (await finish((error as Error).message, sessions, said.tokens));
 		}
-		await notes.left({ thing, id, later, cut }, ctx);
+		await notes.left({ thing, id, later, cut, shut }, ctx);
 		// Not even stored then. What it read counts as read, or the next dream would learn the text from it again.
 		if (await hasForgotten()) return void (await finish(FORGOTTEN, sessions, said.tokens, seen));
 		await store.answered({ thing, id, answer }, ctx);
@@ -211,7 +239,7 @@ export async function dream(bot: Bot, run: OpenRun, bookmarks: readonly Bookmark
 		const isHeldUp = await isPaused(bot, ctx);
 		if (isHeldUp || !(await stillOpen(bot, sessions, ctx))) {
 			// The next run reads all of it again, so this one left nothing out.
-			await (await ctx.get(DreamNotesStore, {})).left({ thing, id, later: 0, cut: 0 }, ctx);
+			await (await ctx.get(DreamNotesStore, {})).left({ thing, id, later: 0, cut: 0, shut: 0 }, ctx);
 			return void (await finish(isHeldUp ? PAUSED : DROPPED, sessions, tokens));
 		}
 		const { entries, zone } = held.memory.value;

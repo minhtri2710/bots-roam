@@ -894,6 +894,7 @@ it("lists each dream with what it read, its tokens, what it changed and what it 
 	const textOf = (key: string) => document.querySelector(`[data-dream="${key}"]`)!.textContent!;
 	await waitFor(() => assert.match(textOf(changed!), /1 added, 1 changed, 1 removed/));
 	assert.match(textOf(changed!), /1 session had more than one run takes.*oldest messages of 2 long sessions/);
+	assert.match(textOf(changed!), /Not read: 1 session in a place where the dream's model may not be used/);
 	assert.match(textOf(same!), /Read 1 session, 10 tokens.*found nothing new worth keeping/);
 	await at.screen.findByText("Bots archived 1 session before Dream Mode had read all of it");
 });

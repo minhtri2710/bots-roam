@@ -22,7 +22,7 @@ import type { ConversationKey, ModelChoice } from "@earendil-works/pi-roam/v1/ha
 import { SessionModels } from "@earendil-works/pi-roam/v1/providers";
 import { makeWorkspace, ServerRuntime, Things } from "@earendil-works/pi-roam/v1/server";
 import { listOffers } from "@earendil-works/pi-roam/v1/server/providers";
-import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
+import { ConversationChoice, SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import { botsPlugin } from "../plugin.ts";
 import { AllSessions, agentOf, type Call, piOf, rowsOf } from "./places.ts";
 import { DreamStore } from "./store.ts";
@@ -64,6 +64,21 @@ export function serveDreamSession(host: FacetHost<PiRoamPrincipal>): void {
 /** Whether a new session at `workspace` may use `model`. */
 export const isOfferedAt = async (workspace: WorkspaceId, model: ModelChoice, ctx: Call): Promise<boolean> =>
 	listOffers(await ctx.get(SessionModels, { workspace, agents: "new" }), model, ctx);
+
+/** Whether `session`'s own agents may use `model`, where it is now. */
+export const mayUse = async (session: SessionId, model: ModelChoice, ctx: Call): Promise<boolean> =>
+	listOffers(
+		await ctx.get(SessionModels, { workspace: session as unknown as WorkspaceId, agents: "own" }),
+		model,
+		ctx,
+	);
+
+/** The model that `conversation` of `session` is set to. */
+export const modelOf = async (
+	session: SessionId,
+	conversation: ConversationKey,
+	ctx: Call,
+): Promise<ModelChoice | null> => (await ctx.get(ConversationChoice, { session, conversation })).model.value;
 
 /** The Dream session, set to `model`; null when no session in Pi may use that model. */
 export async function dreamSessionOn(

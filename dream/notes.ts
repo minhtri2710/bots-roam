@@ -33,7 +33,7 @@ const HELD_MS = 90 * TOGETHER_MS;
 const Held = obj({ session: SessionId, touchedAt: EpochMs, since: EpochMs });
 export type Held = Static<typeof Held>;
 const Noted = obj({ thing: ThingId, notes: arr(DreamNote) });
-const Left = { later: int({ min: 0 }), cut: int({ min: 0 }) };
+const Left = { later: int({ min: 0 }), cut: int({ min: 0 }), shut: int({ min: 0 }) };
 
 export const DreamNotesStore = botsPlugin.local("dream-notes-store", {
 	version: 1,
@@ -46,7 +46,7 @@ export const DreamNotesStore = botsPlugin.local("dream-notes-store", {
 		hold: method(obj({ session: SessionId, touchedAt: EpochMs }), EpochMs),
 		/** It waits no longer. */
 		letGo: method(obj({ session: SessionId })),
-		/** What run `id` leaves unread; nothing where both are 0. */
+		/** What run `id` leaves unread; nothing where all are 0. */
 		left: method(obj({ thing: ThingId, id: str(), ...Left })),
 		/** A session was archived before these bots had read it all. */
 		unread: method(obj({ things: arr(ThingId) })),
@@ -108,7 +108,7 @@ export function serveDreamNotes(host: FacetHost<PiRoamPrincipal>): void {
 				change(
 					thing,
 					(all) => [
-						...(left.later + left.cut > 0 ? [{ id, at: epochNow(), ...left, unread: 0 }] : []),
+						...(left.later + left.cut + left.shut > 0 ? [{ id, at: epochNow(), ...left, unread: 0 }] : []),
 						...all.filter((one) => one.id !== id),
 					],
 					ctx,
@@ -118,7 +118,7 @@ export function serveDreamNotes(host: FacetHost<PiRoamPrincipal>): void {
 				const more = (all: DreamNote[]): DreamNote[] => {
 					const last = all.find(({ unread }) => unread > 0);
 					if (last === undefined || at - last.at > TOGETHER_MS)
-						return [{ id: uuidv7(), at, later: 0, cut: 0, unread: 1 }, ...all];
+						return [{ id: uuidv7(), at, later: 0, cut: 0, shut: 0, unread: 1 }, ...all];
 					return [{ ...last, at, unread: last.unread + 1 }, ...all.filter((one) => one !== last)];
 				};
 				for (const thing of things) await change(thing, more, ctx);
