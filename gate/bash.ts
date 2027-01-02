@@ -289,7 +289,11 @@ export function insteadOf(args: object): { readonly use: Instead; readonly paths
 			// "-rne x" is "-rn -e x", but in "-ename x" the value is there already.
 			const ends = isRg ? /^-[bchilnopqsuvwxFHILNPSU.0]+e$/ : /^-[abchilnoqrsvwxyzEFGHILPRSTUVZ]+e$/;
 			const each = words.flatMap((word) => (ends.test(word) ? [word.slice(0, -1), "-e"] : [word]));
-			const rest = argumentsOf(each, isRg ? RG : GREP);
+			const flags = isRg ? RG : GREP;
+			// What looks like a flag and is a value, or a word after "--": which it is, is left to a person.
+			if (each.some((word, at) => word === "--" || (flags.takes!.includes(word) && each[at + 1]?.startsWith("-"))))
+				return undefined;
+			const rest = argumentsOf(each, flags);
 			const given = isRg ? /^(?:-e|--regexp|--files$)/ : /^(?:-[\da-zA-Z]*e|--regexp)/;
 			const isGiven = each.some((word) => given.test(word));
 			return found("search", isGiven ? rest : rest?.slice(1));
