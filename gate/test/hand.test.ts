@@ -45,7 +45,7 @@ import {
 	within,
 } from "@earendil-works/pi-roam/v1/testing";
 import { note } from "../../calendar/mark.ts";
-import { type CoordinatorId, CoordinatorKind, SettingsKind } from "../../contract.ts";
+import { type CoordinatorId, CoordinatorKind, FIRST_SETTINGS, SettingsKind } from "../../contract.ts";
 import { CallRequest } from "../contract.ts";
 import { SearchKind } from "../free/twins.ts";
 
@@ -464,21 +464,27 @@ it("lets no agent turn it on, nor a person who isn't Admin there", async () => {
 		const party = { kind: "agent", session: one.session } as const;
 		await withTicks(await ctx.get(Workspace, { workspace: pi }), "share")!.setRole({ party, role: "admin" }, ctx);
 	});
-	const principals: PiRoamPrincipal[] = [
-		{ kind: "agent", session: one.session } as never,
-		{ kind: "worker", session: one.session } as never,
-	];
-	for (const principal of principals) {
-		const set = t.host.root(
-			async (ctx) => {
-				const held = await ctx.get(SettingsKind.contract, { workspace: pi, thing: thing as never });
-				await (withTicks(held, "edit") ?? assert.fail("no edit")).set({ freeHand: true }, ctx);
-			},
-			context,
-			{ principal },
-		);
-		await assert.rejects(set, principal.kind);
-	}
+	// As the tools of an agent reach the server.
+	await t.host.root(
+		async (ctx) => {
+			const rights = await ctx.get(Workspace, { workspace: pi });
+			assert.notEqual(withTicks(rights, "share"), undefined, "it is Admin");
+			const held = await ctx.get(SettingsKind.contract, { workspace: pi, thing: thing as never });
+			assert.notEqual(withTicks(held, "read"), undefined);
+			assert.equal(withTicks(held, "edit"), undefined);
+			const made = withTicks(rights, "make")!.makeThing(
+				{
+					kind: SettingsKind.name,
+					name: "Mine",
+					input: { settings: { ...FIRST_SETTINGS, freeHand: true } },
+				} as never,
+				ctx,
+			);
+			await assert.rejects(made);
+		},
+		context,
+		{ principal: { kind: "worker", session: one.session } },
+	);
 	const editor = await person(t, { name: "Edith" } as never, context);
 	await asOwner(async (ctx) => {
 		const party = { kind: "person", person: editor.person } as const;
@@ -492,6 +498,68 @@ it("lets no agent turn it on, nor a person who isn't Admin there", async () => {
 	await askedBy(one);
 	const now = await asServer(async (ctx) => withTicks(await settingsOf(ctx), "read")!.settings.value.freeHand);
 	assert.equal(now, false);
+});
+
+it("has no agent take away the settings that keep it off somewhere", async () => {
+	await turn(true);
+	const at = (ctx: Call) => ctx.get(Workspace, { workspace: app });
+	const own = await asOwner(async (ctx) => {
+		const input = { settings: FIRST_SETTINGS };
+		return (
+			await withTicks(await at(ctx), "make")!.makeThing(
+				{ kind: SettingsKind.name, name: "Bots", input } as never,
+				ctx,
+			)
+		).thing;
+	});
+	const calls: ToolCall[] = [
+		["pi__things__workspace__remove", { workspace: app, thing: own }],
+		["pi__things__workspace__move", { workspace: app, thing: own, to: pi }],
+		["pi__things__workspace__hide", { workspace: app, thing: own, shown: false }],
+	];
+	// An ordinary session of the project, which may do anything there.
+	const provider = await testModelProvider(
+		t,
+		{ workspace: pi, by: owner, name: "Plain", script: [each(calls), "Done."] },
+		context,
+	);
+	const session = await asServer(async (ctx) => {
+		const machine = await until((await ctx.get(OneThing, { kind: ThisDevice.name })).thing, (id) => id !== "", ctx);
+		const model = { provider, model: ids.model("faux-1"), thinking: "off" };
+		const input = { model, location: { kind: "folder", location: { machine, folder } } } as never;
+		const args = { workspace: app, name: "Plain", input, by: by() };
+		return sessionOf((await makeWorkspace(await ctx.get(Things, {}), SessionWorkspace, args, ctx)).workspace);
+	});
+	await asOwner(async (ctx) => {
+		const party = { kind: "agent", session } as const;
+		await withTicks(await at(ctx), "share")!.setRole({ party, role: "admin" }, ctx);
+	});
+	const plain = { session } as Boss;
+	await go(plain);
+	assert.deepEqual(await askedBy(plain), []);
+	assert.equal((await transcript(plain)).split("failed: Tool call blocked: Only a person hides").length, 4);
+	const coordinator = await boss(each(calls), "Done.");
+	await go(coordinator);
+	assert.deepEqual(await askedBy(coordinator), calls.map(shown));
+	const call = bash("echo a && echo b");
+	const one = await boss(each([call]), "Done.");
+	await go(one);
+	assert.deepEqual(await askedBy(one), [shown(call)], "still off there");
+	// Nor one that reaches the server another way, without Admin.
+	await asOwner(async (ctx) => {
+		const party = { kind: "agent", session } as const;
+		await withTicks(await at(ctx), "share")!.setRole({ party, role: "editor" }, ctx);
+	});
+	const removed = t.host.root(
+		async (ctx) => {
+			const held = await at(ctx);
+			await withTicks(held, "move")!.removeThing({ thing: own }, ctx);
+		},
+		context,
+		{ principal: { kind: "worker", session } },
+	);
+	await assert.rejects(removed, /asks admin/);
+	await asOwner(async (ctx) => withTicks(await at(ctx), "move")!.removeThing({ thing: own }, ctx));
 });
 
 it("asks about a web search where a paid service is on", async () => {

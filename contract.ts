@@ -1116,5 +1116,7 @@ const SettingsKindV3 = SettingsKindV2.evolve((e) => e.state("settings", Settings
 	input: obj({ settings: opt(SettingsV3) }),
 });
 export const SettingsKind = SettingsKindV3.evolve((e) => e.state("settings", Settings).args("set", SettingsEdit), {
+	// Hiding, moving or removing one gives the place other settings, so that takes as much as an edit.
+	placeAtLeast: admin,
 	input: obj({ settings: opt(Settings) }),
 });

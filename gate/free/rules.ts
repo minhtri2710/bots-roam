@@ -1,6 +1,6 @@
 // What of a shell command a person is always asked about, also where the coordinator has a free hand: merging, tags and
-// releases, publishing and deploying, pushes that overwrite or delete, production, Pi itself, secrets. What destroys files or
-// data is the plugin Guards' part. This reads words, so a command made to get past it can: it is no wall.
+// releases, publishing and deploying, pushes that overwrite or delete, production, Pi itself, secrets, deleting a database. What else
+// destroys files is the plugin Guards' part. This reads words, so a command made to get past it can: it is no wall.
 import { type Command, commandsOf, OPEN } from "./shell.ts";
 
 const LONGEST = 20_000;
@@ -10,19 +10,19 @@ const set = (words: string) => new Set(words.split(" "));
 
 /** Programs that reach another machine, a service people pay for or publish with, this machine's settings, or an agent without this gate. */
 const ALWAYS = set(
-	"ssh autossh mosh scp sftp ssh-copy-id ssh-add prod-vm-human xenia-gate nc ncat netcat telnet socat " +
-		"pi pi-roam claude codex gemini opencode cursor-agent osascript open expect tmux screen parallel at batch " +
-		"sudo su doas launchctl systemctl crontab security op pass vault alias " +
-		"kubectl oc helm terraform tofu pulumi ansible ansible-playbook cdk serverless sls sst " +
+	"ssh autossh sshpass tailscale vagrant limactl orb multipass utmctl mosh scp sftp ssh-copy-id ssh-add prod-vm-human xenia-gate nc ncat netcat telnet socat " +
+		"pi pi-roam claude claude-code codex gemini gemini-cli pi-coding-agent aider amp opencode cursor-agent osascript open expect tmux screen parallel at batch " +
+		"sudo su doas launchctl systemctl crontab security op pass vault sops printenv alias pkill killall glab hub dropdb " +
+		"gpg age bw rclone s3cmd gsutil cf render argocd flux skaffold surge gh-pages eas-cli helmfile terragrunt kubectl oc helm terraform tofu pulumi ansible ansible-playbook cdk serverless sls sst " +
 		"aws gcloud az doctl fly flyctl vercel netlify wrangler heroku firebase railway supabase eas fastlane " +
-		"semantic-release goreleaser twine http https xh",
+		"semantic-release release-it standard-version bumpp np goreleaser twine http https xh",
 );
 /** Programs that run what stands in their words. */
 const WRAPS = set(
 	"env command builtin exec nohup time timeout gtimeout nice ionice stdbuf setsid caffeinate arch xargs find fd watch " +
-		"npx bunx pnpx uvx coproc",
+		"npx bunx pnpx uvx coproc script rtk direnv mise doppler dotenv bundle poetry pipx",
 );
-const SHELLS = set("sh bash zsh dash ksh fish");
+const SHELLS = set("sh bash zsh dash ksh fish csh tcsh");
 const CODE = /^(?:node|nodejs|deno|bun|tsx|ts-node|python[\d.]*|ruby|perl|php)$/;
 const RUNNERS = set("npm pnpm yarn bun make gmake just task rake gradle gradlew mvn mvnw ant invoke turbo nx lerna");
 const PUBLISHERS = set("npm pnpm yarn bun cargo gem poetry uv hatch flit pdm changeset lerna");
@@ -30,23 +30,52 @@ const PUBLISHES = set(
 	"publish unpublish version login logout adduser token owner access deprecate dist-tag team org yank push",
 );
 const CONTAINERS = set("docker podman nerdctl docker-compose");
-const DATABASES = set("psql pg_dump pg_restore mysql mysqldump mariadb mongosh mongo mongodump mongorestore redis-cli");
+const DATABASES = set(
+	"psql pg_dump pg_restore mysql mysqldump mariadb mongosh mongo mongodump mongorestore redis-cli sqlcmd cqlsh pg_dumpall pgcli mycli",
+);
+/** Programs that only show, look for or check what their words name. */
+const LOOKS = set(
+	"echo printf ls cat head tail less wc stat file tree cd mkdir touch test [ rg grep egrep fgrep ag ack sed awk gawk jq yq sort uniq cut tr diff " +
+		"vitest jest mocha pytest playwright tsc eslint biome prettier ruff mypy",
+);
+/** What a package manager does that ships nothing, whatever it names. */
+const PACKS = set("view info show ls list outdated why install i add ci test t remove uninstall update audit pack");
 
 /** A name that says that something is shipped or put back, and not one that only looks at that. */
 const SHIPS = /(?:^|[._:-])(?:deploy|release|publish|rollback|promote|restore)(?:$|[._:-])/i;
+const AND_THEN = /(?:^|[._:-])(?:and|then)(?:$|[._:-])/i;
 const LOOKS_ON = /(?:^|[._:-])(?:tests?|spec|checks?|notes?|status|lint|dry-?run)(?:$|[._:-])/i;
-const ships = (word: string) => !word.includes("/") && SHIPS.test(word) && !LOOKS_ON.test(word);
+/** The same as a task of Gradle and the like: publishToMavenCentral. */
+const SHIPS_TASK = /(?:^|:)(?:deploy|release|publish|rollback|promote)[A-Z]/;
+const ships = (word: string) =>
+	!word.includes("/") && (SHIPS.test(word) || SHIPS_TASK.test(word)) && (!LOOKS_ON.test(word) || AND_THEN.test(word));
 /** The same as an argument of a script. */
 const SHIPS_TO = /^(?:-*[\w-]+=)?-*(?:deploy|release|publish|rollback|promote|restore|prod|production)$/i;
 const GATE = /^(?:[\w.-]*gate[\w.-]*install[\w.-]*|[\w.-]*install[\w.-]*gate[\w.-]*|gate\.sh)$/i;
 
 /** Pi's own files and its program, by whatever way they are named. */
 const PI =
-	/(?:Application Support\/Pi|\.config\/pi)(?:\/|$)|earendil-works\/pi-roam\/(?:bin|dist\/main)|supervisor\.sock/i;
+	/Application Support(?:\/Pi)?(?:\/?$|\/Pi\/)|(?:^|\/)Pi\/pis(?:\/|$)|\.config\/pi(?:\/|$)|earendil-works\/pi-roam\/(?:bin|dist)(?:\/|$)|supervisor\.sock/i;
+/** Its package as a whole: what only looks at it may name it. */
+const PI_PACKAGE = /earendil-works\/pi-roam(?:@[^/]*)?\/?$/i;
 const SECRET =
-	/(?:^|[/=@:])(?:\.env(?:\.(?!example$|sample$|template$)[\w.-]+)?|\.(?:ssh|aws|gnupg|kube|netrc|npmrc|pgpass|git-credentials)|id_(?:rsa|ed25519|ecdsa)|[\w.-]+\.(?:pem|p12|pfx|key|keychain(?:-db)?))(?:\/|$)/i;
+	/(?:^|[/=@:])(?:\.env(?:rc|[*?[{].*|\.(?!example$|sample$|template$)[\w.*?-]+)?|\.(?:ssh|aws|gnupg|kube|netrc|npmrc|pgpass|git-credentials)|id_(?:rsa|ed25519|ecdsa)|\.?(?:credentials|secrets?)(?:\.(?:json|ya?ml|toml|env|txt))?|gh\/hosts\.yml|[\w.-]+\.(?:pem|p12|pfx|key|keychain(?:-db)?))(?:\/|$)/i;
 /** What has git or docker do another thing than its words say. */
 const STEERS = /^(?:DOCKER_(?:HOST|CONTEXT)|GIT_(?:SSH\w*|CONFIG_(?:COUNT|PARAMETERS|KEY_\d+|VALUE_\d+)))=/;
+const DATABASE_URL =
+	/^(?:[\w-]+=)?(?:postgres(?:ql)?|mysql|mariadb|mongodb(?:\+srv)?|rediss?|mssql|sqlserver|clickhouse):\/\//i;
+/** What names the server of a database for the programs started with it. */
+const DATABASE_AT =
+	/^(?:PGHOST(?:ADDR)?|PGSERVICE|(?:DATABASE|DB|PG|POSTGRES|MYSQL|MONGO(?:DB)?|REDIS)_?(?:HOST|URL|URI|DSN))=(.*)$/s;
+/** Files that hold a database or a copy of one, and the folders such things lie in. */
+const DATA =
+	/\.(?:db|sqlite3?|mdb|rdb|dump|sql|bak)(?:-wal|-shm)?$|(?:^|\/)(?:data|databases?|db|backups?|uploads|storage|pgdata)\/?\*?$/i;
+const DELETES = /\b(?:drop|truncate|flushall|flushdb|dropdatabase|deletemany)\b|\bdelete\s+from\b|\.drop\(/i;
+/** A task that empties a database. */
+const EMPTIES = /(?:^|:)(?:db|migrate|database|schema):(?:drop|reset|fresh|wipe|purge|truncate)/i;
+/** Words in a comment or a label that have a program merge or ship. */
+const ORDERS =
+	/@(?:dependabot|renovate|mergify\w*|bors)\b|(?:^|[=\n])\s*\/(?:merge|deploy|ship|release|promote)\b|^auto-?merge$/i;
 /** The same matters in text that is no shell: code, or a file that is written. */
 const TEXT = new RegExp(
 	[
@@ -56,12 +85,18 @@ const TEXT = new RegExp(
 		String.raw`\bprod-vm-human\b|\bgate\.sh\b|\bgate-install`,
 		String.raw`\bpi-roam\W+(?:plugin|apply|login|stop|restart|config|secret)\b`,
 		String.raw`\b(?:npm|pnpm|yarn|cargo)\W+publish\b|\bdocker\W+push\b|\bapi\.github\.com\b`,
+		String.raw`\brequests\.(?:post|put|patch|delete)\b|\bmethod['"]?\s*[:=]\s*['"](?:post|put|patch|delete)\b`,
 	].join("|"),
 	"i",
 );
 
 const isOption = (word: string) => word.startsWith("-");
-const nameOf = (word: string) => word.slice(word.lastIndexOf("/") + 1).toLowerCase();
+/** Without its folder, and without the version that npx and the like take. */
+const nameOf = (word: string) =>
+	word
+		.slice(word.lastIndexOf("/") + 1)
+		.replace(/(.)@.*$/s, "$1")
+		.toLowerCase();
 /** A word that only the shell knows once it runs. */
 const isOpen = (word: string) => !/^\[\[?$/.test(word) && (word.includes(OPEN) || /[*?[{]/.test(word));
 
@@ -77,13 +112,16 @@ const HARMLESS_SETTING =
 const PUSH_OPTION = /^(?:-[uqvn]+|--(?:set-upstream|quiet|verbose|progress|no-progress|dry-run|porcelain))$/;
 /** Names a push may not go to by itself: what others build on or ship from, and what may be a tag. */
 const SHARED =
-	/^(?:refs\/|HEAD$|@$|(?:main|master|trunk|develop|production|prod|staging|stable|gh-pages)$|(?:release|deploy|production|hotfix)(?:[/-]|$)|v?\d)/i;
+	/^(?:refs\/|HEAD$|@$|(?:main|master|trunk|dev|develop|next|live|nightly|latest|canary|edge|beta|production|prod|staging|stable|gh-pages|tag)$|(?:release|deploy|production|hotfix)(?:[/-]|$)|v?\d+(?:\.|$))/i;
 const pushes = (args: readonly string[]): boolean => {
 	if (args.some((arg) => isOption(arg) && !PUSH_OPTION.test(arg))) return true;
 	const [remote, ...refs] = args.filter((arg) => !isOption(arg));
 	// Without a name, only git knows what goes where.
 	if (remote === undefined || refs.length === 0 || !/^[\w.-]+$/.test(remote)) return true;
-	return refs.some((ref) => !/^[\w./-]+$/.test(ref) || SHARED.test(ref));
+	return refs.some((ref) => {
+		const [, to] = /^(?:[\w./-]+:)?([\w./-]+)$/.exec(ref) ?? [];
+		return to === undefined || SHARED.test(to);
+	});
 };
 const TAG_LISTS =
 	/^(?:-l|--list|-n\d*|--(?:points-at|contains|no-contains|merged|no-merged|sort|format|column|ignore-case)(?:=.*)?)$/;
@@ -115,9 +153,11 @@ const GH: ReadonlyMap<string, ReadonlySet<string>> = new Map([
 function asksGithub(words: readonly string[]): boolean {
 	const [thing, verb = "", ...rest] = words;
 	if (thing === undefined || /^(?:--version|version|--help|help|status)$/.test(thing)) return false;
+	if (words.some((word) => ORDERS.test(word))) return true;
 	if (thing !== "api")
 		return GH.get(thing)?.has(verb) !== true || (thing === "auth" && rest.some((word) => /^-t|^--show/.test(word)));
 	const args = words.slice(1);
+	if (args.includes(OPEN)) return true;
 	const methods = args.flatMap((arg, at) => {
 		const [, given] = /^(?:-[a-zA-Z]*?X|--method)=?(.*)$/.exec(arg) ?? [];
 		return given === undefined ? [] : [given || (args[at + 1] ?? "")];
@@ -147,14 +187,23 @@ const sends = (name: string, args: readonly string[]): boolean =>
 						)),
 			);
 const LOCAL = /^(?:localhost|127\.\d+\.\d+\.\d+|::1|\/.*)$/i;
+const isLocal = (host: string) => host === "" || LOCAL.test(host.replace(/[[\]]/g, ""));
 /** A database that isn't plainly one of this machine. */
 const isAway = (args: readonly string[]): boolean =>
 	args.some((arg, at) => {
 		const [, url] = /:\/\/(?:[^@/]*@)?(\[[^\]]*\]|[^:/?]*)/.exec(arg) ?? [];
 		const [, flag] = /^(?:-h|--host)=?(.*)$/.exec(arg) ?? [];
-		const host = url ?? (flag === undefined ? undefined : flag || (args[at + 1] ?? ""));
-		return arg.includes(OPEN) || (host !== undefined && host !== "" && !LOCAL.test(host.replace(/[[\]]/g, "")));
+		const [, named] = /(?:^|[\s=])host(?:addr)?\s*=\s*'?([^\s']+)/.exec(arg) ?? [];
+		const host = url ?? named ?? (flag === undefined ? undefined : flag || (args[at + 1] ?? ""));
+		return arg.includes(OPEN) || /(?:^|\s)service\s*=/.test(arg) || (host !== undefined && !isLocal(host));
 	});
+/** What is set for a program that it may reach another machine's database with. */
+const setsAway = (word: string): boolean => {
+	const [, at] = DATABASE_AT.exec(word) ?? [];
+	if (at !== undefined && !at.includes("://"))
+		return word.startsWith("PGSERVICE") || at.includes(OPEN) || !isLocal(at);
+	return (at !== undefined || DATABASE_URL.test(word)) && isAway([word]);
+};
 
 class Judge {
 	#left = MOST;
@@ -168,13 +217,19 @@ class Judge {
 	#command({ words, input, files }: Command, depth: number): boolean {
 		const all = [...words, ...files];
 		if (all.some((word) => PI.test(word) || SECRET.test(word))) return true;
+		if (words.some(setsAway)) return true;
 		if (files.some((file) => /(?:^|\/)\.pi(?:\/|$)/.test(file))) return true;
 		if (words.some((word) => STEERS.test(word))) return true;
+		if (words.length === 0 && files.some((file) => DATA.test(file))) return true;
 		const own = words.slice(words.findIndex((word) => !/^\w+\+?=/.test(word)));
 		if (words.every((word) => /^\w+\+?=/.test(word))) return false;
 		const [name = ""] = own.map(nameOf);
 		// A message to git or GitHub may speak of anything.
-		if (!SHELLS.has(name) && name !== "git" && name !== "gh" && input.some((text) => TEXT.test(text))) return true;
+		const isNote = files.length > 0 && files.every((file) => /\.(?:md|txt)$/.test(file));
+		if (!SHELLS.has(name) && name !== "git" && name !== "gh" && !isNote && input.some((text) => TEXT.test(text)))
+			return true;
+		if (!LOOKS.has(name) && name !== "git" && words.some((word) => PI_PACKAGE.test(word))) return true;
+		if (name === "cd" && words.some((word) => PI_PACKAGE.test(word))) return true;
 		if (SHELLS.has(name)) return this.#shell(own, input, depth);
 		if (CODE.test(name) && own.slice(1).every((word) => word === "-" || word.startsWith("--")) && input.length === 0)
 			return !own.slice(1).some((word) => /^--(?:version|help|test|run|check)/.test(word));
@@ -184,11 +239,16 @@ class Judge {
 	/** What stands in the words of a command that runs them: wherever in them it begins. */
 	#inside(words: readonly string[], depth: number): boolean {
 		const given = nameOf(words[0]!) === "xargs" ? [...words, OPEN] : words;
+		if (nameOf(words[0]!) === "command" && /^-[vV]$/.test(words[1] ?? "")) return false;
+		// Alone it shows what is set, keys too.
+		if (nameOf(words[0]!) === "env" && words.slice(1).every((word) => isOption(word) || /^\w+=/.test(word)))
+			return true;
 		const isSearch = /^(?:find|fd)$/.test(nameOf(words[0]!));
 		const first = isSearch
 			? given[given.findIndex((word) => /^(?:-exec|-execdir|-ok|-okdir|-x|-X|--exec|--exec-batch)$/.test(word)) + 1]
 			: given.slice(1).find((word) => !/^-|^\w+=|^\d+(?:\.\d+)?[smhd]?$|^(?:\{\}|%)$/.test(word));
 		if (first !== undefined && first !== given[0] && first !== OPEN && isOpen(nameOf(first))) return true;
+		if (isSearch && given.includes("-delete") && given.some((word) => DATA.test(word))) return true;
 		return given.some((word, at) => {
 			if (at === 0) return false;
 			if (/\s/.test(word) && this.script(word, depth + 1)) return true;
@@ -199,11 +259,32 @@ class Judge {
 	}
 
 	#shell(words: readonly string[], input: readonly string[], depth: number): boolean {
-		const at = words.findIndex((word, index) => index > 0 && !/^[-+]/.test(word));
-		const options = words.slice(1, at < 0 ? undefined : at);
-		if (options.some((word) => /^(?:--version|--help)$/.test(word))) return false;
-		if (options.some((word) => /^-[a-zA-Z]*c/.test(word))) return at < 0 || this.script(words[at]!, depth + 1);
-		if (at >= 0 && !options.includes("-s")) return this.#file(words.slice(at));
+		let at = 1;
+		let isText = false;
+		let isStdin = false;
+		for (; /^[-+]./.test(words[at] ?? ""); at++) {
+			const word = words[at]!;
+			if (word === "--") {
+				at++;
+				break;
+			}
+			if (/^--(?:version|help)$/.test(word)) return false;
+			// A file or a text that it runs besides.
+			if (/^--(?:rcfile|init-file|init-command)/.test(word) || (/^-C/.test(word) && nameOf(words[0]!) === "fish"))
+				return true;
+			if (/^--command/.test(word)) {
+				if (word.includes("=")) return this.script(word.slice(word.indexOf("=") + 1), depth + 1);
+				isText = true;
+			}
+			if (word.startsWith("--")) continue;
+			if (word.includes("c")) isText = true;
+			else if (word.startsWith("-") && word.includes("n")) return false;
+			if (word.includes("s")) isStdin = true;
+			// "-o" and "-O" take the next word each, also among others: -euo pipefail.
+			at += word.match(/o/gi)?.length ?? 0;
+		}
+		if (isText) return words[at] === undefined || this.script(words[at], depth + 1);
+		if (words[at] !== undefined && !isStdin) return this.#file(words.slice(at));
 		// What it reads from elsewhere nobody has seen.
 		return input.length === 0 || input.some((text) => text === OPEN || this.script(text, depth + 1));
 	}
@@ -216,6 +297,9 @@ class Judge {
 			name === "stdin" ||
 			GATE.test(name) ||
 			ships(name) ||
+			SHIPS_TASK.test(file.slice(file.lastIndexOf("/") + 1)) ||
+			/(?:^|[._-])prod(?:uction)?(?:$|[._-])/i.test(name) ||
+			(ships(file.split("/").at(-2) ?? "") && !LOOKS_ON.test(name)) ||
 			args.some((arg) => SHIPS_TO.test(arg))
 		);
 	}
@@ -228,28 +312,60 @@ class Judge {
 		if (isOpen(name) || ALWAYS.has(name) || GATE.test(name) || name.startsWith("mkfs")) return true;
 		if (name === "git") return this.#git(args, depth);
 		if (name === "gh") return asksGithub(args);
+		if (name === "export" && args.includes("-p")) return true;
 		if (name === "eval") return this.script(args.join(" "), depth + 1);
 		if (name === "trap") return operands.length > 1 && this.script(operands[0]!, depth + 1);
 		if (name === "source" || name === ".") return this.#file(args);
-		if (name === "curl" || name === "wget") return sends(name, args);
+		if (name === "curl" || name === "wget")
+			return sends(name, args) || operands.some((arg) => /\bhooks?\b|webhook|\/deploy\b/i.test(arg));
+		if (/^(?:awk|gawk|mawk)$/.test(name)) return args.some((arg) => /\bsystem\s*\(|\|&?\s*"/.test(arg));
+		if (/^(?:rm|unlink|truncate|shred|srm|rmdir)$/.test(name)) return operands.some((arg) => DATA.test(arg));
+		if (LOOKS.has(name)) return false;
 		if (name === "rsync") return args.some((arg) => /^[^/]*:/.test(arg) || arg.includes(OPEN));
-		if (DATABASES.has(name)) return isAway(args);
+		if (DATABASES.has(name))
+			return (
+				isAway(args) ||
+				name.endsWith("restore") ||
+				args.some((arg) => DELETES.test(arg) || /^(?:-[a-zA-Z]*f|--file)/.test(arg))
+			);
+		if (name === "sqlite3") return args.some((arg) => DELETES.test(arg));
 		if (CONTAINERS.has(name)) {
 			if (/^(?:push|login|context|stack|service|swarm|secret)$/.test(operands[0] ?? "")) return true;
-			if (args.some((arg) => /^(?:-H|--host|--context|--push)/.test(arg) || arg === "push")) return true;
+			if (
+				/^(?:rm|volume|system)$/.test(operands[0] ?? "") &&
+				!/^(?:ls|inspect|create|df|info)$/.test(operands[1] ?? "")
+			)
+				return true;
+			if (operands.includes("down") && args.some((arg) => /^(?:-v|--volumes)$/.test(arg))) return true;
+			if (args.some((arg) => /^(?:-H|--host|--context|--push)/.test(arg) || arg === "push") || args[0] === "-c")
+				return true;
 			return /^(?:run|exec|compose)$/.test(operands[0] ?? "") && this.#inside(args, depth);
 		}
-		if (PUBLISHERS.has(name) && operands.some((arg) => PUBLISHES.has(arg))) return true;
-		if (RUNNERS.has(name) && operands.some(ships)) return true;
+		const [first = "", second = ""] = operands;
+		const packs = /^(?:npm|pnpm|yarn|bun|cargo|gem)$/.test(name) && PACKS.has(first);
+		if (PUBLISHERS.has(name) && !packs && (PUBLISHES.has(first) || (PUBLISHES.has(second) && first !== "run")))
+			return true;
+		if (packs) return false;
+		if (RUNNERS.has(name)) {
+			const own = operands.slice(0, args.includes("--") ? args.slice(0, args.indexOf("--")).length : undefined);
+			if (own.some((arg) => ships(arg) || SHIPS_TO.test(arg) || EMPTIES.test(arg))) return true;
+			if (/^(?:make|gmake|just|task)$/.test(name) && own.some((arg) => /(?:^|[._:-])(?:push|upload)$/.test(arg)))
+				return true;
+		}
+		// The program of a package, called without "exec".
+		if (/^(?:pnpm|yarn|bun)$/.test(name) && first !== "" && ALWAYS.has(nameOf(first))) return true;
 		if (/^(?:npm|pnpm|yarn|bun|uv)$/.test(name) && /^(?:exec|x|dlx|run)$/.test(operands[0] ?? ""))
 			return this.#inside(args, depth);
 		if (CODE.test(name)) {
+			const module = name.startsWith("python") ? args.indexOf("-m") : -1;
+			if (module >= 0 && args.slice(0, module).every(isOption)) return this.#program(args.slice(module + 1), depth);
 			if (args.some((arg) => TEXT.test(arg))) return true;
 			const isCode = args.some((arg) => /^-[a-zA-Z]*[cep]$|^--(?:eval|print)/.test(arg));
 			return !isCode && operands.length > 0 && this.#file(operands);
 		}
 		// A script of a repository, by the name it goes by.
-		return program.includes("/") ? this.#file(words) : ships(name);
+		if (program.includes("/")) return this.#file(words);
+		return ships(name) || SHIPS_TO.test(first) || SHIPS_TO.test(second) || EMPTIES.test(first);
 	}
 
 	#git(words: readonly string[], depth: number): boolean {
@@ -268,11 +384,16 @@ class Judge {
 		if (verb === "push") return pushes(args);
 		if (verb === "tag") return tags(args);
 		if (verb === "config") return configures(args);
-		if (verb === "remote") return args.includes("--push") || args.some((arg) => arg.startsWith("--mirror"));
+		if (verb === "remote")
+			return args[0] === "set-url" || args.includes("--push") || args.some((arg) => arg.startsWith("--mirror"));
 		if ((verb === "submodule" && args.includes("foreach")) || (verb === "bisect" && args[0] === "run"))
 			return this.#inside(args, depth);
-		const [, steps] = (verb === "rebase" && /(?:^|\n)(?:-x|--exec)[=\n]?([^\n]+)/.exec(args.join("\n"))) || [];
-		return steps !== undefined && this.script(steps, depth + 1);
+		if (verb !== "rebase")
+			return args.some(
+				(arg) => /^--(?:upload-pack|exec|open-files-in-pager)|^-O/.test(arg) || (verb === "clone" && arg === "-u"),
+			);
+		const steps = args.join("\n").matchAll(/(?:^|\n)(?:-x|--exec)[=\n]?([^\n]+)/g);
+		return [...steps].some(([, step]) => this.script(step!, depth + 1));
 	}
 }
 

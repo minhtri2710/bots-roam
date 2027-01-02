@@ -398,6 +398,12 @@ async function hasFreeHand(kind: "work" | "search", api: HookApi, context: Conte
 		return false;
 	}
 }
+/** The calls that give a place other settings, by taking away or bringing back the ones it has. */
+const TAKES_AWAY: ReadonlySet<string> = new Set(
+	["hide", "remove", "move"].map((verb) => agentTool(Workspace.name, verb)),
+);
+const PEOPLE_ONLY =
+	"Only a person hides, moves or removes the settings of Bots, in Pi's Settings. Don't try another way.";
 /** How long a call waits for its tool's wrap to be in place, before it looks again. */
 const WRAPPED_MS = 50;
 
@@ -509,7 +515,12 @@ const heldBy =
 		}
 		const holds = await chord(async (ctx) => (await ctx.get(Gate, {})).holds({}, ctx), context);
 		// One that was asked about waits for its answer, also when the coordinator was let go since.
-		if (asked === undefined && !holds && !afterEvents) return undefined;
+		if (asked === undefined && !holds && !afterEvents) {
+			const thing = TAKES_AWAY.has(call.name) ? (call.arguments as { thing?: unknown }).thing : undefined;
+			if (typeof thing !== "string") return undefined;
+			const isOurs = await chord(async (ctx) => (await ctx.get(Gate, {})).isSettings({ thing }, ctx), context);
+			return isOurs ? { block: PEOPLE_ONLY } : undefined;
+		}
 		if (holds && (call.name === "edit" || call.name === "write"))
 			return { block: "This session is a coordinator: message a session of the project to have files changed." };
 		if (!(await api.agent(context)).extensions.some((one) => checks.has(one) && wraps(one, call.name))) {

@@ -34,7 +34,7 @@ import {
 import { MachineConnections, reachMachine } from "@earendil-works/pi-roam/v1/server/environments";
 import { nearestDefaults } from "@earendil-works/pi-roam/v1/server/sessions";
 import { BotProjects, type CoordinatorId } from "../contract.ts";
-import { rowsOf, settingsAt } from "../dream/places.ts";
+import { AllSettings, rowsOf, settingsAt } from "../dream/places.ts";
 import { endMessage, hindrance, holds, isSeen, pausedAt } from "../jobs/follow.ts";
 import { JobStore } from "../jobs/store.ts";
 import { wordsOf } from "../jobs/words.ts";
@@ -97,6 +97,11 @@ export function serveGate(host: FacetHost<PiRoamPrincipal>): void {
 					const mine = (await store.sessions.of.page({ session }, 1, ctx)).items[0];
 					if (mine === undefined) return NO_HAND;
 					return handOf({ session, coordinator: mine.coordinator }, runtime.value.host, ctx);
+				},
+				isSettings: async ({ thing }, ctx) => {
+					if (principal.kind !== "worker") throw forbidden("bots: a session's worker asks this");
+					const all = await runtime.value.host.root((root) => rowsOf(AllSettings.name, PI_WORKSPACE, root), ctx);
+					return all.some(({ row }) => row === thing);
 				},
 				messages: async ({ session: to, call }, ctx) => {
 					if (principal.kind !== "worker") throw forbidden("bots: a session's worker asks this");

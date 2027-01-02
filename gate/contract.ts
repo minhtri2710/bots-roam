@@ -66,6 +66,8 @@ export const Gate = botsPlugin.remote("gate", {
 		 * the coordinator isn't paused. `search`: a web search costs nothing there. In doubt, no.
 		 */
 		freeHand: method(obj({}), obj({ on: bool(), search: bool() })),
+		/** Whether a thing holds settings of this plugin. Without them their place has others, so no agent takes them away by itself. */
+		isSettings: method(obj({ thing: str({ max: 200 }) }), bool()),
 		/**
 		 * Whether the session may message `session` in a run that no person started, which counts it: `yes` where that is the
 		 * session of a job it opened itself, at work or reported; `many`: it is, but there were too many;

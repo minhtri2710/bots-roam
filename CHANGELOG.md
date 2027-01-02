@@ -5,7 +5,8 @@
 - A new switch in the Bots settings, off at first and only for a person with Admin: "Do ordinary work without asking", under Coordinators. A
   coordinator then runs ordinary `bash`, documents, messages, new sessions, schedules and free web searches at once, in every run, also one
   that a job's report started. Merging, tags, releases, publishing, deploys, forced pushes, production, Pi's plugins and settings,
-  secrets, paid tools and deleting always ask. It counts only where the plugin Guards is on.
+  secrets, paid tools, and deleting projects and databases always ask. It counts only where the plugin Guards is on.
+- No agent hides, moves or removes the settings of Bots by itself, since their place has others without them; in Pi that takes Admin now.
 - Dream Mode reads a session before Bots archives it: one idle for long, and the session of a closed job. Before, what was said there
   since the last dream was never read. Bots waits 3 days and two intervals at most, then archives it and says on the bot's page that it was
   not read to its end. Sessions that a person archives stay unread. An accepted job's session that a person wrote in meanwhile stays.

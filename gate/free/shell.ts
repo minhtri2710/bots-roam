@@ -16,6 +16,8 @@ export type Command = {
 class Unread extends Error {}
 const DEEPEST = 8;
 const NAME = /[A-Za-z_]\w*|[\d@*#?$!-]/y;
+/** What begins a command within what isn't taken apart. */
+const RUNS = /[$<>]\(|`/;
 /** What may stand before a command and is none. */
 const LEADS = new Set(["if", "then", "elif", "else", "while", "until", "do", "!", "{", "}"]);
 
@@ -139,7 +141,7 @@ class Reader {
 		} else if (this.#take("(")) this.#nested();
 		else if (this.#take("{")) {
 			const inside = this.#until("{", "}");
-			if (/\$\(|`/.test(inside)) throw new Unread();
+			if (RUNS.test(inside)) throw new Unread();
 			this.#add(OPEN);
 		} else if (!isIn && (this.#has("'") || this.#has('"'))) {
 			// What its escapes spell isn't read.
@@ -190,6 +192,7 @@ class Reader {
 				this.#at += 2;
 				return;
 			}
+			if (this.#has("<(") || this.#has(">(")) throw new Unread();
 			if (/\s/.test(this.#text[this.#at]!)) {
 				this.#at++;
 				this.#close();
@@ -230,7 +233,7 @@ class Reader {
 	#group(): void {
 		const word = this.#word;
 		if (word?.endsWith("=")) {
-			if (/\$\(|`/.test(this.#until("(", ")"))) throw new Unread();
+			if (RUNS.test(this.#until("(", ")"))) throw new Unread();
 			this.#add(OPEN);
 			return;
 		}
