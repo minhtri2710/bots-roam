@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+- In a repository without CI, Bots can merge a job's own pull request without asking, once its server ran the whole suite on that very commit and a new
+  reviewer found no blocker. Off at first. You switch on each repository and write its command under "Merging without CI" on the bot's page, which
+  also shows each try with its evidence and how to undo a merge. A repository with checks keeps the old rule. It keeps out mistakes, not an agent
+  that sets out to cheat: the README says what it can't promise.
 - Dream Mode reads a session before Bots archives it: one idle for long, and the session of a closed job. Before, what was said there
   since the last dream was never read. Bots waits 3 days and two intervals at most, then archives it and says on the bot's page that it was
   not read to its end. Sessions that a person archives stay unread. An accepted job's session that a person wrote in meanwhile stays.

@@ -11,6 +11,7 @@
 		"gate/**/*",
 		"jobs/**/*",
 		"looks/**/*",
+		"merge/**/*",
 		"notices/**/*",
 		"rail/**/*",
 		"side/**/*",

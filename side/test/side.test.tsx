@@ -193,7 +193,9 @@ it("shows a viewer the bot and offers no change", async () => {
 	side.getByText("Prices are in cents.");
 	side.getByText("Lander");
 	side.getByText("This session has no role.");
-	const folds = ["Soul", "Jobs", "Special threads", "Memory", "Dream Mode"];
+	side.getByText("No repository is set.");
+	assert.ok(side.queryByRole("switch") === null);
+	const folds = ["Soul", "Merging without CI", "Jobs", "Special threads", "Memory", "Dream Mode"];
 	assert.deepEqual(
 		side
 			.getAllByRole("button")

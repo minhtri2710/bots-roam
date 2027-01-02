@@ -482,6 +482,14 @@
 	white-space: normal;
 }
 
+.output {
+	max-block-size: 24rem;
+	margin: 0;
+	overflow: auto;
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+}
+
 @media (width < 48rem) {
 	.app {
 		grid-template-columns: minmax(0, 1fr);

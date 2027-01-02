@@ -22,6 +22,7 @@ import { type ComponentType, type ReactNode, useState } from "react";
 import { CalendarPart } from "../calendar/calendar.tsx";
 import { BotKind, type CoordinatorId, CoordinatorKind, type Look, type Proposal } from "../contract.ts";
 import { Few } from "../door/fold.tsx";
+import { MergePart } from "../merge/merge.tsx";
 import type { Line } from "../rail/says.ts";
 import { WaitsPart } from "../waits/waits.tsx";
 import { Avatar } from "./avatar.tsx";
@@ -67,6 +68,7 @@ export function BotPage({
 	return (
 		<Page head={BotHead} held={held} id={thing} proposal={proposal} workspace={workspace}>
 			<JobsPart held={held as BotHeld} hold={follow} names="coordinator" />
+			<MergePart bot={thing} project={workspace} />
 			<RolesPart asked={asked} here={here} held={held as BotHeld} project={workspace} />
 		</Page>
 	);
