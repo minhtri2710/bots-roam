@@ -54,7 +54,8 @@ const SHIPS_WORD = /^(?:deploy|release|publish|rollback|promote|restore|prod|pro
 /** Options whose next word is a name or a kind of build, and no order. */
 const NAMES = /^(?:-[cktg]|--(?:configuration|config|mode|profile|grep|filter|test-name-pattern))$/;
 const shipsTo = (word: string, at: number, all: readonly string[]) =>
-	SHIPS_WORD.test(word.slice(word.lastIndexOf("=") + 1).replace(/^-{1,2}/, "")) && !NAMES.test(all[at - 1] ?? "");
+	SHIPS_WORD.test(word.slice(word.lastIndexOf("=") + 1).replace(/^-{1,2}/, "")) &&
+	(/prod/i.test(word) || !NAMES.test(all[at - 1] ?? ""));
 const GATE = /^(?:[\w.-]*gate[\w.-]*install[\w.-]*|[\w.-]*install[\w.-]*gate[\w.-]*|gate\.sh)$/i;
 
 /** Pi's own files and its program, by whatever way they are named. */
@@ -63,7 +64,7 @@ const PI =
 /** Its package as a whole: what only looks at it may name it. */
 const PI_PACKAGE = /earendil-works\/pi-roam(?:@[^/]*)?\/?$/i;
 const SECRET =
-	/(?:^|[/=@:])(?:\.env(?:rc|[*?[{].*|\.(?!example$|sample$|template$)[\w.*?-]+)?|\.(?:ssh|aws|gnupg|kube|netrc|npmrc|pgpass|git-credentials)|id_(?:rsa|ed25519|ecdsa)|\.?(?:credentials|secrets?)\.(?:json|ya?ml|toml|env|txt)|\.?credentials|gh\/hosts\.yml|[\w.-]+\.(?:pem|p12|pfx|key|keychain(?:-db)?))(?:\/|$)/i;
+	/(?:^|[/=@:])(?:\.env(?:rc|[*?[{].*|\.(?!example$|sample$|template$)[\w.*?-]+)?|\.(?:ssh|aws|gnupg|kube|netrc|npmrc|pgpass|git-credentials)|id_(?:rsa|ed25519|ecdsa)|\.?(?:credentials|secrets?)\.(?:json|ya?ml|toml|env|txt)|\.?credentials|\.secrets?|secrets?\/(?!.*\.(?:[cm]?[jt]sx?|md)$).+|(?!process\.)[\w-]+\.env|\.dev\.vars|gh\/hosts\.yml|[\w.-]+\.(?:pem|p12|pfx|key|keychain(?:-db)?))(?:\/|$)/i;
 /** What has git or docker do another thing than its words say. */
 const STEERS = /^(?:DOCKER_(?:HOST|CONTEXT)|GIT_(?:SSH\w*|CONFIG_(?:COUNT|PARAMETERS|KEY_\d+|VALUE_\d+)))=/;
 const DATABASE_URL =
@@ -81,7 +82,9 @@ const DELETES = /\b(?:drop|truncate|flushall|flushdb|dropdatabase|deletemany)\b|
 const EMPTIES = /(?:^|:)(?:db|migrat(?:e|ion)|database|schema):(?:drop|reset|fresh|refresh|wipe|purge|truncate)/i;
 /** A variable that is named like a secret, and what shows all of them. */
 const SECRET_VALUE =
-	/\$\{?[A-Z0-9_]*(?:TOKEN(?!S)|SECRET|PASSW(?:OR)?D|API_?KEY|PRIVATE_?KEY|ACCESS_?KEY|CREDENTIAL)|\bprocess\.env\b(?!\s*(?:\?\.|[.[]))|\bos\.environ\b(?!\s*[.[])/;
+	/\$\{?[A-Z0-9_]*(?:TOKEN(?!S)|SECRET|PASS(?:W(?:OR)?D)?(?![A-Z])|_PAT(?![A-Z])|API_?KEY|PRIVATE_?KEY|ACCESS_?KEY|CREDENTIAL)/;
+/** Code that shows all of them. */
+const SHOWS_ALL = /\bprocess\.env\b(?!\s*(?:\?\.|[.[]))|\bos\.environ\b(?!\s*[.[])/;
 /** Words in a comment or a label that have a program merge or ship. */
 const ORDERS =
 	/@(?:dependabot|renovate|mergify\w*|bors)\b|(?:^|[=\n])[ \t]*\/(?:merge|deploy|ship|release|promote)\b|^auto-?merge$/i;
@@ -121,7 +124,7 @@ const HARMLESS_SETTING =
 const PUSH_OPTION = /^(?:-[uqvn]+|--(?:set-upstream|quiet|verbose|progress|no-progress|dry-run|porcelain))$/;
 /** Names a push may not go to by itself: what others build on or ship from, and what may be a tag. */
 const SHARED =
-	/^(?:refs\/|HEAD$|@$|(?:main|master|trunk|dev|develop|next|live|nightly|latest|canary|edge|beta|production|prod|staging|stable|gh-pages|tag)$|(?:release|deploy|production|hotfix)(?:[/-]|$)|v?\d+(?:\.|$)|(?:.*[-_/@])?v?\d+\.\d+|(?:.*[-_/])?rc[-.]?\d+$)/i;
+	/^(?:refs\/|HEAD$|@$|(?:main|master|trunk|dev|develop|next|live|nightly|latest|canary|edge|beta|production|prod|staging|stable|gh-pages|tag)$|(?:release|deploy|production|hotfix)(?:[/-]|$)|v?\d+(?:\.|$)|(?:.*[-_/@])?(?:v\d+(?:\.\d+)*|\d+\.\d+\.\d+)(?:[-.+][\w.]+)?$|(?:.*[-_/])?rc[-.]?\d+$)/i;
 const pushes = (args: readonly string[]): boolean => {
 	if (args.some((arg) => isOption(arg) && !PUSH_OPTION.test(arg))) return true;
 	const [remote, ...refs] = args.filter((arg) => !isOption(arg));
@@ -235,6 +238,7 @@ class Judge {
 			commands.some(({ words }) => program.test(nameOf(words[0] ?? "")) && words.some((one) => word.test(one)));
 		// What one finds, another removes.
 		if (names(/^xargs$/, REMOVES) && names(/^(?:find|fd|ls|git|echo|printf)$/, DATA)) return true;
+		if (names(/^rm$/, REMOVES) && names(/^for$/, DATA)) return true;
 		return commands.some((command) => this.#command(command, depth));
 	}
 
@@ -250,10 +254,19 @@ class Judge {
 		if (words.every((word) => /^\w+\+?=/.test(word))) return false;
 		const [name = ""] = own.map(nameOf);
 		// A message to git or GitHub may speak of anything.
+		if (CODE.test(name) && input.some((text) => SHOWS_ALL.test(text))) return true;
+		if (
+			own.some(
+				(word, at) => nameOf(word) === "manage.py" && /^(?:flush|reset_db|reset_schema)$/.test(own[at + 1] ?? ""),
+			)
+		)
+			return true;
+		if (own.includes("/dev/null") && own.some((word) => DATABASE_FILE.test(word))) return true;
 		const isData = (word: string) => /^(?:psql|mysql|mariadb|sqlite3|mongosh?|sqlcmd|cqlsh)$/.test(nameOf(word));
 		if (input.some((text) => text === OPEN || DELETES.test(text)) && own.some(isData)) return true;
 		if (!LOOKS.has(name) && name !== "git" && name !== "gh" && own.some((word) => EMPTIES.test(word))) return true;
-		const isNote = files.length > 0 && files.every((file) => /\.(?:md|txt)$/.test(file));
+		const isNote =
+			/^(?:cat|tee)$/.test(name) && files.length > 0 && files.every((file) => /\.(?:md|txt)$/.test(file));
 		if (!SHELLS.has(name) && name !== "git" && name !== "gh" && !isNote && input.some((text) => TEXT.test(text)))
 			return true;
 		if (!LOOKS.has(name) && name !== "git" && words.some((word) => PI_PACKAGE.test(word))) return true;
@@ -277,7 +290,9 @@ class Judge {
 		if (isSearch && given.some((word) => REMOVES.test(word)) && given.some((word) => DATA.test(word))) return true;
 		// What it runs only looks or tests, so its words are no commands.
 		const from = first === undefined ? -1 : given.indexOf(first);
-		const isPlain = from === 1 || isSearch || /^-\d$/.test(given[from - 1] ?? "");
+		const isOne = !isSearch || given.filter((word) => /^-(?:exec|ok)(?:dir)?$/.test(word)).length === 1;
+		const isPlain =
+			WRAPS.has(nameOf(words[0]!)) && isOne && (from === 1 || isSearch || /^-\d$/.test(given[from - 1] ?? ""));
 		if (from > 0 && isPlain && LOOKS.has(nameOf(first!)) && !nameOf(first!).endsWith("awk")) return false;
 		return given.some((word, at) => {
 			if (at === 0) return false;
@@ -333,7 +348,7 @@ class Judge {
 			SHIPS_TASK.test(file.slice(file.lastIndexOf("/") + 1)) ||
 			/(?:^|[._-])prod(?:uction)?(?:$|[._-])/i.test(name) ||
 			(ships(file.split("/").at(-2) ?? "") && !LOOKS_ON.test(name)) ||
-			args.some(shipsTo)
+			args.some((arg) => shipsTo(arg, 0, []))
 		);
 	}
 
@@ -341,7 +356,12 @@ class Judge {
 		if (--this.#left < 0) return true;
 		const [program = "", ...args] = words;
 		const name = nameOf(program);
-		const operands = args.filter((arg) => !isOption(arg));
+		const isPack = /^(?:npm|pnpm|yarn|bun)$/.test(name);
+		const operands = args.filter(
+			(arg, at) =>
+				!isOption(arg) &&
+				!(isPack && /^(?:-[wCF]|--(?:workspace|prefix|dir|filter|cwd))$/.test(args[at - 1] ?? "")),
+		);
 		if (isOpen(name) || ALWAYS.has(name) || GATE.test(name) || name.startsWith("mkfs")) return true;
 		if (name === "git") return this.#git(args, depth);
 		if (name === "gh") return asksGithub(args);
@@ -380,7 +400,7 @@ class Judge {
 			if (operands.includes("down") && args.some((arg) => /^(?:-v|--volumes)$/.test(arg))) return true;
 			if (args.some((arg) => /^(?:-H|--host|--context|--push)/.test(arg) || arg === "push") || args[0] === "-c")
 				return true;
-			return /^(?:run|exec|compose)$/.test(operands[0] ?? "") && this.#inside(args, depth);
+			return /^(?:run|exec|compose)$/.test(operands[0] ?? "") && this.#inside(words, depth);
 		}
 		const [first = "", second = ""] = operands;
 		const packs = /^(?:npm|pnpm|yarn|bun|cargo|gem)$/.test(name) && PACKS.has(first);
@@ -401,8 +421,8 @@ class Judge {
 			const module = name.startsWith("python") ? args.indexOf("-m") : -1;
 			if (module >= 0 && args.slice(0, module).every(isOption)) return this.#program(args.slice(module + 1), depth);
 			if (args.some((arg) => TEXT.test(arg))) return true;
-			if (nameOf(first) === "manage.py" && /^(?:flush|reset_db|reset_schema)$/.test(second)) return true;
-			if (args.includes("--test") && !name.startsWith("python")) return false;
+			if (args.some((arg) => SHOWS_ALL.test(arg))) return true;
+			if (args.slice(0, first === "" ? undefined : args.indexOf(first)).includes("--test")) return false;
 			const isCode = args.some((arg) => /^-[a-zA-Z]*[cep]$|^--(?:eval|print)/.test(arg));
 			return !isCode && operands.length > 0 && this.#file(operands);
 		}

@@ -86,8 +86,10 @@ class Reader {
 		} else if (sign === "#" && this.#word === undefined) {
 			const end = this.#text.indexOf("\n", this.#at);
 			this.#at = end < 0 ? this.#text.length : end;
-		} else if (this.#word === undefined && this.#words.join() === "for" && this.#take("((")) this.#sum(";");
-		else if (this.#word === undefined && this.#isFirst() && this.#has("[[")) this.#test();
+		} else if (this.#word === undefined && this.#words.join() === "for" && this.#take("((")) {
+			this.#sum(";");
+			this.#words = [];
+		} else if (this.#word === undefined && this.#isFirst() && this.#has("[[")) this.#test();
 		else if (this.#word === undefined && this.#isFirst() && this.#take("((")) this.#sum();
 		else if (/[;&|<>()]/.test(sign)) this.#sign();
 		else this.#part(false);
