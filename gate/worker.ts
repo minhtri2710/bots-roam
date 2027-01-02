@@ -102,7 +102,12 @@ const FREE: ReadonlyMap<string, readonly string[]> = new Map([
 	],
 	[
 		BotKind.name,
-		of(BotKind.name, ["memory", "roles", "report", "progress", "ask_leave", "ask_coordinator", "propose_profile"]),
+		of(BotKind.name, [
+			...["memory", "roles", "report", "progress", "ask_leave", "ask_coordinator", "propose_profile"],
+			// It names a pull request and no more: the server itself tests it, has it read and merges, where a person switched
+			// that on.
+			"merge_without_ci",
+		]),
 	],
 	[
 		CoordinatorKind.name,

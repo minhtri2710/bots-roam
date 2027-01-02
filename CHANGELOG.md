@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+- In a repository without CI, Bots can merge a job's own pull request without asking, once its server ran the whole suite on that very commit and a new
+  reviewer found no blocker. Off at first. You switch on each repository and write its command under "Merging without CI" on the bot's page, which
+  also shows each try with its evidence and how to undo a merge. A repository with checks keeps the old rule. It keeps out mistakes, not an agent
+  that sets out to cheat: the README says what it can't promise.
 - A bot's face shows how it is: surprised when it needs someone, sad over a job that failed, sleepy while paused, focused at work, and
   happy for 4 seconds when a job was just done. At rest it has the expression you picked, which stays as it is. The words beside the face
   always say the same. The larger faces blink, unless their motion is Still or your device asks for less motion.

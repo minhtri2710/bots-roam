@@ -36,6 +36,7 @@ import { messages as jobsMessages } from "./jobs/messages.ts";
 import { AskDescription, AskForm } from "./looks/ask.tsx";
 import { PersonRequest } from "./looks/contract.ts";
 import { messages as looksMessages } from "./looks/messages.ts";
+import { messages as mergeMessages } from "./merge/messages.ts";
 import { vietnamese as sharedVietnamese } from "./messages.ts";
 import { NoticesHold } from "./notices/hold.tsx";
 import { messages as noticesMessages, vietnamese as noticesVietnamese } from "./notices/messages.ts";
@@ -82,7 +83,7 @@ export default defineFacet((host, self) => {
 	const parts = [
 		...[messages, viewMessages, doorMessages, looksMessages, voiceMessages, sideMessages, railMessages],
 		...[calendarMessages, noticesMessages, stopMessages, gateMessages, waitsMessages, remindMessages, chatMessages],
-		...[jobsMessages, rememberedMessages],
+		...[jobsMessages, mergeMessages, rememberedMessages],
 	];
 	self.contribute(Translations, [
 		...parts.flatMap(({ translations }) => translations),

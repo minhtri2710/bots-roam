@@ -84,6 +84,7 @@ import { botMembers, coordinatorMembers, jobsGone, serveJobs } from "./jobs/serv
 import { PersonRequest } from "./looks/contract.ts";
 import { serveHeldAnswers } from "./looks/held.ts";
 import { looksGone, looksMembers, serveLooks } from "./looks/server.ts";
+import { mergingGone, serveMerging } from "./merge/server.ts";
 import { serveNotices } from "./notices/server.ts";
 import { botsPlugin } from "./plugin.ts";
 import { isPreset } from "./presets.ts";
@@ -320,6 +321,7 @@ export default defineFacet((host, self) => {
 	serveDreams(host);
 	serveJobs(host);
 	serveQuiet(host);
+	serveMerging(host);
 	serveGate(host);
 	serveApprover(host);
 	serveBringer(host);
@@ -398,6 +400,7 @@ export default defineFacet((host, self) => {
 			await (await ctx.get(BotsStore, {})).gone({ what: { bot } }, ctx);
 			await dreamGone(bot, ctx);
 			await jobsGone({ bot }, ctx);
+			await mergingGone(bot, ctx);
 		},
 		workspaceGone: async (workspace, ctx) => {
 			await (await ctx.get(BotsStore, {})).gone({ what: { workspace } }, ctx);

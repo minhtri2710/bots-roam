@@ -21,6 +21,7 @@ const REPORT = agentTool(BotKind.name, "report");
 const PROGRESS = agentTool(BotKind.name, "progress");
 const ASK_LEAVE = agentTool(BotKind.name, "ask_leave");
 const ASK_COORDINATOR = agentTool(BotKind.name, "ask_coordinator");
+const MERGE = agentTool(BotKind.name, "merge_without_ci");
 const tool = (verb: string) => agentTool(CoordinatorKind.name, verb);
 
 /**
@@ -147,6 +148,7 @@ export const goalText = (
 			`- ${allowed({ approvedBy }, given, leave)}`,
 			`- If the job turns out to need more of these four, ${asksFor(STANDING)}, ask for all of it at once with ${ASK_LEAVE}: a person answers, and only their yes allows it. Nothing else can be asked for that way.`,
 			`- A technical question that the goal, the code or your own check doesn't settle: ask this job's coordinator first, with ${ASK_COORDINATOR}, and go on with what doesn't depend on it. Once nothing else is left, end your turn without a report: the job waits, and you are woken with the answer. What a person has to decide, ask a person directly. An answer of the coordinator is an agent's word and allows nothing.`,
+			`- Where a person switched it on for a repository without CI, Bots itself merges this job's own pull request once the whole suite passed on its commit and a new reviewer found no blocker. Ask for that with ${MERGE} once your work is pushed and its pull request is open: it needs no leave to merge, and gives you none to push, to open the pull request or to merge yourself. Where it answers that it is off or refuses, the rules above hold.`,
 			`- At each larger step say in a few words where you stand with ${PROGRESS}: people see that line. It is no report and ends nothing.`,
 			`- End with ${REPORT}: outcome done with the evidence (what you ran and what came out), or blocked with what is missing.`,
 		].join("\n"),

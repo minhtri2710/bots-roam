@@ -64,6 +64,7 @@ import { approvedBy, gateWorker, lookAtTool, startedBy } from "./gate/worker.ts"
 import { jobsWorker } from "./jobs/worker.ts";
 import { ANSWER_MAX } from "./looks/contract.ts";
 import { looksPrompt, looksTools } from "./looks/worker.ts";
+import { mergeTool, mergeWorker } from "./merge/worker.ts";
 import { botsPlugin } from "./plugin.ts";
 import { ROLE_PRESETS } from "./presets.ts";
 import { type Bot, botMemoryText, botText, coordinatorText, memoryText, rolesText } from "./src/prompt.ts";
@@ -78,6 +79,7 @@ const AT_WORK: readonly string[] = ["opening", "running", "waiting"];
 
 export default defineFacet((host) => {
 	dreamWorker(host);
+	mergeWorker(host);
 	gateWorker(host);
 	jobsWorker(host);
 	briefWorker(host);
@@ -111,7 +113,7 @@ export default defineFacet((host) => {
 					...roleTools(held, session),
 					proposeProfile(held),
 					...(work?.ownJob.value
-						? [reportTool(held), progressTool(held), leaveTool(held), questionTool(held)]
+						? [reportTool(held), progressTool(held), leaveTool(held), questionTool(held), mergeTool()]
 						: []),
 				],
 				prompt: [
