@@ -2098,7 +2098,7 @@ it("sends only the setting that was changed, not the ones beside it", async () =
 	await at.screen.findByRole("switch", { name: /^Use the model of/ });
 	for (const name of [
 		...[/^Pause every bot/, /^Look at projects/, /^Try a failed job/, /^Tell me when a job/],
-		...[/^Dream Mode/, /^Use the model of/, /^Archive idle sessions/],
+		...[/^Do ordinary/, /^Dream Mode/, /^Use the model of/, /^Archive idle sessions/],
 	]) {
 		const before = sent.length;
 		await at.user.click(await at.screen.findByRole("switch", { name }));
@@ -2109,6 +2109,7 @@ it("sends only the setting that was changed, not the ones beside it", async () =
 		{ looks: { on: true } },
 		{ retries: 0 },
 		{ quietJobs: false },
+		{ freeHand: true },
 		{ dream: { on: true } },
 		{ dream: { model: null } },
 		{ archive: { on: true } },

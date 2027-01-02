@@ -55,6 +55,7 @@ import {
 	REMOVE,
 	REPORT_MAX,
 	Removal,
+	type Settings,
 	SettingsKind,
 	STANDING,
 	StandingKinds,
@@ -165,7 +166,7 @@ export default defineFacet((host) => {
 				prompt: [
 					section("coordinator", () => {
 						const now = bot();
-						return now && coordinatorText(now, epochNow());
+						return now && coordinatorText(now, epochNow(), live.all().freeHand);
 					}),
 					...looksPrompt(held),
 				],
@@ -187,13 +188,17 @@ class Live {
 		return now?.known === true && now.main === conversationKey(id);
 	}
 
+	all(): Settings {
+		return (this.settings && withTicks(this.settings.ref, "read")?.settings.value) ?? FIRST_SETTINGS;
+	}
+
 	bot(held: Held): Bot | undefined {
 		const read =
 			held.kind === BotKind.name
 				? withTicks((held as HeldThing<typeof BotKind>).ref, "read")
 				: withTicks((held as HeldThing<typeof CoordinatorKind>).ref, "read");
 		if (!read) return undefined;
-		const all = (this.settings && withTicks(this.settings.ref, "read")?.settings.value) ?? FIRST_SETTINGS;
+		const all = this.all();
 		return {
 			name: read.name.value,
 			profile: read.profile.value,

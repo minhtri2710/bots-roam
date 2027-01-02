@@ -76,6 +76,8 @@ import {
 	WHY_HELD,
 	WHY_MANY,
 } from "./contract.ts";
+import { ordinary } from "./free/calls.ts";
+import { GUARDS_GATE } from "./free/twins.ts";
 import { forget, isMade, keep, runInputs, theirsAlone } from "./origin.ts";
 import { shownOf } from "./shown.ts";
 import { isHarmlessSend } from "./web.ts";
@@ -247,6 +249,8 @@ const BASH = "bash";
 const BASH_FROM = "pi.tools.coding";
 /** The arguments an INBOX, a message to a job's session, a bash that only reads or a web search that nobody was asked about was let pass with. */
 const PASSED = "bots.passed";
+/** The same for what a coordinator with a free hand did by itself. Apart, since a message let pass so is no message to its own job. */
+const FREED = "bots.freed";
 const ASKED = "bots.asked";
 /** `from`: whose tool it was then; not there where nobody could tell. `isMany`: a message too many to a job's session. */
 type Asked = { request: RequestId; shown: string; from?: string; isMany?: true };
@@ -350,7 +354,7 @@ const asShown = (tool: string): Wrap => ({
 			const asked = await api.memo<Asked>(ASKED, context);
 			if (asked !== undefined && asked.shown !== shownOf(args))
 				throw new Error("This call changed after a person allowed it, so it didn't run.");
-			const passed = await api.memo<string>(PASSED, context);
+			const passed = (await api.memo<string>(PASSED, context)) ?? (await api.memo<string>(FREED, context));
 			if (passed !== undefined && passed !== shownOf(args))
 				throw new Error("This call changed after it was let pass, so it didn't run.");
 			return base.execute(args, api, context);
@@ -381,6 +385,17 @@ async function readHere(
 	} catch {
 		context.abortSignal?.throwIfAborted();
 		return undefined;
+	}
+}
+/** Whether the coordinator does such a call by itself now: the server says so, and Guards holds commands in this very worker. */
+async function hasFreeHand(kind: "work" | "search", api: HookApi, context: Context): Promise<boolean> {
+	if (!(await api.agent(context)).extensions.some(({ name }) => name === GUARDS_GATE)) return false;
+	try {
+		const hand = await chord(async (ctx) => (await ctx.get(Gate, {})).freeHand({}, ctx), context);
+		return hand.on && (kind === "work" || hand.search);
+	} catch {
+		context.abortSignal?.throwIfAborted();
+		return false;
 	}
 }
 /** How long a call waits for its tool's wrap to be in place, before it looks again. */
@@ -507,6 +522,11 @@ const heldBy =
 			if (args !== undefined || isHarmlessSend(call, from)) {
 				await api.memo(PASSED, shownOf(args ?? call.arguments), context);
 				return args && { arguments: args };
+			}
+			const kind = holds && !isMany ? ordinary(call, from, isForPeople(call, from)) : undefined;
+			if (kind !== undefined && (await hasFreeHand(kind, api, context))) {
+				await api.memo(FREED, shownOf(call.arguments), context);
+				return undefined;
 			}
 		}
 		const shown = shownOf(call.arguments);

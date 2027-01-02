@@ -62,6 +62,11 @@ export const Gate = botsPlugin.remote("gate", {
 	methods: {
 		holds: method(obj({}), bool()),
 		/**
+		 * Whether its coordinator does ordinary work without asking now: people turned that on, Guards is on for the session, and
+		 * the coordinator isn't paused. `search`: a web search costs nothing there. In doubt, no.
+		 */
+		freeHand: method(obj({}), obj({ on: bool(), search: bool() })),
+		/**
 		 * Whether the session may message `session` in a run that no person started, which counts it: `yes` where that is the
 		 * session of a job it opened itself, at work or reported; `many`: it is, but there were too many;
 		 * `wait`: a person was asked about another one then. `call`: the tool call.

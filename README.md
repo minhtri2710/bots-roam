@@ -257,6 +257,8 @@ and it has the full idle time again.
 
 ### Safe
 
+What follows holds while the switch under [A free hand](#a-free-hand) is off, as it is at first.
+
 A session that took a coordinator on, its subagents too, does by itself in every run only what reads (files, docs, its earlier
 messages, places and things, what other sessions answered; boards, documents, widgets, terminals, review comments, models,
 plugins and their errors, skills, schedules, plans, swarms and Teamwork projects; which tools are switched off at a place,
@@ -334,6 +336,38 @@ Before an allowed call runs, the server is asked whether a person allowed this v
 doesn't run. A call that differs from the one shown when it comes to run is refused; what this can't notice is under
 [Limits](#limits). There is no "always". A call nobody answers doesn't run, and one too long to show
 whole (20,000 characters) is refused. A session that read the calendar asks for more: see Google Calendar.
+
+#### A free hand
+
+"Do ordinary work without asking", under Coordinators in the Bots settings, off at first, lets a coordinator do ordinary work as a project's
+session does: in every run, also one that a job's report started, in scripts of code mode and in its subagents.
+
+| Call | Off: a run a person started | Off: any other run | On: every run |
+| --- | --- | --- | --- |
+| `bash` and Heavy lane: reading, git, checks, tests, clean-up, several commands | asks, but for commands that only read | the same | runs |
+| Documents and boards elsewhere, review comments, schedules, messages to other sessions, new sessions | runs | asks | runs |
+| Its own subagents, its own documents and boards | runs | runs | runs |
+| Web search's search, no paid service on that searches | asks | asks | runs |
+| The same with one on, or with what looks like a secret | asks | asks | asks |
+| Making a project; renaming, archiving, restoring | runs | asks | as while off |
+| `bash`: merging, a tag, a release, publishing, a deploy | asks | asks | asks |
+| `bash`: a push that forces, deletes, names no branch or names a shared one | asks | asks | asks |
+| `bash`: production, Pi's own program and files, secrets, other agents' programs, a command that can't be read whole | asks | asks | asks |
+| Pi's plugins, settings, permissions and members; paid tools; deleting; any tool the gate doesn't know | asks | asks | asks |
+| `edit` and `write` | refused | refused | refused |
+| A new job | as under Jobs | as under Jobs | as under Jobs |
+
+- **Who switches it**: a person with Admin there, and the server checks that. No agent can, also none that is Admin. Off counts from the
+  next call on.
+- **Guards is needed**: what is dangerous in a command is for the plugin [Guards](https://github.com/minhtri2710/guards-roam) to say. For each call Bots asks Guards' own
+  server whether it is on for this session, and looks whether its gate is in this session's worker. Where it is off, isn't installed, doesn't
+  answer within 3 seconds or is a version Bots doesn't know, every call asks as while the switch is off. Guards doesn't ask about merging a pull request,
+  so Bots holds the list above itself.
+- **It asks as before** too while the coordinator is paused, in a session with the calendar's rule or the lighter one, and where the settings can't
+  be read.
+- **This is no wall.** A command is judged by its words, in chains, loops, `$(…)` and `bash -c` too; what can't be read whole asks. A script in a
+  file, a test or an `npm` script runs by its name alone, whatever is in it, and so does code in another language but for a few telltale words.
+  Switch it on only for coordinators you would let work in a project's session.
 
 To check evidence without `bash` its agent has `look_at`: a project's status, log, diff, a commit or file, pull requests,
 runs and checks, each a fixed command that only reads, run on the project's machine in its folder. `gh` has to be signed in

@@ -73,6 +73,20 @@ function isPublic(url: URL | null): boolean {
 	);
 }
 
+/** Whether it is a search of Web search that gives no secret away. What it costs isn't known from here. */
+export function isHarmlessSearch(
+	{ name, arguments: args }: { name: string; arguments: object },
+	from: string,
+): boolean {
+	if (from !== TOOLS || name !== agentTool(TOOLS, "search")) return false;
+	const query = Object.values(args)
+		.flat()
+		.filter((value) => typeof value === "string")
+		.join(" ");
+	// As words sent to another search are looked at.
+	return isHarmlessSend({ name: agentTool(TOOLS, "code"), arguments: { query } }, from);
+}
+
 export function isHarmlessSend({ name, arguments: args }: { name: string; arguments: object }, from: string): boolean {
 	const known = SENDS.get(from)?.get(name);
 	if (known === undefined || !Object.keys(args).every((key) => known.includes(key))) return false;
