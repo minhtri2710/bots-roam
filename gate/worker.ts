@@ -63,6 +63,7 @@ import { BotKind, CoordinatorKind } from "../contract.ts";
 import { botsPlugin } from "../plugin.ts";
 import { ownExtension } from "../src/names.ts";
 import { blockOfFile, line } from "../src/words.ts";
+import { isAllowedUpdate, updateAllowed } from "../updates/worker.ts";
 import { mayHide, readOf } from "./bash.ts";
 import {
 	Approver,
@@ -353,7 +354,7 @@ const asShown = (tool: string): Wrap => ({
 			const passed = await api.memo<string>(PASSED, context);
 			if (passed !== undefined && passed !== shownOf(args))
 				throw new Error("This call changed after it was let pass, so it didn't run.");
-			return base.execute(args, api, context);
+			return (await updateAllowed(shownOf(args), api, context)) ?? base.execute(args, api, context);
 		},
 	}),
 });
@@ -508,6 +509,9 @@ const heldBy =
 				await api.memo(PASSED, shownOf(args ?? call.arguments), context);
 				return args && { arguments: args };
 			}
+			// What a person said yes to in the coordinator's own question, never for a subagent of it.
+			const its = { from, shown: shownOf(call.arguments) };
+			if (holds && isMain(api.conversationId) && (await isAllowedUpdate(call, its, api, context))) return undefined;
 		}
 		const shown = shownOf(call.arguments);
 		if (asked !== undefined && (asked.shown !== shown || (asked.from !== undefined && asked.from !== from)))

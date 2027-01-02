@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+- A coordinator can ask you once about a merge and the plugin updates after it: the request names each plugin, the commit it runs and the one
+  whose files it gets, and the choice that allows it. After that choice the update runs once without "Allow this call", if it has the same
+  files, within two hours. An older version leaves such a request in the Inbox without a form, until it ends by itself after 7 days.
 - A bot's face shows how it is: surprised when it needs someone, sad over a job that failed, sleepy while paused, focused at work, and
   happy for 4 seconds when a job was just done. At rest it has the expression you picked, which stays as it is. The words beside the face
   always say the same. The larger faces blink, unless their motion is Still or your device asks for less motion.

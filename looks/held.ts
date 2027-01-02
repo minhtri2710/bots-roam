@@ -34,6 +34,7 @@ import { botsPlugin } from "../plugin.ts";
 import { peopleOnly } from "../src/people.ts";
 import { EVERY } from "../src/store.ts";
 import { refused } from "../src/stored.ts";
+import { UpdateRequest } from "../updates/contract.ts";
 import { PersonRequest } from "./contract.ts";
 import { Answer, HeldAnswers } from "./held-contract.ts";
 
@@ -44,7 +45,7 @@ const HOLD_MS = 3_000;
 const AGAIN_MS = 1_000;
 const IDLE_MS = 60_000;
 /** Those whose form offers to take an answer back. */
-const QUESTIONS: readonly string[] = [PersonRequest.name, QuestionRequest.name];
+const QUESTIONS: readonly string[] = [PersonRequest.name, UpdateRequest.name, QuestionRequest.name];
 
 const WHOSE = { request: RequestIdSchema, person: PersonId };
 const Row = obj({ ...WHOSE, answer: Answer, due: EpochMs, sending: bool() });

@@ -43,7 +43,8 @@ const TICK_MS = 30_000;
 const SHOWN = 200;
 
 let bell = Promise.withResolvers<void>();
-const ring = () => {
+/** Has the loop look at once, as after a new question: it follows the answers of those it knows. */
+export const ring = () => {
 	bell.resolve();
 	bell = Promise.withResolvers();
 };

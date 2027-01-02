@@ -36,9 +36,9 @@ import { rowsOf } from "../dream/places.ts";
 import { endMessage, hindrance, holds, isSeen } from "../jobs/follow.ts";
 import { JobStore } from "../jobs/store.ts";
 import { wordsOf } from "../jobs/words.ts";
-import { PersonRequest } from "../looks/contract.ts";
 import { checkIndex, gh, git, githubRepo, whole } from "../looks/run.ts";
 import { BotsStore } from "../src/store.ts";
+import { isPersonAsk } from "../updates/contract.ts";
 import { Approver, Bringer, CallRequest, Gate, type LOOK_AT, LOOKED_MAX, type LookedAt } from "./contract.ts";
 import { commandOf, wholeOf } from "./look.ts";
 import { repoIn, reposOf } from "./repo.ts";
@@ -104,6 +104,14 @@ export function serveGate(host: FacetHost<PiRoamPrincipal>): void {
 	);
 }
 
+/** Whether that person may type a message in the session. */
+export async function mayWrite(session: SessionId, person: PersonId, root: Call): Promise<boolean> {
+	// Whose typed message Pi takes there.
+	const key = callerKey({ kind: "person", person, name: "" });
+	const { answer } = await root.get(SessionAccess, { session, callerKey: key });
+	return (await until(answer, () => true, root))?.ticks.includes("send") === true;
+}
+
 export function serveApprover(host: FacetHost<PiRoamPrincipal>): void {
 	host.serve(
 		Approver,
@@ -121,17 +129,8 @@ export function serveApprover(host: FacetHost<PiRoamPrincipal>): void {
 				);
 				return { session, type, outcome: value };
 			};
-			/** Whether that person may type a message in the session. */
-			const mayWrite = async (session: SessionId, person: PersonId, ctx: Call): Promise<boolean> => {
-				// Whose typed message Pi takes there.
-				const key = callerKey({ kind: "person", person, name: "" });
-				const answer = await runtime.value.host.root(
-					async (root) =>
-						until((await root.get(SessionAccess, { session, callerKey: key })).answer, () => true, root),
-					ctx,
-				);
-				return answer?.ticks.includes("send") === true;
-			};
+			const mayType = (session: SessionId, person: PersonId, ctx: Call) =>
+				runtime.value.host.root((root) => mayWrite(session, person, root), ctx);
 			return {
 				allows: async ({ request, conversation, toolCall, ...call }, ctx) => {
 					const { type, outcome } = await read({ request }, ctx);
@@ -159,8 +158,8 @@ export function serveApprover(host: FacetHost<PiRoamPrincipal>): void {
 					// Pi's own record: the matter may have been asked anew since.
 					const { session, type, outcome } = await read({ request }, ctx);
 					const [answer, ...others] = outcome.kind === "resolved" ? outcome.answers : [];
-					if (type !== PersonRequest.name || answer === undefined || others.length > 0) return null;
-					return (await mayWrite(session, answer.person, ctx)) ? answer.person : null;
+					if (!isPersonAsk(type) || answer === undefined || others.length > 0) return null;
+					return (await mayType(session, answer.person, ctx)) ? answer.person : null;
 				},
 				goesOn: async ({ request, session: to }, ctx) => {
 					const { session, type, outcome } = await read({ request }, ctx);
@@ -183,7 +182,7 @@ export function serveApprover(host: FacetHost<PiRoamPrincipal>): void {
 					const people = outcome.kind === "resolved" ? outcome.answers.map(({ person }) => person) : [];
 					const [person, ...others] = isDismissed ? [outcome.by] : people;
 					if (type !== CARD || person === undefined || others.length > 0) return null;
-					if (!(await mayWrite(session, person, ctx))) return null;
+					if (!(await mayType(session, person, ctx))) return null;
 					return { person, how: isDismissed ? "dismissed" : "answered" };
 				},
 			};
