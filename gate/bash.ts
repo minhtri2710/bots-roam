@@ -136,7 +136,7 @@ export function readOf(args: object): Read | undefined {
 
 /** A hidden file or folder (.env, .ssh, .git, Pi's own data), macOS' Library with its keychains, and names that speak of secrets. */
 const HIDING =
-	/^(?:\.(?!\.?$).*|library)$|^id_|secret|credential|passw|passphrase|token|key|vault|wallet|cert|netrc|kubeconfig|service.?account|cookie|login.?data|recovery|^auth\.json$|(?:^|[._-])(?:pass|pw|pwd)(?:[._-]|$)|\.(?:pem|der|p12|pfx|ppk|kdbx?|gpg|asc|ovpn|tfstate)(?:\.|$)/i;
+	/^(?:\.(?!\.?$).*|library)$|^id_|secret|credential|passw|passphrase|token|key|vault|wallet|cert|netrc|mnemonic|kubeconfig|service.?account|cookie|login.?data|recovery|^g?shadow$|^auth\.json$|(?:^|[._-])(?:pass|pw|pwd|otp|rsa|seed)(?:[._-]|$)|\.(?:pem|der|p12|pfx|ppk|jks|kdbx?|gpg|asc|ovpn|tfstate)(?:\.|$)/i;
 /** What is no file, and what the system connects to once it is looked at. */
 const SYSTEM = /^\/(?:private\/)?(?:dev|proc|sys|net|network)(?:\/|$)/i;
 /** Whether what stands at `path` may have to do with a secret, going by the names alone. */

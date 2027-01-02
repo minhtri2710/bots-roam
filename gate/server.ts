@@ -138,12 +138,17 @@ export function serveApprover(host: FacetHost<PiRoamPrincipal>): void {
 					const person = outcome.kind === "resolved" ? outcome.answers[0]?.person : undefined;
 					if (type !== CallRequest.name || person === undefined) return false;
 					// Only people read what a request asks for: as the one who said yes to it.
-					const seen = await runtime.value.host.root(
-						async (own) =>
-							withTicks(await own.get(Request, { request: request as RequestId }), "view")?.read({}, own),
-						ctx,
-						{ principal: { kind: "person", person, name: "" } },
-					);
+					const look = () =>
+						runtime.value.host.root(
+							async (own) =>
+								withTicks(await own.get(Request, { request: request as RequestId }), "view")?.read({}, own),
+							ctx,
+							{ principal: { kind: "person", person, name: "" } },
+						);
+					let seen = await look();
+					// Pi leaves the conversation out where it can't tell within a second that they may read it.
+					for (let tries = 0; tries < 2 && seen !== undefined && seen.conversation === undefined; tries++)
+						seen = await look();
 					const { tool, arguments: shown } = (seen?.input ?? {}) as Partial<typeof call>;
 					// One yes is for one call, not for the next one like it.
 					const by = seen?.conversation;

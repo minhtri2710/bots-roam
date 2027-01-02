@@ -646,6 +646,8 @@ it("asks for what runs, deletes or sets rights also in a run a person started", 
 			teamwork: ["submit"],
 		}),
 		...["git push origin main", "git merge main", "git tag v1", "gh pr merge 1", "npm publish", "rm -rf x"].map(bash),
+		...["vercel deploy --prod", "gh release create v1", "cat .env", "printenv"].map(bash),
+		["strange", { path: at("everywhere") }],
 		...["ls; id", "ls | sh", "ls > x", "ls $(id)", "ls\nid", "git -c core.pager=id log", "git status"].map(bash),
 		...["ls .ssh", "wc -l .env", "ls /etc/ssl/private/server.key"].map(bash),
 		["pi__html_widgets__widget__make", { name: "W", html: "x" }],
@@ -691,6 +693,8 @@ it("asks for Pi's own tools that change, share, spend or may show a secret, also
 		["pi__control__plugins__install", { source: "/none" }],
 		["pi__control__plugins__remove", { source: "/none" }],
 		["pi__control__plugins__update", {}],
+		["pi__control__plugins__new", { folder: "/none/a", name: "acme.new", description: "x" }],
+		["pi__control__plugins__retry", { source: "/none" }],
 		["pi__control__plugins__apply", {}],
 		["pi__control__plugins__restart", {}],
 		["pi__control__plugins__switch", { plugins: ["acme.odd"], on: false }],
@@ -700,6 +704,48 @@ it("asks for Pi's own tools that change, share, spend or may show a secret, also
 		["pi__things__workspace__invite", { role: "admin", workspace: none }],
 	];
 	await asksEverywhere(calls);
+});
+
+it("asks for every other change of settings, rights, groups and what people see, also in a run a person started", async () => {
+	const party = { kind: "person", person: none };
+	const command = { kind: "stdio", command: "true", args: [] };
+	await asksEverywhere([
+		["pi__things__workspace__hide", { thing: none, shown: false }],
+		["pi__things__workspace__show_things", { shown: false }],
+		["pi__things__workspace__unset_role", { party }],
+		["pi__things__workspace__set_role_extra", { party, extra: "x", on: true }],
+		["pi__things__workspace__revoke_invite", { invite: none, removePeople: true }],
+		["pi__things__workspace__invite_link", { invite: none }],
+		["pi__things__workspace__make_group", { name: "New" }],
+		["pi__things__workspace__rename_group", { group: none, name: "New" }],
+		["pi__things__workspace__remove_group", { group: none }],
+		["pi__things__workspace__add_member", { group: none, person: none }],
+		["pi__things__workspace__remove_member", { group: none, person: none }],
+		["pi__mcp__server__make", { name: "New", transport: command }],
+		["pi__mcp__server__configure", { server: none, transport: command }],
+		["pi__mcp__files__configure", { files: none, switches: { projectFile: true } }],
+		[
+			"pi__providers__model_provider__configure",
+			{ provider: none, change: { kind: "header", name: "a", value: "b" } },
+		],
+		["pi__public_address__address__configure", { address: none, add: ["a.test"] }],
+		["pi__sessions__defaults__configure", { defaults: none, shared: true }],
+		["pi__harness__codemode__configure", { thing: none }],
+		["pi__prompt__skills__configure", { skills: none, switches: { project: true } }],
+		["pi__prompt__templates__configure", { templates: none, switches: { project: true } }],
+		["pi__prompt__agents_files__configure", { agentsFiles: none, switches: { workingFolder: true } }],
+	]);
+});
+
+it("asks for a message to a session that is no job of its own, and has no subagent send one, in a run that no person started", async () => {
+	const { session } = await boss("Nothing.");
+	const calls: ToolCall[] = [
+		["pi__agent_to_agent__messages__send", { session, message: "x" }],
+		["pi__agent_to_agent__messages__stop", { session }],
+	];
+	const one = await boss(each([HELPER, ...calls]), "Done.");
+	await news(one);
+	assert.deepEqual(await askedBy(one), namesOf(calls), "Pi gives a subagent neither");
 });
 
 it("lets a command that only reads and a harmless look at the web run in any run, by a subagent too, and not under a mark", async (test) => {
@@ -2056,6 +2102,7 @@ it("holds a tool of Pi's that another plugin wraps", async (test) => {
 	await reply(asked!, true);
 	await hears(one, "Done.");
 	assert.equal(existsSync(file), true, "the wrap is the one that runs");
+	await asksEverywhere([["pi__docs__tools__list", {}]]);
 });
 
 it("runs no call that another plugin changed after a person said yes", async (test) => {
@@ -2117,6 +2164,7 @@ it("holds another plugin's tool, whatever it is named", async (test) => {
 		await hears(one, "Done.");
 		assert.equal(existsSync(file), false);
 	}
+	await asksEverywhere([...names.slice(2), docs, document].map((name) => [name, { path: at("posing") }]));
 });
 
 const A2A = "pi__agent_to_agent__messages__send";

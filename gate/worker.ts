@@ -2,6 +2,7 @@
 // reads, the coordinator's own tools and a question to a person pass, and in a run that people alone started some of other
 // plugins' tools; each other call waits for a person's yes to it. It stays installed whatever the session holds, and asks
 // the server, so no list that comes late opens it.
+import { resolve } from "node:path";
 import {
 	agentTool,
 	type Context,
@@ -371,7 +372,8 @@ async function readHere(
 		const env = location && (await harness.env(location, context));
 		if (env === undefined) return undefined;
 		for (const path of read.paths) {
-			if (mayHide(path)) return undefined;
+			// As it is written, before anything touches it: a look alone can have the system connect to another machine.
+			if (mayHide(resolve(location!.folder, path))) return undefined;
 			const at = await env.canonicalPath(path, context);
 			if (!at.ok || mayHide(at.value)) return undefined;
 		}

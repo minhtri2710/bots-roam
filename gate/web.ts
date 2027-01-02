@@ -47,18 +47,24 @@ function readings(text: string): string[] | undefined {
 	return undefined;
 }
 
-/** A part of a path where asking alone may set something off: a hook, a build, a message. */
+/** A part of an address where asking alone may set something off: a hook, a build, a message. */
 const ACTS =
-	/^(?:(?:web|deploy|build)?[-_]?hooks?|deploy|trigger|publish|send\w*|unsubscribe|confirm|approve|delete|build(?:WithParameters)?)$/i;
+	/^(?:(?:web|deploy|build)?[-_]?hooks?|(?:re)?deploy|restart|stop|trigger|publish|send\w*|unsubscribe|confirm|cancel|approve|delete|remove|build(?:WithParameters)?)$/i;
+const partsOf = (url: URL) =>
+	[...url.hostname.split("."), ...decoded(url.pathname).split("/"), ...url.searchParams.values()].map((part) =>
+		part.trim().replace(/\.\w{1,5}$/, ""),
+	);
+/** How keys of a known form begin, also right after other letters. */
+const BEGINS = /gh[pousr]_|github_pat_|glpat-|sk-(?:proj|ant)-|xox[a-z]-|A[KS]IA|AIza|npm_|hf_|eyJ/g;
+/** Whether something in it looks like a secret, also where blanks break it up or letters stand right before it. */
+const isSecret = (text: string) =>
+	[text, text.replace(/[\s\p{Cc}]/gu, "")].some(
+		(one) => secretIn(one) !== undefined || secretIn(one.replace(BEGINS, " $&")) !== undefined,
+	);
 /** By the name alone: where it leads, Web search looks up itself, and refuses an address that isn't public. */
 function isPublic(url: URL | null): boolean {
 	if (url === null || !/^https?:$/.test(url.protocol) || url.username !== "" || url.password !== "") return false;
-	if (
-		decoded(url.pathname)
-			.split("/")
-			.some((part) => ACTS.test(part))
-	)
-		return false;
+	if (partsOf(url).some((part) => ACTS.test(part))) return false;
 	const host = url.hostname.replace(/^\[|\]$/g, "").replace(/\.$/, "");
 	if (isIP(host) !== 0) return isPublicAddress(host);
 	return (
@@ -75,7 +81,8 @@ export function isHarmlessSend({ name, arguments: args }: { name: string; argume
 	if (all.length > MOST) return false;
 	// What is sent: an address loses its line breaks and tabs.
 	const url = name === READ ? URL.parse(String((args as { url?: unknown }).url)) : null;
-	const read = [...texts, all, texts.join(" "), texts.join(""), url?.href ?? ""].map(readings);
-	if (read.some((some) => some === undefined || some.some((text) => secretIn(text) !== undefined))) return false;
+	const sent = [...(url?.searchParams.values() ?? [])].join("");
+	const read = [...texts, all, texts.join(" "), texts.join(""), url?.href ?? "", sent].map(readings);
+	if (read.some((some) => some === undefined || some.some(isSecret))) return false;
 	return name !== READ || isPublic(url);
 }

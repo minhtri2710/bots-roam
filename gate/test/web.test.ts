@@ -42,6 +42,9 @@ it("asks where a secret would go out, however it is written", () => {
 		`https://example.com/%zz/${KEY.replace("_", "%5F")}`,
 		`https://example.com/%ff${hidden}`,
 		`https://example.com/${KEY.slice(0, 9)}\n${KEY.slice(9)}`,
+		`https://example.com/?q=${KEY.slice(0, 14)}%09${KEY.slice(14)}`,
+		`https://example.com/?a=${KEY.slice(0, 14)}&b=${KEY.slice(14)}`,
+		`https://example.com/?q=x${KEY}`,
 	])
 		assert.equal(passes(TOOLS, "read", { url }), false, url);
 	assert.equal(passes(TOOLS, "code", { query: `100% ${encodeURIComponent("password: hunter2X9")}` }), false);
@@ -51,12 +54,15 @@ it("asks where a secret would go out, however it is written", () => {
 });
 
 it("asks for an address that may set something off", () => {
+	assert.equal(passes(TOOLS, "read", { url: "https://hooks.example.com/a/b" }), false);
+	assert.ok(passes(TOOLS, "read", { url: "https://example.com/docs/deployment-guide.html?q=task-list-2026" }));
 	for (const path of [
 		"topic/publish?message=x",
 		"job/a/build",
 		"v1/integrations/deploy/prj_a/b",
 		"%68ooks/a",
 		"webhook",
+		...["deploy.php", "api?action=deploy", "a/1/redeploy", "restart", "delete.php?id=1", "remove/1", "a/publish%20"],
 	])
 		assert.equal(passes(TOOLS, "read", { url: `https://example.com/${path}` }), false, path);
 });

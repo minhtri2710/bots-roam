@@ -233,6 +233,7 @@ it("takes a path for a secret's by its name, or by that of a folder around it", 
 			"Login Data",
 		],
 		...["private.der", "client.ovpn", "putty.ppk", "recovery-codes.txt", "terraform.tfstate.backup", "/net/host/a"],
+		...["/etc/shadow", "app.jks", "id.rsa", "otp.txt", "seed.txt", "mnemonic.txt"],
 	];
 	for (const path of hide) assert.equal(mayHide(path), true, path);
 	for (const path of [".", "..", "../a", "src/a.ts", "/work/app", "src/auth/pwa.ts"])

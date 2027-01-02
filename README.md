@@ -273,7 +273,7 @@ quotes, and for git with options that keep it from starting a program the reposi
 `git status`, `diff` and `show` ask, since a repository's filters could run: `look_at` has those.
 
 **The web**: in the same sessions and runs, Web search's read, code, docs and repo pass where nothing in the call looks like a secret, it has
-2,000 characters at most, and the address read is a public one by its name and has no part like `hook`, `deploy` or `publish`. Its search asks, since it costs
+2,000 characters at most, and the address read is a public one by its name and no part of it reads like `hook`, `deploy` or `publish`. Its search asks, since it costs
 money where a person turned a paid service on, which the gate can't tell; so does what reads pages for credits.
 
 A person's answer to a decision card of Inbox counts as a message he typed, whoever started the run that asked. The server looks
