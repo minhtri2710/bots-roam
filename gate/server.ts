@@ -10,6 +10,7 @@ import {
 	type PersonId,
 	PI_WORKSPACE,
 	type PiRoamPrincipal,
+	Request,
 	type RequestId,
 	type Self,
 	type SessionId,
@@ -17,6 +18,7 @@ import {
 	type Static,
 	until,
 	type WorkspaceId,
+	withTicks,
 } from "@earendil-works/pi-roam/v1";
 import { Project } from "@earendil-works/pi-roam/v1/coding";
 import {
@@ -131,6 +133,28 @@ export function serveApprover(host: FacetHost<PiRoamPrincipal>): void {
 				return answer?.ticks.includes("send") === true;
 			};
 			return {
+				allows: async ({ request, conversation, toolCall, ...call }, ctx) => {
+					const { type, outcome } = await read({ request }, ctx);
+					const person = outcome.kind === "resolved" ? outcome.answers[0]?.person : undefined;
+					if (type !== CallRequest.name || person === undefined) return false;
+					// Only people read what a request asks for: as the one who said yes to it.
+					const look = () =>
+						runtime.value.host.root(
+							async (own) =>
+								withTicks(await own.get(Request, { request: request as RequestId }), "view")?.read({}, own),
+							ctx,
+							{ principal: { kind: "person", person, name: "" } },
+						);
+					let seen = await look();
+					// Pi leaves the conversation out where it can't tell within a second that they may read it.
+					for (let tries = 0; tries < 2 && seen !== undefined && seen.conversation === undefined; tries++)
+						seen = await look();
+					const { tool, arguments: shown } = (seen?.input ?? {}) as Partial<typeof call>;
+					// One yes is for one call, not for the next one like it.
+					const by = seen?.conversation;
+					const isIt = by?.key === conversation && by.toolCall === toolCall;
+					return isIt && tool === call.tool && shown === call.arguments;
+				},
 				asked: async ({ request }, ctx) => {
 					// Pi's own record: the matter may have been asked anew since.
 					const { session, type, outcome } = await read({ request }, ctx);

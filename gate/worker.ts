@@ -2,11 +2,14 @@
 // reads, the coordinator's own tools and a question to a person pass, and in a run that people alone started some of other
 // plugins' tools; each other call waits for a person's yes to it. It stays installed whatever the session holds, and asks
 // the server, so no list that comes late opens it.
+import { resolve } from "node:path";
 import {
 	agentTool,
 	type Context,
 	contribute,
 	type FacetHost,
+	Locate,
+	NOT_ASKED,
 	obj,
 	opt,
 	type PersonId,
@@ -14,6 +17,7 @@ import {
 	type RequestId,
 	type SessionId,
 	str,
+	type ThingId,
 	Workspace,
 } from "@earendil-works/pi-roam/v1";
 import { MessagesKind } from "@earendil-works/pi-roam/v1/agent-to-agent";
@@ -59,6 +63,7 @@ import { BotKind, CoordinatorKind } from "../contract.ts";
 import { botsPlugin } from "../plugin.ts";
 import { ownExtension } from "../src/names.ts";
 import { blockOfFile, line } from "../src/words.ts";
+import { mayHide, readOf } from "./bash.ts";
 import {
 	Approver,
 	Bringer,
@@ -73,6 +78,7 @@ import {
 } from "./contract.ts";
 import { forget, isMade, keep, runInputs, theirsAlone } from "./origin.ts";
 import { shownOf } from "./shown.ts";
+import { isHarmlessSend } from "./web.ts";
 
 const of = (name: string, verbs: readonly string[]) => verbs.map((verb) => agentTool(name, verb));
 /**
@@ -138,12 +144,20 @@ const READS: ReadonlyMap<string, readonly string[]> = new Map([
 	["beowulf.swarm.swarm", of("beowulf.swarm.swarm", ["read"])],
 	["beowulf.teamwork.project", of("beowulf.teamwork.project", ["read"])],
 ]);
-/** What passes in any run, in a session without a calendar's mark: cards and plans, which a person answers or approves. */
+/**
+ * What passes in any run, in a session without a calendar's mark: cards and plans, which a person answers or approves,
+ * the session's own subagents, whose calls this same gate holds, on whatever machine they work, and what reads by asking
+ * a source of plugins.
+ */
 const PLANS: ReadonlyMap<string, readonly string[]> = new Map([
 	["beowulf.inbox.tools", of("beowulf.inbox.tools", ["ask"])],
 	["beowulf.orchestrator.plan", of("beowulf.orchestrator.plan", ["write", "done", "replan", "finish"])],
 	["beowulf.swarm.swarm", of("beowulf.swarm.swarm", ["plan", "tasks", "note", "finish"])],
 	["beowulf.teamwork.project", of("beowulf.teamwork.project", ["propose", "plan", "own", "halt"])],
+	["pi.subagents.tools", of("pi.subagents.tools", ["spawn", "send", "update", "stop"])],
+	["pi.control.tools", of("pi.control.plugins", ["check_updates"])],
+	["beowulf.search.tools", of("beowulf.search.tools", ["config"])],
+	["beowulf.search.lookup", of("beowulf.search.lookup", ["config"])],
 ]);
 /** What passes only in a run that people alone started, in a session without a calendar's mark. */
 const FOR_PEOPLE: ReadonlyMap<string, readonly string[]> = new Map([
@@ -151,7 +165,6 @@ const FOR_PEOPLE: ReadonlyMap<string, readonly string[]> = new Map([
 	["pi.markdown-documents.document", of("pi.markdown-documents.document", ["make", "write", "edit"])],
 	["pi.canvas.board", of("pi.canvas.board", ["make", "draw", "change"])],
 	["pi.vcs.tools", of("pi.vcs.tools", ["comment", "reply", "resolve"])],
-	["pi.subagents.tools", of("pi.subagents.tools", ["spawn", "send", "update", "stop"])],
 	[MessagesKind.name, of(MessagesKind.name, ["send", "stop"])],
 	[SessionWorkspace.name, of(SessionWorkspace.name, ["make"])],
 	[Project.name, of(Project.name, ["make"])],
@@ -161,6 +174,34 @@ const FOR_PEOPLE: ReadonlyMap<string, readonly string[]> = new Map([
 const SEEN_BY = ["shared", "private"];
 const isForPeople = (call: { name: string; arguments: object }, from: string): boolean =>
 	FOR_PEOPLE.get(from)?.includes(call.name) === true && !SEEN_BY.some((key) => Object.hasOwn(call.arguments, key));
+/** Of those, what passes in any run where it is the session's own; by the argument that names it. */
+const OWN: ReadonlyMap<string, string> = new Map([
+	["pi.markdown-documents.document", "document"],
+	["pi.canvas.board", "board"],
+]);
+/** Whether the call makes or changes something that lies in the session itself. */
+async function isOwn(
+	{ name, arguments: args }: { name: string; arguments: object },
+	from: string,
+	open: Asks["open"],
+	context: Context,
+): Promise<boolean> {
+	const key = OWN.get(from);
+	const workspace = open()?.objects?.here.info.value.workspace;
+	if (key === undefined || workspace === undefined) return false;
+	if (name === agentTool(from, "make")) return !("workspace" in args) || args.workspace === workspace;
+	const thing = (args as Record<string, unknown>)[key] as ThingId;
+	try {
+		const { value } = await chord(
+			async (ctx) => (await ctx.get(Locate, { ...NOT_ASKED, workspace, thing })).located,
+			context,
+		);
+		return value.kind === "ready" && value.placement === "here";
+	} catch {
+		context.abortSignal?.throwIfAborted();
+		return false;
+	}
+}
 /** The extensions of this plugin that hold a tool to the arguments a person was shown. */
 const checks = new WeakSet<Extension>();
 /** Called by any conversation but the main one, it changes that conversation alone, with the same arguments. */
@@ -202,7 +243,9 @@ const isFree = ({ name, arguments: args }: { name: string; arguments: object }, 
 		? name === "reply"
 		: [FREE, READS].some((passing) => passing.get(from)?.includes(name) === true) &&
 			!(name === INBOX && "inbox" in args);
-/** The arguments an INBOX, or a message to a job's session, that nobody was asked about was let pass with. */
+const BASH = "bash";
+const BASH_FROM = "pi.tools.coding";
+/** The arguments an INBOX, a message to a job's session, a bash that only reads or a web search that nobody was asked about was let pass with. */
 const PASSED = "bots.passed";
 const ASKED = "bots.asked";
 /** `from`: whose tool it was then; not there where nobody could tell. `isMany`: a message too many to a job's session. */
@@ -314,6 +357,32 @@ const asShown = (tool: string): Wrap => ({
 		},
 	}),
 });
+/** What to run for a call of bash that surely only reads, and nothing that may hide a secret; undefined: a person is asked. */
+async function readHere(
+	open: Asks["open"],
+	args: { command?: unknown; timeout?: unknown },
+	api: HookApi,
+	context: Context,
+): Promise<{ command: string; timeout?: number } | undefined> {
+	const read = readOf(args);
+	const harness = open();
+	if (read === undefined || harness === undefined) return undefined;
+	try {
+		const location = await harness.location(conversationKey(api.conversationId), context);
+		const env = location && (await harness.env(location, context));
+		if (env === undefined) return undefined;
+		for (const path of read.paths) {
+			// As it is written, before anything touches it: a look alone can have the system connect to another machine.
+			if (mayHide(resolve(location!.folder, path))) return undefined;
+			const at = await env.canonicalPath(path, context);
+			if (!at.ok || mayHide(at.value)) return undefined;
+		}
+		return { command: read.run, ...(typeof args.timeout === "number" && { timeout: args.timeout }) };
+	} catch {
+		context.abortSignal?.throwIfAborted();
+		return undefined;
+	}
+}
 /** How long a call waits for its tool's wrap to be in place, before it looks again. */
 const WRAPPED_MS = 50;
 
@@ -399,7 +468,10 @@ const heldBy =
 		// What lasts among them needs no place in LASTS: under either mark all of them wait, as they did.
 		if (asked === undefined && mark === null && from !== undefined) {
 			if (PLANS.get(from)?.includes(call.name)) return undefined;
-			if (isForPeople(call, from) && (await peopleAlone(open, api, context)).length > 0) return undefined;
+			if (isForPeople(call, from)) {
+				if (await isOwn(call, from, open, context)) return undefined;
+				if ((await peopleAlone(open, api, context)).length > 0) return undefined;
+			}
 			if (call.name === SEND && from === MessagesKind.name && isMain(api.conversationId)) {
 				const now = shownOf(call.arguments);
 				// Looked at again after a restart: it is counted once.
@@ -429,6 +501,14 @@ const heldBy =
 			wrap(call.name);
 			return { sleep: { until: api.now() + WRAPPED_MS } };
 		}
+		if (asked === undefined && mark === null && from !== undefined) {
+			const reads = from === BASH_FROM && call.name === BASH;
+			const args = reads ? await readHere(open, call.arguments, api, context) : undefined;
+			if (args !== undefined || isHarmlessSend(call, from)) {
+				await api.memo(PASSED, shownOf(args ?? call.arguments), context);
+				return args && { arguments: args };
+			}
+		}
 		const shown = shownOf(call.arguments);
 		if (asked !== undefined && (asked.shown !== shown || (asked.from !== undefined && asked.from !== from)))
 			return { block: "This call changed after a person was asked about it." };
@@ -437,6 +517,11 @@ const heldBy =
 		const settled = asked && (await api.readSignal(RequestSettled, asked.request, context));
 		if (settled?.kind === "value") {
 			if (settled.value.status !== "resolved") return { block: refusal(settled.value.status) };
+			// Any code in this worker can send the signal. Where the server can't tell, this throws, and the call doesn't run.
+			const its = { conversation: String(api.conversationId), toolCall: call.id };
+			const meant = { request: asked!.request, ...its, tool: call.name, arguments: shown };
+			if (!(await chord(async (ctx) => (await ctx.get(Approver, {})).allows(meant, ctx), context)))
+				return { block: refusal("") };
 			if (isMany) {
 				const allowed = { request: asked!.request, session: otherOf(call.arguments) };
 				if (!(await chord(async (ctx) => (await ctx.get(Approver, {})).goesOn(allowed, ctx), context)))

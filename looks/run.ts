@@ -16,7 +16,7 @@ const NAMES_MAX = 64 * 1_024;
 /** For the paths of all files of a repository. */
 const PATHS_MAX = 64 * 1_024 * 1_024;
 
-const GIT_ENV = {
+export const GIT_ENV = {
 	GIT_OPTIONAL_LOCKS: "0",
 	GIT_NO_LAZY_FETCH: "1",
 	GIT_TERMINAL_PROMPT: "0",
@@ -24,7 +24,7 @@ const GIT_ENV = {
 	GIT_PAGER: "cat",
 	LC_ALL: "C",
 };
-const GIT_OPTIONS = [
+export const GIT_OPTIONS = [
 	"--no-optional-locks",
 	"--literal-pathspecs",
 	...[
@@ -52,7 +52,13 @@ const GIT_OPTIONS = [
 		"color.ui=false",
 	].flatMap((one) => ["-c", one]),
 ];
-const GH_ENV = { GH_PROMPT_DISABLED: "1", GH_NO_UPDATE_NOTIFIER: "1", GH_PAGER: "cat", NO_COLOR: "1", LC_ALL: "C" };
+export const GH_ENV = {
+	GH_PROMPT_DISABLED: "1",
+	GH_NO_UPDATE_NOTIFIER: "1",
+	GH_PAGER: "cat",
+	NO_COLOR: "1",
+	LC_ALL: "C",
+};
 
 async function run(
 	{ env }: On,
