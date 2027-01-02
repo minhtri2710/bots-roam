@@ -85,6 +85,8 @@ export const Approver = botsPlugin.remote("approver", {
 	admission: obj({}),
 	methods: {
 		of: method(obj({ request: str() }), union([PersonId, nul()])),
+		/** Whether a person allowed the call `request` of the session, and it was this one they saw. */
+		allows: method(obj({ request: str(), tool: str(), arguments: str({ max: CALL_MAX }) }), bool()),
 		/** Who answered what the session's coordinator asked with ask_person; null as below. */
 		asked: method(obj({ request: str() }), union([PersonId, nul()])),
 		/** A person allowed the call `request`, a message too many to `session`: it is counted anew. False: the job is over. */

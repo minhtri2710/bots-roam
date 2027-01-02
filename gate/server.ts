@@ -10,6 +10,7 @@ import {
 	type PersonId,
 	PI_WORKSPACE,
 	type PiRoamPrincipal,
+	Request,
 	type RequestId,
 	type Self,
 	type SessionId,
@@ -17,6 +18,7 @@ import {
 	type Static,
 	until,
 	type WorkspaceId,
+	withTicks,
 } from "@earendil-works/pi-roam/v1";
 import { Project } from "@earendil-works/pi-roam/v1/coding";
 import {
@@ -131,6 +133,21 @@ export function serveApprover(host: FacetHost<PiRoamPrincipal>): void {
 				return answer?.ticks.includes("send") === true;
 			};
 			return {
+				allows: async ({ request, ...call }, ctx) => {
+					const { type, outcome } = await read({ request }, ctx);
+					const person = outcome.kind === "resolved" ? outcome.answers[0]?.person : undefined;
+					if (type !== CallRequest.name || person === undefined) return false;
+					// Only people read what a request asks for: as the one who said yes to it.
+					const seen = await runtime.value.host.root(
+						async (own) =>
+							(await withTicks(await own.get(Request, { request: request as RequestId }), "view")?.read({}, own))
+								?.input,
+						ctx,
+						{ principal: { kind: "person", person, name: "" } },
+					);
+					const { tool, arguments: shown } = (seen ?? {}) as Partial<typeof call>;
+					return tool === call.tool && shown === call.arguments;
+				},
 				asked: async ({ request }, ctx) => {
 					// Pi's own record: the matter may have been asked anew since.
 					const { session, type, outcome } = await read({ request }, ctx);
