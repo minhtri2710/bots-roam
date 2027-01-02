@@ -62,7 +62,10 @@ for (const [size, viewport, scheme] of [
 			const asServer = <A>(act: (ctx: Call) => Promise<A>): Promise<A> => server.host.root(act, context);
 			const shot = async (name: string, on = "[data-notices]") => {
 				await b.evaluate(`document.querySelector(${JSON.stringify(on)}).scrollIntoView({ block: "start" })`);
-				await b.wait("document.getAnimations().every((one) => one.playState !== 'running')");
+				// A face that blinks never ends.
+				await b.wait(
+					"document.getAnimations().every((one) => one.playState !== 'running' || one.effect.getTiming().iterations === Infinity)",
+				);
 				await b.screenshot(join(SHOTS, `notices-${name}-${size}.png`));
 			};
 			const press = async (what: string) => {

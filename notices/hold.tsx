@@ -48,7 +48,7 @@ function followSigns(changed: () => void): () => void {
 	};
 }
 /** Whether the person is at this page now. */
-const useIsAtIt = () => useSyncExternalStore(followSigns, isAtIt);
+export const useIsAtIt = () => useSyncExternalStore(followSigns, isAtIt);
 
 /** Tells that the person sees what `keys` name, in a list on screen. */
 export function useSaw(keys: readonly string[]): void {

@@ -348,8 +348,13 @@ export async function letJobsBegin(of: Bot) {
 	return asServer(async (ctx) => (await botAt(of, ctx)).setJobs({ mode: "on", max: 1 }, ctx));
 }
 
-export async function pauseBot(of: Bot): Promise<void> {
-	await asServer(async (ctx) => (await botAt(of, ctx)).pause({ paused: true }, ctx));
+export async function pauseBot(of: Bot, paused = true): Promise<void> {
+	await asServer(async (ctx) => (await botAt(of, ctx)).pause({ paused }, ctx));
+}
+
+/** What is stored of who the bot is. */
+export async function profileOf(of: Bot) {
+	return asServer(async (ctx) => (await botAt(of, ctx)).profile.value);
 }
 
 const coordinatorAt = async (workspace: WorkspaceId, thing: CoordinatorId, ctx: Call) =>
@@ -363,8 +368,12 @@ export async function rememberFor(workspace: WorkspaceId, thing: CoordinatorId, 
 	return asServer(async (ctx) => (await coordinatorAt(workspace, thing, ctx)).changeMemory(edit, ctx));
 }
 
-export async function pauseCoordinator(workspace: WorkspaceId, thing: CoordinatorId): Promise<void> {
-	await asServer(async (ctx) => (await coordinatorAt(workspace, thing, ctx)).pause({ paused: true }, ctx));
+export async function pauseCoordinator(workspace: WorkspaceId, thing: CoordinatorId, paused = true): Promise<void> {
+	await asServer(async (ctx) => (await coordinatorAt(workspace, thing, ctx)).pause({ paused }, ctx));
+}
+
+export async function coordinatorProfileOf(workspace: WorkspaceId, thing: CoordinatorId) {
+	return asServer(async (ctx) => (await coordinatorAt(workspace, thing, ctx)).profile.value);
 }
 
 export async function setRole(of: Bot, role: Static<typeof RoleSet>) {

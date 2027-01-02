@@ -17,6 +17,7 @@ import {
 import { Today } from "../door/contract.ts";
 import { lookFrom } from "./look.ts";
 import type { Words } from "./messages.ts";
+import type { Lines } from "./state.ts";
 
 export const BOT_READ = ["name", "profile", "paused", "memory", "dreams", "roles", "jobSettings", "standing"] as const;
 export const COORDINATOR_READ = ["name", "profile", "paused", "memory", "dreams", "sessions"] as const;
@@ -98,25 +99,45 @@ export function stateOf(row: RowStatus, t: Words): string {
 	return mark === "failed" && why !== undefined ? t("failedWhy", why) : t(mark);
 }
 
-/** What a bot's sessions do together: what asks for a person first. */
-export function summaryOf(
-	rows: readonly Pick<SelectionRow, "row" | "attention">[],
-	waiting: ReadonlySet<string>,
-	stopping: ReadonlySet<string>,
+type Counted = {
+	readonly rows: readonly Pick<SelectionRow, "row" | "attention">[];
+	/** The project's sessions that ask the reader something, also those that `rows` leave out. */
+	readonly waiting: ReadonlySet<string>;
+	/** The project's own, as those of `Known`; `asks`: its requests that no session has. */
+	readonly needs: readonly Job[];
+	readonly broken: readonly Job[];
+	readonly running: readonly Job[];
+	readonly asks: number;
+	readonly paused: boolean;
+	readonly isDone: boolean;
+};
+
+/** What a bot's sessions and jobs do together, each counted once: a job with its session. */
+export function countLines(
+	{ rows, waiting, needs, broken, running, asks, paused, isDone }: Counted,
 	t: Words,
-): string {
-	if (rows.length === 0) return t("noSessions");
-	const others = rows.filter(({ row }) => !waiting.has(row));
-	const waits = rows.length - others.length;
-	const rest = others.filter(({ row }) => !stopping.has(row));
-	const stops = others.length - rest.length;
-	const working = rest.filter(({ attention }) => attention === "working").length;
-	const failed = rest.filter(({ attention }) => attention === "failed").length;
-	const parts = [
-		waits > 0 && t("sumWaiting", waits),
-		failed > 0 && t("sumFailed", failed),
-		stops > 0 && t("sumStopping", stops),
-		working > 0 && t("sumWorking", working),
-	].filter((part) => part !== false);
-	return parts.length > 0 ? parts.join(", ") : t("quiet");
+): Lines<string> {
+	const isApart = ({ session }: Job) => session === null || !waiting.has(session);
+	const waits = waiting.size + needs.filter(isApart).length + asks;
+	const jobs = running.filter((job) => job.state !== "waiting" && isApart(job));
+	const stops = jobs.filter(isStopping).length;
+	const its = new Set<string>([...needs, ...broken, ...running].flatMap(({ session }) => session ?? []));
+	const others = rows.filter(
+		({ row, attention }) => attention === "working" && !waiting.has(row) && !its.has(row),
+	).length;
+	const works = jobs.length - stops + others;
+	const working = [stops > 0 && t("sumStopping", stops), works > 0 && t("sumWorking", works)];
+	return {
+		needs:
+			waits > 0
+				? t("sumWaiting", waits)
+				: running.some(({ state }) => state === "waiting")
+					? t("waitsForPerson")
+					: undefined,
+		failed: broken.length > 0 ? t("sumFailed", broken.length) : undefined,
+		paused: paused ? t("paused") : undefined,
+		working: working.filter((part) => part !== false).join(", ") || undefined,
+		done: isDone ? t("doneNow") : undefined,
+		idle: rows.length === 0 ? undefined : t("quiet"),
+	};
 }

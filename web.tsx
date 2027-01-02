@@ -69,6 +69,7 @@ import {
 	ProfileDescription,
 	ProfileForm,
 } from "./view/requests.tsx";
+import { SeesFailures } from "./view/seen.tsx";
 import { MakeSettings, SETTINGS_READ, Settings } from "./view/settings.tsx";
 import { ofBots, StrayClicks } from "./view/stray.tsx";
 import { elsewhere, VoiceElsewhere } from "./voice/aside.ts";
@@ -127,6 +128,7 @@ export default defineFacet((host, self) => {
 	for (const tool of REMEMBER_TOOLS) toolCard(self, tool, rememberCard);
 	pageHold(self, ofBots(Door));
 	pageHold(self, ofBots(NoticesHold));
+	pageHold(self, ofBots(SeesFailures));
 	pageHold(self, StrayClicks);
 	command(self, OpenDoor);
 	self.contribute(SessionParts, [

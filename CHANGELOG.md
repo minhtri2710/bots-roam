@@ -15,6 +15,13 @@
 - By itself a dream runs only with about 2,000 tokens of news, or once some has waited for 3 days. "Dream now" always runs.
 - A bot's page lists its last dreams: sessions read, tokens, entries added, changed and removed, or why there was nothing.
 - The settings say that without a pick Dream Mode runs on the model and thinking level of a session, which may be expensive.
+- A bot's face shows how it is: surprised when it needs someone, sad over a job that failed, sleepy while paused, focused at work, and
+  happy for 4 seconds when a job was just done. At rest it has the expression you picked, which stays as it is. The words beside the face
+  always say the same. The larger faces blink, unless their motion is Still or your device asks for less motion.
+- A job that failed says "Failed" in the rail until you opened its session or its Details, or it is closed or sent back. Before, it
+  said "Needs you" at once; now it does once you looked. A bot that is paused says so also while a job of it still runs.
+- A coordinator's line in the rail says first how many of its jobs need you, then how many failed, before those at work.
+- A bot's page and its line in the app say how it is now, with its jobs too and not only its sessions.
 - The gate asks less about what does no harm. In every run of a session without a calendar's mark these pass now: a `bash` command that surely only
   reads (`git log`, `git rev-parse`, `git merge-base`, `gh pr view`, `gh pr checks`, `ls`, `wc`, `pwd`), Web search's read, code, docs and repo without a sign of a
   secret or a private address, the session's own documents and boards, and its own subagents. So does asking for plugin updates.

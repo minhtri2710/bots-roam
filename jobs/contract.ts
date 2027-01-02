@@ -77,6 +77,14 @@ export const JobChanges = botsPlugin.remote("job-changes", {
 	methods: { read: method(obj({}), Changes) },
 });
 
+export const FAILURES_SEEN_MAX = 200;
+/** The `jobKey` of each job that failed and that the person looked at since, the last one last. */
+export const FailuresSeen = botsPlugin.preference<string[]>("failures-seen", {
+	version: 1,
+	schema: arr(str({ max: 200 }), { max: FAILURES_SEEN_MAX }),
+	default: [],
+});
+
 /** What the agent of a running job last said of where it stands. */
 export const Progress = obj({ text: str(), at: EpochMs });
 export type Progress = Static<typeof Progress>;

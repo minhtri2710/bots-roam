@@ -40,12 +40,13 @@ import {
 	BotsApp,
 	type CoordinatorId,
 	CoordinatorKind,
+	type Job,
 	type Look,
 	type SpecialRole,
 } from "../contract.ts";
 import { Avatar } from "./avatar.tsx";
 import { BotPage, CoordinatorPage, Taken } from "./bot.tsx";
-import { BOT_READ, COORDINATOR_READ, lookOf, summaryOf, useAllPaused, useStopping } from "./data.ts";
+import { BOT_READ, COORDINATOR_READ, countLines, lookOf, useAllPaused } from "./data.ts";
 import { BotForm } from "./editor.tsx";
 import { Fact } from "./jobs.tsx";
 import { ListedJobs } from "./listed.ts";
@@ -53,8 +54,10 @@ import { lookFrom, randomLook } from "./look.ts";
 import { messages } from "./messages.ts";
 import { NeedsYou } from "./needs.tsx";
 import { SessionLink, Waiting } from "./parts.tsx";
+import { stateOf } from "./state.ts";
+import { useCoordinatorState, useKnown, useTalks, useToday } from "./states.tsx";
 import styles from "./view.module.css";
-import { useWaiting, WaitingSessions } from "./waiting.tsx";
+import { useAsking, WaitingSessions } from "./waiting.tsx";
 
 const TO_BOTS = { kind: "app", app: BotsApp } as const;
 const TO_LIST = { ...TO_BOTS, piece: ["~list"] } as const;
@@ -377,18 +380,35 @@ function CoordinatorRow({
 	const allPaused = useAllPaused(at);
 	const data = hold.kind === "ready" ? hold.held.data : undefined;
 	const sessions = data?.sessions ?? [];
+	const known = useKnown(useToday());
+	const coordinator = {
+		coordinator: row.thing as CoordinatorId,
+		talks: useTalks(row.thing as CoordinatorId),
+		...known,
+	};
+	// Its role stands on its page.
+	const paused = data?.paused === true || allPaused;
+	const now = useCoordinatorState(coordinator, { paused, role: "" }).state;
+	const count = sessions.length === 0 ? t("noSessions") : t("countSessions", sessions.length);
 	const state =
 		data === undefined
 			? t("loading")
 			: [
-					data.paused || allPaused ? t("paused") : undefined,
-					sessions.length === 0 ? t("noSessions") : t("countSessions", sessions.length),
+					now.mood === "idle" ? undefined : now.line?.text,
+					paused && now.mood !== "paused" ? t("paused") : undefined,
+					count,
 				]
 					.filter(Boolean)
 					.join(" · ");
 	return (
 		<Row
-			avatar={<Avatar look={data === undefined ? lookFrom(row.thing) : lookOf(row.thing, data.profile)} />}
+			avatar={
+				data === undefined ? (
+					<Avatar look={lookFrom(row.thing)} />
+				) : (
+					<Avatar look={lookOf(row.thing, data.profile)} mood={now.mood} />
+				)
+			}
 			current={current}
 			href={links.href({ kind: "thing", workspace: at, thing: row.thing }, TO_BOTS)}
 			name={row.name}
@@ -444,27 +464,50 @@ function ProjectRow({
 	const links = useLinks();
 	const { things, thing } = useBotIn(project);
 	const hold = useThing(BotKind, project, thing, BOT_ROW);
-	const waiting = useWaiting();
-	const stopping = useStopping();
+	const { asking } = useAsking();
+	const waiting = new Set<string>(asking.flatMap((one) => (one.project === project ? one.session : [])));
+	const { needs, known, isPending } = useKnown(useToday());
 	const list = useSelection(BotSessions, { workspace: project });
 	const allPaused = useAllPaused(project);
 	const data = hold.kind === "ready" ? hold.held.data : undefined;
 	const rows = list.kind === "ready" ? list.rows : [];
 	const roles = data?.roles ?? [];
+	const isIts = (job: Job) => job.project === project;
+	const lines = countLines(
+		{
+			...{ rows, waiting, paused: data?.paused === true || allPaused, isDone: known.finished.some(isIts) },
+			...{ needs: known.needs.filter(isIts), broken: known.broken.filter(isIts) },
+			running: known.running?.filter(isIts) ?? [],
+			asks: needs.requests.filter((one) => one.workspace === project && one.session === null).length,
+		},
+		t,
+	);
+	const now = stateOf(
+		isPending
+			? { needs: lines.needs, idle: t("loading") }
+			: known.running === undefined
+				? { needs: lines.needs, failed: lines.failed, idle: t("loading") }
+				: lines,
+	);
+	const failing = new Set<string | null>([...known.needs, ...known.broken].map(({ session }) => session));
+	const failed = rows.filter(({ row, attention }) => attention === "failed" && !failing.has(row)).length;
 	const state = [
 		data?.name === undefined || data.name === projectName ? undefined : projectName,
-		data?.paused || allPaused ? t("paused") : undefined,
 		things.kind === "ready" && thing === undefined ? t("noBotShort") : undefined,
-		list.kind === "ready"
-			? summaryOf(rows, waiting, stopping, t)
-			: t(list.kind === "loading" ? "loading" : "notHere"),
+		...(now.mood === "idle" && list.kind === "ready" ? [now.line] : now.all),
+		failed > 0 ? t("sessionsFailed", failed) : undefined,
+		list.kind !== "ready"
+			? t(list.kind === "loading" ? "loading" : "notHere")
+			: rows.length === 0
+				? t("noSessions")
+				: undefined,
 	];
 	return (
 		<Row
 			avatar={
 				<Avatar
 					look={data === undefined ? lookFrom(thing ?? project) : lookOf(thing!, data.profile)}
-					working={rows.some((row) => row.attention === "working")}
+					mood={now.mood}
 				/>
 			}
 			current={current}

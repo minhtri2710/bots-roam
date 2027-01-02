@@ -42,6 +42,10 @@ const en = {
 	sumStopping: (n: number) => `${n} stopping`,
 	sumWorking: (n: number) => `${n} working`,
 	sumFailed: (n: number) => `${n} failed`,
+	waitsForPerson: "Waits for a person",
+	doneNow: "Just done",
+	/** No state of the bot: Pi keeps the mark until the session's next run, whoever looked at it. */
+	sessionsFailed: (n: number) => (n === 1 ? "1 session failed" : `${n} sessions failed`),
 	waiting: "Waiting for you",
 	stopping: "Stopping",
 	working: "Working",

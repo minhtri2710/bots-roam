@@ -21,6 +21,7 @@ import type { AppProps, Target } from "@earendil-works/pi-roam/v1/web";
 import { waitFor, within } from "@testing-library/dom";
 import { WHY_PASSED_ON } from "../calendar/text.ts";
 import {
+	AsksForMe,
 	BotKind,
 	type CoordinatorId,
 	CoordinatorKind,
@@ -54,6 +55,7 @@ import {
 	askQuestion,
 	beginLeave,
 	beQuiet,
+	coordinatorProfileOf,
 	dreamt,
 	dreamtWithNews,
 	editBot,
@@ -73,6 +75,7 @@ import {
 	newWorktree,
 	pauseCoordinator,
 	placeName,
+	profileOf,
 	propose,
 	remember,
 	rememberUnchecked,
@@ -176,9 +179,12 @@ it("lists coordinators and projects with what their sessions do, in words", asyn
 	await at.things.setFacts({ row: asPlace(land), kind: SessionWorkspace.name, attention: "working" });
 	await pauseCoordinator(at.team, (await at.otto()).coordinator);
 	await opened(at);
-	await (await rowOf(at, "Mara")).findByText("Shop · 1 waiting for you, 1 working");
+	await (await rowOf(at, "Mara")).findByText("Shop · 1 waiting for you · 1 working");
 	await (await rowOf(at, "Otto")).findByText("Paused · 1 session");
 	await (await rowOf(at, "Docs")).findByText("No bot · No sessions");
+	const faceIn = async (name: string) =>
+		(await rowOf(at, name)).getByText(name).closest("li")!.querySelector<SVGElement>("[data-bot-avatar]")!.dataset;
+	assert.deepEqual([(await faceIn("Mara")).expression, (await faceIn("Otto")).expression], ["surprised", "sleepy"]);
 	await at.user.click(await button(at, "Sessions of Mara"));
 	const mara = await rowOf(at, "Mara");
 	await mara.findByText("Lander");
@@ -187,6 +193,78 @@ it("lists coordinators and projects with what their sessions do, in words", asyn
 	assert.equal(sessions[0]!.querySelectorAll("[data-role-icon=merge]").length, 1);
 	assert.match(sessions[1]!.textContent!, /Fix the cart.*Waiting for you/);
 	assert.match(hrefOf(sessions[1]!), /pi\.coding\.app/);
+});
+
+it("says of a project all that is true of its bot, and by its face the first of it", async () => {
+	const at = await world();
+	const otto = await at.otto();
+	await opened(at);
+	const shows = async (words: string, expression: string) => {
+		const row = await rowOf(at, "Mara");
+		await row.findByText(words);
+		const face = row.getByText(words).closest("li")!.querySelector<SVGElement>("[data-bot-avatar]");
+		assert.equal(face!.dataset.expression, expression, words);
+	};
+	const first = await newJob(otto, "Fix the cart", { state: "failed", why: "run-failed" });
+	await newJob(otto, "Fix the total", { state: "failed", why: "run-failed" });
+	const works = await newJob(otto, "Fix the shelf", { state: "running" });
+	await shows("Shop · 2 failed · 1 working · No sessions", "sad");
+	const jobs = await region(at, "Needs you");
+	const details = await jobs.findAllByRole("button", { name: "Details" });
+	// Both in the same moment: neither look is lost.
+	for (const one of details) one.click();
+	await shows("Shop · 2 waiting for you · 1 working · No sessions", "surprised");
+	await stepJob(first, { state: "closed", closed: { outcome: "dropped", by: { kind: "plugin" }, note: "" } });
+	await shows("Shop · 1 waiting for you · 1 working · No sessions", "surprised");
+	await stepJob(works, { state: "closed", closed: { outcome: "accepted", by: { kind: "plugin" }, note: "" } });
+	await shows("Shop · 1 waiting for you · Just done · No sessions", "surprised");
+});
+
+it("counts a job and the session that is still at work in it once", async () => {
+	const at = await world();
+	const session = await at.session("Fix the cart");
+	await at.things.setFacts({ row: asPlace(session), kind: SessionWorkspace.name, attention: "working" });
+	const job = await newJob(await at.otto(), "Fix the cart", { state: "running", session });
+	await opened(at);
+	await (await rowOf(at, "Mara")).findByText("Shop · 1 working");
+	await stepJob(job, REPORTED);
+	await (await rowOf(at, "Mara")).findByText("Shop · 1 waiting for you");
+	await stepJob(job, { state: "failed", why: "run-failed" });
+	await (await rowOf(at, "Mara")).findByText("Shop · 1 failed");
+});
+
+it("says of a project only that it is read until it is known what needs its reader", async () => {
+	const at = await world();
+	await newJob(await at.otto(), "Fix the cart", { state: "failed", why: "run-failed" });
+	await ask(await at.session("Fix the total"), "Which total?");
+	const seen: (string | null)[] = [];
+	const watch = new MutationObserver(() =>
+		seen.push(...[...document.querySelectorAll("[data-bot-state]")].map(({ textContent }) => textContent)),
+	);
+	watch.observe(document.body, { subtree: true, childList: true, characterData: true });
+	const open = at.calls.hold(AsksForMe, "open");
+	at.draw();
+	await open.made;
+	// The page may ask again meanwhile, and that isn't held: from then on all is known.
+	await new Promise((done) => setTimeout(done, 300));
+	open.release();
+	await (await rowOf(at, "Mara")).findByText("Shop · 1 waiting for you · 1 failed");
+	watch.disconnect();
+	assert.deepEqual(
+		seen.filter((text) => text?.startsWith("Shop") && /failed/.test(text) && !/waiting/.test(text)),
+		[],
+	);
+});
+
+it("says that a session asks which isn't among the first of its project's list", async () => {
+	const at = await world();
+	const old = await at.session("Old one");
+	await newJob(await at.otto(), "Fix the cart", { state: "running", session: old });
+	await ask(old, "Which cart?");
+	for (let n = 0; n < 55; n++) await at.session(`Newer ${n}`);
+	await opened(at, at.inShop);
+	await (await rowOf(at, "Mara")).findByText("Shop · 1 waiting for you");
+	await waitFor(() => assert.equal(document.querySelector("[data-bot-now]")?.textContent, "Needs you: Old one"));
 });
 
 it("lists a session as stopping, not as working, while its job was stopped and hasn't ended", async () => {
@@ -230,6 +308,39 @@ it("edits a bot at the revision read, and pauses it", async () => {
 	await at.screen.findByText(/^Paused\. /);
 	assert.deepEqual(calls(at, "pause"), [{ paused: true }]);
 });
+
+for (const who of ["a bot", "a coordinator"])
+	it(`says on the page of ${who} how it is, in words and by its face, and edits the look that was picked`, async () => {
+		const at = await world();
+		const otto = await at.otto();
+		const isBot = who === "a bot";
+		const look = { ...LOOK, expression: "curious" } as const;
+		await editBot(bot(at.shop), { rev: 1, look });
+		await editCoordinator(at.team, otto.coordinator, { rev: 0, look });
+		const job = await newJob(otto, "Fix the cart", { state: "running" });
+		await opened(at, isBot ? at.inShop : { focus: { kind: "thing", workspace: at.team, thing: otto.coordinator } });
+		const now = () => document.querySelector("[data-bot-now]")?.textContent;
+		const face = () =>
+			document.querySelector<SVGElement>("[data-bot-page] header [data-bot-avatar]")?.dataset.expression;
+		const shows = (words: string | undefined, expression: string) =>
+			waitFor(() => assert.deepEqual([now(), face()], [words, expression]));
+		await shows(isBot ? "Working on Fix the cart" : "1 job at work", "focused");
+		await stepJob(job, { state: "failed", why: "run-failed" });
+		await shows(isBot ? "Failed: Fix the cart" : "1 job failed", "sad");
+		await at.user.click(await button(at, "Edit"));
+		const sheet = within(await at.screen.findByRole("dialog"));
+		assert.equal((await sheet.findByRole("button", { name: "Curious" })).ariaPressed, "true");
+		const preview = [...document.querySelectorAll<SVGElement>("[role=dialog] [data-bot-avatar][width='72']")];
+		assert.deepEqual(
+			preview.map(({ dataset }) => dataset.expression),
+			["curious"],
+		);
+		await at.user.type(await sheet.findByRole("textbox", { name: "Name" }), "!");
+		await at.user.click(sheet.getByRole("button", { name: "Save" }));
+		await closedSheet(at);
+		const stored = isBot ? await profileOf(bot(at.shop)) : await coordinatorProfileOf(at.team, otto.coordinator);
+		assert.deepEqual(stored.look, look);
+	});
 
 for (const who of ["a bot", "a coordinator"])
 	it(`keeps what another person saved to ${who} meanwhile, and what was typed`, async () => {

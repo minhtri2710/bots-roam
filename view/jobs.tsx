@@ -42,6 +42,7 @@ import { InboxLink, Part, UnnamedLink, type Unready, Waiting } from "./parts.tsx
 import { ProgressLine } from "./progress.tsx";
 import { QuestionsLine } from "./questions.tsx";
 import { QuietLine } from "./quiet.tsx";
+import { useSeen } from "./seen.tsx";
 import { BackUnsent, EarlierReports, SendBack } from "./sendback.tsx";
 import { TermsLine } from "./terms.tsx";
 import styles from "./view.module.css";
@@ -240,6 +241,7 @@ export function JobRow({
 	const links = useLinks();
 	const sheet = useSheet();
 	const [open, setOpen] = useState(false);
+	const { see } = useSeen();
 	const { state, report, session } = job;
 	const live = state !== "closed" && job.canAct;
 	const hold = useThing(BotKind, job.project, live ? job.bot : undefined, NOTHING);
@@ -359,7 +361,14 @@ export function JobRow({
 					</Button>
 				)}
 				{unproven ? null : openSession}
-				<Button aria-expanded={open} hierarchy="tertiary" onClick={() => setOpen(!open)}>
+				<Button
+					aria-expanded={open}
+					hierarchy="tertiary"
+					onClick={() => {
+						if (!open) see([job]);
+						setOpen(!open);
+					}}
+				>
 					{t(open ? "lessDetails" : "details")}
 				</Button>
 			</div>
