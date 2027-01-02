@@ -262,6 +262,14 @@ it("takes a newer question's place, and refuses one that names what it can't che
 	await assert.rejects(ask(named, [YES, "Stop” or “Go"]), /without quotes/);
 	await assert.rejects(ask(named, [YES, `${NO}.`, NO]), /differ plainly/);
 	await assert.rejects(ask(named, [YES, NO, NO.replace("e", "\u0435")]), /one script/);
+	// Past the choices: what is refused is the commit alone.
+	for (const pair of [
+		["✅", "❌"],
+		["Update to 1.10", "Update to 11.0"],
+		["Обновить Bots", "Нет"],
+		["Gộp và cập nhật", "Để sau"],
+	])
+		await assert.rejects(ask([{ source, commit: plugin.first }], pair, pair[0]), /already/);
 	assert.notEqual(await allows(session, plugin), null, "refused ones change nothing");
 	assert.deepEqual(await ask(named), { state: "asked" });
 	assert.equal(await allows(session, plugin), null, "the newer one isn't answered");

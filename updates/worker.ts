@@ -96,7 +96,7 @@ export async function updateAllowed(
 	}
 	if (ran === null)
 		throw new Error(
-			"The update started, and how it ended isn't known. Look at the plugins' sources before anything else.",
+			"The update may have started, and how it ended isn't known. Look at the plugins' sources before anything else.",
 		);
 	if (ran.kind === "failed") throw new Error(`The update didn't run: ${ran.why}. ${AGAIN}`);
 	const { sources, rollout, restartNeeded } = ran;

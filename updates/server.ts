@@ -90,13 +90,13 @@ async function updatesOf(
 	sources: Sources,
 	ctx: Call,
 ): Promise<Updates> {
-	// Two a person can't tell apart would leave open what they said yes to: signs and capitals tell nothing apart.
+	// Two a person can't tell apart would leave open what they said yes to: punctuation outside numbers, spaces and capitals tell nothing apart.
 	const shown = new Set(
 		choices.map((choice) =>
 			choice
 				.normalize("NFKC")
 				.toLowerCase()
-				.replace(/[^\p{L}\p{N}]/gu, ""),
+				.replace(/(?<!\p{N})[\p{P}\s]+|[\p{P}\s]+(?!\p{N})/gu, ""),
 		),
 	);
 	const scripts = [/\p{Script=Latin}/u, /\p{Script=Cyrillic}/u, /\p{Script=Greek}/u];
@@ -106,10 +106,12 @@ async function updatesOf(
 		shown.size < choices.length ||
 		shown.has("") ||
 		choices.some((choice) => written(choice) !== choice || /["“”„«»‘‹›\n\t]/.test(choice)) ||
-		scripts.filter((script) => script.test(choices.join())).length > 1
+		choices.some((choice) =>
+			choice.split(/\s+/).some((word) => scripts.filter((script) => script.test(word)).length > 1),
+		)
 	)
 		throw refused(
-			"with updates the choices have to differ plainly, each on one line, in one script, without quotes or signs that don't show",
+			"with updates the choices have to differ plainly, each on one line, each word in one script, without quotes or signs that don't show",
 		);
 	if (new Set(plugins.map(({ source }) => source)).size < plugins.length)
 		throw refused("name each source once in updates");
@@ -122,7 +124,8 @@ async function updatesOf(
 			);
 		if (one.running.commit === commit) throw refused(`${source} runs ${commit} already`);
 		const now = await sources.stage(one.request, one.running, ctx);
-		if (now.kind !== "staged") throw refused(`what ${source} runs can't be fetched to compare: ${now.why}`);
+		if (now.kind !== "staged")
+			throw refused(`what ${source} runs can't be fetched to compare: ${now.why}. Ask without updates instead`);
 		await sources.discard(now, ctx);
 		const had = namesOf(now);
 		const staged = await sources.stage(one.request, { ...one.running, commit }, ctx);
