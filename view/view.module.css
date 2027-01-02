@@ -416,6 +416,14 @@
 	gap: var(--semantic-dimension-space-gap-small);
 }
 
+/* An answer in an agent's words, whole on as many lines as it needs, where Pi's own button keeps to one. */
+.offered {
+	max-inline-size: 100%;
+	overflow-wrap: anywhere;
+	text-align: start;
+	white-space: normal;
+}
+
 .lookHead {
 	display: flex;
 	align-items: center;
@@ -483,6 +491,12 @@
 }
 
 @media (width < 48rem) {
+	.offered {
+		flex: 1 0 100%;
+		justify-content: flex-start;
+		min-block-size: 2.75rem;
+	}
+
 	.app {
 		grid-template-columns: minmax(0, 1fr);
 	}

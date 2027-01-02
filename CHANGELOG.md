@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- A long answer offered with a question of a coordinator or a job goes over as many lines as it needs. Before, its button ran out of the
+  form to the left and its beginning could not be read. On a phone the answers stand one below the other.
 - Dream Mode reads a session before Bots archives it: one idle for long, and the session of a closed job. Before, what was said there
   since the last dream was never read. Bots waits 3 days and two intervals at most, then archives it and says on the bot's page that it was
   not read to its end. Sessions that a person archives stay unread. An accepted job's session that a person wrote in meanwhile stays.
