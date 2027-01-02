@@ -296,6 +296,15 @@ The agent is told to ask with `ask_person` instead.
 Your answer to what a coordinator asked with `ask_person` counts in the same way and within the same bounds, for the run it comes into. The
 server looks up that this session's coordinator asked it, and who answered. A dismissed one sends nothing and counts for nothing.
 
+**Plugin updates you allow with that answer**: a question of `ask_person` can name updates of plugins that come from git, each with its
+source and the commit that was tested, and the one choice that allows them. The server fetches each commit and the request says, in Bots' own
+words, which plugins go from which commit to the files of which one, which plugins are new or gone with it, and which choice allows it. After exactly that choice the coordinator's
+own `pi__control__plugins__update` of that source runs once without a second request. A merge makes a new commit, so it is the files that
+have to be the same, all of them, as the server compares them itself; it then installs the very copy it compared. The yes counts for two
+hours, which leaves time for a merge and its checks, for the session that asked, and only from one of this Pi's owners. After another
+choice, words of your own, a dismissal, a newer question about the same source, while the coordinator is paused, or wherever something can't be checked, the call asks you as
+before. Nothing else can be allowed this way: no install, no removal, no switch.
+
 **Messages to its own jobs**: in every run, without asking, a coordinator's main agent also sends messages to the session of a job that this very
 session opened, while the job is at work or reported. The server checks whose job it is and its state, not the agent's word. It asks as
 before for any other session, for a job that failed, was stopped or is closed, for stopping a session, while the coordinator or the project's
@@ -736,6 +745,9 @@ Only a session's main agent can send. The receiver may answer each message once;
 - An allowed call goes to the id on the card. What has that id can be renamed or moved between the yes and the run.
 - An agent that may move things in both places can move a session's Orchestrator plan out, have it rewritten elsewhere and move it
   back; your approval then still counts as your start, as if the plan were the one your own run wrote.
+- An update that you allowed on a question is used up as it starts. Where main moved in the moment before, or the update fails, nothing else
+  is installed in its place, and the next call asks you. The server knows which session calls; that it is the main agent and not a subagent is the gate's
+  word, in the session's worker. Files are compared as git hands them out; what a plugin's npm dependencies bring is not.
 - The gate is this plugin's: while the plugin is off, or failed to load, nothing is held. A session let go by its coordinator
   is a session like any other again; a call that waited then still waits.
 - What a coordinator's agent says of you in its answers, and what it writes when it remembers something, is part of that

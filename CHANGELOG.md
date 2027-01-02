@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+- A coordinator can ask you once about a merge and the plugin updates after it: the request names each plugin, the commit it runs and the one
+  whose files it gets, and the choice that allows it. After that choice the update runs once without "Allow this call", if it has the same
+  files, within two hours. An older version leaves such a request in the Inbox without a form, until it ends by itself after 7 days.
 - Dream Mode reads a session before Bots archives it: one idle for long, and the session of a closed job. Before, what was said there
   since the last dream was never read. Bots waits 3 days and two intervals at most, then archives it and says on the bot's page that it was
   not read to its end. Sessions that a person archives stay unread. An accepted job's session that a person wrote in meanwhile stays.

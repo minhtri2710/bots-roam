@@ -50,6 +50,9 @@ import { BotSide, BotSideView, HeaderButton, SideName, sideRoute, TitleButton } 
 import { SkippedEntry } from "./stopall/contract.ts";
 import { messages as stopMessages } from "./stopall/messages.ts";
 import { SkippedView } from "./stopall/skipped.tsx";
+import { UpdateRequest } from "./updates/contract.ts";
+import { messages as updatesMessages } from "./updates/messages.ts";
+import { UpdateAskForm } from "./updates/view.tsx";
 import { BotsAppView, botsRoute } from "./view/app.tsx";
 import { BotSettings, CoordinatorSettings } from "./view/bot.tsx";
 import { BOT_READ, COORDINATOR_READ } from "./view/data.ts";
@@ -81,7 +84,16 @@ export default defineFacet((host, self) => {
 	// A plugin adds its translations in one call.
 	const parts = [
 		...[messages, viewMessages, doorMessages, looksMessages, voiceMessages, sideMessages, railMessages],
-		...[calendarMessages, noticesMessages, stopMessages, gateMessages, waitsMessages, remindMessages, chatMessages],
+		...[
+			calendarMessages,
+			noticesMessages,
+			stopMessages,
+			gateMessages,
+			waitsMessages,
+			remindMessages,
+			chatMessages,
+			updatesMessages,
+		],
 		...[jobsMessages, rememberedMessages],
 	];
 	self.contribute(Translations, [
@@ -117,6 +129,11 @@ export default defineFacet((host, self) => {
 	requestForm(self, QuietRequest, ofBots(QuietForm), { icon: SmartToyIcon, description: QuietDescription });
 	requestForm(self, ProfileRequest, ofBots(ProfileForm), { icon: SmartToyIcon, description: ProfileDescription });
 	requestForm(self, PersonRequest, ofBots(AskForm), {
+		icon: SmartToyIcon,
+		description: AskDescription,
+		keepDraft: true,
+	});
+	requestForm(self, UpdateRequest, ofBots(UpdateAskForm), {
 		icon: SmartToyIcon,
 		description: AskDescription,
 		keepDraft: true,

@@ -35,6 +35,7 @@ import { holds, sessionsWith } from "../jobs/follow.ts";
 import { allOf, JobStore } from "../jobs/store.ts";
 import { PersonRequest } from "../looks/contract.ts";
 import { titled } from "../src/words.ts";
+import { isPersonAsk, UpdateRequest } from "../updates/contract.ts";
 import { answerKey, jobKey, requestKey } from "./contract.ts";
 
 export type Server = Pick<Host<PiRoamPrincipal>, "root">;
@@ -103,6 +104,7 @@ const OURS: readonly string[] = [
 	ProfileRequest,
 	CallRequest,
 	PersonRequest,
+	UpdateRequest,
 ].map(({ name }) => name);
 const ENDED = { failed: "A job failed", stopped: "A job stopped", reported: "A job is reported" } as const;
 const isEnded = (job: Job): job is Job & { state: keyof typeof ENDED } => Object.hasOwn(ENDED, job.state);
@@ -156,7 +158,7 @@ function fromOf({ type, conversation, workspace, input }: RequestView): From {
 	const sessions = [workspace as unknown as SessionId, ...(conversation === undefined ? [] : [conversation.session])];
 	if ([JobRequest, LeaveRequest, QuestionRequest, QuietRequest].some(({ name }) => name === type))
 		return { sessions, job: (input as { job: string }).job };
-	if (type === PersonRequest.name) return { sessions, matter: (input as { matter: string }).matter };
+	if (isPersonAsk(type)) return { sessions, matter: (input as { matter: string }).matter };
 	if (type === ProfileRequest.name) {
 		const { proposal, thing } = input as { proposal: string; thing: { id: ThingId } };
 		return { sessions, proposal: { id: proposal, thing: thing.id } };
@@ -260,7 +262,7 @@ export async function waitingFor(
 		const matter = ofRequest(one);
 		// A coordinator that asks about a job which ended: a matter of its own, whose notice does for the job too, but not
 		// for one that ended again since.
-		const job = type === PersonRequest.name ? (input as { matter: string }).matter : "";
+		const job = isPersonAsk(type) ? (input as { matter: string }).matter : "";
 		const its = ended.get(job);
 		const about = its !== undefined && its.at <= matter.at ? its.keys[0] : undefined;
 		if (about !== undefined) asked.add(job);

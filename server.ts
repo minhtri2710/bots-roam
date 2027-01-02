@@ -102,6 +102,8 @@ import { changeId, changeShown, entryShown, lastEdits, plain, refused, shortId, 
 import { keptOf, storedKept, told } from "./src/until.ts";
 import { serveStopAll } from "./stopall/server.ts";
 import { StopStore } from "./stopall/store.ts";
+import { UpdateRequest } from "./updates/contract.ts";
+import { serveUpdates } from "./updates/server.ts";
 import { serveVoice } from "./voice/server.ts";
 import { serveWaits, waitsMembers } from "./waits/server.ts";
 
@@ -327,8 +329,10 @@ export default defineFacet((host, self) => {
 	// A plugin adds its request types in one call.
 	serveRequestTypes(self, [
 		...[JobRequest, LeaveRequest, QuestionRequest, QuietRequest, ProfileRequest, CallRequest, PersonRequest],
+		UpdateRequest,
 	]);
 	serveLooks(host);
+	serveUpdates(host);
 	serveWaits(host);
 	serveRemind(host);
 	serveAsks(host);

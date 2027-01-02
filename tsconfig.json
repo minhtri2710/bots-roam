@@ -16,6 +16,7 @@
 		"side/**/*",
 		"stopall/**/*",
 		"test/**/*",
+		"updates/**/*",
 		"view/**/*",
 		"voice/**/*",
 		"waits/**/*",

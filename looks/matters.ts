@@ -14,6 +14,8 @@ import type { CoordinatorId } from "../contract.ts";
 import type { Call } from "../dream/places.ts";
 import { holds, sendAs } from "../jobs/follow.ts";
 import { allOf, JobStore } from "../jobs/store.ts";
+import { UpdateRequest, type Updates } from "../updates/contract.ts";
+import { UpdateStore } from "../updates/store.ts";
 import { type Asked, PersonRequest } from "./contract.ts";
 import { LookStore, type Matter } from "./store.ts";
 import { AUTHOR, answerText } from "./text.ts";
@@ -22,7 +24,8 @@ const DAY_MS = 24 * 3_600_000;
 /** How many matters one coordinator asks about within 24 hours. */
 export const ASKS_A_DAY = 20;
 
-type Ask = { matter: string; what: string; why: string; choices?: string[] };
+/** `updates`: of plugins, which one of the choices allows; looked up by the server, not as an agent said it. */
+type Ask = { matter: string; what: string; why: string; choices?: string[]; updates?: Updates };
 
 /** Where a matter stands now: the time of the change a look saw, or a job's last step. */
 async function aboutNow(coordinator: CoordinatorId, matter: string, ctx: Call): Promise<number> {
@@ -72,7 +75,7 @@ function inTurn<A>(coordinator: CoordinatorId, act: () => Promise<A>, ctx: Call)
 
 export async function askPerson(
 	{ coordinator, name, asker }: { coordinator: CoordinatorId; name: string; asker: SessionId },
-	{ matter: said, what, why, choices }: Ask,
+	{ matter: said, what, why, choices, updates }: Ask,
 	ctx: Call,
 ): Promise<Static<typeof Asked>> {
 	const store = await ctx.get(LookStore, {});
@@ -93,21 +96,24 @@ export async function askPerson(
 			if (last.length === ASKS_A_DAY && last.at(-1)!.askedAt > epochNow() - DAY_MS)
 				throw invalid("args", `bots: a coordinator asks about ${ASKS_A_DAY} matters at most in 24 hours`);
 			const times = (before?.times ?? 0) + 1;
-			const { request } = await raiseAsServer(
-				await ctx.get(Things, {}),
-				PersonRequest,
-				{
-					// Whoever can answer in the session that asks.
-					workspace: asker as unknown as WorkspaceId,
-					input: { coordinator: name, matter, what, why, ...(choices && { choices }) },
-					why: why.slice(0, 500),
-					by: { kind: "agent", session: asker },
-					// Asked again after a crash, it is the same request.
-					key: `${coordinator}:${times}:${matter}`,
-				},
-				ctx,
-			);
+			const things = await ctx.get(Things, {});
+			const input = { coordinator: name, matter, what, why, ...(choices && { choices }) };
+			const asked = {
+				// Whoever can answer in the session that asks.
+				workspace: asker as unknown as WorkspaceId,
+				why: why.slice(0, 500),
+				by: { kind: "agent", session: asker },
+				// Asked again after a crash, it is the same request.
+				key: `${coordinator}:${times}:${matter}`,
+			} as const;
+			const { request } = await (updates === undefined
+				? raiseAsServer(things, PersonRequest, { ...asked, input }, ctx)
+				: raiseAsServer(things, UpdateRequest, { ...asked, input: { ...input, ...updates } }, ctx));
 			const askedAt = epochNow() as EpochMs;
+			if (updates !== undefined) {
+				const sources = updates.updates.map(({ source }) => source);
+				await (await ctx.get(UpdateStore, {})).put({ request, sources, session: asker, coordinator, askedAt }, ctx);
+			}
 			await store.asked({ coordinator, matter, times, about, state: "open", asker, askedAt, what, request }, ctx);
 			return { state: "asked" };
 		},
