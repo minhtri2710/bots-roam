@@ -1045,18 +1045,22 @@ async function finish(job: JobRow, host: Server, ctx: Call, since: EpochMs): Pro
 	}
 	const endedAt = await store.endedAt({ id }, ctx);
 	const waited = (await everAwaited(ctx)).has(session);
-	if (endedAt !== null && !waited && Date.now() - job.changedAt > KEPT_MS) {
+	const isLate = endedAt !== null && Date.now() - job.changedAt > KEPT_MS;
+	if (isLate && !waited) {
 		await store.done({ id, archivedAt: null }, ctx);
 		return;
 	}
 	// Its coordinator hears of it only while the session is there.
 	if (endedAt !== null && job.tell > 0) return;
-	if (!(await restsNow(session, ctx))) return;
+	// Before anything starts the session's worker: this is asked once a minute, for days.
+	if (await isAwaited(row, ctx)) return;
+	if (!(await restsNow(session, ctx))) {
+		if (isLate) await store.done({ id, archivedAt: null }, ctx);
+		return;
+	}
 	const wroteAfter = endedAt ?? (waited ? job.changedAt : null);
 	const isTheirs = async () =>
 		wroteAfter !== null && (await (await ctx.get(JobSession, { session })).wrote({ at: wroteAfter }, ctx));
-	if (await isTheirs()) return void (await store.done({ id, archivedAt: null }, ctx));
-	if (await isAwaited(row, ctx)) return;
 	const above = withTicks(await ctx.get(Workspace, { workspace: row.parent }), "move");
 	if (above === undefined) throw new Error(`the session of a job in ${project} can't be archived`);
 	const archive = async () => {
@@ -1091,7 +1095,7 @@ async function finish(job: JobRow, host: Server, ctx: Call, since: EpochMs): Pro
 		await store.done({ id, archivedAt: isOpen ? await archivedAtOf(session, project, host, ctx) : null }, ctx);
 		return true;
 	};
-	await archiveOnceRead(row, archive, ctx);
+	await archiveOnceRead(session, archive, ctx);
 }
 
 /** When `session` was archived in `project`; null: it isn't. An archive list is a person's: read as the machine's owner. */

@@ -5,7 +5,7 @@ import { isPersonal } from "../about/server.ts";
 import { openTo } from "../src/place.ts";
 import { NEWS_WAIT_HOURS } from "./contract.ts";
 import { DreamNotesStore } from "./notes.ts";
-import { botsNow, type Call, dreamAt, type Row, sessionsOf } from "./places.ts";
+import { botsNow, type Call, dreamAt, type Row, rowNow, sessionsOf } from "./places.ts";
 import { isFresh, newsOf } from "./read.ts";
 import { DreamStore } from "./store.ts";
 
@@ -62,13 +62,24 @@ async function isAllRead(row: Row, read: Parameters<typeof newsOf>[1], ctx: Call
 /** Whether Bots still waits with archiving `row`'s session. */
 export const isAwaited = async (row: Row, ctx: Call): Promise<boolean> => (await readersOf(row, ctx)).waits;
 
-/** Has `archive` archive `row`'s session, unless Bots waits with it. `archive` answers whether it did. */
-export const archiveOnceRead = (row: Row, archive: () => Promise<boolean>, ctx: Call): Promise<void> =>
+/**
+ * Has `archive` archive the session, unless Bots waits with it or it is used meanwhile: the wait for the turn and the look for
+ * readers take time. `archive` gets the session as it is right then, and answers whether it did.
+ */
+export const archiveOnceRead = (
+	session: SessionId,
+	archive: (now: Row) => Promise<boolean>,
+	ctx: Call,
+): Promise<void> =>
 	inLine(async () => {
+		const row = await rowNow(session, ctx);
+		if (row === undefined) return;
 		const { waits, readers } = await readersOf(row, ctx);
-		if (waits || !(await archive())) return;
+		if (waits) return;
+		const now = await rowNow(session, ctx);
+		if (now?.touchedAt !== row.touchedAt || !(await archive(now))) return;
 		const notes = await ctx.get(DreamNotesStore, {});
-		await notes.letGo({ session: row.session }, ctx);
+		await notes.letGo({ session }, ctx);
 		if (readers.length > 0) await notes.unread({ things: readers }, ctx);
 	});
 

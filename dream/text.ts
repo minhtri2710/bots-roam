@@ -48,24 +48,24 @@ export type Said = { entry: number; at: number; line: string };
 /** `cut`: what was said before `lines` is left out. `more`: the next run reads on after them. */
 export type Told = { name: string; lines: string[]; cut: boolean; more: boolean };
 
-/** The first lines of `said` that fit `bytes`, and the first one always, shortened where it must be, so that each run gets on. */
-export function portionOf(said: readonly Said[], bytes: number): string[] {
+/** The first lines of `said` that fit `share` bytes. The first one may take more of the `left` ones; none when it doesn't fit those. */
+export function portionOf(said: readonly Said[], share: number, left: number): string[] {
 	const lines: string[] = [];
-	let left = bytes;
+	let size = 0;
 	for (const { line } of said) {
-		left -= bytesOf(line);
-		if (left < 0) {
-			if (lines.length > 0) break;
-			const start = Buffer.from(line)
-				.subarray(0, bytes)
-				.toString()
-				.replace(/\uFFFD$/, "");
-			return [`${start} [cut]`];
-		}
+		size += bytesOf(line);
+		if (size > (lines.length === 0 ? left : share)) break;
 		lines.push(line);
 	}
 	return lines;
 }
+
+/** The start of `line` that fits `bytes`. */
+export const startOf = (line: string, bytes: number): string =>
+	`${Buffer.from(line)
+		.subarray(0, bytes)
+		.toString()
+		.replace(/\uFFFD$/, "")} [cut]`;
 
 /** One of each in turn, `first`'s first. */
 export function inTurn<T>(first: readonly T[], second: readonly T[]): T[] {

@@ -435,7 +435,7 @@ const en = {
 	dreamHereLine: "Counts only while Dream Mode is on in Global, where its model, how often and how much are set too.",
 	archive: "Archive idle sessions",
 	archiveLine:
-		"Never the newest, one with a role, one at work, one waiting for you or one Dream Mode is still to read. You can restore them.",
+		"Never the newest, one with a role, one at work, one waiting for you. One that Dream Mode is still to read waits for that, for some days at most. You can restore them.",
 	idleFor: "Idle for",
 	makeSettings: "Bots here and below follow these settings instead of the ones above.",
 };

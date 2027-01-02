@@ -3,9 +3,10 @@
 import { withTicks } from "@earendil-works/pi-roam/v1";
 import type { EntryRecord } from "@earendil-works/pi-roam/v1/server";
 import { AgentConversation } from "@earendil-works/pi-roam/v1/sessions";
+import { RUNS_KEPT } from "./contract.ts";
 import type { Call, Row } from "./places.ts";
 import type { Bookmark } from "./store.ts";
-import { bytesOf, lineOf, portionOf, type Said, type Told } from "./text.ts";
+import { bytesOf, lineOf, portionOf, type Said, startOf, type Told } from "./text.ts";
 
 const PAGE = 100;
 /** Most entries are tool calls and results, which are passed over. */
@@ -53,28 +54,32 @@ async function unread(
 }
 
 /**
- * What a run reads of `row`'s session within `share` bytes, of the newest `most` there are, and the bookmark it leaves: the
- * session stays fresh while there is more.
+ * What a run reads of `row`'s session: `share` bytes of the `left` ones of `whole`, and the bookmark it leaves. The session stays
+ * fresh while there is more. Without lines and with more there is no room left for its next message: the next run reads it.
  */
 export async function read(
 	row: Row,
 	bookmarks: readonly Bookmark[],
-	share: number,
-	most: number,
+	{ share, left, whole }: { share: number; left: number; whole: number },
 	ctx: Call,
-): Promise<{ told: Told; seen: Bookmark }> {
+): Promise<{ told: Told; seen: Bookmark[] }> {
 	const { session, name } = row;
 	const before = bookmarkOf(bookmarks, row);
-	const { said, last, cut } = await unread(row, before?.entry ?? 0, most, ctx);
-	const lines = portionOf(said, share);
+	const { said, last, cut } = await unread(row, before?.entry ?? 0, whole * RUNS_KEPT, ctx);
+	const lines = portionOf(said, share, left);
+	const [first] = said;
+	// Larger than a whole run: its start, or no run would ever get past it.
+	const isShort = first !== undefined && lines.length === 0 && left === whole;
+	if (isShort) lines.push(startOf(first.line, left));
 	const more = lines.length < said.length;
+	const seen = {
+		session,
+		entry: more ? (said[lines.length - 1]?.entry ?? 0) : last,
+		at: (more ? (before?.at ?? 0) : row.touchedAt) as Bookmark["at"],
+	};
 	return {
-		told: { name, lines, cut, more },
-		seen: {
-			session,
-			entry: more ? said[lines.length - 1]!.entry : last,
-			at: (more ? (before?.at ?? 0) : row.touchedAt) as Bookmark["at"],
-		},
+		told: { name, lines, cut: cut || isShort, more },
+		seen: more && lines.length === 0 ? [] : [seen],
 	};
 }
 

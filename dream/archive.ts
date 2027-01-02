@@ -130,11 +130,12 @@ export async function archiveIdle(now: number, asked: Map<SessionId, number>, ct
 		running = await programs.running({}, ctx);
 		if (running === null) return;
 		if (running.includes(session) || (await sessionsAtWork(ctx)).has(session)) continue;
-		const archive = async () => {
+		const archive = async (last: Row) => {
+			if (last.touchedAt !== touchedAt || !isStill(last)) return false;
 			await store.archiving({ session, touchedAt: touchedAt as EpochMs }, ctx);
 			await above.archiveWorkspace({ workspace: session as unknown as WorkspaceId, archived: true }, ctx);
 			return true;
 		};
-		await archiveOnceRead(again, archive, ctx);
+		await archiveOnceRead(session, archive, ctx);
 	}
 }

@@ -7,7 +7,7 @@ import { type Entry, PERSONAL } from "../contract.ts";
 import { isVoid } from "../src/memory.ts";
 import { openTo } from "../src/place.ts";
 import { inForce, isEnded } from "../src/until.ts";
-import { DreamWork, NEWS_TOKENS, NEWS_WAIT_HOURS, RUNS_KEPT } from "./contract.ts";
+import { DreamWork, NEWS_TOKENS, NEWS_WAIT_HOURS } from "./contract.ts";
 import { inLine } from "./hold.ts";
 import { DreamNotesStore } from "./notes.ts";
 import { type Bot, botsNow, type Call, dreamAt, heldBot, piOf, type Row, sessionsOf, settingsAt } from "./places.ts";
@@ -135,18 +135,26 @@ export async function dream(bot: Bot, run: OpenRun, bookmarks: readonly Bookmark
 		const whole = bytesFor((await dreamAt(bot.workspace, ctx)).maxTokens);
 		let budget = whole;
 		const seen: Bookmark[] = [];
-		let cut = 0;
+		let [later, cut] = [0, 0];
 		const told: { row: Row; told: Told }[] = [];
 		for (const [at, row] of fresh.entries()) {
-			const part = await read(row, bookmarks, Math.floor(budget / (fresh.length - at)), whole * RUNS_KEPT, ctx);
-			seen.push(part.seen);
+			const share = Math.floor(budget / (fresh.length - at));
+			const part = await read(row, bookmarks, { share, left: budget, whole }, ctx);
+			seen.push(...part.seen);
+			if (part.told.more) later++;
 			if (part.told.cut) cut++;
 			if (part.told.lines.length === 0) continue;
 			budget -= part.told.lines.reduce((sum, line) => sum + bytesOf(line), 0);
 			told.push({ row, told: part.told });
 		}
 		const [first] = told;
-		if (first === undefined) return void (await finish(personal ? PERSONAL : "", [], 0, seen));
+		const notes = await ctx.get(DreamNotesStore, {});
+		if (first === undefined) {
+			// Nothing but work without a word for longer than is looked at: the run stays, to say that more is left out.
+			const passed = cut > 0 ? seen.map(({ session }) => session) : [];
+			await notes.left({ thing, id, later, cut }, ctx);
+			return void (await finish(personal && cut === 0 ? PERSONAL : "", passed, 0, seen));
+		}
 		sessions = told.map(({ row }) => row.session);
 		// The run keeps to this one, also when another is picked while the model is at work.
 		const { model } = await dreamAt(bot.workspace, ctx);
@@ -189,8 +197,7 @@ export async function dream(bot: Bot, run: OpenRun, bookmarks: readonly Bookmark
 		} catch (error) {
 			return void (await finish((error as Error).message, sessions, said.tokens));
 		}
-		const later = told.filter((one) => one.told.more).length;
-		if (later + cut > 0) await (await ctx.get(DreamNotesStore, {})).left({ thing, id, later, cut }, ctx);
+		await notes.left({ thing, id, later, cut }, ctx);
 		// Not even stored then. What it read counts as read, or the next dream would learn the text from it again.
 		if (await hasForgotten()) return void (await finish(FORGOTTEN, sessions, said.tokens, seen));
 		await store.answered({ thing, id, answer }, ctx);
@@ -199,8 +206,12 @@ export async function dream(bot: Bot, run: OpenRun, bookmarks: readonly Bookmark
 	const applied = (await held.memoryChanges({}, ctx)).some((change) => change.id === id);
 	if (!applied) {
 		if (await hasForgotten()) return void (await finish(FORGOTTEN, sessions, tokens, seen));
-		if (await isPaused(bot, ctx)) return void (await finish(PAUSED, sessions, tokens));
-		if (!(await stillOpen(bot, sessions, ctx))) return void (await finish(DROPPED, sessions, tokens));
+		const isHeldUp = await isPaused(bot, ctx);
+		if (isHeldUp || !(await stillOpen(bot, sessions, ctx))) {
+			// The next run reads all of it again, so this one left nothing out.
+			await (await ctx.get(DreamNotesStore, {})).left({ thing, id, later: 0, cut: 0 }, ctx);
+			return void (await finish(isHeldUp ? PAUSED : DROPPED, sessions, tokens));
+		}
 		const { entries, zone } = held.memory.value;
 		const fits = stillFits(edit, entries, (entry) => isEnded(entry, Date.now(), zone));
 		await held.changeMemory({ ...fits, id }, ctx);

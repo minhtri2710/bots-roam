@@ -232,8 +232,8 @@ Mode they have only the switch.
 **Dream Mode** reads, at an interval or on "Dream now", what was said in a bot's sessions since the last time, asks a model
 once what is worth keeping, and changes the memory. By itself it runs only once there are about 2,000 tokens of news, or some
 has waited for 3 days; "Dream now" always runs. What doesn't fit into a run is read in the next ones, each message once and the
-oldest first, while every other session with news gets its share of each run. Of one session it keeps three whole runs' worth; what
-is older is left out for good, and the run says so. After each dream that failed the next one by itself waits twice as long, 12
+oldest first, while the other sessions of the same run, 8 at most in all, get their share. Of one session it keeps three whole runs'
+worth, from its last 5,000 entries (tool calls count too); what is older is left out for good, and the run says so. After each dream that failed the next one by itself waits twice as long, 12
 hours at most or the interval where that is longer, until one goes well. How often, how much it reads and with which model is set in Pi's own Bots
 settings, for every bot; a project's own settings can only switch it off there. Off in Pi, no bot dreams by itself. "Dream now"
 works with the switch off too, on the same model. It has no tools, never changes an entry a person wrote, and never reads

@@ -46,7 +46,7 @@ export const DreamNotesStore = botsPlugin.local("dream-notes-store", {
 		hold: method(obj({ session: SessionId, touchedAt: EpochMs }), EpochMs),
 		/** It waits no longer. */
 		letGo: method(obj({ session: SessionId })),
-		/** What run `id` leaves unread. */
+		/** What run `id` leaves unread; nothing where both are 0. */
 		left: method(obj({ thing: ThingId, id: str(), ...Left })),
 		/** A session was archived before these bots had read it all. */
 		unread: method(obj({ things: arr(ThingId) })),
@@ -107,7 +107,10 @@ export function serveDreamNotes(host: FacetHost<PiRoamPrincipal>): void {
 			left: ({ thing, id, ...left }, ctx) =>
 				change(
 					thing,
-					(all) => [{ id, at: epochNow(), ...left, unread: 0 }, ...all.filter((one) => one.id !== id)],
+					(all) => [
+						...(left.later + left.cut > 0 ? [{ id, at: epochNow(), ...left, unread: 0 }] : []),
+						...all.filter((one) => one.id !== id),
+					],
 					ctx,
 				),
 			unread: async ({ things }, ctx) => {

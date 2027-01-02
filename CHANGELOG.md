@@ -6,7 +6,7 @@
   since the last dream was never read. Bots waits 3 days and two intervals at most, then archives it and says on the bot's page that it was
   not read to its end. Sessions that a person archives stay unread. An accepted job's session that a person wrote in meanwhile stays.
 - What doesn't fit into a dream is read in the next ones, and no longer skipped. Only what is older than three whole runs' worth of a
-  session is left out; the run says so.
+  session, or than its last 5,000 entries, is left out; the run says so.
 - Bots archives no session while a dream that read it is under way, which cost the whole answer before.
 - By itself a dream runs only with about 2,000 tokens of news, or once some has waited for 3 days. "Dream now" always runs.
 - A bot's page lists its last dreams: sessions read, tokens, entries added, changed and removed, or why there was nothing.
