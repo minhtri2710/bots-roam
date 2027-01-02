@@ -60,9 +60,9 @@ A blocker is what must not reach the main branch: a wrong result, lost or expose
 outcome: no_blocker only when you read all of the change and are sure. blocker when you found one. unsure when you can't tell, or something can't be read: that isn't counted against anybody, a person then looks.`;
 
 /** What a diff shows as: characters that don't show as what they are, and a binary file as no text. */
-const isBinary = (text: string) => text.includes("\0");
+const isBinary = (text: string) => text.includes("\0") || text.includes("\ufffd");
 const shown = (text: string): string =>
-	isBinary(text) ? "[This file isn't text: it can't be read here.]" : visible(text).replaceAll("\ufffd", "\\u{fffd}");
+	isBinary(text) ? "[This file isn't text: it can't be read here.]" : visible(text);
 
 type Facts = { repo: string; base: string; sha: string; command: string; failed: number };
 type Turn = (say: ReviewSay) => Promise<ReviewTurn>;

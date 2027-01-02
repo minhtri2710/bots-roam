@@ -141,23 +141,27 @@ for (const language of ["en", "vi"] as const)
 						await store.settle({ id: run.id, to }, ctx);
 					});
 				const passed = { state: "passed", exitCode: 0, tests: 214, ...ended } as const;
-				const none = { state: "none", text: "", endedAt: null } as const;
+				const waiting = {
+					...{ state: "waiting", exitCode: null, tests: null },
+					...{ startedAt: null, endedAt: null },
+				} as const;
+				const clear = {
+					state: "passed",
+					text: "Read cart.js and its test: the total is right, and no test was loosened.",
+					endedAt: epochNow(),
+				} as const;
 				await add(11, hex("3f"), {
 					state: "refused",
 					why: "suite",
 					suite: { ...passed, state: "failed", exitCode: 1 },
-					review: none,
+					review: clear,
 				});
 				await add(11, hex("b7"), {
 					...{ state: "merged", why: "", suite: passed, merged: hex("c4") },
-					review: {
-						state: "passed",
-						text: "Read cart.js and its test: the total is right, and no test was loosened.",
-						endedAt: epochNow(),
-					},
+					review: clear,
 				});
 				await add(12, hex("5e"), {
-					...{ state: "refused", why: "review", suite: passed },
+					...{ state: "refused", why: "review", suite: waiting },
 					review: {
 						state: "blocked",
 						text: "cart.test.js:14 skips the test for an empty cart.",

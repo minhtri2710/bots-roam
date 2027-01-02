@@ -179,12 +179,13 @@ export class Clone {
 		this.#git = `${folder}/read.git`;
 	}
 
-	async #run(args: string[], ctx: Context, seconds = GIT_S, cwd = this.folder): Promise<Ran> {
-		const vars = { ...GIT_ENV, GIT_INDEX_FILE: `${this.folder}/index` };
+	/** `account`: with the account's own settings, which a fetch may need to get through. */
+	async #run(args: string[], ctx: Context, seconds = GIT_S, cwd = this.folder, account = false): Promise<Ran> {
+		const vars = { ...GIT_ENV, ...(account ? {} : NO_ACCOUNT), GIT_INDEX_FILE: `${this.folder}/index` };
 		return run(this.#env, ["git", ...GIT_OPTIONS, ...AS_STORED, ...args], { cwd, seconds, vars }, ctx);
 	}
-	async git(args: string[], ctx: Context, seconds?: number): Promise<string> {
-		const ran = await this.#run([`--git-dir=${this.#git}`, ...args], ctx, seconds);
+	async git(args: string[], ctx: Context, seconds?: number, account?: boolean): Promise<string> {
+		const ran = await this.#run([`--git-dir=${this.#git}`, ...args], ctx, seconds, undefined, account);
 		if (ran.exitCode !== 0) throw new Error(`git ${args[0]}: ${ran.stderr.trim().slice(0, SAID_MAX)}`);
 		return ran.stdout;
 	}
@@ -215,6 +216,7 @@ export class Clone {
 			],
 			ctx,
 			FETCH_S,
+			true,
 		);
 		if ((await this.commit("head", ctx)) !== sha || (await this.commit("base", ctx)) !== base)
 			throw new Not("moved", "a commit came while it was read");
@@ -359,7 +361,8 @@ export async function ownBranch(
 		throw new Not("branch", "the job's session isn't in a worktree of its own");
 	const link = await env.fileInfo(`${root}/.git`, ctx);
 	if (!link.ok || link.value.mtimeMs < since) throw new Not("branch", "the worktree is older than the job");
-	const branch = await git("symbolic-ref", "--quiet", "--short", "HEAD");
+	// In full: the short name is another where a tag has it too.
+	const branch = /^refs\/heads\/(.+)$/.exec((await git("symbolic-ref", "--quiet", "HEAD")) ?? "")?.[1];
 	if (branch === undefined) throw new Not("branch", "the job's worktree is on no branch");
 	const log = await git("reflog", "show", "--date=unix", "--format=%H %gd", `refs/heads/${branch}`, "--");
 	const [, from, at] = /^([\da-f]{40}) .*@\{(\d+)\}$/.exec(log?.split("\n").at(-1) ?? "") ?? [];

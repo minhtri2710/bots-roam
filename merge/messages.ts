@@ -23,7 +23,7 @@ const enWhys: Words = {
 	restarted: "Pi restarted",
 	unknown: "GitHub doesn't show that it was merged. Look at the pull request; Bots doesn't send it again",
 	stopped: "ended before it was over",
-	different: "The merge isn't what was tested: look at it now",
+	different: "not as it was tested: look at it now",
 };
 const viWhys: Words = {
 	"": "",
@@ -45,7 +45,7 @@ const viWhys: Words = {
 	restarted: "Pi khởi động lại",
 	unknown: "GitHub không cho thấy đã merge. Hãy mở pull request để xem; Bots không gửi lại lệnh merge",
 	stopped: "bị kết thúc giữa chừng",
-	different: "Bản merge không đúng với bản đã test: hãy xem ngay",
+	different: "không đúng bản đã test: hãy xem ngay",
 };
 const enStates: Record<MergeRun["state"], string> = {
 	testing: "Testing",

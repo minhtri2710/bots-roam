@@ -7,7 +7,7 @@ export const sameRepo = (a: string, b: string): boolean => a.toLowerCase() === b
 /** The repository that an address of GitHub names; undefined for any other address. */
 export function repoOf(url: string): string | undefined {
 	const found =
-		/^(?:https:\/\/(?:[^@/\s]+@)?github\.com\/|(?:ssh:\/\/)?git@github\.com[:/])([^/\s]+\/[^/\s]+?)(?:\.git)?\/?$/i.exec(
+		/^(?:https:\/\/(?:[^@/\s]+@)?github\.com\/|(?:ssh:\/\/)?git@github\.com[:/]|ssh:\/\/git@ssh\.github\.com:443\/)([^/\s]+\/[^/\s]+?)(?:\.git)?\/?$/i.exec(
 			url.trim(),
 		)?.[1];
 	return found !== undefined && REPO.test(found) ? found : undefined;
@@ -16,22 +16,23 @@ export function repoOf(url: string): string | undefined {
 /** Files of services that check or deploy a repository by themselves. */
 const SERVICES = [
 	/^\.github\/(?:workflows|actions)\//,
-	/^\.(?:circleci|buildkite|semaphore|gitea|forgejo|woodpecker|teamcity|tekton|azure-pipelines)\//,
-	/(?:^|\/)(?:\.gitlab-ci|\.travis|\.?appveyor|\.cirrus|\.drone|\.?azure-pipelines|bitbucket-pipelines|cloudbuild|buildspec|codefresh|\.woodpecker|bitrise|codemagic|\.?zuul)\.ya?ml$/,
+	/^\.(?:circleci|buildkite|semaphore|gitea|forgejo|woodpecker|teamcity|tekton|azure-pipelines|builds)\//,
+	/(?:^|\/)(?:\.gitlab-ci|\.travis|\.?appveyor|\.cirrus|\.drone|\.?azure-pipelines|bitbucket-pipelines|cloudbuild|buildspec|codefresh|\.woodpecker|bitrise|codemagic|\.?zuul|circle|wercker|\.build)\.ya?ml$/,
+	/(?:^|\/)(?:\.?azure-pipelines[^/]*\.ya?ml|cloudbuild\.json)$/,
 	/(?:^|\/)(?:Jenkinsfile[^/]*|\.drone\.(?:star|jsonnet)|\.cirrus\.star)$/,
 ];
 const DEPLOYS = [
-	/(?:^|\/)(?:vercel|netlify|firebase|now|app|railway|wrangler|fly|nixpacks|render)\.(?:jsonc?|toml)$/,
-	/(?:^|\/)(?:vercel|sst|alchemy)(?:\.config)?\.[cm]?[jt]s$/,
-	/(?:^|\/)(?:serverless|app|amplify|render|fly|railway|nixpacks)\.ya?ml$/,
+	/(?:^|\/)(?:vercel|netlify|firebase|now|app|railway|wrangler|fly|nixpacks|render|cdk)(?:\.[\w-]+)?\.(?:jsonc?|toml)$/,
+	/(?:^|\/)(?:vercel|sst|alchemy|serverless)(?:\.config)?\.[cm]?[jt]s$/,
+	/(?:^|\/)(?:serverless|app|amplify|render|fly|railway|nixpacks|heroku|skaffold|Pulumi)(?:\.[\w-]+)?\.ya?ml$/,
 	/(?:^|\/)(?:Procfile|CNAME|\.releaserc[^/]*|release\.config\.\w+|\.goreleaser\.ya?ml)$/,
-	/(?:^|\/)(?:\.do|\.vercel|\.netlify|\.ebextensions|\.platform)\//,
+	/(?:^|\/)(?:\.do|\.vercel|\.netlify|\.ebextensions|\.platform|\.kamal)\//,
 ];
 /** As `DEPLOYS`, but of a kind that by itself starts nothing at a merge. */
 const DEPLOY_FILES = [
 	...DEPLOYS,
-	/(?:^|\/)(?:Dockerfile[^/]*|(?:docker-)?compose[^/]*\.ya?ml|[^/]+\.tf(?:vars)?)$/i,
-	/(?:^|\/)(?:deploy|deployment|k8s|kubernetes|helm|terraform|infra|ansible)\//i,
+	/(?:^|\/)(?:[^/]*Dockerfile[^/]*|Containerfile[^/]*|(?:Chart|kustomization)\.ya?ml|(?:docker-)?compose[^/]*\.ya?ml|[^/]+\.tf(?:vars)?)$/i,
+	/(?:^|\/)(?:deploy|deployments?|k8s|kubernetes|helm|terraform|infra|ansible)\//i,
 	/(?:^|\/)deploy[^/]*$/i,
 ];
 
@@ -45,7 +46,8 @@ export const deployFiles = (paths: readonly string[]): string[] => paths.filter(
  * In Bots itself: the files that neither let an agent do something, nor merge, nor carry what does. All else, and what comes
  * later, is a person's to merge. A test follows the imports.
  */
-const BOTS_FREE = /^(?:README|CHANGELOG)\.md$|^(?:docs|view|door|side|rail)\//;
+const BOTS_FREE =
+	/^(?:README|CHANGELOG)\.md$|^docs\/|^(?:view|door|side|rail)\/(?:[^/]+\.(?:tsx|css)|test\/[^/]+\.tsx?)$/;
 export type Kind = "bots" | "guards" | "other";
 
 /** What the repository is, by its name and by the id of the plugin it holds: a copy by another name is one too. */
@@ -67,14 +69,15 @@ export const guarded = (kind: Kind, changed: readonly string[]): string[] =>
 			path === ".gitmodules",
 	);
 
+/** By which line a runner tells how many, and where in it. Nothing here may look for the same digits twice. */
 const COUNTS = [
 	// node --test, as spec and as TAP.
-	/^(?:ℹ|#) tests (\d+)$/,
+	[/^(?:ℹ|#) tests \d+$/, /(\d+)$/],
 	// Jest and Vitest.
-	/^\s*Tests:?\s.*?(\d+) (?:total|passed \(\d+\))/,
+	[/^\s*Tests:?\s/, /(?<!\d)(\d+) (?:total|passed \(\d+\))/],
 	// pytest.
-	/^=+ .*?(\d+) passed.* in [\d.]+.*=+$/,
-];
+	[/^=.*=$/, /(?<!\d)(\d+) passed/],
+] as const;
 /** The output is a stranger's, and this runs in Pi's server: only so much of it, and no long line. */
 const COUNT_MAX = 1_000_000;
 const LINE_MAX = 300;
@@ -88,16 +91,16 @@ export function countTests(output: string): number | null {
 		.split("\n")
 		.filter((line) => line.length <= LINE_MAX && /\d/.test(line))
 		.map((line) => line.replace(COLOURS, ""));
-	for (const rule of COUNTS) {
-		const found = lines.flatMap((line) => rule.exec(line)?.[1] ?? []);
+	for (const [line, number] of COUNTS) {
+		const found = lines.flatMap((one) => (line.test(one) && number.exec(one)?.[1]) || []);
 		if (found.length > 0) return found.reduce((sum, one) => sum + Number(one), 0);
 	}
 	return null;
 }
 
-/** Characters that don't show, or that turn the order of a line around: as what they are. */
+/** Characters that don't show, that turn the order of a line around, or that end or clear one: as what they are. */
 export const visible = (text: string): string =>
 	text.replace(
-		/\p{Default_Ignorable_Code_Point}|\p{Bidi_Control}|[\u2028\u2029]/gu,
+		/\p{Default_Ignorable_Code_Point}|\p{Bidi_Control}|[\u2028\u2029]|(?![\t\n]|\r\n)\p{Cc}/gu,
 		(one) => `\\u{${one.codePointAt(0)!.toString(16)}}`,
 	);

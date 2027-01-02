@@ -24,6 +24,7 @@ import {
 	str,
 	until,
 } from "@earendil-works/pi-roam/v1";
+import { MachineId } from "@earendil-works/pi-roam/v1/environments";
 import { conversationId } from "@earendil-works/pi-roam/v1/harness";
 import {
 	type AssistantMessage,
@@ -53,10 +54,13 @@ const WAIT_MS = 8 * 60_000;
 
 export const MERGE_TOOL = agentTool(BotKind.name, "merge_without_ci");
 
-/** The Heavy lane plugin's own contract (lane-roam's contract.ts), which is there only where that plugin is. */
+/**
+ * The Heavy lane plugin's own contract (lane-roam's contract.ts), which is there only where that plugin is. Pi compares
+ * every type in it: one that differs is refused as if the lane had another version.
+ */
 const Seat = plugin("beowulf.lane").remote("seat", {
 	version: 1,
-	params: { session: SessionId, machine: str(), seat: str({ min: 1, max: 64 }), command: str({ max: 500 }) },
+	params: { session: SessionId, machine: MachineId, seat: str({ min: 1, max: 64 }), command: str({ max: 500 }) },
 	hostAddress: () => Server(),
 	admission: obj({}),
 	state: { turn: obj({ ahead: int(), started: bool(), stopped: bool() }) },
@@ -117,7 +121,8 @@ function turnOf(message: AssistantMessage): ReviewTurn {
 	);
 }
 
-type Held = { state: "wait" | "go" | "stopped" | "none"; usedAt: number };
+type Turn = { ahead: number; started: boolean; stopped: boolean };
+type Held = { state: "wait" | "go" | "stopped" | "none"; usedAt: number; turn?: () => Turn };
 
 export function mergeWorker(host: FacetHost<PiRoamPrincipal>): void {
 	contribute(host, botsPlugin.id("merge-reviews"), (part) =>
@@ -133,30 +138,31 @@ export function mergeWorker(host: FacetHost<PiRoamPrincipal>): void {
 			self.onLive(async (live) => scope.resolve(live));
 			/** Stands in the lane for as long as the server asks after it. */
 			const stand = async (held: Held, params: { seat: string; machine: string; command: string }, ctx: Call) => {
-				const late = async (): Promise<null> => {
-					await sleep(LANE_MS, ctx);
-					return null;
-				};
 				const isLeft = () => held.state === "stopped" || Date.now() - held.usedAt > SEAT_LEFT_MS;
-				const seat = await Promise.race([
-					ctx.get(Seat, { ...params, session }).catch((error: unknown) => {
-						if (isChordError(error)) return null;
-						throw error;
-					}),
-					late(),
-				]);
-				if (seat === null) {
-					held.state = "none";
-					return;
-				}
-				for (let refused = 0; !isLeft(); await sleep(SETTLE_MS, ctx)) {
-					const { ahead, started, stopped } = seat.turn.value;
-					if (stopped) held.state = "stopped";
-					else if (held.state === "go" && !started) {
-						// Lost to another, or the lane's part was loaded anew and has to hear again that it runs.
-						refused = (await seat.start({}, ctx)) ? 0 : refused + 1;
-						if (refused > 1) held.state = "stopped";
-					} else if (held.state === "wait" && ahead === 0 && (await seat.start({}, ctx))) held.state = "go";
+				const at = { ...params, machine: params.machine as MachineId, session };
+				const seat = runtime.value.host.hold(Seat, at, ctx);
+				try {
+					const since = Date.now();
+					while (seat.state.value.kind !== "live" && Date.now() - since < LANE_MS) await sleep(LOOK_MS / 10, ctx);
+					const now = seat.state.value;
+					if (now.kind !== "live") {
+						held.state = "none";
+						// A lane that is there, but that this can't stand in, must not go unnoticed.
+						if (now.kind === "failed" && isChordError(now.cause.error, "contract_mismatch"))
+							reportError("bots: the heavy lane has another contract", now.cause.error, ctx);
+						return;
+					}
+					held.turn = () => seat.turn.value;
+					for (; !isLeft(); await sleep(SETTLE_MS, ctx)) {
+						const { ahead, stopped } = seat.turn.value;
+						if (stopped) break;
+						if (held.state !== "wait" || ahead > 0 || !(await seat.start({}, ctx))) continue;
+						await until(seat.turn, (now) => now.started || now.stopped, ctx);
+						held.state = "go";
+					}
+					held.state = "stopped";
+				} finally {
+					seat.release();
 				}
 			};
 			return {
@@ -220,6 +226,9 @@ export function mergeWorker(host: FacetHost<PiRoamPrincipal>): void {
 							});
 					}
 					held.usedAt = Date.now();
+					// As the lane has it now: a seat that was stopped or lost to another is never told for its turn.
+					const now = held.turn?.();
+					if (now?.stopped || (held.state === "go" && now?.started === false)) held.state = "stopped";
 					return held.state;
 				},
 				leave: async ({ seat }) => {

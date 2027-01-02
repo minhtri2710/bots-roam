@@ -70,7 +70,7 @@ const SAYS: Record<Why, string> = {
 		"Nobody can say whether it was merged. The merge isn't sent again for this commit: a person looks at the pull request.",
 	stopped: "It was ended before it was over.",
 	different:
-		"It was merged, but the merge isn't what was tested: the main branch changed at that moment. Tell a person at once.",
+		"It was merged, but not as it was tested: the main branch changed at that moment, or somebody merged it another way. Tell a person at once.",
 };
 const landing = (state: Landing["state"], why: Why, detail = "", sha = ""): Landing => ({
 	...{ state, sha },
@@ -132,7 +132,12 @@ async function owned(job: JobRow, { branch, repo, createdAt }: Pulled, pull: num
 	if (at === null || !on) throw new Not("branch", "The job's folder can't be read.");
 	const own = await ownBranch(on.env, at.folder, job.askedAt, ctx);
 	if (own.branch !== branch || own.repo === undefined || !sameRepo(own.repo, repo))
-		throw new Not("branch", `Its branch is ${branch} of ${repo}, and the job's worktree is on another.`);
+		throw new Not(
+			"branch",
+			own.repo === undefined
+				? "The worktree's origin is no address of github.com."
+				: `Its branch is ${branch} of ${repo}, and the job's worktree is on another.`,
+		);
 	// GitHub tells whole seconds.
 	if (createdAt + 1_000 < job.askedAt) throw new Not("branch", "The pull request is older than the job.");
 	if ((await runsOf(repo, ctx)).some((run) => run.pull === pull && run.job !== job.id)) throw new Not("other", "");
@@ -432,9 +437,10 @@ async function read({ run, clone }: Case, work: Work, failed: number, ctx: Call)
 	}
 }
 
-const logOf = (output: string): { text: string; cut: boolean } => {
+/** `first`: how it began; `output`: all of it, or its end where it is long. */
+const logOf = (first: string, output: string): { text: string; cut: boolean } => {
 	if (output.length <= LOG_HEAD + LOG_TAIL) return { text: masked(output), cut: false };
-	const head = masked(output.slice(0, LOG_HEAD + LOG_MARGIN)).slice(0, -LOG_MARGIN);
+	const head = masked(first.slice(0, LOG_HEAD + LOG_MARGIN)).slice(0, -LOG_MARGIN);
 	const tail = masked(output.slice(-LOG_TAIL - LOG_MARGIN)).slice(LOG_MARGIN);
 	return { text: `${head}\n[…]\n${tail}`, cut: true };
 };
@@ -464,6 +470,11 @@ export async function runSuite(
 		return { ...suite, why };
 	};
 	try {
+		// Before it has its turn: that is for the suite alone.
+		const folder = await clone.checkout(run.repo, run.sha, ctx);
+		const tree = await clone.tree(run.sha, ctx);
+		if (tree !== run.tree || !(await clone.isIntact(folder, run.sha, ctx)))
+			return await ends({ state: "unclear" }, "The checkout isn't what the commit holds.");
 		const since = Date.now();
 		let turn = await work.seat(seat, ctx);
 		while (turn === "wait") {
@@ -473,10 +484,6 @@ export async function runSuite(
 			turn = await work.seat(seat, ctx);
 		}
 		if (turn === "stopped") return await ends({ state: "cancelled" }, "A person stopped it in the heavy lane.");
-		const folder = await clone.checkout(run.repo, run.sha, ctx);
-		const tree = await clone.tree(run.sha, ctx);
-		if (tree !== run.tree || !(await clone.isIntact(folder, run.sha, ctx)))
-			return await ends({ state: "unclear" }, "The checkout isn't what the commit holds.");
 		suite = { ...suite, state: "running", startedAt: epochNow() as EpochMs };
 		await step({ suite });
 		const own = withCancel(ctx);
@@ -494,12 +501,14 @@ export async function runSuite(
 			isStopped = true;
 			own.cancel();
 		});
+		let first = "";
 		let output = "";
 		const done = await at.env.exec(
 			ending(run.command),
 			{
 				...{ cwd: folder, timeout: limitS },
 				onOutput: (text) => {
+					if (first.length < LOG_HEAD + LOG_MARGIN) first += text;
 					output += text;
 					if (output.length > LOG_MAX) output = output.slice(-LOG_MAX / 2);
 				},
@@ -507,7 +516,7 @@ export async function runSuite(
 			own.context,
 		);
 		own.cancel();
-		if (ctx.abortSignal?.aborted !== true) await store.keepLog({ id: run.id, log: logOf(output) }, ctx);
+		if (ctx.abortSignal?.aborted !== true) await store.keepLog({ id: run.id, log: logOf(first, output) }, ctx);
 		if (hasLane && !isStopped && ctx.abortSignal?.aborted !== true) isStopped = (await work.seat(seat, ctx)) !== "go";
 		const tests = countTests(output);
 		if (!done.ok) {

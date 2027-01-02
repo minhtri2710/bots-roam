@@ -118,9 +118,9 @@ The job's agent can only name the repository and the pull request (`beowulf__bot
 - A new commit, a change of the main branch, a changed or switched-off rule, a paused bot, a job that is over or a restart of Pi ends the evidence.
 - A merge is sent once. When nobody can tell how it ended, Bots asks GitHub and doesn't send it again for that commit.
 - A repository with any workflow, check, status or required check keeps the rule above: only while the checks are green. A skipped check is a check too.
-- A person still merges: a change to workflows or to files of a deploy; in a repository with a webhook, GitHub Pages, deployments or a service
+- A person still merges: a change to workflows or to files of a deploy that Bots knows by their names; in a repository with a webhook, GitHub Pages, deployments or a service
   that deploys by itself; in Bots itself any change but to its documents
-  and to the views in `view/`, `door/`, `side/` and `rail/`; in Guards any change; and any change of a file that isn't text, as no reviewer can read it.
+  and to the views (`.tsx`, `.css`) in `view/`, `door/`, `side/` and `rail/` and their tests; in Guards any change; and any change of a file that isn't text, as no reviewer can read it.
 - The page lists each try with its evidence, when it was merged and how to undo it. Switch the repository off there and it ends at once, also in the middle of
   a suite. Only a merge that was sent already can't be called back.
 
@@ -129,7 +129,7 @@ The job's agent can only name the repository and the pull request (`beowulf__bot
 - A job's agent has a shell under the same system account as Pi. It could run `gh pr merge` itself, change files while the suite runs, write into Pi's
   database, or make itself a sign-in link and press the switch as you. Only an account of its own for Pi, or a rule on GitHub, prevents that.
 - Tests are the branch's own code and run with your command: they can say that they passed. Only the reviewer can notice.
-  Bots goes by your command's exit code: tests that were all skipped pass, if the command says so.
+  A test can also start a process apart, which Bots doesn't find and end. Bots goes by your command's exit code: tests that were all skipped pass, if the command says so.
 - The reviewer is a model. It can overlook something, or be talked round by what is written in the change. It reads the
   end of the branch, not each commit: of files that came and went on the way it is told only the names, and lines that did stay in the history unseen.
 - GitHub can't be told to hold the main branch still. If it changes in the second between the last look and the merge, Bots
@@ -1027,7 +1027,7 @@ Only a session's main agent can send. The receiver may answer each message once;
 
 ## Develop
 
-`npm ci`, `npm run link`, then `npm run check` and `npm test`. The page tests need a Chromium (`CHROMIUM_BIN`, an installed
+`npm ci`, `npm run link`, then `npm run check` and `npm test`. `merge/test/lane.test.ts` runs only where `LANE_ROAM` names a checkout of lane-roam. The page tests need a Chromium (`CHROMIUM_BIN`, an installed
 Chrome or Chromium, or Playwright's) and fail without one. The tests of the whole app in a browser are run by themselves; the
 heads of `brief/test/browser.test.ts`, `chat/test/browser.test.ts`, `door/test/browser.test.ts`, `notices/test/browser.test.ts`,
 `side/test/browser.test.ts`, `stopall/test/browser.test.ts`, `view/test/memory-browser.test.ts` and
