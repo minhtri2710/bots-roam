@@ -126,21 +126,22 @@ type Lent = { row: Row; own: ModelChoice };
 
 /**
  * Which of `lenders` with news lends its model: the one that was read or lent its own longest ago, or was made before that. That
- * time changes only by a turn of its own, so each gets one, also where no model may be used in all their places, and one whose
- * model fails doesn't keep the others unread.
+ * time changes only by a run it was in, so each gets its turn, also where no model may be used in all their places. A run that
+ * failed counts for all that were in it: the others don't wait until each of them has tried the same model.
  */
 async function lenderOf(bot: Bot, lenders: readonly Lent[], bookmarks: readonly Bookmark[], ctx: Call) {
 	const store = await ctx.get(DreamStore, {});
 	const { runs = [] } = (await store.rows.of.page({ thing: bot.thing }, 1, ctx)).items[0] ?? {};
-	const servedAt = ({ row: { session } }: Lent) =>
-		Math.max(
-			madeAt(session) ?? 0,
-			bookmarks.find((one) => one.session === session)?.at ?? 0,
-			// A run's first session is the one that lent its model.
-			runs.find(({ sessions }) => sessions[0] === session)?.at ?? 0,
-		);
+	// A failed run's first session is the one that lent its model.
+	const lentAt = ({ row: { session } }: Lent) => runs.find(({ sessions }) => sessions[0] === session)?.at ?? 0;
+	const servedAt = (one: Lent) => {
+		const { session } = one.row;
+		const failed = runs.find(({ error, sessions }) => error !== "" && sessions.includes(session));
+		const read = bookmarks.find((mark) => mark.session === session);
+		return Math.max(madeAt(session) ?? 0, read?.at ?? 0, failed?.at ?? 0, lentAt(one));
+	};
 	let unreadable: Lent | undefined;
-	for (const one of lenders.toSorted((a, b) => servedAt(a) - servedAt(b))) {
+	for (const one of lenders.toSorted((a, b) => servedAt(a) - servedAt(b) || lentAt(a) - lentAt(b))) {
 		try {
 			if ((await newsOf(one.row, bookmarks, 1, ctx)).bytes > 0) return one;
 		} catch {
@@ -251,7 +252,7 @@ export async function dream(bot: Bot, run: OpenRun, bookmarks: readonly Bookmark
 			return void (await finish(cut > 0 ? "" : error, passed, 0, seen));
 		}
 		const its = told.map(({ row }) => row.session);
-		// The lender first, also where there was no room for it: by that the next runs know of its turn (`lenderOf`).
+		// The lender first, also where there was no room for it: by that the next runs know of its turn if this one fails (`lenderOf`).
 		sessions = lender === null ? its : [lender.session, ...its.filter((session) => session !== lender.session)];
 		// The run keeps to this one, also when another is picked while the model is at work.
 		const model = choice!;

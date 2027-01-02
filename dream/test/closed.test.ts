@@ -153,17 +153,23 @@ it("counts it as the lender's turn where it can't be read", async () => {
 	await w.dreamsOf(thing);
 });
 
-it("has another session lend its model after a dream that failed", async () => {
-	const app = await w.newProject();
-	const sessions = [await w.newSession(app, "First"), await w.newSession(app, "Second")];
-	for (const session of sessions) await w.say(session, LONG);
+it("goes on with another project's model after a dream that failed, and then with another session's", async () => {
+	const { open, shut, first, second: third, chief } = await across();
+	const args = { workspace: w.pi, by: w.owner, name: "Other", script: ["Unused."] };
+	const other = await testModelProvider(w.server(), args, context);
+	await w.setModel(third, other);
+	await w.offer(open, false, other);
+	await w.offer(shut, false);
+	const second = await w.newSession(open, "Beside the first");
+	await w.say(second, LONG);
+	await w.takeOn(chief, second);
 	await w.setSettings({ dream: { ...FIRST_SETTINGS.dream, on: true, model: null } });
 	const lent: unknown[] = [];
-	for (let run = 0; run < 3; run++) {
-		await w.dreamsOf(await w.thingOf(app), { text: "No JSON.", starting: async (session) => lent.push(session) });
-		assert.match((await w.lastRun(app))!.error, /not the JSON/);
+	for (let run = 0; run < 4; run++) {
+		await w.dreamsOf(chief, { text: "No JSON.", starting: async (session) => lent.push(session) });
+		assert.match((await w.kept(chief))!.runs[0]!.error, /not the JSON/);
 	}
-	assert.deepEqual(lent, [sessions[0], sessions[1], sessions[0]]);
+	assert.deepEqual(lent, [first, third, second, third]);
 });
 
 it("leaves out a session of which nobody can tell what it may use, and reads the others", async () => {
