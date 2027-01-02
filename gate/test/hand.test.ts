@@ -4,7 +4,7 @@
 // checkout with its node_modules, put the real ones in the place of the first two.
 import assert from "node:assert/strict";
 import { existsSync, realpathSync } from "node:fs";
-import { cp, mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
+import { cp, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, it } from "node:test";
@@ -351,11 +351,19 @@ it("asks about ordinary work as before while the switch is off, and about none o
 			assert.equal(existsSync(file), on);
 		}
 	}
-	// Called by the model itself, not from a script; and by a subagent.
+	// Called by the model itself, not from a script.
 	const direct = await boss(callAnswer("bash", { command: `echo x && touch ${at("direct")}` }), "Done.");
 	await news(direct);
 	assert.deepEqual(await askedBy(direct), []);
 	assert.equal(existsSync(at("direct")), true);
+	// The subagent goes through the same script: both run the one command and ask about the other.
+	const both = at("both");
+	const calls = [bash(`echo x >> ${both} && echo y`), bash("gh pr merge 1")];
+	const helper: ToolCall = ["pi__subagents__tools__spawn", { name: "helper", task: "Go.", wait: true }];
+	const pair = await boss(each([helper, ...calls]), "Done.");
+	await news(pair);
+	assert.deepEqual(await askedBy(pair), ["gh pr merge 1", "gh pr merge 1"]);
+	assert.equal(await readFile(both, "utf8"), "x\nx\n");
 });
 
 const NAME = { name: "New" };
@@ -512,7 +520,15 @@ it("has no agent take away the settings that keep it off somewhere", async () =>
 			)
 		).thing;
 	});
+	// Those in a session count too.
+	const inside = await boss("Done.");
+	const innermost = await asOwner(async (ctx) => {
+		const rights = withTicks(await ctx.get(Workspace, { workspace: place(inside.session) }), "make")!;
+		const input = { settings: FIRST_SETTINGS };
+		return (await rights.makeThing({ kind: SettingsKind.name, name: "Bots", input } as never, ctx)).thing;
+	});
 	const calls: ToolCall[] = [
+		["pi__things__workspace__remove", { workspace: place(inside.session), thing: innermost }],
 		["pi__things__workspace__remove", { workspace: app, thing: own }],
 		["pi__things__workspace__move", { workspace: app, thing: own, to: pi }],
 		["pi__things__workspace__hide", { workspace: app, thing: own, shown: false }],
@@ -537,7 +553,7 @@ it("has no agent take away the settings that keep it off somewhere", async () =>
 	const plain = { session } as Boss;
 	await go(plain);
 	assert.deepEqual(await askedBy(plain), []);
-	assert.equal((await transcript(plain)).split("failed: Tool call blocked: Only a person hides").length, 4);
+	assert.equal((await transcript(plain)).split("failed: Tool call blocked: Only a person hides").length, 5);
 	const coordinator = await boss(each(calls), "Done.");
 	await go(coordinator);
 	assert.deepEqual(await askedBy(coordinator), calls.map(shown));

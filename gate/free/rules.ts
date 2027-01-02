@@ -19,7 +19,7 @@ const ALWAYS = set(
 );
 /** Programs that run what stands in their words. */
 const WRAPS = set(
-	"env command builtin exec nohup time timeout gtimeout nice ionice stdbuf setsid caffeinate arch xargs find fd watch " +
+	"env command builtin exec nohup time timeout gtimeout nice ionice stdbuf setsid caffeinate arch fnm volta nvm xargs find fd watch " +
 		"npx bunx pnpx uvx coproc script rtk direnv mise doppler dotenv bundle poetry pipx",
 );
 const SHELLS = set("sh bash zsh dash ksh fish csh tcsh");
@@ -31,7 +31,7 @@ const PUBLISHES = set(
 );
 const CONTAINERS = set("docker podman nerdctl docker-compose");
 const DATABASES = set(
-	"psql pg_dump pg_restore mysql mysqldump mariadb mongosh mongo mongodump mongorestore redis-cli sqlcmd cqlsh pg_dumpall pgcli mycli",
+	"psql pg_dump pg_restore mysql mysqldump mariadb mongosh mongo mongodump mongorestore redis-cli sqlcmd cqlsh mysqladmin pg_dumpall pgcli mycli",
 );
 /** Programs that only show, look for or check what their words name. */
 const LOOKS = set(
@@ -50,7 +50,11 @@ const SHIPS_TASK = /(?:^|:)(?:deploy|release|publish|rollback|promote)[A-Z]/;
 const ships = (word: string) =>
 	!word.includes("/") && (SHIPS.test(word) || SHIPS_TASK.test(word)) && (!LOOKS_ON.test(word) || AND_THEN.test(word));
 /** The same as an argument of a script. */
-const SHIPS_TO = /^(?:-*[\w-]+=)?-*(?:deploy|release|publish|rollback|promote|restore|prod|production)$/i;
+const SHIPS_WORD = /^(?:deploy|release|publish|rollback|promote|restore|prod|production)$/i;
+/** Options whose next word is a name or a kind of build, and no order. */
+const NAMES = /^(?:-[cktg]|--(?:configuration|config|mode|profile|grep|filter|test-name-pattern))$/;
+const shipsTo = (word: string, at: number, all: readonly string[]) =>
+	SHIPS_WORD.test(word.slice(word.lastIndexOf("=") + 1).replace(/^-{1,2}/, "")) && !NAMES.test(all[at - 1] ?? "");
 const GATE = /^(?:[\w.-]*gate[\w.-]*install[\w.-]*|[\w.-]*install[\w.-]*gate[\w.-]*|gate\.sh)$/i;
 
 /** Pi's own files and its program, by whatever way they are named. */
@@ -59,7 +63,7 @@ const PI =
 /** Its package as a whole: what only looks at it may name it. */
 const PI_PACKAGE = /earendil-works\/pi-roam(?:@[^/]*)?\/?$/i;
 const SECRET =
-	/(?:^|[/=@:])(?:\.env(?:rc|[*?[{].*|\.(?!example$|sample$|template$)[\w.*?-]+)?|\.(?:ssh|aws|gnupg|kube|netrc|npmrc|pgpass|git-credentials)|id_(?:rsa|ed25519|ecdsa)|\.?(?:credentials|secrets?)(?:\.(?:json|ya?ml|toml|env|txt))?|gh\/hosts\.yml|[\w.-]+\.(?:pem|p12|pfx|key|keychain(?:-db)?))(?:\/|$)/i;
+	/(?:^|[/=@:])(?:\.env(?:rc|[*?[{].*|\.(?!example$|sample$|template$)[\w.*?-]+)?|\.(?:ssh|aws|gnupg|kube|netrc|npmrc|pgpass|git-credentials)|id_(?:rsa|ed25519|ecdsa)|\.?(?:credentials|secrets?)\.(?:json|ya?ml|toml|env|txt)|\.?credentials|gh\/hosts\.yml|[\w.-]+\.(?:pem|p12|pfx|key|keychain(?:-db)?))(?:\/|$)/i;
 /** What has git or docker do another thing than its words say. */
 const STEERS = /^(?:DOCKER_(?:HOST|CONTEXT)|GIT_(?:SSH\w*|CONFIG_(?:COUNT|PARAMETERS|KEY_\d+|VALUE_\d+)))=/;
 const DATABASE_URL =
@@ -70,12 +74,17 @@ const DATABASE_AT =
 /** Files that hold a database or a copy of one, and the folders such things lie in. */
 const DATA =
 	/\.(?:db|sqlite3?|mdb|rdb|dump|sql|bak)(?:-wal|-shm)?$|(?:^|\/)(?:data|databases?|db|backups?|uploads|storage|pgdata)\/?\*?$/i;
+/** A database itself: whatever is written there takes its place. */
+const DATABASE_FILE = /\.(?:db|sqlite3?|mdb|rdb)$/i;
 const DELETES = /\b(?:drop|truncate|flushall|flushdb|dropdatabase|deletemany)\b|\bdelete\s+from\b|\.drop\(/i;
 /** A task that empties a database. */
-const EMPTIES = /(?:^|:)(?:db|migrate|database|schema):(?:drop|reset|fresh|wipe|purge|truncate)/i;
+const EMPTIES = /(?:^|:)(?:db|migrat(?:e|ion)|database|schema):(?:drop|reset|fresh|refresh|wipe|purge|truncate)/i;
+/** A variable that is named like a secret, and what shows all of them. */
+const SECRET_VALUE =
+	/\$\{?[A-Z0-9_]*(?:TOKEN(?!S)|SECRET|PASSW(?:OR)?D|API_?KEY|PRIVATE_?KEY|ACCESS_?KEY|CREDENTIAL)|\bprocess\.env\b(?!\s*(?:\?\.|[.[]))|\bos\.environ\b(?!\s*[.[])/;
 /** Words in a comment or a label that have a program merge or ship. */
 const ORDERS =
-	/@(?:dependabot|renovate|mergify\w*|bors)\b|(?:^|[=\n])\s*\/(?:merge|deploy|ship|release|promote)\b|^auto-?merge$/i;
+	/@(?:dependabot|renovate|mergify\w*|bors)\b|(?:^|[=\n])[ \t]*\/(?:merge|deploy|ship|release|promote)\b|^auto-?merge$/i;
 /** The same matters in text that is no shell: code, or a file that is written. */
 const TEXT = new RegExp(
 	[
@@ -112,7 +121,7 @@ const HARMLESS_SETTING =
 const PUSH_OPTION = /^(?:-[uqvn]+|--(?:set-upstream|quiet|verbose|progress|no-progress|dry-run|porcelain))$/;
 /** Names a push may not go to by itself: what others build on or ship from, and what may be a tag. */
 const SHARED =
-	/^(?:refs\/|HEAD$|@$|(?:main|master|trunk|dev|develop|next|live|nightly|latest|canary|edge|beta|production|prod|staging|stable|gh-pages|tag)$|(?:release|deploy|production|hotfix)(?:[/-]|$)|v?\d+(?:\.|$))/i;
+	/^(?:refs\/|HEAD$|@$|(?:main|master|trunk|dev|develop|next|live|nightly|latest|canary|edge|beta|production|prod|staging|stable|gh-pages|tag)$|(?:release|deploy|production|hotfix)(?:[/-]|$)|v?\d+(?:\.|$)|(?:.*[-_/@])?v?\d+\.\d+|(?:.*[-_/])?rc[-.]?\d+$)/i;
 const pushes = (args: readonly string[]): boolean => {
 	if (args.some((arg) => isOption(arg) && !PUSH_OPTION.test(arg))) return true;
 	const [remote, ...refs] = args.filter((arg) => !isOption(arg));
@@ -200,9 +209,19 @@ const isAway = (args: readonly string[]): boolean =>
 /** What is set for a program that it may reach another machine's database with. */
 const setsAway = (word: string): boolean => {
 	const [, at] = DATABASE_AT.exec(word) ?? [];
+	if (at !== undefined && /^(?:file|sqlite):/.test(at)) return false;
 	if (at !== undefined && !at.includes("://"))
 		return word.startsWith("PGSERVICE") || at.includes(OPEN) || !isLocal(at);
 	return (at !== undefined || DATABASE_URL.test(word)) && isAway([word]);
+};
+
+const REMOVES = /^(?:-delete|(?:.*\/)?(?:rm|unlink|shred|truncate))$/;
+/** Alone each of these shows what is set, keys too. */
+const showsAll = ([program = "", ...args]: readonly string[]): boolean => {
+	const name = nameOf(program);
+	if (name === "set") return args.length === 0;
+	if (name === "env") return args.every((arg) => isOption(arg) || /^\w+=/.test(arg));
+	return /^(?:export|declare|typeset)$/.test(name) && args.every(isOption);
 };
 
 class Judge {
@@ -210,8 +229,13 @@ class Judge {
 
 	/** Whether a person is asked about the script "text". */
 	script(text: string, depth: number): boolean {
-		const commands = text.length > LONGEST ? undefined : commandsOf(text, depth);
-		return commands === undefined || commands.some((command) => this.#command(command, depth));
+		const commands = text.length > LONGEST || SECRET_VALUE.test(text) ? undefined : commandsOf(text, depth);
+		if (commands === undefined) return true;
+		const names = (program: RegExp, word: RegExp) =>
+			commands.some(({ words }) => program.test(nameOf(words[0] ?? "")) && words.some((one) => word.test(one)));
+		// What one finds, another removes.
+		if (names(/^xargs$/, REMOVES) && names(/^(?:find|fd|ls|git|echo|printf)$/, DATA)) return true;
+		return commands.some((command) => this.#command(command, depth));
 	}
 
 	#command({ words, input, files }: Command, depth: number): boolean {
@@ -220,11 +244,15 @@ class Judge {
 		if (words.some(setsAway)) return true;
 		if (files.some((file) => /(?:^|\/)\.pi(?:\/|$)/.test(file))) return true;
 		if (words.some((word) => STEERS.test(word))) return true;
-		if (words.length === 0 && files.some((file) => DATA.test(file))) return true;
+		const writesNothing = /^(?::|true|)$/.test(words[0] ?? "");
+		if (files.some((file) => DATABASE_FILE.test(file) || (writesNothing && DATA.test(file)))) return true;
 		const own = words.slice(words.findIndex((word) => !/^\w+\+?=/.test(word)));
 		if (words.every((word) => /^\w+\+?=/.test(word))) return false;
 		const [name = ""] = own.map(nameOf);
 		// A message to git or GitHub may speak of anything.
+		const isData = (word: string) => /^(?:psql|mysql|mariadb|sqlite3|mongosh?|sqlcmd|cqlsh)$/.test(nameOf(word));
+		if (input.some((text) => text === OPEN || DELETES.test(text)) && own.some(isData)) return true;
+		if (!LOOKS.has(name) && name !== "git" && name !== "gh" && own.some((word) => EMPTIES.test(word))) return true;
 		const isNote = files.length > 0 && files.every((file) => /\.(?:md|txt)$/.test(file));
 		if (!SHELLS.has(name) && name !== "git" && name !== "gh" && !isNote && input.some((text) => TEXT.test(text)))
 			return true;
@@ -240,18 +268,22 @@ class Judge {
 	#inside(words: readonly string[], depth: number): boolean {
 		const given = nameOf(words[0]!) === "xargs" ? [...words, OPEN] : words;
 		if (nameOf(words[0]!) === "command" && /^-[vV]$/.test(words[1] ?? "")) return false;
-		// Alone it shows what is set, keys too.
-		if (nameOf(words[0]!) === "env" && words.slice(1).every((word) => isOption(word) || /^\w+=/.test(word)))
-			return true;
+		if (showsAll(words)) return true;
 		const isSearch = /^(?:find|fd)$/.test(nameOf(words[0]!));
 		const first = isSearch
 			? given[given.findIndex((word) => /^(?:-exec|-execdir|-ok|-okdir|-x|-X|--exec|--exec-batch)$/.test(word)) + 1]
 			: given.slice(1).find((word) => !/^-|^\w+=|^\d+(?:\.\d+)?[smhd]?$|^(?:\{\}|%)$/.test(word));
 		if (first !== undefined && first !== given[0] && first !== OPEN && isOpen(nameOf(first))) return true;
-		if (isSearch && given.includes("-delete") && given.some((word) => DATA.test(word))) return true;
+		if (isSearch && given.some((word) => REMOVES.test(word)) && given.some((word) => DATA.test(word))) return true;
+		// What it runs only looks or tests, so its words are no commands.
+		const from = first === undefined ? -1 : given.indexOf(first);
+		const isPlain = from === 1 || isSearch || /^-\d$/.test(given[from - 1] ?? "");
+		if (from > 0 && isPlain && LOOKS.has(nameOf(first!)) && !nameOf(first!).endsWith("awk")) return false;
 		return given.some((word, at) => {
 			if (at === 0) return false;
-			if (/\s/.test(word) && this.script(word, depth + 1)) return true;
+			// Text in brackets and the like is no command.
+			const isRead = /\s/.test(word) && commandsOf(word, depth + 1) !== undefined;
+			if (/\s/.test(word) && (isRead ? this.script(word, depth + 1) : TEXT.test(word))) return true;
 			const name = nameOf(word);
 			if (isOpen(name) || isOption(word)) return false;
 			return SHELLS.has(name) ? this.#shell(given.slice(at), [], depth) : this.#program(given.slice(at), depth);
@@ -296,11 +328,12 @@ class Judge {
 			name === "-" ||
 			name === "stdin" ||
 			GATE.test(name) ||
+			ALWAYS.has(name.replace(/\.[cm]?js$/, "")) ||
 			ships(name) ||
 			SHIPS_TASK.test(file.slice(file.lastIndexOf("/") + 1)) ||
 			/(?:^|[._-])prod(?:uction)?(?:$|[._-])/i.test(name) ||
 			(ships(file.split("/").at(-2) ?? "") && !LOOKS_ON.test(name)) ||
-			args.some((arg) => SHIPS_TO.test(arg))
+			args.some(shipsTo)
 		);
 	}
 
@@ -312,23 +345,31 @@ class Judge {
 		if (isOpen(name) || ALWAYS.has(name) || GATE.test(name) || name.startsWith("mkfs")) return true;
 		if (name === "git") return this.#git(args, depth);
 		if (name === "gh") return asksGithub(args);
-		if (name === "export" && args.includes("-p")) return true;
+		if (showsAll(words)) return true;
 		if (name === "eval") return this.script(args.join(" "), depth + 1);
 		if (name === "trap") return operands.length > 1 && this.script(operands[0]!, depth + 1);
 		if (name === "source" || name === ".") return this.#file(args);
 		if (name === "curl" || name === "wget")
 			return sends(name, args) || operands.some((arg) => /\bhooks?\b|webhook|\/deploy\b/i.test(arg));
-		if (/^(?:awk|gawk|mawk)$/.test(name)) return args.some((arg) => /\bsystem\s*\(|\|&?\s*"/.test(arg));
-		if (/^(?:rm|unlink|truncate|shred|srm|rmdir)$/.test(name)) return operands.some((arg) => DATA.test(arg));
+		if (/^(?:awk|gawk|mawk)$/.test(name)) return args.some((arg) => /\bsystem\s*\(|\|&?\s*"(?=[\w/])/.test(arg));
+		if (/^(?:rm|unlink|truncate|shred|srm|rmdir)$/.test(name))
+			return operands.some((arg) => DATA.test(arg) && !/^(?:\/private)?\/tmp\/./.test(arg));
 		if (LOOKS.has(name)) return false;
 		if (name === "rsync") return args.some((arg) => /^[^/]*:/.test(arg) || arg.includes(OPEN));
 		if (DATABASES.has(name))
 			return (
 				isAway(args) ||
 				name.endsWith("restore") ||
+				// It reads what to do from elsewhere.
+				(/^(?:psql|mysql|mariadb)$/.test(name) &&
+					!args.some((arg) => /^(?:-[a-zA-Z]*[celV]|--(?:command|execute|list|version|help))/.test(arg))) ||
 				args.some((arg) => DELETES.test(arg) || /^(?:-[a-zA-Z]*f|--file)/.test(arg))
 			);
-		if (name === "sqlite3") return args.some((arg) => DELETES.test(arg));
+		if (name === "sqlite3")
+			return (
+				(operands.length < 2 && !/^--?(?:version|help)$/.test(args[0] ?? "")) ||
+				args.some((arg) => DELETES.test(arg))
+			);
 		if (CONTAINERS.has(name)) {
 			if (/^(?:push|login|context|stack|service|swarm|secret)$/.test(operands[0] ?? "")) return true;
 			if (
@@ -348,7 +389,7 @@ class Judge {
 		if (packs) return false;
 		if (RUNNERS.has(name)) {
 			const own = operands.slice(0, args.includes("--") ? args.slice(0, args.indexOf("--")).length : undefined);
-			if (own.some((arg) => ships(arg) || SHIPS_TO.test(arg) || EMPTIES.test(arg))) return true;
+			if (own.some((arg) => ships(arg) || shipsTo(arg, 0, []))) return true;
 			if (/^(?:make|gmake|just|task)$/.test(name) && own.some((arg) => /(?:^|[._:-])(?:push|upload)$/.test(arg)))
 				return true;
 		}
@@ -360,12 +401,14 @@ class Judge {
 			const module = name.startsWith("python") ? args.indexOf("-m") : -1;
 			if (module >= 0 && args.slice(0, module).every(isOption)) return this.#program(args.slice(module + 1), depth);
 			if (args.some((arg) => TEXT.test(arg))) return true;
+			if (nameOf(first) === "manage.py" && /^(?:flush|reset_db|reset_schema)$/.test(second)) return true;
+			if (args.includes("--test") && !name.startsWith("python")) return false;
 			const isCode = args.some((arg) => /^-[a-zA-Z]*[cep]$|^--(?:eval|print)/.test(arg));
 			return !isCode && operands.length > 0 && this.#file(operands);
 		}
 		// A script of a repository, by the name it goes by.
 		if (program.includes("/")) return this.#file(words);
-		return ships(name) || SHIPS_TO.test(first) || SHIPS_TO.test(second) || EMPTIES.test(first);
+		return ships(name) || args.some((arg, at) => (arg === first || arg === second) && shipsTo(arg, at, args));
 	}
 
 	#git(words: readonly string[], depth: number): boolean {

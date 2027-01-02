@@ -86,12 +86,14 @@ class Reader {
 		} else if (sign === "#" && this.#word === undefined) {
 			const end = this.#text.indexOf("\n", this.#at);
 			this.#at = end < 0 ? this.#text.length : end;
-		} else if (this.#word === undefined && this.#isFirst() && this.#has("[[")) this.#test();
+		} else if (this.#word === undefined && this.#words.join() === "for" && this.#take("((")) this.#sum(";");
+		else if (this.#word === undefined && this.#isFirst() && this.#has("[[")) this.#test();
 		else if (this.#word === undefined && this.#isFirst() && this.#take("((")) this.#sum();
 		else if (/[;&|<>()]/.test(sign)) this.#sign();
 		else this.#part(false);
 	}
 	#isFirst() {
+		if (this.#words.length > 50) return false;
 		return this.#words.every((word) => LEADS.has(word));
 	}
 
@@ -174,9 +176,10 @@ class Reader {
 		}
 	}
 	/** Skips what is reckoned: nothing runs there unless a substitution does. */
-	#sum(): void {
+	#sum(more = ""): void {
 		const to = this.#text.indexOf("))", this.#at);
-		const inside = this.#text.slice(this.#at, to);
+		const all = this.#text.slice(this.#at, to);
+		const inside = more === "" ? all : all.replaceAll(more, " ");
 		if (to < 0 || !/^[\w\s$+\-*/%<>=!&|^~?:,.()[\]{}#@]*$/.test(inside) || /\$\(|^[^(]*\)/.test(inside))
 			throw new Unread();
 		this.#at = to + 2;

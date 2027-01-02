@@ -369,7 +369,8 @@ session does: in every run, also one that a job's report started, in scripts of 
   be read.
 - **This is no wall.** A command is judged by its words, in chains, loops, `$(…)` and `bash -c` too; what can't be read whole asks. A script in a
   file, a test or an `npm` or `make` task runs by its name alone, whatever is in it, also one the agent wrote just before. So does code in another
-  language but for a few telltale words, a program the gate has never heard of, an address that stands in a variable, and a database reached through
+  language but for a few telltale words, a program the gate has never heard of, an address or a secret that stands in a variable with a plain name, a tag pushed by a name that looks like a
+  branch's, and a database reached through
   a port of this machine.
   Switch it on only for coordinators you would let work in a project's session.
 

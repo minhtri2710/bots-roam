@@ -7,6 +7,7 @@
   that a job's report started. Merging, tags, releases, publishing, deploys, forced pushes, production, Pi's plugins and settings,
   secrets, paid tools, and deleting projects and databases always ask. It counts only where the plugin Guards is on.
 - No agent hides, moves or removes the settings of Bots by itself, since their place has others without them; in Pi that takes Admin now.
+  A place that shows nothing from above goes by the settings above it too now, unless they are switched off there by themselves.
 - Dream Mode reads a session before Bots archives it: one idle for long, and the session of a closed job. Before, what was said there
   since the last dream was never read. Bots waits 3 days and two intervals at most, then archives it and says on the bot's page that it was
   not read to its end. Sessions that a person archives stay unread. An accepted job's session that a person wrote in meanwhile stays.
