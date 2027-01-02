@@ -45,6 +45,7 @@ import {
 	SettingsKind,
 	type StandingKind,
 } from "../contract.ts";
+import { DreamNotesStore } from "../dream/notes.ts";
 import { DreamStore } from "../dream/store.ts";
 import { CallRequest } from "../gate/contract.ts";
 import { raiseAt } from "../jobs/asked.ts";
@@ -380,6 +381,30 @@ export async function dreamt(bot: BotId, runs: Pick<DreamRun, "sessions" | "erro
 			const { open } = (await store.rows.of.page({ thing }, 1, ctx)).items[0]!;
 			await store.finish({ thing, id: open!.id, tokens: 10, read: [], ...run }, ctx);
 		}
+	});
+}
+
+/** Two dreams of a bot, and what it was left unread: one that changed nothing, then one that did. Answers their ids. */
+export async function dreamtWithNews(of: Bot): Promise<string[]> {
+	const thing = of.bot as never;
+	const session = "s1" as SessionId;
+	await dreamt(of.bot, [
+		{ sessions: [session], error: "" },
+		{ sessions: [session, session], error: "" },
+	]);
+	return asServer(async (ctx) => {
+		const { runs } = (await (await ctx.get(DreamStore, {})).rows.of.page({ thing }, 1, ctx)).items[0]!;
+		const { id } = runs[0]!;
+		const held = await botAt(of, ctx);
+		const draft = (text: string) => ({ section: "facts", text, confidence: "high" }) as const;
+		const { entries } = (await held.changeMemory({ add: [draft("A."), draft("B.")] }, ctx)).memory;
+		const [first, second] = entries;
+		const update = [{ id: first!.id, rev: first!.rev, text: "A, now." }];
+		await held.changeMemory({ id, add: [draft("C.")], update, remove: [{ id: second!.id, rev: second!.rev }] }, ctx);
+		const notes = await ctx.get(DreamNotesStore, {});
+		await notes.left({ thing, id, later: 1, cut: 2 }, ctx);
+		await notes.unread({ things: [thing] }, ctx);
+		return [runs[1]!.id, id];
 	});
 }
 

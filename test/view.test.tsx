@@ -55,6 +55,7 @@ import {
 	beginLeave,
 	beQuiet,
 	dreamt,
+	dreamtWithNews,
 	editBot,
 	editCoordinator,
 	type JobOf,
@@ -877,12 +878,24 @@ it("says that the last dreams failed and why, and doesn't advise to turn Dream M
 		...Array.from({ length: 5 }, () => ({ sessions: ["s1" as SessionId], error: "no credit" })),
 	]);
 	await opened(at, at.inShop);
-	await at.screen.findByText(/Failed: no credit$/);
+	assert.equal((await at.screen.findAllByText(/^Failed: no credit · Read 1 session, 10 tokens$/)).length, 5);
 	await at.screen.findByText("The last 5 dreams failed.");
 	assert.ok(at.screen.queryByText(/changed nothing|turn Dream Mode off/) === null);
 	at.setLanguage("vi");
-	await at.screen.findByText(/Thất bại: no credit$/);
+	assert.equal((await at.screen.findAllByText(/^Thất bại: no credit · /)).length, 5);
 	await at.screen.findByText("5 lần Dream gần nhất đều thất bại.");
+});
+
+it("lists each dream with what it read, its tokens, what it changed and what it left", async () => {
+	const at = await world();
+	const [same, changed] = await dreamtWithNews(bot(at.shop));
+	await opened(at, at.inShop);
+	await at.screen.findByText("Read 2 sessions, 10 tokens");
+	const textOf = (key: string) => document.querySelector(`[data-dream="${key}"]`)!.textContent!;
+	await waitFor(() => assert.match(textOf(changed!), /1 added, 1 changed, 1 removed/));
+	assert.match(textOf(changed!), /1 session had more than one run takes.*oldest messages of 2 long sessions/);
+	assert.match(textOf(same!), /Read 1 session, 10 tokens.*found nothing new worth keeping/);
+	await at.screen.findByText("Bots archived 1 session before Dream Mode had read all of it");
 });
 
 it("says why a dream read nothing where sessions may hold what is known about a person", async () => {
@@ -892,7 +905,7 @@ it("says why a dream read nothing where sessions may hold what is known about a 
 		Array.from({ length: 5 }, () => ({ sessions: [], error: PERSONAL })),
 	);
 	await opened(at, at.inShop);
-	await at.screen.findByText(/Read nothing: every session with news may hold what is known about a person/);
+	await at.screen.findAllByText(/Read nothing: every session with news may hold what is known about a person/);
 	assert.ok(at.screen.queryByText(/changed nothing/) === null);
 });
 
