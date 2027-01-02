@@ -116,7 +116,7 @@ export function countLines(
 	const waits = waiting.size + needs.filter(isApart).length + asks;
 	const jobs = running.filter((job) => job.state !== "waiting" && isApart(job));
 	const stops = jobs.filter(isStopping).length;
-	const its = new Set<string>(jobs.flatMap(({ session }) => session ?? []));
+	const its = new Set<string>([...needs, ...broken, ...running].flatMap(({ session }) => session ?? []));
 	const others = rows.filter(
 		({ row, attention }) => attention === "working" && !waiting.has(row) && !its.has(row),
 	).length;

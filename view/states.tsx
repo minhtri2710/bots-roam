@@ -35,6 +35,8 @@ export function useToday(): TodayRead {
 type Lists = { readonly today: TodayRead; readonly jobs: readonly Job[]; readonly isRead: boolean };
 /** A job goes from one list into another in two steps: so long both are given time, lest it is in none of them for a moment. */
 const SETTLE_MS = 150;
+/** So long at most while ever more changes come: what its reader may no longer see has to go. */
+const SETTLE_MOST_MS = 600;
 
 /** The lists as they were until a change in them has settled. */
 function useSettled(now: Lists): Lists {
@@ -46,10 +48,15 @@ function useSettled(now: Lists): Lists {
 	if (now.isRead && !held.isRead) setHeld(now);
 	const key = keyOf(now);
 	const isChanging = keyOf(held) !== key;
+	const since = useRef<number | undefined>(undefined);
 	// biome-ignore lint/correctness/useExhaustiveDependencies: each further change starts the time anew
 	useEffect(() => {
-		if (!isChanging) return;
-		const timer = setTimeout(settle, SETTLE_MS);
+		if (!isChanging) {
+			since.current = undefined;
+			return;
+		}
+		since.current ??= performance.now();
+		const timer = setTimeout(settle, Math.min(SETTLE_MS, since.current + SETTLE_MOST_MS - performance.now()));
 		return () => clearTimeout(timer);
 	}, [isChanging, key]);
 	return held.isRead && isChanging ? held : now;

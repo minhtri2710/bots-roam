@@ -13,7 +13,7 @@ import {
 import { useHeld } from "@earendil-works/pi-roam/v1/web";
 import { type RailRow, SessionFrame } from "@earendil-works/pi-roam/v1/web/coding";
 import { waitFor, within } from "@testing-library/dom";
-import type { BotId } from "../../contract.ts";
+import { AsksForMe, type BotId } from "../../contract.ts";
 import { FailuresSeen } from "../../jobs/contract.ts";
 import type { Step } from "../../jobs/store.ts";
 import { jobKey } from "../../notices/contract.ts";
@@ -342,6 +342,49 @@ it("never looks at rest while a job goes from one step to the next", async () =>
 	);
 });
 
+it("says of a bot that is paused or failed nothing until it is known whether it needs its reader", async () => {
+	const { at, by, shop, otto } = await pinned();
+	await pauseBot({ workspace: shop.project, bot: shop.bot });
+	await pauseCoordinator(at.team, otto);
+	await newJob(by, "Fix the total", { state: "failed", why: "run-failed" });
+	await ask(await newSession(shop.project, "Fix the cart"), "Which cart?");
+	const seen: unknown[] = [];
+	const told = () => [lineOf("Mara"), lineOf("Otto"), treeOf("Shop").querySelector("[data-rail-says]")?.textContent];
+	const watch = new MutationObserver(() => document.querySelector("[data-tree]") && seen.push(...told()));
+	watch.observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true });
+	const open = at.calls.hold(AsksForMe, "open");
+	drawWithTree(at, [shop]);
+	await open.made;
+	await waitFor(() => assert.ok(rowOf("Mara") && treeOf("Shop").querySelector("[data-bot-avatar]")));
+	// The page may ask again meanwhile, and that isn't held: from then on all is known.
+	await new Promise((done) => setTimeout(done, 300));
+	open.release();
+	await says("Mara", "Needs you: Fix the cart");
+	await says("Otto", "1 job failed");
+	watch.disconnect();
+	assert.deepEqual(
+		seen.filter((line) => /^(Paused|Failed)/.test(String(line))),
+		[],
+	);
+});
+
+it("lets go of a job that is over also while others change without a pause", async () => {
+	const { at, by } = await pinned();
+	const atlas = await newProject(at.team, "Atlas");
+	const job = await newJob(by, "Fix the total", { state: "running" });
+	const other = await newJob({ ...by, ...atlas }, "Count", { state: "running" });
+	draw(at);
+	await says("Mara", "Working on Fix the total");
+	await at.loaded();
+	const since = performance.now();
+	await stepJob(job, closed("dropped"));
+	for (let n = 0; lineOf("Mara") !== "Keeper of the shop"; n++) {
+		assert.ok(performance.now() - since < 3_000, "it is still told of");
+		await stepJob(other, { state: n % 2 === 0 ? "reported" : "running" });
+		await new Promise((done) => setTimeout(done, 50));
+	}
+});
+
 it("says what was last done for 24 hours, also on a page that stays open", async () => {
 	const { at, by } = await pinned();
 	await newJob(by, "Old prices", closed("accepted"), 23 * 60 * MINUTE);
@@ -645,7 +688,9 @@ it("shows in a project's own row its bot's face and in a word how it is", async 
 	drawWithTree(at, [shop, atlas]);
 	await treeSays("Shop", "Mara");
 	await treeSays("Atlas", undefined);
-	assert.equal(treeOf("Shop").querySelector("[title]")!.getAttribute("title"), "Mara: Keeper of the shop");
+	await waitFor(() =>
+		assert.equal(treeOf("Shop").querySelector("[title]")!.getAttribute("title"), "Mara: Keeper of the shop"),
+	);
 	assert.ok(treeOf("Atlas").querySelector("[data-bot-avatar]") !== null);
 	await pauseBot({ workspace: shop.project, bot: shop.bot });
 	await treeSays("Shop", "Paused");

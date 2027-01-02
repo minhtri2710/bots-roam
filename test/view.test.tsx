@@ -21,6 +21,7 @@ import type { AppProps, Target } from "@earendil-works/pi-roam/v1/web";
 import { waitFor, within } from "@testing-library/dom";
 import { WHY_PASSED_ON } from "../calendar/text.ts";
 import {
+	AsksForMe,
 	BotKind,
 	type CoordinatorId,
 	CoordinatorKind,
@@ -216,6 +217,42 @@ it("says of a project all that is true of its bot, and by its face the first of 
 	await shows("Shop · 1 waiting for you · 1 working · No sessions", "surprised");
 	await stepJob(works, { state: "closed", closed: { outcome: "accepted", by: { kind: "plugin" }, note: "" } });
 	await shows("Shop · 1 waiting for you · Just done · No sessions", "surprised");
+});
+
+it("counts a job and the session that is still at work in it once", async () => {
+	const at = await world();
+	const session = await at.session("Fix the cart");
+	await at.things.setFacts({ row: asPlace(session), kind: SessionWorkspace.name, attention: "working" });
+	const job = await newJob(await at.otto(), "Fix the cart", { state: "running", session });
+	await opened(at);
+	await (await rowOf(at, "Mara")).findByText("Shop · 1 working");
+	await stepJob(job, REPORTED);
+	await (await rowOf(at, "Mara")).findByText("Shop · 1 waiting for you");
+	await stepJob(job, { state: "failed", why: "run-failed" });
+	await (await rowOf(at, "Mara")).findByText("Shop · 1 failed");
+});
+
+it("says of a project only that it is read until it is known what needs its reader", async () => {
+	const at = await world();
+	await newJob(await at.otto(), "Fix the cart", { state: "failed", why: "run-failed" });
+	await ask(await at.session("Fix the total"), "Which total?");
+	const seen: (string | null)[] = [];
+	const watch = new MutationObserver(() =>
+		seen.push(...[...document.querySelectorAll("[data-bot-state]")].map(({ textContent }) => textContent)),
+	);
+	watch.observe(document.body, { subtree: true, childList: true, characterData: true });
+	const open = at.calls.hold(AsksForMe, "open");
+	at.draw();
+	await open.made;
+	// The page may ask again meanwhile, and that isn't held: from then on all is known.
+	await new Promise((done) => setTimeout(done, 300));
+	open.release();
+	await (await rowOf(at, "Mara")).findByText("Shop · 1 waiting for you · 1 failed");
+	watch.disconnect();
+	assert.deepEqual(
+		seen.filter((text) => text?.startsWith("Shop") && /failed/.test(text) && !/waiting/.test(text)),
+		[],
+	);
 });
 
 it("says that a session asks which isn't among the first of its project's list", async () => {

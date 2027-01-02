@@ -294,7 +294,8 @@ function useTree(
 	const { t } = useMessages(messages);
 	const shown = (faces ?? []).map((face): [WorkspaceId, Shown] => {
 		const { project, bot, name, paused, role } = face;
-		const { mood, line } = stateOf(botLines(project, known, { paused, role, session: workingIn(project) }, t));
+		const lines = botLines(project, known, { paused, role, session: workingIn(project) }, t);
+		const { mood, line } = stateOf(known.readingNeeds ? { needs: lines.needs } : lines);
 		const { short: says, text: whole, needs = false } = line ?? { short: "", text: "" };
 		return [project, { bot, name, look: lookOf(bot, face), says, whole, needs, mood }];
 	});
@@ -483,7 +484,7 @@ function useLead(project: WorkspaceId, known: RailKnown) {
 		lead,
 		isRead,
 		/** What is known before all is read. */
-		first: { needs: need, failed },
+		first: { needs: need, failed: known.readingNeeds ? undefined : failed },
 		session: working?.name,
 		inInbox: from !== undefined && "request" in from,
 	};
