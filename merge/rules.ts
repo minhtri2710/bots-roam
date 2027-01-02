@@ -17,14 +17,17 @@ export function repoOf(url: string): string | undefined {
 const SERVICES = [
 	/^\.github\/(?:workflows|actions)\//,
 	/^\.(?:circleci|buildkite|semaphore|gitea|forgejo|woodpecker|teamcity|tekton|azure-pipelines|builds)\//,
-	/(?:^|\/)(?:\.gitlab-ci|\.travis|\.?appveyor|\.cirrus|\.drone|\.?azure-pipelines|bitbucket-pipelines|cloudbuild|buildspec|codefresh|\.woodpecker|bitrise|codemagic|\.?zuul|circle|wercker|\.build)\.ya?ml$/,
+	/(?:^|\/)(?:\.gitlab-ci|\.travis|\.?appveyor|\.cirrus|\.drone|\.?azure-pipelines|bitbucket-pipelines|cloudbuild|buildspec|codefresh|\.woodpecker|bitrise|codemagic|\.?zuul|\.build)\.ya?ml$/,
+	/^(?:circle|wercker)\.ya?ml$/,
 	/(?:^|\/)(?:\.?azure-pipelines[^/]*\.ya?ml|cloudbuild\.json)$/,
 	/(?:^|\/)(?:Jenkinsfile[^/]*|\.drone\.(?:star|jsonnet)|\.cirrus\.star)$/,
 ];
 const DEPLOYS = [
-	/(?:^|\/)(?:vercel|netlify|firebase|now|app|railway|wrangler|fly|nixpacks|render|cdk)(?:\.[\w-]+)?\.(?:jsonc?|toml)$/,
-	/(?:^|\/)(?:vercel|sst|alchemy|serverless)(?:\.config)?\.[cm]?[jt]s$/,
-	/(?:^|\/)(?:serverless|app|amplify|render|fly|railway|nixpacks|heroku|skaffold|Pulumi)(?:\.[\w-]+)?\.ya?ml$/,
+	/(?:^|\/)(?:vercel|netlify|firebase|now|app|nixpacks|cdk)\.(?:jsonc?|toml)$/,
+	/(?:^|\/)(?:railway|wrangler|fly|render|Pulumi)(?:\.[\w-]+)?\.(?:jsonc?|toml|ya?ml)$/,
+	/(?:^|\/)(?:vercel|sst|alchemy)(?:\.config)?\.[cm]?[jt]s$/,
+	/^serverless\.[cm]?[jt]s$/,
+	/(?:^|\/)(?:serverless|app|amplify|nixpacks|heroku|skaffold)\.ya?ml$/,
 	/(?:^|\/)(?:Procfile|CNAME|\.releaserc[^/]*|release\.config\.\w+|\.goreleaser\.ya?ml)$/,
 	/(?:^|\/)(?:\.do|\.vercel|\.netlify|\.ebextensions|\.platform|\.kamal)\//,
 ];

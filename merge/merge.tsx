@@ -233,9 +233,7 @@ function RunRow({ held, run, mayEdit }: { readonly held: Held; readonly run: Mer
 			<p className={styles.quiet}>
 				{`${t("commit")} ${sha.slice(0, SHORT)} · ${shared("when", run.endedAt ?? run.at)}`}
 			</p>
-			<p className={styles.quiet}>
-				{`${t("suite")}: ${ran} · ${t("review")}: ${t("reviewSaid", review.state)}`}
-			</p>
+			<p className={styles.quiet}>{`${t("suite")}: ${ran} · ${t("review")}: ${t("reviewSaid", review.state)}`}</p>
 			{merged === "" ? null : (
 				<p className={styles.text}>
 					{t("revert")}: <code>{`git revert -m 1 ${merged.slice(0, SHORT)}`}</code>

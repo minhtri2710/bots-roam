@@ -1,6 +1,8 @@
 // With the Heavy lane plugin itself, whose folder LANE_ROAM names: Pi compares the contract that the worker holds with the
 // lane's own, so a made-up lane would prove nothing.
 import assert from "node:assert/strict";
+import { cpSync } from "node:fs";
+import { join } from "node:path";
 import { after, before, it } from "node:test";
 import { fileURLToPath } from "node:url";
 import {
@@ -20,6 +22,7 @@ import {
 	withTicks,
 } from "@earendil-works/pi-roam/v1";
 import { MachineId } from "@earendil-works/pi-roam/v1/environments";
+import { ServerRuntime } from "@earendil-works/pi-roam/v1/server";
 import {
 	owner as machineOwner,
 	type PagePerson,
@@ -69,7 +72,11 @@ const w = world(
 before(async () => {
 	if (LANE === undefined) return;
 	hub = await newHub();
-	t = await testServer({ plugins: [ROOT, TEST_MODEL_PROVIDER, LANE] }, context);
+	t = await testServer({ plugins: [ROOT, TEST_MODEL_PROVIDER] }, context);
+	// Installed as a person's own, which a person can switch off.
+	const isCode = (path: string) => !path.startsWith(join(LANE, "test"));
+	cpSync(LANE, join(t.userRoot, "lane-roam"), { recursive: true, verbatimSymlinks: true, filter: isCode });
+	await t.apply(context);
 	owner = await machineOwner(t, context);
 });
 after(async () => {
@@ -109,4 +116,28 @@ it("merges nothing once a person stopped its suite in the lane", only, async () 
 	assert.equal((await end).state, "refused");
 	assert.equal((await w.runs(shop.repo))[0]!.suite.state, "cancelled");
 	assert.equal(await w.main(shop.repo), main);
+});
+
+// Last: no lane is left after it.
+it("goes on without the lane once that is switched off", only, async () => {
+	const shops = [await w.shop(), await w.shop()];
+	const jobs = [];
+	for (const shop of shops) {
+		await w.set(shop, { repo: shop.repo, command: "sleep 15; node --test" });
+		jobs.push(await w.job(shop));
+	}
+	const ends = jobs.map((job) => w.over(job));
+	await w.asPerson(owner, async (ctx) => {
+		const { seats } = await ctx.get(Lane, {});
+		await until(seats, (now) => now.length === 2 && now.some(({ startedAt }) => startedAt !== undefined), ctx);
+	});
+	const { plugins } = (await t.host.registry(ServerRuntime, context)).value;
+	await plugins.change(
+		{ kind: "switch", request: { plugins: ["beowulf.lane"], on: false, others: "leave" } } as never,
+		context,
+	);
+	assert.deepEqual(
+		(await Promise.all(ends)).map(({ state }) => state),
+		["merged", "merged"],
+	);
 });

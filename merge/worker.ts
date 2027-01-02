@@ -44,10 +44,13 @@ import { REVIEW_TOOLS } from "./review.ts";
 
 const OUTPUT_MAX = 16_000;
 const CALL_MS = 10 * 60_000;
-const SEAT_LEFT_MS = 60_000;
 const SETTLE_MS = 2_000;
+/** After so many looks without a question the server is gone. Not by the clock, which goes on while the machine sleeps. */
+const UNASKED_MAX = 30;
 /** How long the lane may take to answer before it counts as not there. */
 const LANE_MS = 10_000;
+/** The same where Pi says that nobody serves it, which it reports as an error after 5 seconds. */
+const NO_LANE_MS = 4_000;
 const LOOK_MS = 3_000;
 /** The tool answers by then, over or not. */
 const WAIT_MS = 8 * 60_000;
@@ -122,7 +125,7 @@ function turnOf(message: AssistantMessage): ReviewTurn {
 }
 
 type Turn = { ahead: number; started: boolean; stopped: boolean };
-type Held = { state: "wait" | "go" | "stopped" | "none"; usedAt: number; turn?: () => Turn };
+type Held = { state: "wait" | "go" | "stopped" | "none"; unasked: number; turn?: () => Turn };
 
 export function mergeWorker(host: FacetHost<PiRoamPrincipal>): void {
 	contribute(host, botsPlugin.id("merge-reviews"), (part) =>
@@ -138,12 +141,16 @@ export function mergeWorker(host: FacetHost<PiRoamPrincipal>): void {
 			self.onLive(async (live) => scope.resolve(live));
 			/** Stands in the lane for as long as the server asks after it. */
 			const stand = async (held: Held, params: { seat: string; machine: string; command: string }, ctx: Call) => {
-				const isLeft = () => held.state === "stopped" || Date.now() - held.usedAt > SEAT_LEFT_MS;
+				const isLeft = () => held.state === "stopped" || held.unasked > UNASKED_MAX;
 				const at = { ...params, machine: params.machine as MachineId, session };
 				const seat = runtime.value.host.hold(Seat, at, ctx);
 				try {
 					const since = Date.now();
-					while (seat.state.value.kind !== "live" && Date.now() - since < LANE_MS) await sleep(LOOK_MS / 10, ctx);
+					const isNear = () => {
+						const { kind } = seat.state.value;
+						return kind !== "live" && Date.now() - since < (kind === "failed" ? NO_LANE_MS : LANE_MS);
+					};
+					while (isNear()) await sleep(LOOK_MS / 10, ctx);
 					const now = seat.state.value;
 					if (now.kind !== "live") {
 						held.state = "none";
@@ -153,12 +160,21 @@ export function mergeWorker(host: FacetHost<PiRoamPrincipal>): void {
 						return;
 					}
 					held.turn = () => seat.turn.value;
+					let missed = 0;
 					for (; !isLeft(); await sleep(SETTLE_MS, ctx)) {
-						const { ahead, stopped } = seat.turn.value;
+						held.unasked++;
+						const { ahead, started, stopped } = seat.turn.value;
 						if (stopped) break;
-						if (held.state !== "wait" || ahead > 0 || !(await seat.start({}, ctx))) continue;
-						await until(seat.turn, (now) => now.started || now.stopped, ctx);
-						held.state = "go";
+						if (held.state !== "wait") continue;
+						if (seat.state.value.kind !== "live") {
+							// A lane that is loaded anew is back soon; one that was switched off has no turn to give.
+							if (++missed * SETTLE_MS < LANE_MS) continue;
+							held.state = "none";
+							return;
+						}
+						missed = 0;
+						if (started) held.state = "go";
+						else if (ahead === 0) await seat.start({}, ctx);
 					}
 					held.state = "stopped";
 				} finally {
@@ -212,7 +228,7 @@ export function mergeWorker(host: FacetHost<PiRoamPrincipal>): void {
 				seat: async (params) => {
 					let held = seats.get(params.seat);
 					if (held === undefined) {
-						const made: Held = { state: "wait", usedAt: Date.now() };
+						const made: Held = { state: "wait", unasked: 0 };
 						held = made;
 						seats.set(params.seat, made);
 						// Not awaited: the seat is held beyond this call, and goes with this object.
@@ -225,7 +241,7 @@ export function mergeWorker(host: FacetHost<PiRoamPrincipal>): void {
 									reportError("bots: standing in the heavy lane", error, live);
 							});
 					}
-					held.usedAt = Date.now();
+					held.unasked = 0;
 					// As the lane has it now: a seat that was stopped or lost to another is never told for its turn.
 					const now = held.turn?.();
 					if (now?.stopped || (held.state === "go" && now?.started === false)) held.state = "stopped";

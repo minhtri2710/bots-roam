@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { readdirSync, readFileSync } from "node:fs";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, it } from "node:test";
@@ -207,6 +207,19 @@ it("counts a suite as passed only when its command ended with 0 on the commit's 
 	assert.equal(ends["never started"].log, "");
 });
 
+it("checks the commit out as it is, whatever the account tells git to do with files", async (t) => {
+	const home = await scratch();
+	await mkdir(join(home, "git"));
+	await writeFile(join(home, "git/attributes"), "* text eol=crlf\n");
+	const before = process.env.XDG_CONFIG_HOME;
+	process.env.XDG_CONFIG_HOME = home;
+	t.after(() => {
+		if (before === undefined) delete process.env.XDG_CONFIG_HOME;
+		else process.env.XDG_CONFIG_HOME = before;
+	});
+	assert.equal((await suite("cat a.js")).state, "passed");
+});
+
 it("leaves nothing of the suite running, and no part of a key in what it keeps", async () => {
 	const secret = Array.from({ length: 24 }, (_, at) => `K${at}`.padEnd(64, "x")).join("\n");
 	const key = ["-----BEGIN PRIVATE", " KEY-----\n", secret, "\n-----END PRIVATE", " KEY-----\n"].join("");
@@ -260,9 +273,15 @@ it("knows files of checks and deploys in any folder", () => {
 		"site/netlify.toml",
 		"ci/Jenkinsfile",
 		".zuul.yaml",
+		"circle.yml",
+		"web.Dockerfile",
+		"fly.production.toml",
+		"deployments/prod.yaml",
 	];
-	assert.deepEqual(guarded("other", [...files, "src/app.ts"]), files);
-	assert.deepEqual(checkFiles(files), files.slice(4));
+	// Ordinary names that only look like one of them: a repository that holds one would never be merged.
+	const plain = ["src/app.ts", "locales/app.en.json", "src/serverless.ts", "test/circle.yml"];
+	assert.deepEqual(guarded("other", [...files, ...plain]), files);
+	assert.deepEqual(checkFiles(files), files.slice(4, 7));
 });
 
 it("knows Bots and Guards by name and by plugin, and only GitHub's own addresses", () => {

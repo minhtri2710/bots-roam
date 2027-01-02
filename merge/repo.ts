@@ -287,7 +287,8 @@ export class Clone {
 		await git(["remote", "set-url", "origin", `https://github.com/${repo}.git`], GIT_S, to);
 		// With an index of its own, not the one this clone compares with.
 		const vars = { ...GIT_ENV, ...NO_ACCOUNT, GIT_INDEX_FILE: `${to}/.git/index` };
-		const argv = ["git", ...AS_STORED, "-c", "core.hooksPath=/dev/null", "checkout", "--quiet", "--detach", sha];
+		const own = ["-c", "core.hooksPath=/dev/null", "-c", "core.attributesFile=/dev/null"];
+		const argv = ["git", ...AS_STORED, ...own, "checkout", "--quiet", "--detach", sha];
 		const ran = await run(this.#env, argv, { cwd: to, seconds: FETCH_S, vars }, ctx);
 		if (ran.exitCode !== 0) throw new Error(`git checkout: ${ran.stderr.trim().slice(0, SAID_MAX)}`);
 		return to;
