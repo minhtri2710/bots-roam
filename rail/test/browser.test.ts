@@ -220,9 +220,9 @@ it("shows the bots in the rail and in the phone's drawer, light and dark", { ski
 				await p.open(path(notes));
 				await b.wait("document.body.textContent.includes('Start of conversation')");
 				await openRail(b, size);
-				await b.wait(`${lineOf("Goat")} === "2 jobs at work"`);
+				await b.wait(`${lineOf("Goat")} === "1 job failed"`);
 				await b.wait(`${treeSays("Shop")} === "Working" && ${treeSays("Website")} === "Needs you"`);
-				await b.wait(`${treeSays("Data")} === "Needs you" && ${treeSays("Tools")} === "Paused"`);
+				await b.wait(`${treeSays("Data")} === "Failed" && ${treeSays("Tools")} === "Paused"`);
 				await b.wait(`${names}.join() === "${COORDINATORS}"`);
 				assert.equal(await b.evaluate(`document.querySelectorAll("${GROUP} [data-rail-fold]").length`), 0);
 				assert.deepEqual(await b.evaluate(TWICE), []);
@@ -291,7 +291,7 @@ it("arranges the bots with the mouse, and shows the same on the phone", { skip, 
 	try {
 		await b.size(VIEWPORTS[0][1]);
 		await p.open(path(notes));
-		await b.wait(`${lineOf("Goat")} === "2 jobs at work" && ${treeSays("Website")} === "Needs you"`);
+		await b.wait(`${lineOf("Goat")} === "1 job failed" && ${treeSays("Website")} === "Needs you"`);
 		await openMenu("Goat");
 		await pick("pin");
 		await b.wait(`${listed("Pinned")} === "Goat"`);
@@ -358,16 +358,18 @@ it(
 		const { p, b, notes, path } = await world();
 		const media = (value: string) =>
 			b.call("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value }] });
-		const moves = `[...document.querySelectorAll("${GROUP} [data-bot-avatar]")].filter((e) => getComputedStyle(e).animationName !== "none").length`;
+		const moves = `[...document.querySelectorAll("${GROUP} [data-bot-avatar], ${GROUP} [data-bot-avatar] *")].filter((e) => getComputedStyle(e).animationName !== "none").length`;
 		try {
 			await p.open(path(notes));
-			await b.wait(`${lineOf("Goat")} === "2 jobs at work"`);
+			await b.wait(`${lineOf("Goat")} === "1 job failed"`);
 			await arrange(b, "Shop", "pin");
 			await b.wait(`${lineOf("Mara")} === "Working on Fix the total"`);
 			await media("no-preference");
 			assert.ok((await b.evaluate<number>(moves)) > 0);
 			await media("reduce");
 			assert.equal(await b.evaluate(moves), 0);
+			const face = `document.querySelector('${GROUP} [data-rail-bot="Goat"] [data-bot-avatar]').dataset.expression`;
+			assert.equal(await b.evaluate(face), "sad", "how it is still shows");
 
 			const row = `${GROUP} [data-rail-bot="Mara"]`;
 			await b.evaluate(`document.querySelector('${row} [data-rail-chat]').focus()`);
@@ -415,7 +417,7 @@ it(
 		const { p, b, notes, projects, path } = await world();
 		try {
 			await p.open(path(notes));
-			await b.wait(`${treeSays("Data")} === "Needs you"`);
+			await b.wait(`${treeSays("Data")} === "Failed"`);
 			await openChat(b, "Data");
 			await b.wait("document.querySelector('[data-bot-side]')?.textContent.includes('Count the orders')");
 			await b.wait("document.querySelector('[data-composer-field]')?.checkVisibility() === true");
@@ -432,11 +434,46 @@ it(
 	},
 );
 
+it(
+	"calls a job failed until its reader has opened its session, also after the page is loaded again",
+	{ skip, timeout: 110_000 },
+	async () => {
+		const { p, b, notes, goat, projects, path } = await world();
+		const { project, bot } = projects!.get("Docs")!;
+		const session = await p.server.host.root(async (ctx: Call) => {
+			const by = { kind: "person", person: (p.as as PagePerson).person } as const;
+			const of = { workspace: project, name: "Write the guide", input: {}, by };
+			const made = sessionOf((await makeWorkspace(await ctx.get(Things, {}), SessionWorkspace, of, ctx)).workspace);
+			const store = await ctx.get(JobStore, {});
+			const job = {
+				...{ project, bot, coordinator: goat!.thing, coordinatorName: "Goat", projectName: "Docs" },
+				...{ asker: goat!.session, title: "Write the guide", goal: "Write it.", doneWhen: "It is there." },
+			};
+			const { id } = await store.ask({ job, state: "opening" }, ctx);
+			await store.step({ id, from: ["opening"], to: { state: "failed", why: "run-failed", session: made } }, ctx);
+			return made;
+		}, context);
+		try {
+			for (const _ of ["first", "again"]) {
+				await p.open(path(notes));
+				await b.wait(`${treeSays("Docs")} === "Failed"`);
+			}
+			await p.open(path(session, project));
+			await b.wait(`${treeSays("Docs")} === "Needs you"`);
+			await p.open(path(notes));
+			await b.wait(`${treeSays("Docs")} === "Needs you" && ${treeSays("Data")} === "Failed"`);
+			assert.deepEqual(b.errors, []);
+		} finally {
+			await p.close(context);
+		}
+	},
+);
+
 it("has each bot once in the rail, and opens it by the links made before", { skip, timeout: 110_000 }, async () => {
 	const { p, b, notes, goat, projects, path } = await world();
 	try {
 		await p.open(path(notes));
-		await b.wait(`${lineOf("Goat")} === "2 jobs at work"`);
+		await b.wait(`${lineOf("Goat")} === "1 job failed"`);
 		await b.wait("document.querySelector('[data-coding-places] [data-coding-item]') !== null");
 		assert.deepEqual(
 			await b.evaluate("[...document.querySelectorAll('[data-coding-thing]')].map((e) => e.textContent)"),
@@ -661,7 +698,7 @@ it("starts a project's row with its bot's face, on a phone after the arrow", { s
 						await b.click("[data-coding-rail-open]");
 						await b.wait(`document.querySelector("${GROUP}")?.getBoundingClientRect().left >= 0`);
 					}
-					await b.wait(`${treeSays(LONG_PROJECT)} === "${language === "en" ? "Needs you" : "Cần bạn"}"`);
+					await b.wait(`${treeSays(LONG_PROJECT)} === "${language === "en" ? "Failed" : "Thất bại"}"`);
 					assert.equal(await b.evaluate("matchMedia('(hover: none)').matches"), size === "390");
 					const fold = (open: boolean) =>
 						`[...document.querySelectorAll("[data-coding-places] [data-coding-fold][aria-expanded=${open}]")].find((e) => e.ariaLabel.includes("Shop"))`;

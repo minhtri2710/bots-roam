@@ -508,7 +508,7 @@ Each project has one line, its own in the tree, and that line shows its bot:
 
 - **The face** stands where the folder was. With the mouse on it, or the focus, it is the arrow that folds the project. On a
   phone the arrow is always there, and the face stands after it, before the name.
-- **A word** at the end says how the bot is: "Needs you", "Working", "Waits", "Opening", "Stopping" or "Paused". If none is
+- **A word** at the end says how the bot is: "Needs you", "Failed", "Waits", "Paused", "Working", "Opening", "Stopping" or "Just done". If none is
   true, the bot's name is there where it isn't the project's. Hover it, left of "...", for the whole, such as which job.
 - **A press** opens the project, as before.
 - **"..." at its end** has "Bot's chat", which opens where the bot needs you, in its session or in the Inbox, else its job, else a session at work, else its last
@@ -521,9 +521,19 @@ place, or further down than the tree has read. So is a bot you may open without 
 any of them nothing is there, no heading either. A coordinator's session has its own line in the tree besides: Pi has no way for a plugin to leave a line out.
 
 - **The name** of a project's bot has the project beside it where the two differ.
-- **The line** below a name says the first of these that is true: needs you, and for what; what it works on, a job with the
-  time since ("Stopping" until a stopped one has ended), or of a coordinator how many of its jobs are at work and how
-  many stopping; paused; the last job of the last 24 hours that was accepted; its role. If none is, there is no line.
+- **The line** below a name says the first of these that is true: needs you, and for what, or of a coordinator how many of its jobs
+  do, or waits for another person; a job that failed, or of a coordinator how many; paused, and what still goes on; what it works on, a job with the time since
+  ("Stopping" until a stopped one has ended), or of a coordinator how many of its jobs are at work and how many stopping; just
+  done, for 4 seconds; the last job of the last 24 hours that was accepted; its role. If none is, there is no line.
+- **The face** shows the same as the words beside it, here, in the tree, in the app and on the bot's page: surprised when it needs
+  someone, sad over a job that failed, sleepy while paused, focused at work, happy when just done, else the expression you picked.
+  The picked look stays as it is, and the form shows that one. Faces of coordinators in the rail and on a bot's page blink now and
+  then, the smaller ones don't. One whose motion is Still, or where your device asks for less motion, doesn't move at all, but
+  still shows how the bot is.
+- **Failed** lasts until the job is closed or sent back, or until you opened its session or its Details. Then it is one that needs
+  you, as it still waits for your decision. If it fails again, it is failed again. Whether you looked counts for you alone, on
+  all your devices.
+- **Just done** is a job that is accepted while the page is open. Loading the page celebrates no job from before.
 - **A press** opens the chat. A coordinator's is the session you picked for it in the door, else its first. A project's bot
   opens the session its line is about, else the last active one. For a job without a session you can open it opens the view
   beside its last active chat, else beside the coordinator's, which has the job. If one of them waits for your answer, it opens

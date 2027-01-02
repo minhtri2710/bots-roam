@@ -5,6 +5,7 @@ import { componentPage } from "@earendil-works/pi-roam/v1/testing/component";
 import { EXPRESSIONS, type Look, MOTIONS, SHAPES } from "../../contract.ts";
 import { Avatar } from "../avatar.tsx";
 import { COLORS } from "../look.ts";
+import { MOODS } from "../state.ts";
 
 const LOOK: Look = { color: "#000000", shape: "round", expression: "happy", motion: "still" };
 /** What the later states of a bot are to be told by. */
@@ -105,6 +106,44 @@ it("has expressions that can be told apart by their form at every size a page sh
 				}
 		}
 	assert.deepEqual(alike, []);
+});
+
+it("blinks at 44 and 64 pixels alone, and a still face never moves, whatever it shows", async () => {
+	const at = await componentPage();
+	const sizes = [20, 28, 32, 36, 44, 64, 72];
+	at.render(
+		MOTIONS.flatMap((motion) =>
+			MOODS.flatMap((mood) =>
+				sizes.map((size) => (
+					<div key={motion + mood + size} title={`${motion} ${mood} ${size}`}>
+						<Avatar look={{ ...LOOK, expression: "curious", motion }} mood={mood} size={size} />
+					</div>
+				)),
+			),
+		),
+	);
+	await at.screen.findByTitle("still idle 72");
+	const shown = {
+		needs: "surprised",
+		failed: "sad",
+		paused: "sleepy",
+		working: "focused",
+		done: "happy",
+		idle: "curious",
+	};
+	for (const motion of MOTIONS)
+		for (const mood of MOODS)
+			for (const size of sizes) {
+				const title = `${motion} ${mood} ${size}`;
+				const face = at.screen.getByTitle(title).querySelector<SVGElement>("svg")!;
+				const moving = [face, ...face.querySelectorAll("*")].filter(
+					(e) => getComputedStyle(e).animationName !== "none",
+				);
+				const eyes = moving.filter((e) => e.closest("mask") !== null);
+				assert.equal(eyes.length, motion !== "still" && [44, 64].includes(size) ? 1 : 0, title);
+				if (motion === "still") assert.equal(moving.length, 0, title);
+				assert.equal(face.dataset.expression, shown[mood], title);
+			}
 });
 
 it("still draws every look that may be stored", () => {

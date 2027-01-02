@@ -3,6 +3,11 @@
 	flex: none;
 }
 
+.eyes {
+	/* EYES_MIDDLE of look.ts */
+	transform-origin: 50px 48px;
+}
+
 @media (prefers-reduced-motion: no-preference) {
 	.avatar[data-motion="playful"] {
 		animation: sway 4s ease-in-out infinite;
@@ -10,6 +15,22 @@
 
 	.avatar[data-working]:not([data-motion="still"]) {
 		animation: bob 1s ease-in-out infinite alternate;
+	}
+
+	.avatar[data-blinks]:not([data-motion="still"]) .eyes {
+		animation: blink 5s linear infinite;
+	}
+}
+
+@keyframes blink {
+	0%,
+	96%,
+	100% {
+		scale: 1 1;
+	}
+
+	98% {
+		scale: 1 0.1;
 	}
 }
 

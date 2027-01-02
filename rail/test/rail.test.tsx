@@ -13,8 +13,10 @@ import {
 import { useHeld } from "@earendil-works/pi-roam/v1/web";
 import { type RailRow, SessionFrame } from "@earendil-works/pi-roam/v1/web/coding";
 import { waitFor, within } from "@testing-library/dom";
-import type { BotId } from "../../contract.ts";
+import { AsksForMe, type BotId } from "../../contract.ts";
+import { FailuresSeen } from "../../jobs/contract.ts";
 import type { Step } from "../../jobs/store.ts";
+import { jobKey } from "../../notices/contract.ts";
 import { SIDE_PIECE } from "../../side/side.tsx";
 import { clockOfPage } from "../../test/clock.ts";
 import {
@@ -24,14 +26,17 @@ import {
 	askJob,
 	askLeave,
 	askLeaveAtProject,
+	coordinatorProfileOf,
 	editBot,
 	editCoordinator,
+	jobNow,
 	newCoordinator,
 	newJob,
 	newProject,
 	newSession,
 	pauseBot,
 	pauseCoordinator,
+	profileOf,
 	setSettings,
 	shareBotAlone,
 	stepJob,
@@ -85,6 +90,8 @@ async function world(options: ComponentPageOptions = {}) {
 	const by = { ...shop, asker: chat, coordinator: otto, coordinatorName: "Otto" };
 	return { at, chat, otto, shop, by };
 }
+/** What none of the states looks like. */
+const PICKED = { color: "#e44f67", shape: "cloud", expression: "curious", motion: "still" } as const;
 /** The same, with Mara pinned. */
 async function pinned(options?: ComponentPageOptions) {
 	const made = await world(options);
@@ -159,7 +166,7 @@ it("cuts a long bot name off so that its project stays readable", async () => {
 	assert.equal(getComputedStyle(cut).textOverflow, "ellipsis");
 });
 
-it("says of a project's bot the first that is true: needs you, works, paused, last done, its role", async () => {
+it("says of a project's bot the first that is true: needs you, failed, paused, works, last done, its role", async () => {
 	const { at, by, shop } = await pinned();
 	draw(at);
 	await says("Mara", "Keeper of the shop");
@@ -173,20 +180,209 @@ it("says of a project's bot the first that is true: needs you, works, paused, la
 	await says("Mara", "Working on Fix the total");
 	// The page's clock goes by the minute.
 	assert.match(rowOf("Mara")!.querySelector("[data-rail-time]")!.textContent!, /^[45]m$/);
+	await setSettings({ paused: true });
+	await says("Mara", "Paused · Working on Fix the total");
+	await setSettings({ paused: false });
 	const cart = await newSession(shop.project, "Fix the cart");
 	await ask(cart, "Which cart?");
 	await says("Mara", "Needs you: Fix the cart");
 	await leadsTo("Mara", cart);
 	await stepJob(job, { state: "failed", why: "run-failed" });
-	await says("Mara", "Needs you: Fix the total");
+	await says("Otto", "1 job failed");
+	await says("Mara", "Needs you: Fix the cart");
 	const marked = () => [...document.querySelectorAll("[data-needs]")].map(({ textContent }) => textContent);
-	assert.deepEqual(marked(), ["Needs you: Fix the total"], "it stands out");
+	assert.deepEqual(marked(), ["Needs you: Fix the cart", "1 job failed"], "they stand out");
 	const waits = document.querySelectorAll("[data-rail-waits]");
 	assert.deepEqual(
 		[...waits].map((one) => [one.textContent, one.getAttribute("aria-label")]),
 		[["2", "2 waiting for you"]],
 	);
 	assert.ok(rowOf("Otto")!.contains(waits[0]!));
+});
+
+const faceOf = (at: Element | null | undefined) =>
+	at?.querySelector<SVGElement>("[data-bot-avatar]")?.getAttribute("data-expression");
+
+it("shows in every face what the words beside it say, small and large, and keeps the look that was picked", async () => {
+	const { at, by, chat, otto, shop } = await world();
+	const look = PICKED;
+	await editBot({ workspace: shop.project, bot: shop.bot }, { rev: 1, look });
+	await editCoordinator(at.team, otto, { rev: 0, role: "Looks after all", look });
+	await pin(at, shop);
+	drawWithTree(at, [shop]);
+	const shows = async (face: string, mara: string, tree: string, ottos: string) => {
+		await waitFor(() =>
+			assert.deepEqual(
+				[lineOf("Mara"), treeOf("Shop").querySelector("[data-rail-says]")?.textContent, lineOf("Otto")],
+				[mara, tree, ottos],
+			),
+		);
+		const faces = [rowOf("Mara"), treeOf("Shop"), rowOf("Otto")].map(faceOf);
+		assert.deepEqual(faces, [face, face, face], mara);
+	};
+	await shows("curious", "Keeper of the shop", "Mara", "Looks after all");
+	const job = await newJob(by, "Fix the total", { state: "running" });
+	await shows("focused", "Working on Fix the total", "Working", "1 job at work");
+	await pauseBot({ workspace: shop.project, bot: shop.bot });
+	await pauseCoordinator(at.team, otto);
+	await shows("sleepy", "Paused · Working on Fix the total", "Paused", "Paused · 1 job at work");
+	await stepJob(job, { state: "failed", why: "run-failed" });
+	await shows("sad", "Failed: Fix the total", "Failed", "1 job failed");
+	await ask(await newSession(shop.project, "Fix the cart"), "Which cart?");
+	await ask(chat, "Which one?");
+	await shows("surprised", "Needs you: Fix the cart", "Needs you", "Needs you: Otto's");
+	for (const face of document.querySelectorAll("[data-bot-avatar]")) assert.equal(face.ariaHidden, "true");
+	const stored = [
+		await profileOf({ workspace: shop.project, bot: shop.bot }),
+		await coordinatorProfileOf(at.team, otto),
+	];
+	assert.deepEqual(
+		stored.map((one) => one.look),
+		[look, look],
+	);
+});
+
+it("is glad for about 4 seconds of a job done before the reader's eyes, and never again of that one", async () => {
+	const { at, by, shop } = await pinned();
+	await editBot({ workspace: shop.project, bot: shop.bot }, { rev: 1, look: PICKED });
+	await newJob(by, "Old prices", closed("accepted"));
+	const job = await newJob(by, "Fix the total", { state: "reported" });
+	drawWithTree(at, [shop]);
+	await says("Mara", "Needs you: Fix the total");
+	await stepJob(job, closed("accepted"));
+	await says("Mara", "Just done: Fix the total");
+	const since = performance.now();
+	assert.deepEqual([rowOf("Mara"), treeOf("Shop"), rowOf("Otto")].map(faceOf), ["happy", "happy", "happy"]);
+	assert.equal(treeOf("Shop").querySelector("[data-rail-says]")?.textContent, "Just done");
+	assert.equal(lineOf("Otto"), "Just done: Fix the total");
+	await waitFor(() => assert.equal(lineOf("Mara"), "Last done: Fix the total"), { timeout: 8_000 });
+	const lasted = performance.now() - since;
+	assert.ok(lasted > 3_000 && lasted < 6_000, `${lasted} ms`);
+	assert.equal(faceOf(rowOf("Mara")), "curious");
+	// As a page that is loaded again: nothing of the one before is left.
+	const seen: unknown[] = [];
+	at.render(<div />);
+	await at.loaded();
+	const watch = new MutationObserver(() => seen.push(lineOf("Mara")));
+	watch.observe(document.body, { subtree: true, childList: true, characterData: true });
+	draw(at);
+	await says("Mara", "Last done: Fix the total");
+	await at.loaded();
+	watch.disconnect();
+	assert.ok(!seen.some((line) => String(line).startsWith("Just done")), String(seen));
+	const dropped = await newJob(by, "Not wanted", { state: "reported" });
+	await says("Mara", "Needs you: Not wanted");
+	await stepJob(dropped, closed("dropped"));
+	await says("Mara", "Last done: Fix the total");
+});
+
+it("is sad of a job that failed until it is closed, sent back or looked at, and again when it fails again", async () => {
+	const { at, by, shop } = await pinned();
+	await editBot({ workspace: shop.project, bot: shop.bot }, { rev: 1, look: PICKED });
+	const failed = { state: "failed", why: "run-failed" } as const;
+	const first = await newJob(by, "Fix the total", failed);
+	draw(at);
+	await says("Mara", "Failed: Fix the total");
+	assert.equal(faceOf(rowOf("Mara")), "sad");
+	await stepJob(first, closed("dropped"));
+	await says("Mara", "Keeper of the shop");
+	assert.equal(faceOf(rowOf("Mara")), "curious");
+	const second = await newJob(by, "Fix the cart", failed);
+	await says("Mara", "Failed: Fix the cart");
+	await stepJob(second, { state: "running" });
+	await says("Mara", "Working on Fix the cart");
+	await stepJob(second, failed);
+	await says("Mara", "Failed: Fix the cart");
+	const lookAt = async () => {
+		const { changedAt } = await jobNow(second);
+		await at.host.root(async (ctx) => {
+			const held = await ctx.get(MyPreferences, { key: FailuresSeen.name });
+			await held.set({ version: 1, value: [jobKey({ id: second, changedAt })] }, ctx);
+		}, context);
+	};
+	await lookAt();
+	await says("Mara", "Needs you: Fix the cart");
+	assert.equal(faceOf(rowOf("Mara")), "surprised", "it still waits for a decision");
+	await stepJob(second, { state: "running" });
+	await says("Mara", "Working on Fix the cart");
+	await stepJob(second, failed);
+	await says("Mara", "Failed: Fix the cart");
+});
+
+it("never looks at rest while a job goes from one step to the next", async () => {
+	const { at, by, shop } = await pinned();
+	await editBot({ workspace: shop.project, bot: shop.bot }, { rev: 1, look: PICKED });
+	const job = await newJob(by, "Fix the total", { state: "running" });
+	draw(at);
+	await says("Mara", "Working on Fix the total");
+	await says("Otto", "1 job at work");
+	const seen: string[] = [];
+	const watch = new MutationObserver(() =>
+		seen.push(...["Mara", "Otto"].map((name) => `${lineOf(name)} ${faceOf(rowOf(name))}`)),
+	);
+	watch.observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true });
+	await stepJob(job, { state: "reported" });
+	await says("Mara", "Needs you: Fix the total");
+	await says("Otto", "1 job needs you");
+	await stepJob(job, { state: "running" });
+	await says("Mara", "Working on Fix the total");
+	await stepJob(job, { state: "failed", why: "run-failed" });
+	await says("Mara", "Failed: Fix the total");
+	await says("Otto", "1 job failed");
+	await stepJob(job, { state: "running" });
+	await says("Mara", "Working on Fix the total");
+	await stepJob(job, { state: "waiting" });
+	await says("Mara", "Needs you: Fix the total");
+	await stepJob(job, closed("accepted"));
+	await says("Mara", "Just done: Fix the total");
+	watch.disconnect();
+	assert.deepEqual(
+		seen.filter((line) => /Keeper|undefined|Waits|waits|Last done/.test(line)),
+		[],
+	);
+});
+
+it("says of a bot that is paused or failed nothing until it is known whether it needs its reader", async () => {
+	const { at, by, shop, otto } = await pinned();
+	await pauseBot({ workspace: shop.project, bot: shop.bot });
+	await pauseCoordinator(at.team, otto);
+	await newJob(by, "Fix the total", { state: "failed", why: "run-failed" });
+	await ask(await newSession(shop.project, "Fix the cart"), "Which cart?");
+	const seen: unknown[] = [];
+	const told = () => [lineOf("Mara"), lineOf("Otto"), treeOf("Shop").querySelector("[data-rail-says]")?.textContent];
+	const watch = new MutationObserver(() => document.querySelector("[data-tree]") && seen.push(...told()));
+	watch.observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true });
+	const open = at.calls.hold(AsksForMe, "open");
+	drawWithTree(at, [shop]);
+	await open.made;
+	await waitFor(() => assert.ok(rowOf("Mara") && treeOf("Shop").querySelector("[data-bot-avatar]")));
+	// The page may ask again meanwhile, and that isn't held: from then on all is known.
+	await new Promise((done) => setTimeout(done, 300));
+	open.release();
+	await says("Mara", "Needs you: Fix the cart");
+	await says("Otto", "1 job failed");
+	watch.disconnect();
+	assert.deepEqual(
+		seen.filter((line) => /^(Paused|Failed)/.test(String(line))),
+		[],
+	);
+});
+
+it("lets go of a job that is over also while others change without a pause", async () => {
+	const { at, by } = await pinned();
+	const atlas = await newProject(at.team, "Atlas");
+	const job = await newJob(by, "Fix the total", { state: "running" });
+	const other = await newJob({ ...by, ...atlas }, "Count", { state: "running" });
+	draw(at);
+	await says("Mara", "Working on Fix the total");
+	await at.loaded();
+	const since = performance.now();
+	await stepJob(job, closed("dropped"));
+	for (let n = 0; lineOf("Mara") !== "Keeper of the shop"; n++) {
+		assert.ok(performance.now() - since < 3_000, "it is still told of");
+		await stepJob(other, { state: n % 2 === 0 ? "reported" : "running" });
+		await new Promise((done) => setTimeout(done, 50));
+	}
 });
 
 it("says what was last done for 24 hours, also on a page that stays open", async () => {
@@ -218,6 +414,8 @@ it("says of a coordinator what is true of it, and names nothing it isn't doing",
 	await pauseCoordinator(at.team, otto);
 	await says("Otto", "Paused");
 	await newJob(by, "Fix the total", { state: "running" });
+	await says("Otto", "Paused · 1 job at work");
+	await pauseCoordinator(at.team, otto, false);
 	await says("Otto", "1 job at work");
 	await ask(chat, "Which one?");
 	await says("Otto", "Needs you: Otto's");
@@ -309,7 +507,7 @@ it("leads a job without a session its reader can open to the view beside the bot
 	await says("Mara", "Opening Fix the total");
 	beside();
 	await stepJob(job, { state: "failed", why: "run-failed" });
-	await says("Mara", "Needs you: Fix the total");
+	await says("Mara", "Failed: Fix the total");
 	beside();
 	const own = await newSession(shop.project, "Fix the total");
 	await stepJob(job, { state: "failed", why: "run-failed", session: own });
@@ -353,12 +551,12 @@ for (const viewport of [
 		await newJob({ ...by, ...blog }, "Job of Blog", { state: "running" });
 		await newJob({ ...by, ...blog }, "Job that waits", { state: "waiting" });
 		draw(at);
-		await says("Mara", "Needs you: Job that failed");
-		await says("Otto", "4 jobs at work");
+		await says("Mara", "Failed: Job that failed");
+		await says("Otto", "1 job needs you");
 		// From here Mara has no row.
 		draw(at, blog.project);
 		await waitFor(() => assert.deepEqual(names(), ["Otto", "Blog"]));
-		await says("Otto", "4 jobs at work");
+		await says("Otto", "1 job needs you");
 		assert.equal(rowOf("Otto")!.querySelector("[data-rail-waits]")!.textContent, "2");
 		await leadsTo("Otto", chat);
 		at.render(<SessionFrame session={chat} />);
@@ -378,7 +576,12 @@ for (const viewport of [
 			for (const name of ["Stop", "Details"]) job.getByRole("button", { name });
 		}
 		await jobIn("Needs you", "Job that waits");
-		(await jobIn("Needs you", "Job that failed")).getByRole("button", { name: "Accept" });
+		const failed = await jobIn("Needs you", "Job that failed");
+		failed.getByRole("button", { name: "Accept" });
+		await at.user.click(failed.getByRole("button", { name: "Details" }));
+		draw(at);
+		await says("Mara", "Needs you: Job that failed");
+		await says("Otto", "2 jobs need you");
 	});
 
 it("says of a job that it waits, not that it is worked on", async () => {
@@ -473,10 +676,29 @@ it("shows a failed job once while Today is loading", async () => {
 		</>,
 	);
 	await at.loaded();
-	assert.equal(treeOf("Shop").querySelector("[data-rail-says]")?.textContent, "Needs you");
+	assert.equal(treeOf("Shop").querySelector("[data-rail-says]")?.textContent, "Failed");
 	assert.deepEqual(names(), ["Otto"]);
 	const [place, to] = await opens(shop.project);
 	assert.deepEqual([place.workspace, to?.piece], [chat, SIDE_PIECE]);
+});
+
+it("says nothing of a bot at rest while Today is loading, for it may be at work", async () => {
+	const { at, by, shop } = await world();
+	await newJob(by, "Fix the total", { state: "running" });
+	const { icon: Icon, line: Line } = PROJECT_ROWS;
+	const row = rowIn(shop.project);
+	at.render(
+		<>
+			<RailWithToday model={MODEL} root={at.team} today={undefined} />
+			<div data-tree="Shop">
+				{Icon && <Icon row={row} />}
+				{Line && <Line row={row} />}
+			</div>
+		</>,
+	);
+	await waitFor(() => assert.ok(treeOf("Shop").querySelector("[data-bot-avatar]")));
+	await at.loaded();
+	assert.equal(treeOf("Shop").querySelector("[title]")!.getAttribute("title"), "Mara");
 });
 
 it("shows in a project's own row its bot's face and in a word how it is", async () => {
@@ -485,16 +707,21 @@ it("shows in a project's own row its bot's face and in a word how it is", async 
 	drawWithTree(at, [shop, atlas]);
 	await treeSays("Shop", "Mara");
 	await treeSays("Atlas", undefined);
-	assert.equal(treeOf("Shop").querySelector("[title]")!.getAttribute("title"), "Mara: Keeper of the shop");
+	await waitFor(() =>
+		assert.equal(treeOf("Shop").querySelector("[title]")!.getAttribute("title"), "Mara: Keeper of the shop"),
+	);
 	assert.ok(treeOf("Atlas").querySelector("[data-bot-avatar]") !== null);
 	await pauseBot({ workspace: shop.project, bot: shop.bot });
 	await treeSays("Shop", "Paused");
 	const job = await newJob(by, "Fix the total", { state: "running" });
+	const whole = () => treeOf("Shop").querySelector("[title]")!.getAttribute("title");
+	await waitFor(() => assert.equal(whole(), "Mara: Paused · Working on Fix the total"));
+	await pauseBot({ workspace: shop.project, bot: shop.bot }, false);
 	await treeSays("Shop", "Working");
-	assert.equal(treeOf("Shop").querySelector("[title]")!.getAttribute("title"), "Mara: Working on Fix the total");
+	assert.equal(whole(), "Mara: Working on Fix the total");
 	await waitFor(() => assert.deepEqual(names(), ["Otto"], "its row in the tree tells of it"));
 	await stepJob(job, { state: "failed", why: "run-failed" });
-	await treeSays("Shop", "Needs you");
+	await treeSays("Shop", "Failed");
 	await at.loaded();
 	assert.deepEqual(names(), ["Otto"], "it says so itself");
 	await setSettings({ paused: true });
@@ -510,9 +737,9 @@ it("is in Vietnamese too", async () => {
 	const { at, by, shop } = await world({ language: "vi", expectErrors: "most texts here have no Vietnamese" });
 	await newJob(by, "Fix the total", { state: "failed", why: "run-failed" });
 	drawWithTree(at, [shop]);
-	await treeSays("Shop", "Cần bạn");
+	await treeSays("Shop", "Thất bại");
 	drawWithTree(at, []);
-	await says("Mara", "Cần bạn: Fix the total");
+	await says("Mara", "Thất bại: Fix the total");
 	at.screen.getByRole("list", { name: "Bot không có dòng bên dưới" });
 });
 
@@ -789,7 +1016,7 @@ it("has every bot that needs its reader or has a job no row tells of, however ma
 	const busy = ["Z1", "Z2", "Z3", "Z4"];
 	await waitFor(() => assert.deepEqual([names()[0], names().slice(1).sort()], ["Otto", busy]));
 	await says("Z1", "Working on Fix it");
-	await says("Z2", "Needs you: Try it");
+	await says("Z2", "Failed: Try it");
 	await says("Z3", "Needs you: Look at it");
 	await says("Z4", "Needs you");
 	await at.loaded();
