@@ -84,7 +84,10 @@ export function dreamsIdle(
 	const oldest = keptSince(changes, rev);
 	return (
 		last.length === IDLE_DREAMS &&
-		last.every(({ id, at, error }) => error === "" && at >= oldest && !changes.some((one) => one.id === id))
+		last.every(
+			({ id, at, tokens, error }) =>
+				error === "" && tokens > 0 && at >= oldest && !changes.some((one) => one.id === id),
+		)
 	);
 }
 

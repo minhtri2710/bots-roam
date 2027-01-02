@@ -11,7 +11,8 @@ import { DreamStore } from "./store.ts";
 
 /** After the longest that a few lines wait for a run, this many more are given the time to go well. */
 const RUNS_MORE = 2;
-const waitMs = (everyHours: number) => (NEWS_WAIT_HOURS + RUNS_MORE * everyHours) * 3_600_000;
+/** The longest that Bots waits with archiving a session. */
+export const waitMs = (everyHours: number) => (NEWS_WAIT_HOURS + RUNS_MORE * everyHours) * 3_600_000;
 
 let last: Promise<unknown> = Promise.resolve();
 /**
@@ -64,20 +65,16 @@ export const isAwaited = async (row: Row, ctx: Call): Promise<boolean> => (await
 
 /**
  * Has `archive` archive the session, unless Bots waits with it or it is used meanwhile: the wait for the turn and the look for
- * readers take time. `archive` gets the session as it is right then, and answers whether it did.
+ * readers take time. `archive` answers whether it did.
  */
-export const archiveOnceRead = (
-	session: SessionId,
-	archive: (now: Row) => Promise<boolean>,
-	ctx: Call,
-): Promise<void> =>
+export const archiveOnceRead = (session: SessionId, archive: () => Promise<boolean>, ctx: Call): Promise<void> =>
 	inLine(async () => {
 		const row = await rowNow(session, ctx);
 		if (row === undefined) return;
 		const { waits, readers } = await readersOf(row, ctx);
 		if (waits) return;
 		const now = await rowNow(session, ctx);
-		if (now?.touchedAt !== row.touchedAt || !(await archive(now))) return;
+		if (now?.touchedAt !== row.touchedAt || !(await archive())) return;
 		const notes = await ctx.get(DreamNotesStore, {});
 		await notes.letGo({ session }, ctx);
 		if (readers.length > 0) await notes.unread({ things: readers }, ctx);

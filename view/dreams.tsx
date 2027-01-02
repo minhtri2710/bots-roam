@@ -57,8 +57,9 @@ export function DreamPart({
 	}
 
 	/** What a run that went well did to the memory. */
-	function cameOf({ id: run, at, sessions, error }: DreamRun, all: readonly MemoryChange[], revNow: number): string[] {
-		if (error !== "" || sessions.length === 0) return [];
+	function cameOf({ id: run, at, tokens, error }: DreamRun, all: readonly MemoryChange[], revNow: number): string[] {
+		// Without tokens no model was asked.
+		if (error !== "" || tokens === 0) return [];
 		const change = all.find((one) => one.id === run);
 		if (change === undefined) return [t(at >= keptSince(all, revNow) ? "dreamSame" : "dreamUnknown")];
 		const before = new Set(change.removed.map((entry) => entry.id));

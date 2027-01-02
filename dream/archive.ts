@@ -121,17 +121,15 @@ export async function archiveIdle(now: number, asked: Map<SessionId, number>, ct
 		}
 		const again = await rowNow(session, ctx);
 		if (again === undefined || again.touchedAt !== touchedAt || !isStill(again)) continue;
-		let role = false;
-		for (const bot of its) role ||= (await rolesOf(bot, ctx)).includes(session);
-		if (role) continue;
 		const above = withTicks(await ctx.get(Workspace, { workspace: parent }), "move");
 		if (above === undefined) continue;
-		// Again: the look above may be from before other sessions were archived.
-		running = await programs.running({}, ctx);
-		if (running === null) return;
-		if (running.includes(session) || (await sessionsAtWork(ctx)).has(session)) continue;
-		const archive = async (last: Row) => {
-			if (last.touchedAt !== touchedAt || !isStill(last)) return false;
+		const archive = async () => {
+			// Again: the looks above may be from before other sessions were archived.
+			for (const bot of its) if ((await rolesOf(bot, ctx)).includes(session)) return false;
+			const open = await programs.running({}, ctx);
+			if (open === null || open.includes(session) || (await sessionsAtWork(ctx)).has(session)) return false;
+			const now = await rowNow(session, ctx);
+			if (now?.touchedAt !== touchedAt || !isStill(now)) return false;
 			await store.archiving({ session, touchedAt: touchedAt as EpochMs }, ctx);
 			await above.archiveWorkspace({ workspace: session as unknown as WorkspaceId, archived: true }, ctx);
 			return true;

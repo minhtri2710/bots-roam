@@ -137,15 +137,17 @@ export async function dream(bot: Bot, run: OpenRun, bookmarks: readonly Bookmark
 		const seen: Bookmark[] = [];
 		let [later, cut] = [0, 0];
 		const told: { row: Row; told: Told }[] = [];
-		for (const [at, row] of fresh.entries()) {
+		// The longest idle first: it gets no more news, and Bots may be waiting to archive it.
+		for (const [at, row] of fresh.toReversed().entries()) {
 			const share = Math.floor(budget / (fresh.length - at));
 			const part = await read(row, bookmarks, { share, left: budget, whole }, ctx);
 			seen.push(...part.seen);
 			if (part.told.more) later++;
-			if (part.told.cut) cut++;
+			// Of one without room the next run finds the same again.
+			if (part.told.cut && part.seen.length > 0) cut++;
 			if (part.told.lines.length === 0) continue;
 			budget -= part.told.lines.reduce((sum, line) => sum + bytesOf(line), 0);
-			told.push({ row, told: part.told });
+			told.unshift({ row, told: part.told });
 		}
 		const [first] = told;
 		const notes = await ctx.get(DreamNotesStore, {});

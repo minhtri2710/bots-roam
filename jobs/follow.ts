@@ -56,8 +56,8 @@ import {
 } from "../contract.ts";
 import { DreamWork } from "../dream/contract.ts";
 import { isPaused } from "../dream/dream.ts";
-import { archiveOnceRead, everAwaited, isAwaited } from "../dream/hold.ts";
-import { type Bot, type Call, heldBot, rowNow, rowsOf, settingsAt } from "../dream/places.ts";
+import { archiveOnceRead, everAwaited, isAwaited, waitMs } from "../dream/hold.ts";
+import { type Bot, type Call, dreamAt, heldBot, rowNow, rowsOf, settingsAt } from "../dream/places.ts";
 import { SessionPrograms } from "../dream/programs.ts";
 import { botsPlugin } from "../plugin.ts";
 import { standingNow } from "../src/place.ts";
@@ -1024,7 +1024,8 @@ async function restsNow(session: SessionId, ctx: Call): Promise<boolean> {
 /**
  * Archives the session of an accepted or dropped job once it rests, its subagents too, with no terminal open. A dropped
  * job's stays where a person wrote after the job had ended, or when it hasn't come to rest within a day. Where Dream Mode
- * is still to read it, it is archived after that; meanwhile a person may go on in it, which keeps an accepted job's too.
+ * is still to read it, it is archived after that, and the day begins when the longest such wait would end; meanwhile a
+ * person may go on in it, which keeps an accepted job's too.
  */
 async function finish(job: JobRow, host: Server, ctx: Call, since: EpochMs): Promise<void> {
 	const { id, session, project } = job;
@@ -1045,8 +1046,8 @@ async function finish(job: JobRow, host: Server, ctx: Call, since: EpochMs): Pro
 	}
 	const endedAt = await store.endedAt({ id }, ctx);
 	const waited = (await everAwaited(ctx)).has(session);
-	const isLate = endedAt !== null && Date.now() - job.changedAt > KEPT_MS;
-	if (isLate && !waited) {
+	const keptMs = KEPT_MS + (waited ? waitMs((await dreamAt(project, ctx)).everyHours) : 0);
+	if (endedAt !== null && Date.now() - job.changedAt > keptMs) {
 		await store.done({ id, archivedAt: null }, ctx);
 		return;
 	}
@@ -1054,10 +1055,7 @@ async function finish(job: JobRow, host: Server, ctx: Call, since: EpochMs): Pro
 	if (endedAt !== null && job.tell > 0) return;
 	// Before anything starts the session's worker: this is asked once a minute, for days.
 	if (await isAwaited(row, ctx)) return;
-	if (!(await restsNow(session, ctx))) {
-		if (isLate) await store.done({ id, archivedAt: null }, ctx);
-		return;
-	}
+	if (!(await restsNow(session, ctx))) return;
 	const wroteAfter = endedAt ?? (waited ? job.changedAt : null);
 	const isTheirs = async () =>
 		wroteAfter !== null && (await (await ctx.get(JobSession, { session })).wrote({ at: wroteAfter }, ctx));

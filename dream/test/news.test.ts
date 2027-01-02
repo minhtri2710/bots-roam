@@ -204,6 +204,17 @@ it("reads a long message whole, or leaves it to the next run, where the sessions
 	assert.deepEqual([notes.at(-1)!.later, notes.some(({ cut }) => cut > 0)], [4, false]);
 });
 
+it("gives the session that is idle longest its room first", async () => {
+	const app = await w.newProject();
+	const oldest = await w.newSession(app, "Oldest");
+	await w.say(oldest, `OLDEST-WORD ${"ằ".repeat(3_000)}`);
+	for (let n = 0; n < 3; n++) await w.say(await w.newSession(app, `Newer ${n}`), "ằ".repeat(3_000));
+	await on({ maxTokens: 5_000 });
+	const prompts = await w.dreams(app);
+	await off();
+	assert.equal(times(prompts, "OLDEST-WORD"), 1);
+});
+
 it("begins no run by itself for a few lines, until they have waited three days", async () => {
 	const app = await w.newProject();
 	const session = await w.newSession(app, "Short");
