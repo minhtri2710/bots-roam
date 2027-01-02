@@ -952,8 +952,7 @@ Only a session's main agent can send. The receiver may answer each message once;
   many it left out; where nothing else is new, one run says so and no further ones begin for it. Such a session is read once its
   project may use the model. Bots waits with archiving it as with any other: 5 days at the usual interval, then the page says it wasn't read.
 - A run keeps to the model it began to ask. Without a pick the sessions with news that may still use their own model lend it
-  in turn, with its thinking level, however expensive those are: the one that did so longest ago, and of those that never did the one idle
-  longest. A run reads the sessions that may use that model, and the others get their turn in a later one. To
+  in turn, with its thinking level, however expensive those are: the one that was read or lent its own longest ago, or is oldest, comes next. A run reads the sessions that may use that model, and the others get their turn in a later one. To
   spend less, pick a cheap model in the settings; Bots never switches by itself.
 - A dream or the check before archiving starts a session's worker. A model call cut off by a restart may be paid twice; its
   changes are made once.

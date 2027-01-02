@@ -129,6 +129,28 @@ it("gives each session its turn where no model may be used in all their projects
 	await w.say(second, `SHUT-MORE ${LONG}`);
 	assert.equal(await w.isDueOf(chief, Date.now() + 30 * HOUR), true, "also for news that another model is to get");
 	assert.equal(has(await w.dreamsOf(chief), "SHUT-"), false, "it is the other one's turn");
+
+	const late = await w.newSession(open, "Late");
+	await w.say(late, LONG);
+	await w.takeOn(chief, late);
+	assert.equal(
+		has(await w.dreamsOf(chief), "SHUT-MORE"),
+		true,
+		"a new session waits behind the one that waited before",
+	);
+});
+
+it("counts it as the lender's turn where it can't be read", async () => {
+	const app = await w.newProject();
+	const first = await w.newSession(app, "First");
+	await w.say(first, LONG);
+	await w.setSettings({ dream: { ...FIRST_SETTINGS.dream, on: true, model: null } });
+	const thing = await w.thingOf(app);
+	// What was measured once is kept, so only the run finds that it can't be read.
+	await w.isDueOf(thing, Date.now());
+	await assert.rejects(w.dreamsOf(thing, { unreadable: first }), /can't be read/);
+	assert.deepEqual((await w.kept(thing))!.open!.sessions, [first]);
+	await w.dreamsOf(thing);
 });
 
 it("has another session lend its model after a dream that failed", async () => {

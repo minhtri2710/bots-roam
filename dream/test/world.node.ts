@@ -36,7 +36,7 @@ import {
 	testServer,
 	within,
 } from "@earendil-works/pi-roam/v1/testing";
-import { BotKind, CoordinatorKind, type Settings, SettingsKind } from "../../contract.ts";
+import { BotKind, type CoordinatorId, CoordinatorKind, type Settings, SettingsKind } from "../../contract.ts";
 import { followJob } from "../../jobs/follow.ts";
 import { JobStore } from "../../jobs/store.ts";
 import { archiveIdle } from "../archive.ts";
@@ -143,12 +143,14 @@ export async function newWorld(plugins: string[] = [ROOT], said = "Fine.") {
 			starting = async () => {},
 			sending,
 			text = ANSWER,
+			unreadable,
 			untold,
 		}: {
 			asked?: () => Promise<unknown>;
 			starting?: (session: SessionId) => Promise<unknown>;
 			sending?: () => Promise<unknown>;
 			text?: string;
+			unreadable?: SessionId;
 			untold?: SessionId;
 		} = {},
 	) => {
@@ -159,6 +161,8 @@ export async function newWorld(plugins: string[] = [ROOT], said = "Fine.") {
 			const { open, read } = (await kept(thing))!;
 			const spied = spiedOn(ctx, (contract, params) => {
 				if (isUntold(contract, params, untold)) return Promise.reject(new Error("the models can't be told"));
+				if (contract === AgentConversation && (params as { session: SessionId }).session === unreadable)
+					return Promise.reject(new Error("the session can't be read"));
 				if (contract !== DreamWork) return undefined;
 				const ask = async (question: Question): Promise<Said> => {
 					prompts.push(question.prompt);
@@ -214,15 +218,18 @@ export async function newWorld(plugins: string[] = [ROOT], said = "Fine.") {
 			return items[0]?.notes ?? [];
 		});
 	/** A new coordinator at Pi that took `sessions` on. */
-	const coordinatorOf = (sessions: SessionId[]): Promise<ThingId> =>
-		asOwner(async (ctx) => {
+	const coordinatorOf = async (sessions: SessionId[]): Promise<ThingId> => {
+		const thing = await asServer(async (ctx) => {
 			const args = { workspace: pi, name: "Goat", input: {}, by };
-			const { thing } = await asServer(async (root) =>
-				makeThing(await root.get(Things, {}), CoordinatorKind, args, root),
-			);
-			const held = withTicks(await ctx.get(CoordinatorKind.contract, { workspace: pi, thing }), "edit")!;
-			for (const session of sessions) await held.takeOn({ session }, ctx);
-			return thing as unknown as ThingId;
+			return (await makeThing(await ctx.get(Things, {}), CoordinatorKind, args, ctx)).thing as unknown as ThingId;
+		});
+		for (const session of sessions) await takeOn(thing, session);
+		return thing;
+	};
+	const takeOn = (coordinator: ThingId, session: SessionId) =>
+		asOwner(async (ctx) => {
+			const args = { workspace: pi, thing: coordinator as unknown as CoordinatorId };
+			await withTicks(await ctx.get(CoordinatorKind.contract, args), "edit")!.takeOn({ session }, ctx);
 		});
 	/** Whether the sessions of `app` may use the models of `from`. */
 	const offer = (app: WorkspaceId, shown: boolean, from: ModelChoice["provider"] = provider) =>
@@ -254,6 +261,7 @@ export async function newWorld(plugins: string[] = [ROOT], said = "Fine.") {
 		notesOfThing,
 		offer,
 		setModel,
+		takeOn,
 		kept,
 		newProject,
 		newSession,

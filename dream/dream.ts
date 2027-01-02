@@ -5,6 +5,7 @@ import type { SessionId } from "@earendil-works/pi-roam/v1";
 import type { ModelChoice } from "@earendil-works/pi-roam/v1/harness";
 import { isPersonal } from "../about/server.ts";
 import { type Entry, PERSONAL } from "../contract.ts";
+import { madeAt } from "../src/made.ts";
 import { isVoid } from "../src/memory.ts";
 import { openTo } from "../src/place.ts";
 import { inForce, isEnded } from "../src/until.ts";
@@ -109,27 +110,37 @@ async function readable(bot: Bot, bookmarks: readonly Bookmark[], ctx: Call) {
 	);
 	const rows = open.filter((_row, at) => may[at]);
 	const later = lenders.map(({ row }) => row).filter((row) => !rows.includes(row));
-	// Without a lender nothing new was said in those that could lend.
-	const shut = open.length - rows.length - (asked === null ? later.length : 0);
+	let shut = 0;
+	for (const row of open) {
+		if (rows.includes(row)) continue;
+		// Something was said in one that was never read. Of the others only a look tells, and where it can't there may be.
+		const wasRead = bookmarks.some(({ session }) => session === row.session);
+		if (wasRead && (await orNot(async () => (await newsOf(row, bookmarks, 1, ctx)).bytes === 0, ctx))) continue;
+		// Without a lender nothing new was said in those that could lend.
+		if (asked !== null || !later.includes(row)) shut++;
+	}
 	return { rows, later, personal, shut, asked, lender: lent?.row ?? null };
 }
 
 type Lent = { row: Row; own: ModelChoice };
 
 /**
- * Which of `lenders` with news lends its model: the one that did so longest ago, the longest idle first. So each gets its turn,
- * also where no model may be used in all their places, and one whose model fails doesn't keep the others unread.
+ * Which of `lenders` with news lends its model: the one that was read or lent its own longest ago, or was made before that. That
+ * time changes only by a turn of its own, so each gets one, also where no model may be used in all their places, and one whose
+ * model fails doesn't keep the others unread.
  */
 async function lenderOf(bot: Bot, lenders: readonly Lent[], bookmarks: readonly Bookmark[], ctx: Call) {
 	const store = await ctx.get(DreamStore, {});
 	const { runs = [] } = (await store.rows.of.page({ thing: bot.thing }, 1, ctx)).items[0] ?? {};
-	// A run's first session is the one that lent its model.
-	const ago = ({ row }: Lent) => {
-		const at = runs.findIndex(({ sessions }) => sessions[0] === row.session);
-		return at === -1 ? runs.length : at;
-	};
+	const servedAt = ({ row: { session } }: Lent) =>
+		Math.max(
+			madeAt(session) ?? 0,
+			bookmarks.find((one) => one.session === session)?.at ?? 0,
+			// A run's first session is the one that lent its model.
+			runs.find(({ sessions }) => sessions[0] === session)?.at ?? 0,
+		);
 	let unreadable: Lent | undefined;
-	for (const one of lenders.toReversed().sort((a, b) => ago(b) - ago(a))) {
+	for (const one of lenders.toSorted((a, b) => servedAt(a) - servedAt(b))) {
 		try {
 			if ((await newsOf(one.row, bookmarks, 1, ctx)).bytes > 0) return one;
 		} catch {
@@ -216,9 +227,10 @@ export async function dream(bot: Bot, run: OpenRun, bookmarks: readonly Bookmark
 		const seen: Bookmark[] = [];
 		let [later, cut] = [0, 0];
 		const told: { row: Row; told: Told }[] = [];
-		// The lender first, as it had its turn then. Then the longest idle: it gets no more news, and Bots may be waiting to archive it.
-		const inOrder = fresh.toReversed().sort((a, b) => Number(b === lender) - Number(a === lender));
-		for (const [at, row] of inOrder.entries()) {
+		// It had its turn, also where the run fails at reading it: the next one is another's.
+		if (lender !== null) await store.reading({ thing, id, sessions: [lender.session] }, ctx);
+		// The longest idle first: it gets no more news, and Bots may be waiting to archive it.
+		for (const [at, row] of fresh.toReversed().entries()) {
 			const share = Math.floor(budget / (fresh.length - at));
 			const part = await read(row, bookmarks, { share, left: budget, whole }, ctx);
 			seen.push(...part.seen);
@@ -238,10 +250,9 @@ export async function dream(bot: Bot, run: OpenRun, bookmarks: readonly Bookmark
 			if (shut > 0) error = choice === null ? NO_MODEL : await why(choice);
 			return void (await finish(cut > 0 ? "" : error, passed, 0, seen));
 		}
-		// The lender first: that is how the next runs know that it had its turn (`lenderOf`).
-		sessions = told
-			.map(({ row }) => row.session)
-			.sort((a, b) => Number(b === lender?.session) - Number(a === lender?.session));
+		const its = told.map(({ row }) => row.session);
+		// The lender first, also where there was no room for it: by that the next runs know of its turn (`lenderOf`).
+		sessions = lender === null ? its : [lender.session, ...its.filter((session) => session !== lender.session)];
 		// The run keeps to this one, also when another is picked while the model is at work.
 		const model = choice!;
 		// A bot's place may be closed to a provider that Pi has: what its memory holds doesn't go to it either.
@@ -261,9 +272,8 @@ export async function dream(bot: Bot, run: OpenRun, bookmarks: readonly Bookmark
 		await work.ready({ setTo: lender === null ? model : null }, ctx);
 		// Asked again, as what was read may be newer than the first look. Where that can't be told it throws, and nothing is sent.
 		const isOpen = await inLine(async () => {
-			const its = lender === null ? sessions : [...sessions, lender.session];
-			if (!(await stillOpen(bot, its, ctx))) return false;
-			for (const session of its) if (!(await mayUse(session, model, ctx))) return false;
+			if (!(await stillOpen(bot, sessions, ctx))) return false;
+			for (const session of sessions) if (!(await mayUse(session, model, ctx))) return false;
 			return lender !== null || isOfferedAt(bot.workspace, model, ctx);
 		});
 		if (!isOpen) return void (await finish(UNASKED, sessions));
@@ -307,5 +317,6 @@ export async function dream(bot: Bot, run: OpenRun, bookmarks: readonly Bookmark
 		const fits = stillFits(edit, entries, (entry) => isEnded(entry, Date.now(), zone));
 		await held.changeMemory({ ...fits, id }, ctx);
 	}
-	await finish("", sessions, tokens, seen);
+	const wasRead = (session: SessionId) => seen.some((one) => one.session === session);
+	await finish("", sessions.filter(wasRead), tokens, seen);
 }
