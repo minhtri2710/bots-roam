@@ -226,15 +226,37 @@ it("knows what reads the same as a command that only reads", () => {
 				"git diff",
 				"git diff --stat main..fix/cart -- src/a.ts",
 			],
-			...["git -C web --no-pager diff --cached -U5", "git show HEAD:src/a.ts", "git show --format='%h %s' 1a2b3c"],
+			...[
+				"git -C web --no-pager diff --cached -U5",
+				"git diff @{u}",
+				"git show stash@{0} --format= --name-only",
+				"git show HEAD:src/a.ts",
+				"git show --format='%h %s' 1a2b3c",
+			],
 		],
-		read: ["cat a.ts 'b c'", "cat -n ~/x/a.ts", "head a", "head -n 5 a", "tail -20 a", "tail -n +5 a", "tail -f a"],
+		read: [
+			"cat a.ts 'b c'",
+			"cat tài-liệu.md",
+			"head -c 10k a",
+			"tail -100f a",
+			"cat -n ~/x/a.ts",
+			"head a",
+			"head -n 5 a",
+			"tail -20 a",
+			"tail -n +5 a",
+			"tail -f a",
+		],
 		search: [
 			...[
 				"grep -rn token src",
 				'grep -E "a|b(c)\\." src',
 				"grep -rn --include='*.ts' -e foo -A 3 .",
 				"rg foo",
+				"rg --hidden x -g '!.git/*'",
+				"rg -nC3 x",
+				"grep -rne token src",
+				'grep "x$" a',
+				"find . -not -path './.git/*'",
 				"rg -n -g '*.ts' x",
 			],
 			...[
@@ -245,7 +267,7 @@ it("knows what reads the same as a command that only reads", () => {
 			],
 			"find . \\( -name a -o -name b \\) ! -empty -print",
 		],
-		ls: ["ls --color a", "ls a -l", "ls -G", "ls -RL a"],
+		ls: ["ls --color a", "ls a -l", "ls -G", "ls -RL a", "ls ~", "ls ~/Work"],
 	};
 	for (const [use, commands] of Object.entries(all))
 		for (const command of commands) {
@@ -343,6 +365,15 @@ it("leaves to a person what may do more than read, and what it can't tell", () =
 			"grep -r x --include=.env .",
 			"find . -name .env",
 			"git show HEAD:.env",
+			"find . -name '*.env'",
+			"find . -regex '.*/[.]env'",
+			"rg x -g '[.]env'",
+			"git diff -- ':(top).env'",
+			"grep --regex=x .env",
+			"grep -r --include .env x .",
+			"grep -r --inc=.env x .",
+			"ls 'a (b)'",
+			"cat {a..c}",
 			"git diff -- .env",
 			"find . -iname 'id_rsa'",
 		],
@@ -354,6 +385,8 @@ it("leaves to a person what may do more than read, and what it can't tell", () =
 	assert.deepEqual(pathsOf("git -C web diff main"), ["web"], "a ref is none");
 	assert.deepEqual(pathsOf("grep token .env"), [".env"], "what is looked for is no path");
 	assert.deepEqual(pathsOf("grep -e token .env"), [".env"]);
+	assert.deepEqual(pathsOf("grep -rne token .env"), [".env"]);
+	assert.deepEqual(pathsOf("rg -tmake token .env"), [".env"]);
 	assert.deepEqual(pathsOf("rg --files .ssh"), [".ssh"]);
 	assert.deepEqual(pathsOf("find .ssh -name a"), [".ssh"]);
 });

@@ -154,7 +154,8 @@ export function readOf(args: object): Read | undefined {
  * A word as a shell reads it, one of a command that is refused and never run: so signs that stay as they are in quotes, or
  * behind a "\\", are fine. Nothing that could start a second command, name a file to write to, or become other words.
  */
-const ANY_WORD = /(?:[\w./:@,+=%^~-]|'[^'\p{Cc}]*'|"(?:[^"$`\\\p{Cc}]|\\[^"$`\\\p{Cc}])*"|\\[()!|.*?+[\]])+|!/u;
+const ANY_WORD =
+	/(?:[\w\p{L}\p{M}./:@,+=%^~-]|\{[\w-]*\}|'[^'\p{Cc}]*'|"(?:[^"$`\\\p{Cc}]|\$(?=")|\\[^"$`\\\p{Cc}])*"|\\[()!|.*?+[\]])+|!/u;
 const ANY_COMMAND = new RegExp(`^ *(?:${ANY_WORD.source})(?: +(?:${ANY_WORD.source}))* *$`, "u");
 function anyWordsOf(command: string): string[] | undefined {
 	if (command.length > LONGEST || !ANY_COMMAND.test(command)) return undefined;
@@ -164,7 +165,7 @@ function anyWordsOf(command: string): string[] | undefined {
 
 /** What writes ("--output") or starts a program ("--ext-diff", "--textconv") isn't here, nor what begins like it: git takes that for the whole. */
 const PATCH = only(
-	/^(?:--|-[abpsuwzRW]+|-[UMCB]\d*%?|--(?:(?:short|num|dir)?stat|stat=[\d,]+|summary|name-only|name-status|cached|staged|merge-base|raw|patch|patch-with-stat|no-patch|unified=\d+|word-diff(?:=[a-z]+)?|color(?:=[a-z]+)?|no-color|check|quiet|exit-code|diff-filter=[a-zA-Z]+|no-ext-diff|no-textconv|no-renames|find-renames(?:=\d+%?)?|function-context|minimal|patience|histogram|ignore-(?:all-space|space-change|space-at-eol|blank-lines)|full-index|abbrev(?:=\d+)?|relative|text|oneline|abbrev-commit|no-notes))$/,
+	/^(?:--|-[abpsuwzRW]+|-[UMCB]\d*%?|-\d+|--(?:(?:short|num|dir)?stat|compact-summary|color-words|date=[a-z:-]+|diff-algorithm=[a-z]+|find-copies|(?:pretty|format)=(?:format:)?|stat=[\d,]+|summary|name-only|name-status|cached|staged|merge-base|raw|patch|patch-with-stat|no-patch|unified=\d+|word-diff(?:=[a-z]+)?|color(?:=[a-z]+)?|no-color|check|quiet|exit-code|diff-filter=[a-zA-Z]+|no-ext-diff|no-textconv|no-renames|find-renames(?:=\d+%?)?|function-context|minimal|patience|histogram|ignore-(?:all-space|space-change|space-at-eol|blank-lines)|full-index|abbrev(?:=\d+)?|relative|text|oneline|abbrev-commit|no-notes))$/,
 );
 const LOOKS: ReadonlyMap<string, Flags> = new Map([
 	[
@@ -177,19 +178,36 @@ const LOOKS: ReadonlyMap<string, Flags> = new Map([
 	["show", { is: (flag) => PATCH.is(flag) || isFormat(flag) }],
 ]);
 
-/** A flag whose value picks files by their names asks for a secret's as a path does. */
-const PICKS = /^(?:-g ?|--(?:i?glob|include)[= ]|-i?(?:name|path|wholename) )!?/;
+/** What picks files by their names may mean a secret's, with signs of a pattern in it too. */
+const picksSecret = (name: string) => mayHide(name) || /\.env(?![a-z])/i.test(name.replace(/[\\[\]]/g, ""));
+const PICKS = /^(?:-g ?|--(?:i?glob|include)[= ]|-i?(?:name|path|wholename|regex) )/;
 const picking = (form: RegExp, takes: readonly string[]): Flags => ({
-	is: (flag) => form.test(flag) && !(PICKS.test(flag) && mayHide(flag.replace(PICKS, ""))),
+	is: (flag) => {
+		if (!form.test(flag)) return false;
+		if (!PICKS.test(flag)) return true;
+		const name = flag.replace(PICKS, "");
+		// What is left out, and for find, which tells names alone, git's own folder.
+		return (
+			name.startsWith("!") ||
+			!picksSecret(/^-i?[npwr]/.test(flag) ? name.replace(/(^|\/)\.git(?=[/*]|$)/, "$1") : name)
+		);
+	},
 	takes,
 });
-/** Not "-f", which reads what to look for from a file. */
-const GREP = picking(/^(?:--|-[\da-eg-zA-Z]+(?: .+)?|--(?!fi?l?e?(?:=|$))[a-z-]+(?:=.*)?)$/, [
-	...["-A", "-B", "-C", "-m", "-e", "-d", "-D"],
-]);
+const GREP_TAKES = [
+	...["--include", "--exclude", "--exclude-dir", "--regexp", "--max-count", "--context", "--after-context"],
+	"--before-context",
+];
+/** Not "-f", which reads what to look for from a file, nor a long flag cut short, which grep takes for the whole. */
+const GREP = picking(
+	new RegExp(
+		`^(?:--|-[\\da-eg-zA-Z]+(?: .+)?|(?:${GREP_TAKES.join("|")})[= ].*|--(?:recursive|line-number|(?:no-)?ignore-case|files-with-matches|files-without-match|count|only-matching|invert-match|word-regexp|line-regexp|extended-regexp|fixed-strings|perl-regexp|no-messages|quiet|with-filename|no-filename|text|null|colou?r(?:=[a-z]+)?))$`,
+	),
+	["-A", "-B", "-C", "-m", "-e", "-d", "-D", ...GREP_TAKES],
+);
 /** Not "--pre" and "--hostname-bin", which start a program, nor "-z", which starts one that unpacks. */
 const RG = picking(
-	/^(?:--|-[abchilnopqsuvwxFHILNPSU.0]+|-[ABCMmdj] ?\d+|-[tT] ?\w+|-[egr] ?.+|--(?:files|files-with-matches|files-without-match|(?:no-)?line-number|(?:no-)?heading|hidden|no-ignore(?:-[a-z]+)?|ignore-case|smart-case|case-sensitive|fixed-strings|word-regexp|line-regexp|count|count-matches|only-matching|multiline|multiline-dotall|pcre2|json|vimgrep|stats|trim|null|invert-match|follow|column|no-messages|with-filename|no-filename)|--(?:i?glob|type|type-not|max-count|max-depth|max-columns|max-filesize|(?:after-|before-)?context|color|sort|sortr|replace|regexp)[= ].+)$/,
+	/^(?:--|-[abchilnopqsuvwxFHILNPSU.0]+|-[cinlopqsuvwxFHILNPSU]*[ABCMmdj] ?\d+|-[tT] ?\w+|-[egr] ?.+|--(?:files|files-with-matches|files-without-match|(?:no-)?line-number|(?:no-)?heading|hidden|no-ignore(?:-[a-z]+)?|ignore-case|smart-case|case-sensitive|fixed-strings|word-regexp|line-regexp|count|count-matches|only-matching|multiline|multiline-dotall|pcre2|json|vimgrep|stats|trim|null|invert-match|follow|column|no-messages|with-filename|no-filename)|--(?:i?glob|type|type-not|max-count|max-depth|max-columns|max-filesize|(?:after-|before-)?context|color|sort|sortr|replace|regexp)[= ].+)$/,
 	[
 		...[
 			"-A",
@@ -245,10 +263,11 @@ export function insteadOf(args: object): { readonly use: Instead; readonly paths
 			const flags = LOOKS.get(words[at] ?? "");
 			const refs = flags && argumentsOf(words.slice(at + 1), flags);
 			// A ref is no path to look up, but may name a file, at a commit too.
-			return found("look_at", refs?.some((ref) => ref.split(":").some(mayHide)) ? undefined : refs && folders);
+			return found("look_at", refs?.some((ref) => ref.split(":").some(picksSecret)) ? undefined : refs && folders);
 		}
 		case "ls":
-			return found("ls", argumentsOf(words, only(/^-/)));
+			// Its flags, their place or a "~" are what it can be told to change, not what a folder is called.
+			return wordsOf(String(commandIn(args)).replace(/ ~/g, " ")) && found("ls", argumentsOf(words, only(/^-/)));
 		case "cat":
 			return found("read", argumentsOf(words, only(/^(?:--|-[a-zA-Z]+)$/)), 1);
 		case "head":
@@ -257,14 +276,20 @@ export function insteadOf(args: object): { readonly use: Instead; readonly paths
 				"read",
 				argumentsOf(
 					words,
-					only(/^(?:--|-[qvfFr]+|-\d+|-[nc] ?[+-]?\d+|--(?:lines|bytes)=[+-]?\d+)$/, ["-n", "-c"]),
+					only(/^(?:--|-[qvfFr]+|-\d+f?|-[nc] ?[+-]?\d+[bkKMG]?|--(?:lines|bytes)=[+-]?\d+[bkKMG]?)$/, [
+						"-n",
+						"-c",
+					]),
 				),
 				1,
 			);
 		case "grep":
 		case "rg": {
-			const rest = argumentsOf(words, name === "rg" ? RG : GREP);
-			const isGiven = words.some((word) => /^(?:-[a-zA-Z]*e|--regexp|--files$)/.test(word));
+			// "-rne x" is "-rn -e x".
+			const each = words.flatMap((word) => (/^-[a-su-zA-SU-Z]+e$/.test(word) ? [word.slice(0, -1), "-e"] : [word]));
+			const rest = argumentsOf(each, name === "rg" ? RG : GREP);
+			const given = name === "rg" ? /^(?:-e|--regexp|--files$)/ : /^(?:-[a-zA-Z]*e|--regexp)/;
+			const isGiven = each.some((word) => given.test(word));
 			return found("search", isGiven ? rest : rest?.slice(1));
 		}
 		case "find":

@@ -384,12 +384,13 @@ async function mayGoBelow(
 	return true;
 }
 
+const SCRATCH = /\/scratch\/[\da-f-]{36}$/;
 const INSTEAD: Readonly<Record<Instead, string>> = {
 	look_at: `Use ${agentTool(CoordinatorKind.name, "look_at")}: project from list, what "status", "diff" or "show", and as ref a commit, a branch, a range such as main..fix, or for show commit:file. It takes no path: a diff comes with every file, and without a ref with all that isn't committed. repo names a repository inside the project's folder.`,
 	read: "Use read with the file's path, and offset and limit for a part of it.",
 	search:
-		"Find the files with ls, which goes into the folders below with -R, and look through them with read, many at once in a script.",
-	ls: `ls itself passes with the flags ${LS_FLAGS}, all of them before the paths. With -R it does where it goes into ${FOLDERS_MAX} folders at most, and into none that is hidden or named like a secret: so list fewer folders, or one by one without -R.`,
+		"Find the files with ls, which goes into the folders below with -R, and look through them with read, many at once in a script; name the project's folder in full.",
+	ls: `ls itself passes with the flags ${LS_FLAGS}, all of them before the paths, and each path in full, without ~. With -R it does where it goes into ${FOLDERS_MAX} folders at most, and into none that is hidden, closed to you or named like a secret: so list fewer folders, or one by one without -R.`,
 };
 const refusedFor = (use: Instead) => ({
 	block: `This only reads, so no person was asked, and it didn't run. ${INSTEAD[use]} Only where that really can't read it, make the call again with the reason as a comment at its end, such as: git diff # why look_at can't. Then a person is asked and sees the reason.`,
@@ -415,9 +416,13 @@ async function readHere(
 		const env = location && (await harness.env(location, context));
 		if (env === undefined) return undefined;
 		const real = await env.canonicalPath(location!.folder, context);
-		// What is only refused may lie in the folder it runs in, whatever that is called: a coordinator's own is in Pi's data.
+		// The folder Pi gives a session without one lies in its own data: what is there is no secret for that alone.
 		const hides = (path: string, folder: string) =>
-			mayHide(read === undefined && `${path}/`.startsWith(`${folder}/`) ? path.slice(folder.length) : path);
+			mayHide(
+				read === undefined && SCRATCH.test(folder) && `${path}/`.startsWith(`${folder}/`)
+					? path.slice(folder.length)
+					: path,
+			);
 		const tops: string[] = [];
 		for (const path of named.paths) {
 			// As it is written, before anything touches it: a look alone can have the system connect to another machine.
