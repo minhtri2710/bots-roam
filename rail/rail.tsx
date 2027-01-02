@@ -52,7 +52,7 @@ import { lookOf, useAllPaused } from "../view/data.ts";
 import { lookFrom } from "../view/look.ts";
 import { type Mood, stateOf } from "../view/state.ts";
 import { type TodayRead, useCoordinatorState, useKnown, useToday } from "../view/states.tsx";
-import { useRequests, useWaiting, WaitingSessions } from "../view/waiting.tsx";
+import { useAsking, useRequests, useWaiting, WaitingSessions } from "../view/waiting.tsx";
 import { groupOf, inOrder, PINNED, REST, thingOf } from "./arrange.ts";
 import { ArrangeSheet, Arranging, GroupHead, InGroup, useArranging, useMoves } from "./arranging.tsx";
 import type { ArrangedBot } from "./contract.ts";
@@ -60,7 +60,7 @@ import { type Face, Faces } from "./faces.ts";
 import { type Lead, useAnswerMenus } from "./menu.ts";
 import { messages } from "./messages.ts";
 import styles from "./rail.module.css";
-import { type Asking, botLines, failureOf, jobOf, type Known, type Line, needOf } from "./says.ts";
+import { botLines, failureOf, jobOf, type Known, type Line, needOf } from "./says.ts";
 import { type Shown, useDrawn, useTellTree } from "./tree.tsx";
 import { untoldOf } from "./untold.ts";
 
@@ -128,14 +128,12 @@ function Bots({ root, model, today }: RailProps & { today: TodayRead }) {
 	const waiting = useWaiting();
 	const requests = useRequests();
 	const { now } = useArranging();
-	const [places, setPlaces] = useState<ReadonlyMap<SessionId, Asking | null>>(new Map());
 	const talks = told.kind === "ready" ? told.held.data.talks : [];
 	const running = today?.running ?? [];
 	const chief = chiefOf(talks, picked);
 	const waits: Waits = { count: needs.length + asks.length, isUnread: unread !== undefined };
 	const waitsAt = (coordinator: CoordinatorId) => (coordinator === chief ? waits : undefined);
-	const asked = [...new Set(requests.flatMap(({ session }) => session ?? []))];
-	const asking = asked.flatMap((session) => places.get(session) ?? []);
+	const { asking, isFinding: findingAsks } = useAsking();
 	const waited = new Set<WorkspaceId>([
 		...[...asking, ...needs].map(({ project }) => project),
 		...requests.flatMap(({ session, workspace }) => (session === null ? [workspace] : [])),
@@ -170,7 +168,7 @@ function Bots({ root, model, today }: RailProps & { today: TodayRead }) {
 				: undefined;
 	const facts = {
 		...{ ...jobs, readingNeeds, asking },
-		findingAsks: asked.some((session) => !places.has(session)),
+		findingAsks,
 		talks: told.kind === "loading" ? undefined : talks,
 	};
 	const tree = useTree(facts, workingIn, isReading ? undefined : [...open.values()]);
@@ -205,7 +203,7 @@ function Bots({ root, model, today }: RailProps & { today: TodayRead }) {
 		) : (
 			<CoordinatorRow
 				coordinator={one.coordinator}
-				known={jobs}
+				known={{ ...jobs, readingNeeds }}
 				key={one.coordinator}
 				model={model}
 				talks={talks.filter(({ coordinator }) => coordinator === one.coordinator)}
@@ -214,13 +212,6 @@ function Bots({ root, model, today }: RailProps & { today: TodayRead }) {
 		);
 	return (
 		<>
-			{asked.map((session) => (
-				<PlaceOf
-					key={session}
-					onTold={(place) => setPlaces((now) => new Map(now).set(session, place ?? now.get(session) ?? null))}
-					session={session}
-				/>
-			))}
 			{isGuest
 				? [...open.keys()].map((project) => (
 						<WorkingIn
@@ -251,7 +242,7 @@ function Bots({ root, model, today }: RailProps & { today: TodayRead }) {
 				</Fragment>
 			))}
 			{now.pinned.length + now.sections.length === 0 ? null : <GroupHead group={REST} />}
-			<Coordinators known={jobs} model={model} talks={talks} waitsAt={waitsAt} />
+			<Coordinators known={{ ...jobs, readingNeeds }} model={model} talks={talks} waitsAt={waitsAt} />
 			{others.length + untold.size === 0 ? null : (
 				<InGroup value={{ id: REST, passing: true }}>
 					<ul aria-label={t("bots")} className={styles.list}>
@@ -362,7 +353,7 @@ function Coordinators({
 	);
 }
 
-type JobsKnown = Omit<Known, "asking">;
+type JobsKnown = Omit<Known, "asking"> & { readonly readingNeeds: boolean };
 type CoordinatorProps = {
 	readonly waits: Waits | undefined;
 	readonly coordinator: CoordinatorId;
@@ -389,7 +380,10 @@ function SeenCoordinator({
 	const pausedHere = useAllPaused(place);
 	const data = hold.kind === "ready" ? hold.held.data : undefined;
 	const about = { paused: data?.paused === true || pausedHere, role: data?.profile.role ?? "" };
-	const { talk, asks, state } = useCoordinatorState({ coordinator, talks, known }, about);
+	const { talk, asks, state } = useCoordinatorState(
+		{ coordinator, talks, known, isPending: known.readingNeeds },
+		about,
+	);
 	const opens = asks?.session ?? talk?.session ?? undefined;
 	const isRead = state.mood === "needs" || (data !== undefined && known.running !== undefined);
 	const { mood, line } = isRead ? state : NOTHING_SAID;
@@ -425,24 +419,6 @@ function WorkingIn({
 	const name = list.kind === "ready" ? list.rows.find(({ parent }) => parent === project)?.name : undefined;
 	const tell = useEffectEvent(onTold);
 	useEffect(() => tell(name), [name]);
-	return null;
-}
-
-/** Tells where a session is that asks something: its request names the session alone. Null where that can't be read. */
-function PlaceOf({
-	session,
-	onTold,
-}: {
-	readonly session: SessionId;
-	readonly onTold: (place: Asking | null) => void;
-}) {
-	const hold = useWorkspace(session, INFO);
-	const { parent, name } = hold.kind === "ready" ? hold.held.data.info : { parent: null, name: "" };
-	const isRead = hold.kind !== "loading";
-	const tell = useEffectEvent(onTold);
-	useEffect(() => {
-		if (isRead) tell(parent === null ? null : { session, name, project: parent });
-	}, [isRead, session, name, parent]);
 	return null;
 }
 

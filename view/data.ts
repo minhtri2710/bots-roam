@@ -96,7 +96,7 @@ export function stateOf(row: RowStatus, t: Words): string {
 
 type Counted = {
 	readonly rows: readonly Pick<SelectionRow, "row" | "attention">[];
-	/** The sessions that ask the reader something. */
+	/** The project's sessions that ask the reader something, also those that `rows` leave out. */
 	readonly waiting: ReadonlySet<string>;
 	/** The project's own, as those of `Known`; `asks`: its requests that no session has. */
 	readonly needs: readonly Job[];
@@ -113,7 +113,7 @@ export function countLines(
 	t: Words,
 ): Lines<string> {
 	const isApart = ({ session }: Job) => session === null || !waiting.has(session);
-	const waits = rows.filter(({ row }) => waiting.has(row)).length + needs.filter(isApart).length + asks;
+	const waits = waiting.size + needs.filter(isApart).length + asks;
 	const jobs = running.filter((job) => job.state !== "waiting" && isApart(job));
 	const stops = jobs.filter(isStopping).length;
 	const its = new Set<string>(jobs.flatMap(({ session }) => session ?? []));

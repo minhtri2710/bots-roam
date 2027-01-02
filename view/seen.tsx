@@ -14,6 +14,8 @@ import { isBroken } from "./state.ts";
 
 const NOTHING = [] as const;
 const JOBS = ["jobs"] as const;
+/** What this page told: two looks in a row are both kept, though the first isn't back yet when the second is saved. */
+const told = new Set<string>();
 
 /** Undefined until read. `see`: the reader looks at these jobs now. */
 export function useSeen() {
@@ -26,7 +28,9 @@ export function useSeen() {
 			const fresh = seen === undefined ? [] : jobs.filter((job) => isBroken(job, seen)).map(jobKey);
 			if (fresh.length === 0) return;
 			// Unsaved, the job goes on as one nobody looked at, which the next look mends.
-			void save([...keys, ...fresh].slice(-FAILURES_SEEN_MAX), BACKGROUND_CONTEXT).catch(() => {});
+			for (const key of fresh) told.add(key);
+			const all = [...new Set([...keys, ...told])].slice(-FAILURES_SEEN_MAX);
+			void save(all, BACKGROUND_CONTEXT).catch(() => {});
 		},
 	};
 }

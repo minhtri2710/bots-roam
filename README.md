@@ -508,8 +508,8 @@ place, or further down than the tree has read. So is a bot you may open without 
 any of them nothing is there, no heading either. A coordinator's session has its own line in the tree besides: Pi has no way for a plugin to leave a line out.
 
 - **The name** of a project's bot has the project beside it where the two differ.
-- **The line** below a name says the first of these that is true: needs you, and for what, or waits for another person; a job
-  that failed, or of a coordinator how many; paused, and what still goes on; what it works on, a job with the time since
+- **The line** below a name says the first of these that is true: needs you, and for what, or of a coordinator how many of its jobs
+  do, or waits for another person; a job that failed, or of a coordinator how many; paused, and what still goes on; what it works on, a job with the time since
   ("Stopping" until a stopped one has ended), or of a coordinator how many of its jobs are at work and how many stopping; just
   done, for 4 seconds; the last job of the last 24 hours that was accepted; its role. If none is, there is no line.
 - **The face** shows the same as the words beside it, here, in the tree, in the app and on the bot's page: surprised when it needs

@@ -3,11 +3,9 @@ import type { EpochMs, RequestId, SessionId, WorkspaceId } from "@earendil-works
 import type { Ask, Job } from "../contract.ts";
 import { isStopping } from "../view/data.ts";
 import { isDone, type Lines } from "../view/state.ts";
-import { isUnnamed } from "../view/waiting.tsx";
+import { type Asking, isUnnamed } from "../view/waiting.tsx";
 import type { Words } from "./messages.ts";
 
-/** A session that asks its reader something, and the project it is in. */
-export type Asking = { readonly session: SessionId; readonly name: string; readonly project: WorkspaceId };
 export type Known = {
 	/** The jobs that wait for the reader, without the broken ones. */
 	readonly needs: readonly Job[];
@@ -126,7 +124,7 @@ export function botLines(
 /** Of a coordinator, which counts its jobs. `asks`: its session that asks something; `works`: whether its chat is at work. */
 export function coordinatorLines(
 	coordinator: Job["coordinator"],
-	{ broken, running = [], finished, done, requests }: Omit<Known, "needs" | "questions" | "asking">,
+	{ needs: waiting, broken, running = [], finished, done, requests }: Omit<Known, "questions" | "asking">,
 	it: {
 		readonly asks: { readonly session: SessionId; readonly name: string } | undefined;
 		readonly paused: boolean;
@@ -143,12 +141,19 @@ export function coordinatorLines(
 	const text = jobs.length > 0 ? parts.filter((part) => part !== false).join(", ") : it.works ? t("working") : "";
 	const working = text === "" ? undefined : { text, short: t("working") };
 	const failed = broken.filter(isIts).length;
+	const need = waiting.filter(isIts).length;
+	// Another person than the reader may have to answer.
+	const waits = jobs.filter(({ state }) => state === "waiting").length;
+	const needs = { short: t("needs"), needs: true } as const;
 	return {
-		needs: it.asks && {
-			text: isUnnamed(it.asks.session, requests) ? t("needs") : t("needsFor", it.asks.name),
-			short: t("needs"),
-			needs: true,
-		},
+		needs:
+			it.asks !== undefined
+				? { ...needs, text: isUnnamed(it.asks.session, requests) ? t("needs") : t("needsFor", it.asks.name) }
+				: need > 0
+					? { ...needs, text: t("jobsNeed", need) }
+					: waits > 0
+						? { text: t("jobsWait", waits), short: t("waitsNow") }
+						: undefined,
 		failed: failed === 0 ? undefined : { text: t("jobsFailed", failed), short: t("failed"), needs: true },
 		paused: it.paused ? pausedOf(working, t) : undefined,
 		working,

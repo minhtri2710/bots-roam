@@ -166,9 +166,9 @@ function BotHead(props: HeadProps) {
 function CoordinatorHead(props: HeadProps) {
 	const { held, id, workspace } = props;
 	const paused = useAllPaused(workspace) || held.data.paused;
-	const { known } = useKnown(useToday());
+	const known = useKnown(useToday());
 	const coordinator = id as CoordinatorId;
-	const its = { coordinator, talks: useTalks(coordinator), known };
+	const its = { coordinator, talks: useTalks(coordinator), ...known };
 	return <Head {...props} state={useCoordinatorState(its, { paused, role: "" }).state} />;
 }
 

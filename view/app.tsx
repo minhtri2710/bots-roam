@@ -57,7 +57,7 @@ import { SessionLink, Waiting } from "./parts.tsx";
 import { stateOf } from "./state.ts";
 import { useCoordinatorState, useKnown, useTalks, useToday } from "./states.tsx";
 import styles from "./view.module.css";
-import { useWaiting, WaitingSessions } from "./waiting.tsx";
+import { useAsking, WaitingSessions } from "./waiting.tsx";
 
 const TO_BOTS = { kind: "app", app: BotsApp } as const;
 const TO_LIST = { ...TO_BOTS, piece: ["~list"] } as const;
@@ -380,8 +380,12 @@ function CoordinatorRow({
 	const allPaused = useAllPaused(at);
 	const data = hold.kind === "ready" ? hold.held.data : undefined;
 	const sessions = data?.sessions ?? [];
-	const { known } = useKnown(useToday());
-	const coordinator = { coordinator: row.thing as CoordinatorId, talks: useTalks(row.thing as CoordinatorId), known };
+	const known = useKnown(useToday());
+	const coordinator = {
+		coordinator: row.thing as CoordinatorId,
+		talks: useTalks(row.thing as CoordinatorId),
+		...known,
+	};
 	// Its role stands on its page.
 	const paused = data?.paused === true || allPaused;
 	const now = useCoordinatorState(coordinator, { paused, role: "" }).state;
@@ -460,25 +464,25 @@ function ProjectRow({
 	const links = useLinks();
 	const { things, thing } = useBotIn(project);
 	const hold = useThing(BotKind, project, thing, BOT_ROW);
-	const waiting = useWaiting();
-	const { needs, known } = useKnown(useToday());
+	const { asking } = useAsking();
+	const waiting = new Set<string>(asking.flatMap((one) => (one.project === project ? one.session : [])));
+	const { needs, known, isPending } = useKnown(useToday());
 	const list = useSelection(BotSessions, { workspace: project });
 	const allPaused = useAllPaused(project);
 	const data = hold.kind === "ready" ? hold.held.data : undefined;
 	const rows = list.kind === "ready" ? list.rows : [];
 	const roles = data?.roles ?? [];
 	const isIts = (job: Job) => job.project === project;
-	const now = stateOf(
-		countLines(
-			{
-				...{ rows, waiting, paused: data?.paused === true || allPaused, isDone: known.finished.some(isIts) },
-				...{ needs: known.needs.filter(isIts), broken: known.broken.filter(isIts) },
-				running: known.running?.filter(isIts) ?? [],
-				asks: needs.requests.filter((one) => one.workspace === project && one.session === null).length,
-			},
-			t,
-		),
+	const lines = countLines(
+		{
+			...{ rows, waiting, paused: data?.paused === true || allPaused, isDone: known.finished.some(isIts) },
+			...{ needs: known.needs.filter(isIts), broken: known.broken.filter(isIts) },
+			running: known.running?.filter(isIts) ?? [],
+			asks: needs.requests.filter((one) => one.workspace === project && one.session === null).length,
+		},
+		t,
 	);
+	const now = stateOf(isPending ? { needs: lines.needs, idle: t("loading") } : lines);
 	const failing = new Set<string | null>(needs.jobs.map(({ session }) => session));
 	const failed = rows.filter(({ row, attention }) => attention === "failed" && !failing.has(row)).length;
 	const state = [

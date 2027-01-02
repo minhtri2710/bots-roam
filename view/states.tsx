@@ -1,6 +1,5 @@
 // How each bot and coordinator is now, from the lists the page holds already: for its words and its face.
 import type { SelectionRow, SessionId, WorkspaceId } from "@earendil-works/pi-roam/v1";
-import { sessionOf } from "@earendil-works/pi-roam/v1";
 import { useHeld, useMessages, useSelection, useWorkspace } from "@earendil-works/pi-roam/v1/web";
 import { usePreference } from "@earendil-works/pi-roam/v1/web/preferences";
 import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
@@ -13,7 +12,7 @@ import { botLines, coordinatorLines, type Known, type Line } from "../rail/says.
 import { useNeeds } from "./needs.tsx";
 import { useSeen } from "./seen.tsx";
 import { isBroken, newlyDone, stateOf } from "./state.ts";
-import { useRequests, useWaiting } from "./waiting.tsx";
+import { useAsking, useRequests, useWaiting } from "./waiting.tsx";
 
 const TODAY = ["running", "done"] as const;
 const TALKS = ["talks"] as const;
@@ -27,7 +26,33 @@ const NO_JOBS = { running: [], done: [] };
 /** The jobs at work and those closed in the last 24 hours; undefined while they are read. */
 export function useToday(): TodayRead {
 	const today = useHeld(Today, {}, TODAY);
-	return today.kind === "ready" ? today.held.data : today.kind === "loading" ? undefined : NO_JOBS;
+	if (today.kind !== "ready") return today.kind === "loading" ? undefined : NO_JOBS;
+	// Read out now: `data` itself changes with the next news.
+	const { running, done } = today.held.data;
+	return { running, done };
+}
+
+type Lists = { readonly today: TodayRead; readonly jobs: readonly Job[]; readonly isRead: boolean };
+/** A job goes from one list into another in two steps: so long both are given time, lest it is in none of them for a moment. */
+const SETTLE_MS = 150;
+
+/** The lists as they were until a change in them has settled. */
+function useSettled(now: Lists): Lists {
+	const keyOf = ({ today, jobs, isRead }: Lists) =>
+		[isRead, ...[today?.running, today?.done, jobs].map((list) => list?.map(jobKey).join())].join("|");
+	const [held, setHeld] = useState(now);
+	const settle = useEffectEvent(() => setHeld(now));
+	// The first lists have nothing to wait for.
+	if (now.isRead && !held.isRead) setHeld(now);
+	const key = keyOf(now);
+	const isChanging = keyOf(held) !== key;
+	// biome-ignore lint/correctness/useExhaustiveDependencies: each further change starts the time anew
+	useEffect(() => {
+		if (!isChanging) return;
+		const timer = setTimeout(settle, SETTLE_MS);
+		return () => clearTimeout(timer);
+	}, [isChanging, key]);
+	return held.isRead && isChanging ? held : now;
 }
 
 /** Those done while this is drawn, each for `DONE_MS`: one that was done before is no news. */
@@ -53,20 +78,22 @@ function useFinished(open: readonly Job[], closed: readonly Job[]): readonly Job
 }
 
 /** What is known of all jobs and requests, but for the sessions that ask. Inside `WaitingSessions`. */
-export function useKnown(today: TodayRead) {
+export function useKnown(latest: TodayRead) {
 	const needs = useNeeds();
+	const isListed = latest !== undefined && !needs.isPending;
+	const { today, jobs } = useSettled({ today: latest, jobs: needs.jobs, isRead: isListed });
 	const requests = useRequests();
 	const { seen } = useSeen();
 	const done = useDoneToday(today?.done ?? NO_JOBS.done);
 	const running = today?.running;
-	const finished = useFinished([...needs.jobs, ...(running ?? [])], done);
+	const finished = useFinished([...jobs, ...(running ?? [])], done);
 	return {
 		needs,
 		isPending: needs.isPending || seen === undefined,
 		known: {
 			// Until it is known whether its reader looked at one that failed, nothing is said of it.
-			needs: needs.jobs.filter((job) => job.state !== "failed" || (seen !== undefined && !isBroken(job, seen))),
-			broken: seen === undefined ? [] : needs.jobs.filter((job) => isBroken(job, seen)),
+			needs: jobs.filter((job) => job.state !== "failed" || (seen !== undefined && !isBroken(job, seen))),
+			broken: seen === undefined ? [] : jobs.filter((job) => isBroken(job, seen)),
 			...{ running, done, finished, requests, questions: needs.questions },
 		} satisfies Omit<Known, "asking">,
 	};
@@ -77,13 +104,14 @@ type About = { readonly paused: boolean; readonly role: string };
 /** Of a project's bot, by the sessions listed of the project. */
 export function useBotState(project: WorkspaceId, about: About) {
 	const { t } = useMessages(messages);
-	const waiting = useWaiting();
-	const { known } = useKnown(useToday());
+	const { asking } = useAsking();
+	const { known, isPending } = useKnown(useToday());
 	const list = useSelection(BotSessions, { workspace: project });
 	const rows: readonly SelectionRow<WorkspaceId>[] = list.kind === "ready" ? list.rows : [];
-	const asking = rows.flatMap(({ row, name }) => (waiting.has(row) ? { session: sessionOf(row), name, project } : []));
 	const session = rows.find(({ attention }) => attention === "working")?.name;
-	return stateOf(botLines(project, { ...known, asking }, { ...about, session }, t));
+	const lines = botLines(project, { ...known, asking }, { ...about, session }, t);
+	// Before all is read, what comes first may still be missing.
+	return stateOf(isPending ? { needs: lines.needs } : lines);
 }
 
 /** Its sessions the reader may open. */
@@ -92,10 +120,15 @@ export function useTalks(coordinator: CoordinatorId): readonly Talk[] {
 	return told.kind === "ready" ? told.held.data.talks.filter((one) => one.coordinator === coordinator) : [];
 }
 
-export function useCoordinatorState(
-	{ coordinator, talks, known }: { coordinator: CoordinatorId; talks: readonly Talk[]; known: Omit<Known, "asking"> },
-	about: About,
-) {
+type Its = {
+	readonly coordinator: CoordinatorId;
+	readonly talks: readonly Talk[];
+	readonly known: Omit<Known, "asking">;
+	/** As `useKnown` says. */
+	readonly isPending: boolean;
+};
+
+export function useCoordinatorState({ coordinator, talks, known, isPending }: Its, about: About) {
 	const { t } = useMessages(messages);
 	const waiting = useWaiting();
 	const [picked] = usePreference(Picked);
@@ -105,5 +138,6 @@ export function useCoordinatorState(
 	const works = activity.kind === "ready" && activity.held.data.activity.attention === "working";
 	const asking = talks.find((one) => one.session !== null && waiting.has(one.session));
 	const asks = asking && { session: asking.session as SessionId, name: asking.sessionName };
-	return { talk, asks, state: stateOf<Line>(coordinatorLines(coordinator, known, { ...about, asks, works }, t)) };
+	const lines = coordinatorLines(coordinator, known, { ...about, asks, works }, t);
+	return { talk, asks, state: stateOf<Line>(isPending ? { needs: lines.needs } : lines) };
 }

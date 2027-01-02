@@ -698,7 +698,7 @@ it("starts a project's row with its bot's face, on a phone after the arrow", { s
 						await b.click("[data-coding-rail-open]");
 						await b.wait(`document.querySelector("${GROUP}")?.getBoundingClientRect().left >= 0`);
 					}
-					await b.wait(`${treeSays(LONG_PROJECT)} === "${language === "en" ? "Failed" : "Hỏng"}"`);
+					await b.wait(`${treeSays(LONG_PROJECT)} === "${language === "en" ? "Failed" : "Thất bại"}"`);
 					assert.equal(await b.evaluate("matchMedia('(hover: none)').matches"), size === "390");
 					const fold = (open: boolean) =>
 						`[...document.querySelectorAll("[data-coding-places] [data-coding-fold][aria-expanded=${open}]")].find((e) => e.ariaLabel.includes("Shop"))`;

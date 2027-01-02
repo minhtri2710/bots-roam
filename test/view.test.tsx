@@ -193,6 +193,42 @@ it("lists coordinators and projects with what their sessions do, in words", asyn
 	assert.match(hrefOf(sessions[1]!), /pi\.coding\.app/);
 });
 
+it("says of a project all that is true of its bot, and by its face the first of it", async () => {
+	const at = await world();
+	const otto = await at.otto();
+	await opened(at);
+	const shows = async (words: string, expression: string) => {
+		const row = await rowOf(at, "Mara");
+		await row.findByText(words);
+		const face = row.getByText(words).closest("li")!.querySelector<SVGElement>("[data-bot-avatar]");
+		assert.equal(face!.dataset.expression, expression, words);
+	};
+	const first = await newJob(otto, "Fix the cart", { state: "failed", why: "run-failed" });
+	await newJob(otto, "Fix the total", { state: "failed", why: "run-failed" });
+	const works = await newJob(otto, "Fix the shelf", { state: "running" });
+	await shows("Shop · 2 failed · 1 working · No sessions", "sad");
+	const jobs = await region(at, "Needs you");
+	const details = await jobs.findAllByRole("button", { name: "Details" });
+	// Both in the same moment: neither look is lost.
+	for (const one of details) one.click();
+	await shows("Shop · 2 waiting for you · 1 working · No sessions", "surprised");
+	await stepJob(first, { state: "closed", closed: { outcome: "dropped", by: { kind: "plugin" }, note: "" } });
+	await shows("Shop · 1 waiting for you · 1 working · No sessions", "surprised");
+	await stepJob(works, { state: "closed", closed: { outcome: "accepted", by: { kind: "plugin" }, note: "" } });
+	await shows("Shop · 1 waiting for you · Just done · No sessions", "surprised");
+});
+
+it("says that a session asks which isn't among the first of its project's list", async () => {
+	const at = await world();
+	const old = await at.session("Old one");
+	await newJob(await at.otto(), "Fix the cart", { state: "running", session: old });
+	await ask(old, "Which cart?");
+	for (let n = 0; n < 55; n++) await at.session(`Newer ${n}`);
+	await opened(at, at.inShop);
+	await (await rowOf(at, "Mara")).findByText("Shop · 1 waiting for you");
+	await waitFor(() => assert.equal(document.querySelector("[data-bot-now]")?.textContent, "Needs you: Old one"));
+});
+
 it("lists a session as stopping, not as working, while its job was stopped and hasn't ended", async () => {
 	const at = await world();
 	const session = await at.session("Fix the total");

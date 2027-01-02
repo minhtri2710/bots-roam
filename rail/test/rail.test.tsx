@@ -90,6 +90,8 @@ async function world(options: ComponentPageOptions = {}) {
 	const by = { ...shop, asker: chat, coordinator: otto, coordinatorName: "Otto" };
 	return { at, chat, otto, shop, by };
 }
+/** What none of the states looks like. */
+const PICKED = { color: "#e44f67", shape: "cloud", expression: "curious", motion: "still" } as const;
 /** The same, with Mara pinned. */
 async function pinned(options?: ComponentPageOptions) {
 	const made = await world(options);
@@ -203,7 +205,7 @@ const faceOf = (at: Element | null | undefined) =>
 
 it("shows in every face what the words beside it say, small and large, and keeps the look that was picked", async () => {
 	const { at, by, chat, otto, shop } = await world();
-	const look = { color: "#e44f67", shape: "cloud", expression: "curious", motion: "still" } as const;
+	const look = PICKED;
 	await editBot({ workspace: shop.project, bot: shop.bot }, { rev: 1, look });
 	await editCoordinator(at.team, otto, { rev: 0, role: "Looks after all", look });
 	await pin(at, shop);
@@ -242,6 +244,7 @@ it("shows in every face what the words beside it say, small and large, and keeps
 
 it("is glad for about 4 seconds of a job done before the reader's eyes, and never again of that one", async () => {
 	const { at, by, shop } = await pinned();
+	await editBot({ workspace: shop.project, bot: shop.bot }, { rev: 1, look: PICKED });
 	await newJob(by, "Old prices", closed("accepted"));
 	const job = await newJob(by, "Fix the total", { state: "reported" });
 	drawWithTree(at, [shop]);
@@ -255,7 +258,7 @@ it("is glad for about 4 seconds of a job done before the reader's eyes, and neve
 	await waitFor(() => assert.equal(lineOf("Mara"), "Last done: Fix the total"), { timeout: 8_000 });
 	const lasted = performance.now() - since;
 	assert.ok(lasted > 3_000 && lasted < 6_000, `${lasted} ms`);
-	assert.notEqual(faceOf(rowOf("Mara")), "happy");
+	assert.equal(faceOf(rowOf("Mara")), "curious");
 	// As a page that is loaded again: nothing of the one before is left.
 	const seen: unknown[] = [];
 	at.render(<div />);
@@ -274,7 +277,8 @@ it("is glad for about 4 seconds of a job done before the reader's eyes, and neve
 });
 
 it("is sad of a job that failed until it is closed, sent back or looked at, and again when it fails again", async () => {
-	const { at, by } = await pinned();
+	const { at, by, shop } = await pinned();
+	await editBot({ workspace: shop.project, bot: shop.bot }, { rev: 1, look: PICKED });
 	const failed = { state: "failed", why: "run-failed" } as const;
 	const first = await newJob(by, "Fix the total", failed);
 	draw(at);
@@ -282,7 +286,7 @@ it("is sad of a job that failed until it is closed, sent back or looked at, and 
 	assert.equal(faceOf(rowOf("Mara")), "sad");
 	await stepJob(first, closed("dropped"));
 	await says("Mara", "Keeper of the shop");
-	assert.notEqual(faceOf(rowOf("Mara")), "sad");
+	assert.equal(faceOf(rowOf("Mara")), "curious");
 	const second = await newJob(by, "Fix the cart", failed);
 	await says("Mara", "Failed: Fix the cart");
 	await stepJob(second, { state: "running" });
@@ -303,6 +307,39 @@ it("is sad of a job that failed until it is closed, sent back or looked at, and 
 	await says("Mara", "Working on Fix the cart");
 	await stepJob(second, failed);
 	await says("Mara", "Failed: Fix the cart");
+});
+
+it("never looks at rest while a job goes from one step to the next", async () => {
+	const { at, by, shop } = await pinned();
+	await editBot({ workspace: shop.project, bot: shop.bot }, { rev: 1, look: PICKED });
+	const job = await newJob(by, "Fix the total", { state: "running" });
+	draw(at);
+	await says("Mara", "Working on Fix the total");
+	await says("Otto", "1 job at work");
+	const seen: string[] = [];
+	const watch = new MutationObserver(() =>
+		seen.push(...["Mara", "Otto"].map((name) => `${lineOf(name)} ${faceOf(rowOf(name))}`)),
+	);
+	watch.observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true });
+	await stepJob(job, { state: "reported" });
+	await says("Mara", "Needs you: Fix the total");
+	await says("Otto", "1 job needs you");
+	await stepJob(job, { state: "running" });
+	await says("Mara", "Working on Fix the total");
+	await stepJob(job, { state: "failed", why: "run-failed" });
+	await says("Mara", "Failed: Fix the total");
+	await says("Otto", "1 job failed");
+	await stepJob(job, { state: "running" });
+	await says("Mara", "Working on Fix the total");
+	await stepJob(job, { state: "waiting" });
+	await says("Mara", "Needs you: Fix the total");
+	await stepJob(job, closed("accepted"));
+	await says("Mara", "Just done: Fix the total");
+	watch.disconnect();
+	assert.deepEqual(
+		seen.filter((line) => /Keeper|undefined|Waits|waits|Last done/.test(line)),
+		[],
+	);
 });
 
 it("says what was last done for 24 hours, also on a page that stays open", async () => {
@@ -472,11 +509,11 @@ for (const viewport of [
 		await newJob({ ...by, ...blog }, "Job that waits", { state: "waiting" });
 		draw(at);
 		await says("Mara", "Failed: Job that failed");
-		await says("Otto", "1 job failed");
+		await says("Otto", "1 job needs you");
 		// From here Mara has no row.
 		draw(at, blog.project);
 		await waitFor(() => assert.deepEqual(names(), ["Otto", "Blog"]));
-		await says("Otto", "1 job failed");
+		await says("Otto", "1 job needs you");
 		assert.equal(rowOf("Otto")!.querySelector("[data-rail-waits]")!.textContent, "2");
 		await leadsTo("Otto", chat);
 		at.render(<SessionFrame session={chat} />);
@@ -501,7 +538,7 @@ for (const viewport of [
 		await at.user.click(failed.getByRole("button", { name: "Details" }));
 		draw(at);
 		await says("Mara", "Needs you: Job that failed");
-		await says("Otto", "4 jobs at work");
+		await says("Otto", "2 jobs need you");
 	});
 
 it("says of a job that it waits, not that it is worked on", async () => {
@@ -636,9 +673,9 @@ it("is in Vietnamese too", async () => {
 	const { at, by, shop } = await world({ language: "vi", expectErrors: "most texts here have no Vietnamese" });
 	await newJob(by, "Fix the total", { state: "failed", why: "run-failed" });
 	drawWithTree(at, [shop]);
-	await treeSays("Shop", "Hỏng");
+	await treeSays("Shop", "Thất bại");
 	drawWithTree(at, []);
-	await says("Mara", "Hỏng: Fix the total");
+	await says("Mara", "Thất bại: Fix the total");
 	at.screen.getByRole("list", { name: "Bot không có dòng bên dưới" });
 });
 
