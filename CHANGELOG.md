@@ -9,6 +9,11 @@
   said "Needs you" at once; now it does once you looked. A bot that is paused says so also while a job of it still runs.
 - A coordinator's line in the rail says first how many of its jobs need you, then how many failed, before those at work.
 - A bot's page and its line in the app say how it is now, with its jobs too and not only its sessions.
+- The gate asks less about what does no harm. In every run of a session without a calendar's mark these pass now: a `bash` command that surely only
+  reads (`git log`, `git rev-parse`, `git merge-base`, `gh pr view`, `gh pr checks`, `ls`, `wc`, `pwd`), Web search's read, code, docs and repo without a sign of a
+  secret or a private address, the session's own documents and boards, and its own subagents. So does asking for plugin updates.
+- Before a call that a person allowed runs, the server is asked whether they did, for that very call. Until now another plugin's code in the
+  session's worker could say so in their place.
 - A coordinator's `look_at` reads a long file, diff or any other answer to its end: it gives 20,000 characters at once, says when there is
   more, and goes on from there. Before, the rest was out of its reach. Indents and empty lines at either end stay now.
 - `look_at` can look at a repository inside a project's folder that is none itself, and lists them when none was named. It takes only one

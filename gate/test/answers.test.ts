@@ -340,11 +340,11 @@ const CARD = { title: TITLE, text: TITLE, questions: [{ text: "May I?", kind: "t
 const ASK = code(`return await tools.beowulf__inbox__tools__ask(${JSON.stringify(CARD)})`);
 const each = (calls: readonly (readonly [string, object])[]) =>
 	code(calls.map(([tool, args]) => `try { await tools.${tool}(${JSON.stringify(args)}); } catch {}`).join("\n"));
-const NOTES = "pi__markdown_documents__document__make";
-const MAKE = each([[NOTES, { name: "Notes" }]]);
+const RESOLVE = "pi__vcs__tools__resolve";
+const MAKE = each([[RESOLVE, { comment: "0" }]]);
 const SEND = "pi__agent_to_agent__messages__send";
 const ACT = each([
-	[NOTES, { name: "Notes" }],
+	[RESOLVE, { comment: "0" }],
 	[SEND, { session: "none", message: "x" }],
 ]);
 
@@ -427,7 +427,7 @@ it("takes no answer of someone who may not type a message there", async (test) =
 	await go(one);
 	await hears(one, "Asked.");
 	await answers(one, guest, true);
-	assert.deepEqual(await askedBy(one), [NOTES]);
+	assert.deepEqual(await askedBy(one), [RESOLVE]);
 });
 
 it("takes no card that several people answered for one's word", async (test) => {
@@ -443,7 +443,7 @@ it("takes no card that several people answered for one's word", async (test) => 
 		await as(who, async (ctx) => (await may(request, ctx)).answer({ answer: { text: "Yes." } }, ctx));
 	assert.deepEqual(await open(one, DECISION), []);
 	await brings(one, request, owner, true);
-	assert.deepEqual(await askedBy(one), [NOTES]);
+	assert.deepEqual(await askedBy(one), [RESOLVE]);
 });
 
 it("takes no words for an answer: an agent's, a job's, a schedule's, or the card's own", async () => {
@@ -458,7 +458,7 @@ it("takes no words for an answer: an agent's, a job's, a schedule's, or the card
 		await job(one);
 		await hears(one, "Asked.");
 		await sends(author, words + (await cardOf(one)))(one);
-		assert.deepEqual(await askedBy(one), [NOTES], JSON.stringify(author));
+		assert.deepEqual(await askedBy(one), [RESOLVE], JSON.stringify(author));
 	}
 });
 
@@ -497,7 +497,7 @@ it("believes no entry that calls itself an answer: Pi must know the card, answer
 		const conversation = await asServer((ctx) => mainOf(one, ctx));
 		const requestId = `beowulf.inbox:${request ?? (await claim(one, pat))}`;
 		await put(one, { conversation, requestId, person: owner.person, text: "Yes." });
-		assert.deepEqual(await askedBy(one), [NOTES], name);
+		assert.deepEqual(await askedBy(one), [RESOLVE], name);
 	}
 });
 
@@ -512,7 +512,7 @@ it("asks after an answer for all that it asks for after a typed message", async 
 		["pi__control__plugins__install", { source: "/none" }],
 		["pi__control__plugins__remove", { source: "/none" }],
 		["write", { path: "/none/x", content: "x" }],
-		[NOTES, { name: "Notes" }],
+		[RESOLVE, { comment: "0" }],
 	] as const;
 	const after = async (start: (session: SessionId) => Promise<unknown>) => {
 		const one = await boss(ASK, "Asked.", each(calls), "Done.");
@@ -522,10 +522,10 @@ it("asks after an answer for all that it asks for after a typed message", async 
 		return askedBy(one);
 	};
 	const typed = await after((session) => go(session));
-	// `write` is refused without a question, and a document passes.
+	// `write` is refused without a question, and a thread resolved passes.
 	assert.deepEqual(
 		typed,
-		calls.map(([tool]) => tool).filter((tool) => tool !== "write" && tool !== NOTES),
+		calls.map(([tool]) => tool).filter((tool) => tool !== "write" && tool !== RESOLVE),
 	);
 	assert.deepEqual(await after((session) => answers(session)), typed);
 });
@@ -537,7 +537,7 @@ it("keeps to the calendar's marks after an answer", async () => {
 		await hears(one, "Asked.");
 		await asServer((ctx) => note(one, mark, ctx));
 		await answers(one);
-		assert.deepEqual(await askedBy(one), [NOTES, SEND], mark);
+		assert.deepEqual(await askedBy(one), [RESOLVE, SEND], mark);
 	}
 });
 
@@ -545,7 +545,7 @@ it("takes an answer that comes into a run at work as it takes a typed message th
 	for (const how of [answers, go])
 		for (const [start, asks] of [
 			[go, []],
-			[job, [NOTES]],
+			[job, [RESOLVE]],
 		] as const) {
 			const one = await boss(ASK, callAnswer("bash", { command: "true" }), MAKE, "Done.");
 			await start(one);
@@ -569,7 +569,7 @@ it("asks in the run of an answer once somebody else writes into it", async () =>
 	const call = await comes("the call", async () => (await open(one, CallRequest.name))[0]);
 	await job(one, "steer");
 	await as(owner, async (ctx) => (await may(call, ctx)).decline({}, ctx));
-	assert.deepEqual(await askedBy(one), [NOTES]);
+	assert.deepEqual(await askedBy(one), [RESOLVE]);
 });
 
 it("takes a card that was dismissed for no word", async () => {
@@ -579,7 +579,7 @@ it("takes a card that was dismissed for no word", async () => {
 	const request = await cardOf(one);
 	await as(owner, async (ctx) => (await may(request, ctx)).decline({}, ctx));
 	await brings(one, request, owner);
-	assert.deepEqual(await askedBy(one), [NOTES]);
+	assert.deepEqual(await askedBy(one), [RESOLVE]);
 });
 
 it("lets a person's own dismissal change nothing in a run that his word is in, and another's take it away", async () => {
@@ -593,8 +593,8 @@ it("lets a person's own dismissal change nothing in a run that his word is in, a
 			["answers", "dismisses", []],
 			["dismisses", "answers", []],
 			["dismisses", "types", []],
-			["types", "pat dismisses", [NOTES]],
-			["pat dismisses", "types", [NOTES]],
+			["types", "pat dismisses", [RESOLVE]],
+			["pat dismisses", "types", [RESOLVE]],
 		] as const) {
 			const one = await boss(both, "Asked.", callAnswer("bash", { command: "true" }), MAKE, "Done.");
 			const pat = await person(t, { name: "Pat", in: [place(one)], role: "participant" }, context);
@@ -634,7 +634,7 @@ it("takes a card that was withdrawn for no word", async () => {
 	await hears(one, "Asked.");
 	assert.deepEqual(await open(one, DECISION), []);
 	await brings(one, request, owner, true);
-	assert.deepEqual(await askedBy(one), [NOTES]);
+	assert.deepEqual(await askedBy(one), [RESOLVE]);
 });
 
 it("takes a card that expired for no word", async (test) => {
@@ -648,7 +648,7 @@ it("takes a card that expired for no word", async (test) => {
 	const conversation = await conversationOf(request);
 	await comes("its end", async () => ((await open(one, DECISION)).length === 0 ? true : undefined));
 	await put(one, { conversation, requestId: `beowulf.inbox:${request}`, person: owner.person, text: "Yes." });
-	assert.deepEqual(await askedBy(one), [NOTES]);
+	assert.deepEqual(await askedBy(one), [RESOLVE]);
 });
 
 it("lets an answer open its own run alone, also after a restart and when it is brought again", async () => {
@@ -663,7 +663,7 @@ it("lets an answer open its own run alone, also after a restart and when it is b
 	await sleep(500);
 	assert.ok(!(await transcript(one)).includes("Done."), "brought again, it starts nothing");
 	await job(one);
-	assert.deepEqual(await askedBy(one), [NOTES]);
+	assert.deepEqual(await askedBy(one), [RESOLVE]);
 });
 
 it("takes no answer in a subagent's conversation", async () => {
@@ -679,7 +679,7 @@ it("takes no answer in a subagent's conversation", async () => {
 		"Asked.",
 		each([
 			["bash", { command: "true" }],
-			[NOTES, { name: "Notes" }],
+			[RESOLVE, { comment: "0" }],
 		]),
 		"Done.",
 	);
@@ -711,7 +711,7 @@ it("takes no answer in a subagent's conversation", async () => {
 	});
 	await sleep(1_000);
 	await decline();
-	assert.ok(tools.includes(`${scout} ${NOTES}`), tools.join(", "));
+	assert.ok(tools.includes(`${scout} ${RESOLVE}`), tools.join(", "));
 });
 
 it("asks when the server fails at the card, and when it doesn't answer", async (test) => {
@@ -734,7 +734,7 @@ it("asks when the server fails at the card, and when it doesn't answer", async (
 		await go(one);
 		await hears(one, "Asked.");
 		await answers(one);
-		assert.deepEqual(await askedBy(one), [NOTES], how);
+		assert.deepEqual(await askedBy(one), [RESOLVE], how);
 	}
 });
 
@@ -762,7 +762,7 @@ it("takes a person's answer to ask_person for his word in the run it starts, and
 	assert.deepEqual(await askedBy(one), []);
 	await job(one);
 	const again = async () => (await transcript(one)).includes("Again.");
-	assert.deepEqual(await askedBy(one, again), [NOTES, SEND], "the next run");
+	assert.deepEqual(await askedBy(one, again), [RESOLVE, SEND], "the next run");
 });
 
 it("takes no answer to ask_person that Pi doesn't know, beside another's words, dismissed, or under a mark", async () => {
@@ -788,7 +788,7 @@ it("takes no answer to ask_person that Pi doesn't know, beside another's words, 
 	for (const [name, claim] of Object.entries(claims)) {
 		const one = await boss(ACT, "Done.");
 		await claim(one);
-		assert.deepEqual(await askedBy(one), [NOTES, SEND], name);
+		assert.deepEqual(await askedBy(one), [RESOLVE, SEND], name);
 	}
 	const mixed = await boss(callAnswer("bash", { command: "true" }), ACT, "Done.");
 	const request = await asksPerson(mixed);
@@ -796,7 +796,7 @@ it("takes no answer to ask_person that Pi doesn't know, beside another's words, 
 	await comes("the call", async () => (await open(mixed, CallRequest.name))[0]);
 	await answersIt(request);
 	await says(mixed, `ask:${request}`, "steer");
-	assert.deepEqual(await askedBy(mixed), ["bash", NOTES, SEND], "beside a job's news");
+	assert.deepEqual(await askedBy(mixed), ["bash", RESOLVE, SEND], "beside a job's news");
 });
 const says = (session: SessionId, requestId: string, whenBusy = "followUp") =>
 	asServer(async (ctx) => {
