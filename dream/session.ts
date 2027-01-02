@@ -22,7 +22,7 @@ import type { ConversationKey, ModelChoice } from "@earendil-works/pi-roam/v1/ha
 import { SessionModels } from "@earendil-works/pi-roam/v1/providers";
 import { makeWorkspace, ServerRuntime, Things } from "@earendil-works/pi-roam/v1/server";
 import { listOffers } from "@earendil-works/pi-roam/v1/server/providers";
-import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
+import { ConversationChoice, SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import { botsPlugin } from "../plugin.ts";
 import { AllSessions, agentOf, type Call, piOf, rowsOf } from "./places.ts";
 import { DreamStore } from "./store.ts";
@@ -61,9 +61,42 @@ export function serveDreamSession(host: FacetHost<PiRoamPrincipal>): void {
 	});
 }
 
-/** Whether a new session at `workspace` may use `model`. */
-export const isOfferedAt = async (workspace: WorkspaceId, model: ModelChoice, ctx: Call): Promise<boolean> =>
-	listOffers(await ctx.get(SessionModels, { workspace, agents: "new" }), model, ctx);
+/** How long it may take to tell which models a place has. */
+const LOOK_MS = 10_000;
+
+/** What `look` answers in time. One that hangs is left behind: it must not hold up the dreams of all bots. */
+function inTime<A>(look: Promise<A>, ctx: Call): Promise<A> {
+	const limit = AbortSignal.any([
+		AbortSignal.timeout(LOOK_MS),
+		...(ctx.abortSignal === undefined ? [] : [ctx.abortSignal]),
+	]);
+	const over = new Promise<never>((_resolve, reject) => {
+		if (limit.aborted) reject(limit.reason);
+		limit.addEventListener("abort", () => reject(limit.reason), { once: true });
+	});
+	return Promise.race([look, over]);
+}
+
+const offers = (at: { workspace: WorkspaceId; agents: "new" | "own" }, model: ModelChoice, ctx: Call) =>
+	inTime(
+		ctx.get(SessionModels, at).then((list) => listOffers(list, model, ctx)),
+		ctx,
+	);
+
+/** Whether a new session at `workspace` may use `model`. Throws where that can't be told. */
+export const isOfferedAt = (workspace: WorkspaceId, model: ModelChoice, ctx: Call): Promise<boolean> =>
+	offers({ workspace, agents: "new" }, model, ctx);
+
+/** Whether `session`'s own agents may use `model`, where it is now. Throws where that can't be told. */
+export const mayUse = (session: SessionId, model: ModelChoice, ctx: Call): Promise<boolean> =>
+	offers({ workspace: session as unknown as WorkspaceId, agents: "own" }, model, ctx);
+
+/** The model that `conversation` of `session` is set to. */
+export const modelOf = (session: SessionId, conversation: ConversationKey, ctx: Call): Promise<ModelChoice | null> =>
+	inTime(
+		ctx.get(ConversationChoice, { session, conversation }).then(({ model }) => model.value),
+		ctx,
+	);
 
 /** The Dream session, set to `model`; null when no session in Pi may use that model. */
 export async function dreamSessionOn(

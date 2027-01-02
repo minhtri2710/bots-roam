@@ -27,6 +27,7 @@ import {
 	type SettingsEdit,
 	SettingsKind,
 } from "../contract.ts";
+import { NEWS_TOKENS, NEWS_WAIT_HOURS } from "../dream/contract.ts";
 import { NoticeSettings } from "../notices/section.tsx";
 import { messages } from "./messages.ts";
 
@@ -150,6 +151,7 @@ export function Settings({ held, readOnly, workspace }: Props) {
 				/>
 				{isPi && dream.on ? (
 					<PickRow
+						description={t("everyLine", NEWS_TOKENS, NEWS_WAIT_HOURS)}
 						label={t("every")}
 						options={withNow(EVERY, dream.everyHours).map((value) => ({
 							value,

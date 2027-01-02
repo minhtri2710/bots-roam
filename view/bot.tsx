@@ -20,7 +20,7 @@ import {
 } from "@earendil-works/pi-roam/v1/web";
 import { type ComponentType, type ReactNode, useState } from "react";
 import { CalendarPart } from "../calendar/calendar.tsx";
-import { BotKind, type CoordinatorId, CoordinatorKind, type Look, PERSONAL, type Proposal } from "../contract.ts";
+import { BotKind, type CoordinatorId, CoordinatorKind, type Look, type Proposal } from "../contract.ts";
 import { Few } from "../door/fold.tsx";
 import type { Line } from "../rail/says.ts";
 import { WaitsPart } from "../waits/waits.tsx";
@@ -31,17 +31,14 @@ import {
 	type BotHeld,
 	type COORDINATOR_READ,
 	type CoordinatorHeld,
-	dreamsFailed,
-	dreamsIdle,
 	FOLLOW_READ,
-	IDLE_DREAMS,
 	lookOf,
 	useAllPaused,
-	useSettings,
 } from "./data.ts";
+import { DreamPart } from "./dreams.tsx";
 import { BotForm } from "./editor.tsx";
 import { JobsPart } from "./jobs.tsx";
-import { MemoryPart, useChanges } from "./memory.tsx";
+import { MemoryPart } from "./memory.tsx";
 import { messages } from "./messages.ts";
 import { InboxLink, Part, SessionLink } from "./parts.tsx";
 import { RolesPart } from "./roles.tsx";
@@ -232,7 +229,7 @@ function Page({
 				</Part>
 				{children}
 				{short ? null : <MemoryPart held={held} of={id} />}
-				<DreamPart held={held} paused={paused || allPaused} workspace={workspace} />
+				<DreamPart held={held} id={id} paused={paused || allPaused} workspace={workspace} />
 				{edit !== undefined && sheet.isOpen("edit") ? (
 					<EditBot edit={edit.editProfile} held={held} look={look} onClose={sheet.close} />
 				) : null}
@@ -276,66 +273,6 @@ function EditBot({
 			}}
 			title={t("editBot", first.draft.name)}
 		/>
-	);
-}
-
-function DreamPart({
-	held,
-	paused,
-	workspace,
-}: {
-	readonly held: AnyHeld;
-	readonly paused: boolean;
-	readonly workspace: WorkspaceId;
-}) {
-	const { t } = useMessages(messages);
-	const action = useAction(held);
-	const on = useSettings(workspace)?.dream.on === true;
-	const { open, runs } = held.data.dreams;
-	const changes = useChanges(held, action, runs.length >= IDLE_DREAMS);
-	const idle = changes !== undefined && dreamsIdle(runs, changes, held.data.memory.rev);
-	const dream = held.can.edit?.dreamNow;
-	const [last] = runs;
-	return (
-		<Part
-			actions={
-				dream === undefined || paused ? null : (
-					<Button
-						disabled={open !== null}
-						hierarchy="secondary"
-						onClick={() => void action.run((ctx) => dream(ctx))}
-						pending={action.pending}
-					>
-						{t("dream")}
-					</Button>
-				)
-			}
-			line={t("dreamModeLine")}
-			title={t("dreamMode")}
-		>
-			{open !== null ? (
-				<p>{t("dreaming", open.sessions.length)}</p>
-			) : last === undefined ? (
-				<p>{t("noDream")}</p>
-			) : (
-				<p>
-					{t("when", last.at)} ·{" "}
-					{last.error === PERSONAL
-						? t("dreamPersonal")
-						: last.error === ""
-							? t("dreamRun", last.sessions.length, last.tokens)
-							: t("dreamFailed", last.error)}
-				</p>
-			)}
-			{open === null && dreamsFailed(runs) ? <p>{t("dreamsFailed", IDLE_DREAMS)}</p> : null}
-			{idle ? (
-				<p>
-					{t("dreamsIdle", IDLE_DREAMS)}
-					{on ? ` ${t("dreamsIdleOff")}` : ""}
-				</p>
-			) : null}
-			{action.error === undefined ? null : <ErrorLine text={action.error} />}
-		</Part>
 	);
 }
 
