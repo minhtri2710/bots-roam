@@ -23,6 +23,7 @@ import {
 } from "@earendil-works/pi-roam/v1/worker";
 import type { OpenHarness } from "@earendil-works/pi-roam/v1/worker/harness";
 import { botsPlugin } from "../plugin.ts";
+import { madeAt } from "../src/made.ts";
 import { Approver } from "./contract.ts";
 
 const WRITE = "beowulf__orchestrator__plan__write";
@@ -89,12 +90,6 @@ export const runInputs = (open: Open) =>
 			return undefined;
 		},
 	});
-
-/** When a UUID of version 7 was made. */
-const madeAt = (id: string): number | undefined =>
-	/^[\da-f]{8}-[\da-f]{4}-7[\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}$/i.test(id)
-		? Number.parseInt(id.slice(0, 8) + id.slice(9, 13), 16)
-		: undefined;
 
 /** How `person` ended `request`, as Pi knows it: a card of this session. Undefined if he didn't, or the server can't tell. */
 async function endedBy(person: PersonId, request: string, context: Context) {

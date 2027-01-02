@@ -68,22 +68,27 @@ export const IDLE_DREAMS = 5;
 export const dreamsFailed = (runs: readonly DreamRun[]): boolean =>
 	runs.length >= IDLE_DREAMS && runs.slice(0, IDLE_DREAMS).every(({ error }) => error !== "" && error !== PERSONAL);
 
-/**
- * Whether the last dreams all went well and left the memory as it was. `changes`: those kept, the newest first; a dream
- * older than the oldest one may have made a change that is no longer kept, so it says nothing.
- */
+/** From when on `changes`, those kept, the newest first, hold every change of the memory: a dream before may have made one that is gone. */
+export function keptSince(changes: readonly Pick<MemoryChange, "at" | "undone">[], rev: number): number {
+	// Each change and each undo raises the memory's revision by one; so does forgetting a text, after which this says less.
+	const allKept = rev === changes.length + changes.filter(({ undone }) => undone).length;
+	return allKept ? 0 : (changes.at(-1)?.at ?? Number.POSITIVE_INFINITY);
+}
+
+/** Whether the last dreams all went well and left the memory as it was. */
 export function dreamsIdle(
 	runs: readonly DreamRun[],
 	changes: readonly Pick<MemoryChange, "id" | "at" | "undone">[],
 	rev: number,
 ): boolean {
 	const last = runs.slice(0, IDLE_DREAMS);
-	// Each change and each undo raises the memory's revision by one; so does forgetting a text, after which this says less.
-	const allKept = rev === changes.length + changes.filter(({ undone }) => undone).length;
-	const oldest = allKept ? 0 : (changes.at(-1)?.at ?? Number.POSITIVE_INFINITY);
+	const oldest = keptSince(changes, rev);
 	return (
 		last.length === IDLE_DREAMS &&
-		last.every(({ id, at, error }) => error === "" && at >= oldest && !changes.some((one) => one.id === id))
+		last.every(
+			({ id, at, tokens, error }) =>
+				error === "" && tokens > 0 && at >= oldest && !changes.some((one) => one.id === id),
+		)
 	);
 }
 
