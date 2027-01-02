@@ -56,6 +56,7 @@ import {
 } from "../contract.ts";
 import { DreamWork } from "../dream/contract.ts";
 import { isPaused } from "../dream/dream.ts";
+import { archiveOnceRead, everAwaited, isAwaited } from "../dream/hold.ts";
 import { type Bot, type Call, heldBot, rowNow, rowsOf, settingsAt } from "../dream/places.ts";
 import { SessionPrograms } from "../dream/programs.ts";
 import { botsPlugin } from "../plugin.ts";
@@ -1022,7 +1023,8 @@ async function restsNow(session: SessionId, ctx: Call): Promise<boolean> {
 
 /**
  * Archives the session of an accepted or dropped job once it rests, its subagents too, with no terminal open. A dropped
- * job's stays where a person wrote after the job had ended, or when it hasn't come to rest within a day.
+ * job's stays where a person wrote after the job had ended, or when it hasn't come to rest within a day. Where Dream Mode
+ * is still to read it, it is archived after that; meanwhile a person may go on in it, which keeps an accepted job's too.
  */
 async function finish(job: JobRow, host: Server, ctx: Call, since: EpochMs): Promise<void> {
 	const { id, session, project } = job;
@@ -1042,45 +1044,54 @@ async function finish(job: JobRow, host: Server, ctx: Call, since: EpochMs): Pro
 		return;
 	}
 	const endedAt = await store.endedAt({ id }, ctx);
-	if (endedAt !== null && Date.now() - job.changedAt > KEPT_MS) {
+	const waited = (await everAwaited(ctx)).has(session);
+	if (endedAt !== null && !waited && Date.now() - job.changedAt > KEPT_MS) {
 		await store.done({ id, archivedAt: null }, ctx);
 		return;
 	}
 	// Its coordinator hears of it only while the session is there.
 	if (endedAt !== null && job.tell > 0) return;
 	if (!(await restsNow(session, ctx))) return;
+	const wroteAfter = endedAt ?? (waited ? job.changedAt : null);
+	const isTheirs = async () =>
+		wroteAfter !== null && (await (await ctx.get(JobSession, { session })).wrote({ at: wroteAfter }, ctx));
+	if (await isTheirs()) return void (await store.done({ id, archivedAt: null }, ctx));
+	if (await isAwaited(row, ctx)) return;
 	const above = withTicks(await ctx.get(Workspace, { workspace: row.parent }), "move");
 	if (above === undefined) throw new Error(`the session of a job in ${project} can't be archived`);
-	// Followed until it is archived, as nobody can ask that of it afterwards. Pi makes one change at a time and tells of
-	// each before the next, so what came before the archiving is known once that has answered.
-	const { info } = await ctx.get(Workspace, { workspace: asWorkspace(session) });
-	const watch = await info.watch(ctx);
-	let stayed = true;
-	watch.start(async (call) => {
-		if (call.kind !== "value") return;
-		const { value } = call;
-		if (!value.present || value.private || value.parent !== row.parent) stayed = false;
-	});
-	const wasSeen = await isSeen(job, ctx);
-	// Again, as late as can be: a person may have written meanwhile.
-	const rests = await restsNow(session, ctx);
-	const isTheirs =
-		rests && endedAt !== null && (await (await ctx.get(JobSession, { session })).wrote({ at: endedAt }, ctx));
-	if (!rests || isTheirs) {
-		await watch.stop();
-		if (isTheirs) await store.done({ id, archivedAt: null }, ctx);
-		return;
-	}
-	await store.archiving({ id, at: wasSeen ? epochNow() : null }, ctx);
-	try {
-		await above.archiveWorkspace({ workspace: asWorkspace(session), archived: true }, ctx);
-	} catch (error) {
-		// Else a person's archiving right after it would count as this plugin's.
-		await store.archiving({ id, at: null }, ctx);
-		throw error;
-	}
-	const isOpen = wasSeen && stayed;
-	await store.done({ id, archivedAt: isOpen ? await archivedAtOf(session, project, host, ctx) : null }, ctx);
+	const archive = async () => {
+		// Followed until it is archived, as nobody can ask that of it afterwards. Pi makes one change at a time and tells of
+		// each before the next, so what came before the archiving is known once that has answered.
+		const { info } = await ctx.get(Workspace, { workspace: asWorkspace(session) });
+		const watch = await info.watch(ctx);
+		let stayed = true;
+		watch.start(async (call) => {
+			if (call.kind !== "value") return;
+			const { value } = call;
+			if (!value.present || value.private || value.parent !== row.parent) stayed = false;
+		});
+		const wasSeen = await isSeen(job, ctx);
+		// Again, as late as can be: a person may have written meanwhile.
+		const rests = await restsNow(session, ctx);
+		const theirs = rests && (await isTheirs());
+		if (!rests || theirs) {
+			await watch.stop();
+			if (theirs) await store.done({ id, archivedAt: null }, ctx);
+			return false;
+		}
+		await store.archiving({ id, at: wasSeen ? epochNow() : null }, ctx);
+		try {
+			await above.archiveWorkspace({ workspace: asWorkspace(session), archived: true }, ctx);
+		} catch (error) {
+			// Else a person's archiving right after it would count as this plugin's.
+			await store.archiving({ id, at: null }, ctx);
+			throw error;
+		}
+		const isOpen = wasSeen && stayed;
+		await store.done({ id, archivedAt: isOpen ? await archivedAtOf(session, project, host, ctx) : null }, ctx);
+		return true;
+	};
+	await archiveOnceRead(row, archive, ctx);
 }
 
 /** When `session` was archived in `project`; null: it isn't. An archive list is a person's: read as the machine's owner. */

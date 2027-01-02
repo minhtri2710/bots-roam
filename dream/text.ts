@@ -43,7 +43,35 @@ export function lineOf(entry: EntryRecord): string | undefined {
 	return `${message.role === "user" ? "User" : "Agent"}: ${cut.replaceAll("\n", "\n    ")}`;
 }
 
-export type Told = { name: string; lines: string[]; cut: boolean };
+/** One message as a dream reads it: its entry, when it was said, and its line. */
+export type Said = { entry: number; at: number; line: string };
+/** `cut`: what was said before `lines` is left out. `more`: the next run reads on after them. */
+export type Told = { name: string; lines: string[]; cut: boolean; more: boolean };
+
+/** The first lines of `said` that fit `bytes`, and the first one always, shortened where it must be, so that each run gets on. */
+export function portionOf(said: readonly Said[], bytes: number): string[] {
+	const lines: string[] = [];
+	let left = bytes;
+	for (const { line } of said) {
+		left -= bytesOf(line);
+		if (left < 0) {
+			if (lines.length > 0) break;
+			const start = Buffer.from(line)
+				.subarray(0, bytes)
+				.toString()
+				.replace(/\uFFFD$/, "");
+			return [`${start} [cut]`];
+		}
+		lines.push(line);
+	}
+	return lines;
+}
+
+/** One of each in turn, `first`'s first. */
+export function inTurn<T>(first: readonly T[], second: readonly T[]): T[] {
+	const most = Math.max(first.length, second.length);
+	return Array.from({ length: most }, (_none, at) => [...first.slice(at, at + 1), ...second.slice(at, at + 1)]).flat();
+}
 
 export const SYSTEM = `You keep the memory of a bot. Its sessions read that memory before they work. You get the memory and what was said in recent sessions, and answer with the changes to make.
 
@@ -82,8 +110,8 @@ export function promptOf(
 		`\n# Memory (${size} of at most ${MEMORY_MAX} characters)\n`,
 		memory.join("\n") || "(empty)",
 		...told.map(
-			({ name: session, lines, cut }) =>
-				`\n# Session "${shown(session)}"\n\n${cut ? "[earlier messages left out]\n\n" : ""}${lines.join("\n\n")}`,
+			({ name: session, lines, cut, more }) =>
+				`\n# Session "${shown(session)}"\n\n${cut ? "[earlier messages left out]\n\n" : ""}${lines.join("\n\n")}${more ? "\n\n[it goes on: you get the rest another time]" : ""}`,
 		),
 	].join("\n");
 }

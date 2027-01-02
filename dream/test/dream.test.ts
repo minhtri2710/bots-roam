@@ -68,6 +68,8 @@ type Call = Ctx<PiRoamPrincipal>;
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
 const HOUR = 3_600_000;
 const FACT = { section: "facts", text: "The tests need a database.", confidence: "high" } as const;
+/** Enough news for a run of the schedule. */
+const LONG = `Remember the database. ${"Again. ".repeat(900)}`;
 const ANSWER = JSON.stringify({ add: [FACT], note: "Learned about the tests." });
 const ROLE = { name: "Reviewer", icon: "shield", color: "#6366f1", instruction: "Ask it.", prompt: "" } as const;
 
@@ -208,7 +210,7 @@ it("dreams on demand: the memory changes under the run's id, and a person undoes
 it("dreams on schedule only where it is on, due, and not paused", async () => {
 	const app = await newProject();
 	const session = await newSession(app, "One");
-	await say(session, "Remember the database.");
+	await say(session, LONG);
 	const startAt = (now: number) => asServer((ctx) => startDue(now, ctx));
 	const isOpen = () =>
 		asServer(async (ctx) => {
@@ -366,7 +368,7 @@ for (const [how, away] of [
 it("starts no run for a private session's news", async () => {
 	const app = await newProject();
 	const session = await newSession(app, "One");
-	await say(session, "Remember the database.");
+	await say(session, LONG);
 	await setPrivate(session, true);
 	await setSettings({ dream: { ...FIRST_SETTINGS.dream, on: true } });
 	const started = () =>
@@ -499,7 +501,7 @@ it("tells why a run failed, changes nothing, and reads the same again", async ()
 		context,
 	);
 	const session = await newSession(app, "One", chatty);
-	await say(session, "Hi.", "Hello there.");
+	await say(session, LONG, "Hello there.");
 	await dreamNow(app);
 	const failed = await settled(app, 1);
 	assert.match(failed.runs[0]!.error, /not the JSON/);
@@ -715,7 +717,7 @@ it("neither reads nor archives the Dream session, also where a person wrote in i
 
 it("follows Pi's settings for every bot; a project's own only switch it off there", async () => {
 	const [plain, off, on] = [await newProject(), await newProject(), await newProject()];
-	for (const app of [plain, off, on]) await say(await newSession(app, "One"), "Remember the database.");
+	for (const app of [plain, off, on]) await say(await newSession(app, "One"), LONG);
 	const stale = { everyHours: 1, model: choice(await remembers("Stale.")), maxTokens: 1_000 };
 	await asServer(async (ctx) => {
 		for (const [workspace, isOn] of [

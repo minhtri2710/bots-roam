@@ -1,0 +1,239 @@
+// What the tests of what Dream Mode reads share: a server with one owner, projects, sessions that say what a test tells
+// them, and a dream with a model that answers at once and keeps what it was sent.
+import assert from "node:assert/strict";
+import { mkdir } from "node:fs/promises";
+import { join } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
+import { fileURLToPath } from "node:url";
+import {
+	type Ctx,
+	BACKGROUND_CONTEXT as context,
+	type FolderPath,
+	type PiRoamPrincipal,
+	type SessionId,
+	sessionOf,
+	type ThingId,
+	ThingsList,
+	until,
+	uuidv7,
+	Workspace,
+	type WorkspaceId,
+	withTicks,
+} from "@earendil-works/pi-roam/v1";
+import { Project } from "@earendil-works/pi-roam/v1/coding";
+import { ThisDevice } from "@earendil-works/pi-roam/v1/environments";
+import { makeThing, makeWorkspace, OneThing, Things } from "@earendil-works/pi-roam/v1/server";
+import { AgentConversation, SessionControl, SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
+import {
+	ids,
+	owner as machineOwner,
+	type PagePerson,
+	TEST_MODEL_PROVIDER,
+	type TestServer,
+	testModelProvider,
+	testServer,
+	within,
+} from "@earendil-works/pi-roam/v1/testing";
+import { BotKind, CoordinatorKind, type Settings, SettingsKind } from "../../contract.ts";
+import { followJob } from "../../jobs/follow.ts";
+import { JobStore } from "../../jobs/store.ts";
+import { archiveIdle } from "../archive.ts";
+import { DreamWork } from "../contract.ts";
+import { dream, startDue } from "../dream.ts";
+import { DreamNotesStore } from "../notes.ts";
+import { botsNow, rowNow } from "../places.ts";
+import { DreamStore } from "../store.ts";
+
+export type Call = Ctx<PiRoamPrincipal>;
+export const HOUR = 3_600_000;
+const ROOT = fileURLToPath(new URL("../../", import.meta.url));
+const ANSWER = JSON.stringify({ add: [], note: "Nothing." });
+
+/** `said`: what the model answers in every session. */
+export async function newWorld(plugins: string[] = [ROOT], said = "Fine.") {
+	let t: TestServer = await testServer({ plugins: [...plugins, TEST_MODEL_PROVIDER] }, context);
+	const owner: PagePerson = await machineOwner(t, context);
+	const by = { kind: "person", person: owner.person } as const;
+	const asServer = <A>(act: (ctx: Call) => Promise<A>): Promise<A> => t.host.root(act, context);
+	const asOwner = async <A>(act: (ctx: Call) => Promise<A>): Promise<A> =>
+		(await t.client(owner, context)).root(act, context);
+	const pi = await asServer(async (ctx) => (await ctx.get(Things, {})).pi({}, ctx));
+	const provider = await testModelProvider(t, { workspace: pi, by: owner, script: [said] }, context);
+	const at = (session: SessionId) => session as unknown as WorkspaceId;
+	let made = 0;
+
+	const newProject = async (): Promise<WorkspaceId> => {
+		const name = `App ${++made}`;
+		const folder = join(t.home, `app-${made}`);
+		await mkdir(folder);
+		return asServer(async (ctx) => {
+			const machine = await until(
+				(await ctx.get(OneThing, { kind: ThisDevice.name })).thing,
+				(id) => id !== "",
+				ctx,
+			);
+			const input = { machine, folder: folder as FolderPath } as never;
+			const args = { workspace: pi, name, input, by };
+			const { workspace } = await makeWorkspace(await ctx.get(Things, {}), Project, args, ctx);
+			const bots = await ctx.get(ThingsList, { workspace, kind: BotKind.name, from: "" });
+			await until(bots.list, ({ rows }) => rows.length > 0, within("the bot", ctx));
+			return workspace;
+		});
+	};
+	const newSession = (workspace: WorkspaceId, name: string): Promise<SessionId> =>
+		asServer(async (ctx) => {
+			const input = { model: { provider, model: ids.model("faux-1"), thinking: "off" } } as const;
+			const args = { workspace, name, input, by };
+			return sessionOf((await makeWorkspace(await ctx.get(Things, {}), SessionWorkspace, args, ctx)).workspace);
+		});
+	const row = (session: SessionId) => asServer((ctx) => rowNow(session, ctx));
+	const rests = async (session: SessionId, before: number): Promise<void> => {
+		for (let tries = 0; tries < 400; tries++) {
+			const { summary } = (await row(session)) ?? {};
+			if (summary?.run === "idle" && summary.busy === 0 && summary.answeredAt > before) return;
+			await sleep(25);
+		}
+		assert.fail("the session never rested");
+	};
+	/** Has `text` said in `session`, and waits until it is answered and rests. */
+	const say = async (session: SessionId, text: string): Promise<void> => {
+		const before = (await row(session))?.summary?.answeredAt ?? 0;
+		await asServer(async (ctx) => {
+			const author = { kind: "plugin", plugin: "beowulf.bots", name: "Bots" };
+			const input = { text, author, requestId: uuidv7(), whenBusy: "followUp" };
+			await (await ctx.get(SessionControl, { session })).send(input as never, ctx);
+		});
+		await rests(session, before);
+	};
+	const thingOf = (app: WorkspaceId) =>
+		asServer(async (ctx) => (await botsNow(ctx)).find(({ workspace }) => workspace === app)!.thing);
+	const kept = (thing: ThingId) =>
+		asServer(async (ctx) => (await (await ctx.get(DreamStore, {})).rows.of.page({ thing }, 1, ctx)).items[0]);
+
+	type Said = { text: string; tokens: number; error: string };
+	/** Takes the bot's open run to its end, or one begun now. Answers each prompt. `asked`: what happens while the model is at work. */
+	const dreams = async (app: WorkspaceId, asked: () => Promise<unknown> = async () => {}, text = ANSWER) => {
+		const thing = await thingOf(app);
+		const prompts: string[] = [];
+		await asServer(async (ctx) => {
+			const store = await ctx.get(DreamStore, {});
+			if (((await kept(thing))?.open ?? null) === null) await store.start({ thing, by: { kind: "plugin" } }, ctx);
+			const { open, read } = (await kept(thing))!;
+			const spied = new Proxy(ctx, {
+				get: (target, name) => {
+					const own = Reflect.get(target, name, target);
+					if (name !== "get") return typeof own === "function" ? own.bind(target) : own;
+					return (contract: unknown, ...rest: unknown[]) => {
+						if (contract !== DreamWork)
+							return (own as (...all: unknown[]) => unknown).call(target, contract, ...rest);
+						const ask = async ({ prompt }: { prompt: string }): Promise<Said> => {
+							prompts.push(prompt);
+							await asked();
+							return { text, tokens: 100, error: "" };
+						};
+						return Promise.resolve({ ask });
+					};
+				},
+			});
+			await dream((await botsNow(ctx)).find((one) => one.thing === thing)!, open!, read, spied);
+		});
+		return prompts;
+	};
+	/** A job of `session` that its coordinator just accepted; answers a look of the job loop at it. */
+	const acceptJob = async (app: WorkspaceId, session: SessionId) => {
+		const { id } = await asServer(async (ctx) => {
+			const args = { workspace: pi, name: "Goat", input: {}, by };
+			const coordinator = (await makeThing(await ctx.get(Things, {}), CoordinatorKind, args, ctx)).thing;
+			const store = await ctx.get(JobStore, {});
+			const its = { bot: (await thingOf(app)) as never, coordinator, project: app, asker: session };
+			const said = { coordinatorName: "Goat", projectName: "App", title: "Job", goal: "Do it.", doneWhen: "Done." };
+			const job = await store.ask({ job: { ...its, ...said }, state: "opening" }, ctx);
+			const closed = { outcome: "accepted", by: { kind: "person", person: owner.person }, note: "" } as never;
+			const to = { state: "closed", session, closed, todo: "archive" } as const;
+			await store.step({ id: job.id, from: ["opening"], to }, ctx);
+			return job;
+		});
+		return () => asServer((ctx) => followJob(id, t.host, ctx));
+	};
+	/** Whether the schedule begins a run for the bot at `now`. */
+	const isDueAt = async (app: WorkspaceId, now: number): Promise<boolean> => {
+		await asServer((ctx) => startDue(now, ctx));
+		return ((await kept(await thingOf(app)))?.open ?? null) !== null;
+	};
+
+	return {
+		acceptJob,
+		asServer,
+		asOwner,
+		at,
+		dreams,
+		isDueAt,
+		kept,
+		newProject,
+		newSession,
+		owner,
+		pi,
+		row,
+		say,
+		thingOf,
+		server: () => t,
+		restart: async () => {
+			t = await t.restart(context);
+		},
+		close: () => t.close(context),
+		/** As a person writes it. */
+		write: async (session: SessionId, text: string): Promise<void> => {
+			const before = (await row(session))!.summary!;
+			await asOwner(async (ctx) => {
+				const held = await ctx.get(AgentConversation, { session, conversation: before.main });
+				await withTicks(held, "send")!.submit({ parts: [text], whenBusy: "steer", requestId: uuidv7() }, ctx);
+			});
+			await rests(session, before.answeredAt);
+		},
+		notesOf: async (app: WorkspaceId) => {
+			const thing = await thingOf(app);
+			return asServer(async (ctx) => {
+				const { items } = await (await ctx.get(DreamNotesStore, {})).notes.of.page({ thing }, 1, ctx);
+				return items[0]?.notes ?? [];
+			});
+		},
+		/** The last run once the server's own loop ended the `count`th. */
+		runEnded: async (app: WorkspaceId, count: number) => {
+			const thing = await thingOf(app);
+			for (let tries = 0; tries < 400; tries++) {
+				const now = await kept(thing);
+				if (now?.open === null && now.runs.length === count) return now.runs[0]!;
+				await sleep(50);
+			}
+			return assert.fail(`run ${count} never ended`);
+		},
+		lastRun: async (app: WorkspaceId) => (await kept(await thingOf(app)))?.runs[0],
+		sweep: (now: number) => asServer((ctx) => archiveIdle(now, new Map(), ctx)),
+		isArchived: async (session: SessionId) => (await row(session)) === undefined,
+		setSettings: (settings: Partial<Settings>) =>
+			asServer(async (ctx) => {
+				const { thing } = await ctx.get(OneThing, { kind: SettingsKind.name });
+				const id = (await until(thing, (one) => one !== "", within("the settings", ctx))) as never;
+				await withTicks(await ctx.get(SettingsKind.contract, { workspace: pi, thing: id }), "edit")!.set(
+					settings,
+					ctx,
+				);
+			}),
+		/** As a person does it. */
+		archive: (app: WorkspaceId, session: SessionId, archived = true) =>
+			asOwner(async (ctx) => {
+				const place = withTicks(await ctx.get(Workspace, { workspace: app }), "move")!;
+				await place.archiveWorkspace({ workspace: at(session), archived }, ctx);
+			}),
+		move: (app: WorkspaceId, session: SessionId, to: WorkspaceId) =>
+			asOwner(async (ctx) => {
+				const place = withTicks(await ctx.get(Workspace, { workspace: app }), "move")!;
+				await place.moveWorkspace({ workspace: at(session), to }, ctx);
+			}),
+		setPrivate: (session: SessionId) =>
+			asOwner(async (ctx) => {
+				const held = withTicks(await ctx.get(Workspace, { workspace: at(session) }), "share")!;
+				await held.setPrivate({ private: true }, ctx);
+			}),
+	};
+}

@@ -54,6 +54,7 @@ import {
 	type Standing,
 	type StandingKind,
 } from "../contract.ts";
+import { everAwaited } from "../dream/hold.ts";
 import { heldBot, locationOf, rowNow, settingsAt } from "../dream/places.ts";
 import { botsPlugin } from "../plugin.ts";
 import { peopleOnly } from "../src/people.ts";
@@ -1112,6 +1113,7 @@ export function serveJobs(host: FacetHost<PiRoamPrincipal>): void {
 					const jobs = await allOf((options) => store.jobs.active.page({}, PAGE, ctx, options));
 					const proposals = await allOf((options) => store.proposals.open.page({}, PAGE, ctx, options));
 					const all = Date.now() - lookedAtAll > LOOK_MS - BUSY_MS;
+					const awaited = await everAwaited(ctx);
 					if (all) lookedAtAll = Date.now();
 					/** One that only waits for its answer is looked at then, and once a minute. */
 					const isDue = async (request: RequestId | null) => {
@@ -1122,6 +1124,9 @@ export function serveJobs(host: FacetHost<PiRoamPrincipal>): void {
 					};
 					const isJobDue = async (job: JobRow) => {
 						if (job.state === "asked") return isDue(job.request);
+						// Done but for its session's archiving, which waits until Dream Mode has read it.
+						if (job.state === "closed" && job.tell === 0 && job.session !== null && awaited.has(job.session))
+							return all;
 						let waits = false;
 						for (const one of isGoing(job) ? await questionsOf(job.id, ctx) : []) {
 							if (one.untold || (one.state === "person" && one.request === null)) return isDue(null);

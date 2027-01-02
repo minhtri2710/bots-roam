@@ -226,6 +226,16 @@ const en = {
 	dreamPersonal:
 		"Read nothing: every session with news may hold what is known about a person, and others can read this memory.",
 	noDream: "It has not dreamed yet.",
+	dreamNoNews: "Read nothing: nothing new was said",
+	dreamAdded: (n: number) => `${n} added`,
+	dreamChanged: (n: number) => `${n} changed`,
+	dreamRemoved: (n: number) => `${n} removed`,
+	dreamSame: "Changed nothing: the model found nothing new worth keeping",
+	dreamUnknown: "What it changed is no longer kept",
+	dreamUndone: "undone since",
+	dreamLater: (n: number) => `${count(n, "session")} had more than one run takes: the next one reads on there`,
+	dreamCut: (n: number) => `Left out for good: the oldest messages of ${count(n, "long session")}`,
+	dreamUnread: (n: number) => `Bots archived ${count(n, "session")} before Dream Mode had read all of it`,
 	dreamsIdle: (runs: number) => `The last ${runs} dreams changed nothing.`,
 	dreamsIdleOff: "To save tokens, turn Dream Mode off for this bot: in the Bots settings that apply here.",
 	dreamFailed: (why: string) => `Failed: ${why}`,
@@ -416,12 +426,16 @@ const en = {
 	tokens: "Most it reads in one run",
 	tokenCount: (n: number) => `${n.toLocaleString("en")} tokens`,
 	defaultModel: "Use the model of the session it reads first",
-	defaultModelLine: "A model picked below is called in a private session named Dream, which Bots makes and keeps.",
+	defaultModelLine:
+		"It costs what that session's model and thinking level cost, which may be expensive. To spend less, pick a cheap model below: it is called in a private session named Dream, which Bots makes and keeps.",
+	everyLine: (tokens: number, hours: number) =>
+		`At most this often, and only with ${tokens.toLocaleString("en")} tokens of news or more. Less waits ${hours / 24} days at most. "Dream now" always runs.`,
 	modelAway:
 		"This model can't be used: it is gone, only a project has it, or its provider isn't signed in. Until you pick another, each dream fails.",
 	dreamHereLine: "Counts only while Dream Mode is on in Global, where its model, how often and how much are set too.",
 	archive: "Archive idle sessions",
-	archiveLine: "Never the newest, one with a role, one at work or one waiting for you. You can restore them.",
+	archiveLine:
+		"Never the newest, one with a role, one at work, one waiting for you or one Dream Mode is still to read. You can restore them.",
 	idleFor: "Idle for",
 	makeSettings: "Bots here and below follow these settings instead of the ones above.",
 };

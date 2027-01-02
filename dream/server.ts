@@ -15,12 +15,15 @@ import {
 	ThingPlace,
 	withAbortSignal,
 } from "@earendil-works/pi-roam/v1";
-import { ServerRuntime, serveSelections } from "@earendil-works/pi-roam/v1/server";
+import { callerOfPrincipal, ServerRuntime, serveSelections } from "@earendil-works/pi-roam/v1/server";
 import type { BotId, By, CoordinatorId } from "../contract.ts";
 import { botsPlugin } from "../plugin.ts";
-import { attachDreams } from "../src/roles.ts";
+import { peopleOnly } from "../src/people.ts";
+import { attachDreams, attachHeld, givenAt } from "../src/roles.ts";
 import { archiveIdle, followRestored } from "./archive.ts";
+import { DreamNotes } from "./contract.ts";
 import { dream, startDue, TRIES_MAX } from "./dream.ts";
+import { DreamNotesStore, serveDreamNotes } from "./notes.ts";
 import { AllBots, AllSessions, AllSettings, botsNow, settingsAt } from "./places.ts";
 import { AllMachines, serveSessionPrograms } from "./programs.ts";
 import { serveDreamSession } from "./session.ts";
@@ -72,10 +75,33 @@ export function dreamMembers(
 
 export async function dreamGone(thing: string, ctx: Ctx<PiRoamPrincipal>): Promise<void> {
 	await (await ctx.get(DreamStore, {})).gone({ thing: thing as ThingId }, ctx);
+	await (await ctx.get(DreamNotesStore, {})).gone({ thing: thing as ThingId }, ctx);
 }
 
 export function serveDreams(host: FacetHost<PiRoamPrincipal>): void {
 	serveDreamStore(host);
+	serveDreamNotes(host);
+	host.serve(
+		DreamNotes,
+		({ workspace, thing }, principal, _admitted, self) => {
+			const caller = callerOfPrincipal(principal);
+			const runtime = self.registry(ServerRuntime);
+			const stored = self.liveQuery(self.get(DreamNotesStore, {}).notes.of, { thing }, { first: 1 });
+			return {
+				notes: self.follow(
+					attachHeld(
+						() => runtime.value.host,
+						stored,
+						async ({ rows }, holds, server, live) => {
+							const given = (await givenAt(holds, server, workspace, caller, live))?.[thing];
+							return given?.ticks.includes("read") === true ? [...(rows[0]?.notes ?? [])] : [];
+						},
+					),
+				),
+			};
+		},
+		peopleOnly,
+	);
 	serveDreamSession(host);
 	serveSessionPrograms(host);
 	serveSelections(host, [AllBots, AllSettings, AllSessions, AllMachines]);
@@ -132,7 +158,7 @@ export function serveDreams(host: FacetHost<PiRoamPrincipal>): void {
 					await work(
 						async (inner) => {
 							const bot = (await botsNow(inner)).find((one) => one.thing === thing);
-							if (bot === undefined) await store.gone({ thing }, inner);
+							if (bot === undefined) await dreamGone(thing, inner);
 							else await dream(bot, run, read, inner);
 						},
 						withAbortSignal(signal, ctx),

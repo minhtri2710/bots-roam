@@ -1,5 +1,6 @@
 // The archiving of idle sessions. Never the newest of a bot, one with a role, one at work, one waiting for a person, or
-// one with a program running in a terminal, one whose last run was stopped, or one with an open job; nothing is deleted. A restored session
+// one with a program running in a terminal, one whose last run was stopped, one with an open job, or one Dream Mode is still to
+// read; nothing is deleted. A restored session
 // counts as used from then on: Pi Roam keeps no such time, so this follows the sessions that come back.
 import {
 	type EpochMs,
@@ -18,6 +19,7 @@ import { sessionsAtWork } from "../jobs/store.ts";
 import { botsPlugin } from "../plugin.ts";
 import { DreamWork } from "./contract.ts";
 import { isPaused } from "./dream.ts";
+import { archiveOnceRead, isAwaited } from "./hold.ts";
 import {
 	AllSessions,
 	anywhere,
@@ -110,6 +112,7 @@ export async function archiveIdle(now: number, asked: Map<SessionId, number>, ct
 		running ??= await programs.running({}, ctx);
 		if (running === null) return;
 		if (running.includes(session)) continue;
+		if (await isAwaited(row, ctx)) continue;
 		// Only its own worker knows whether it waits for a person: no answer, no archiving.
 		if (!(await (await ctx.get(DreamWork, { session })).idle({}, ctx).catch(() => false))) {
 			ctx.abortSignal?.throwIfAborted();
@@ -127,7 +130,11 @@ export async function archiveIdle(now: number, asked: Map<SessionId, number>, ct
 		running = await programs.running({}, ctx);
 		if (running === null) return;
 		if (running.includes(session) || (await sessionsAtWork(ctx)).has(session)) continue;
-		await store.archiving({ session, touchedAt: touchedAt as EpochMs }, ctx);
-		await above.archiveWorkspace({ workspace: session as unknown as WorkspaceId, archived: true }, ctx);
+		const archive = async () => {
+			await store.archiving({ session, touchedAt: touchedAt as EpochMs }, ctx);
+			await above.archiveWorkspace({ workspace: session as unknown as WorkspaceId, archived: true }, ctx);
+			return true;
+		};
+		await archiveOnceRead(again, archive, ctx);
 	}
 }
