@@ -124,6 +124,7 @@ const en = {
 	tree: "Files (tree)",
 	base: "On top of",
 	suite: "Suite",
+	suiteNone: "not run",
 	suiteSaid: (state: Suite["state"], exitCode: number | null, tests: number | null) =>
 		[enSuite[state], tests !== null && `${tests} tests`, exitCode !== null && `exit code ${exitCode}`]
 			.filter(Boolean)
@@ -172,6 +173,7 @@ const vi: typeof en = {
 	tree: "Bộ file (tree)",
 	base: "Nằm trên",
 	suite: "Bộ test",
+	suiteNone: "chưa chạy",
 	suiteSaid: (state, exitCode, tests) =>
 		[viSuite[state], tests !== null && `${tests} test`, exitCode !== null && `mã thoát ${exitCode}`]
 			.filter(Boolean)

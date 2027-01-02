@@ -363,7 +363,7 @@ describe("knows how a merge ended", { concurrency: 2 }, () => {
 		git(shop.folder, "push", "-q", "origin", "main:refs/heads/late");
 		hub.say(shop.repo, { races: other });
 		const now = await w.over(job);
-		assert.match(now.say, /isn't what was tested/);
+		assert.match(now.say, /not as it was tested/);
 		const [run] = await w.runs(shop.repo);
 		assert.deepEqual([run!.state, run!.why], ["merged", "different"]);
 	});

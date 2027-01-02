@@ -142,8 +142,11 @@ for (const language of ["en", "vi"] as const)
 					});
 				const passed = { state: "passed", exitCode: 0, tests: 214, ...ended } as const;
 				const waiting = {
-					...{ state: "waiting", exitCode: null, tests: null },
-					...{ startedAt: null, endedAt: null },
+					state: "waiting",
+					exitCode: null,
+					tests: null,
+					startedAt: null,
+					endedAt: null,
 				} as const;
 				const clear = {
 					state: "passed",

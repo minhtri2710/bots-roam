@@ -217,6 +217,9 @@ function RunRow({ held, run, mayEdit }: { readonly held: Held; readonly run: Mer
 	const [open, setOpen] = useState(false);
 	const [log, setLog] = useState<{ readonly text: string; readonly cut: boolean }>();
 	const { repo, pull, sha, tree, base, suite, review, state, why, detail, merged } = run;
+	// It runs only what the reviewer cleared.
+	const hasNone = suite.state === "waiting" && state !== "testing";
+	const ran = hasNone ? t("suiteNone") : t("suiteSaid", suite.state, suite.exitCode, suite.tests);
 	const said = why === "" ? t("state", state) : `${t("state", state)}: ${t("why", why)}`;
 	return (
 		<li className={styles.job} data-merge-run={run.id} data-merge-state={state}>
@@ -231,7 +234,7 @@ function RunRow({ held, run, mayEdit }: { readonly held: Held; readonly run: Mer
 				{`${t("commit")} ${sha.slice(0, SHORT)} · ${shared("when", run.endedAt ?? run.at)}`}
 			</p>
 			<p className={styles.quiet}>
-				{`${t("suite")}: ${t("suiteSaid", suite.state, suite.exitCode, suite.tests)} · ${t("review")}: ${t("reviewSaid", review.state)}`}
+				{`${t("suite")}: ${ran} · ${t("review")}: ${t("reviewSaid", review.state)}`}
 			</p>
 			{merged === "" ? null : (
 				<p className={styles.text}>
