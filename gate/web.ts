@@ -8,7 +8,11 @@ const TOOLS = "beowulf.search.tools";
 /** Whose tools come under the other's name since Web search 0.3.0. */
 const LOOKUP = "beowulf.search.lookup";
 const READ = agentTool(TOOLS, "read");
-/** The arguments each is known with. Not search's `deep`, which is billed; any other is for a person too. */
+/**
+ * By the tool's whole name, with the arguments each is known with. Not "search": where a person turned a paid service on it
+ * costs money, and only Web search knows, at the call, whether one is. Nor what reads pages for credits, which comes from the
+ * same extension as these since Web search 0.3.0.
+ */
 const lookups = (from: string) =>
 	[
 		[agentTool(from, "code"), ["query", "limit"]],
@@ -16,14 +20,7 @@ const lookups = (from: string) =>
 		[agentTool(from, "repo"), ["repo", "question"]],
 	] as const;
 const SENDS: ReadonlyMap<string, ReadonlyMap<string, readonly string[]>> = new Map([
-	[
-		TOOLS,
-		new Map<string, readonly string[]>([
-			[agentTool(TOOLS, "search"), ["query", "limit", "sites", "notSites", "after", "before"]],
-			[READ, ["url", "offset"]],
-			...lookups(TOOLS),
-		]),
-	],
+	[TOOLS, new Map<string, readonly string[]>([[READ, ["url", "offset"]], ...lookups(TOOLS)])],
 	[LOOKUP, new Map<string, readonly string[]>(lookups(LOOKUP))],
 ]);
 /** More letters than that in one call are no question and no address any more. */
@@ -73,16 +70,12 @@ function isPublic(url: URL | null): boolean {
 export function isHarmlessSend({ name, arguments: args }: { name: string; arguments: object }, from: string): boolean {
 	const known = SENDS.get(from)?.get(name);
 	if (known === undefined || !Object.keys(args).every((key) => known.includes(key))) return false;
-	const texts = Object.values(args)
-		.flat()
-		.filter((value) => typeof value === "string");
-	// A list's entries could be one text in pieces.
-	const parts = [texts, ...Object.values(args).filter(Array.isArray)].map((some) => some.join(""));
+	const texts = Object.values(args).filter((value) => typeof value === "string");
 	const all = texts.join("\n");
 	if (all.length > MOST) return false;
 	// What is sent: an address loses its line breaks and tabs.
 	const url = name === READ ? URL.parse(String((args as { url?: unknown }).url)) : null;
-	const read = [...texts, all, texts.join(" "), ...parts, url?.href ?? ""].map(readings);
+	const read = [...texts, all, texts.join(" "), texts.join(""), url?.href ?? ""].map(readings);
 	if (read.some((some) => some === undefined || some.some((text) => secretIn(text) !== undefined))) return false;
 	return name !== READ || isPublic(url);
 }

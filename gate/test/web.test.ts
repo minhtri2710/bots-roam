@@ -9,8 +9,7 @@ const passes = (from: string, verb: string, args: object) =>
 	isHarmlessSend({ name: `${from.replaceAll(".", "__")}__${verb}`, arguments: args }, from);
 const KEY = `ghp_${"a1B2c3D4e5F6".repeat(3)}`;
 
-it("lets a search and a public page through", () => {
-	assert.ok(passes(TOOLS, "search", { query: "node 26 release notes", limit: 3, sites: ["nodejs.org"] }));
+it("lets a lookup and a public page through, under the names of either version of Web search", () => {
 	for (const url of [
 		"https://nodejs.org/en/blog?page=2",
 		"http://example.com/a%20b",
@@ -18,15 +17,16 @@ it("lets a search and a public page through", () => {
 		"https://[2606:4700::1]/",
 	])
 		assert.ok(passes(TOOLS, "read", { url, offset: 10 }), url);
-	assert.ok(passes(LOOKUP, "code", { query: "useEffect cleanup" }));
-	assert.ok(passes(LOOKUP, "docs", { library: "react", topic: "hooks" }));
-	assert.ok(passes(LOOKUP, "repo", { repo: "a/b", question: "How are tokens counted?" }));
+	for (const from of [LOOKUP, TOOLS]) {
+		assert.ok(passes(from, "code", { query: "useEffect cleanup", limit: 3 }));
+		assert.ok(passes(from, "docs", { library: "react", topic: "hooks" }));
+		assert.ok(passes(from, "repo", { repo: "a/b", question: "How are tokens counted?" }));
+	}
 });
 
 it("asks where a secret would go out, however it is written", () => {
 	for (const text of [KEY, `key ${KEY}`, encodeURIComponent(`password: hunter2X9`), "password: hunter2X9"]) {
-		assert.equal(passes(TOOLS, "search", { query: text }), false, text);
-		assert.equal(passes(TOOLS, "search", { query: "x", sites: [text] }), false, text);
+		assert.equal(passes(TOOLS, "code", { query: text }), false, text);
 		assert.equal(passes(LOOKUP, "docs", { library: "x", topic: text }), false, text);
 		assert.equal(passes(TOOLS, "read", { url: `https://example.com/?q=${encodeURIComponent(text)}` }), false, text);
 	}
@@ -44,10 +44,10 @@ it("asks where a secret would go out, however it is written", () => {
 		`https://example.com/${KEY.slice(0, 9)}\n${KEY.slice(9)}`,
 	])
 		assert.equal(passes(TOOLS, "read", { url }), false, url);
-	assert.equal(passes(TOOLS, "search", { query: `100% ${encodeURIComponent("password: hunter2X9")}` }), false);
-	assert.equal(passes(TOOLS, "search", { query: "x", sites: [KEY.slice(0, 9), KEY.slice(9)] }), false, "in two parts");
+	assert.equal(passes(TOOLS, "code", { query: `100% ${encodeURIComponent("password: hunter2X9")}` }), false);
+	assert.equal(passes(TOOLS, "docs", { library: KEY.slice(0, 9), topic: KEY.slice(9) }), false, "in two parts");
 	assert.equal(passes(LOOKUP, "docs", { library: "password:", topic: "hunter2X9" }), false, "in two arguments");
-	assert.equal(passes(TOOLS, "search", { query: "a ".repeat(1_001) }), false, "a whole text");
+	assert.equal(passes(TOOLS, "code", { query: "a ".repeat(1_001) }), false, "a whole text");
 });
 
 it("asks for an address that may set something off", () => {
@@ -108,12 +108,10 @@ it("asks for what costs money, and for what it doesn't know", () => {
 		isHarmlessSend({ name: "beowulf__search__paid__scrape", arguments: { url: "https://example.com" } }, TOOLS),
 		false,
 	);
-	assert.ok(passes(TOOLS, "docs", { library: "react", topic: "hooks" }));
 	for (const verb of ["make", "switch"]) assert.equal(passes(TOOLS, verb, { thing: "x" }), false);
-	assert.equal(passes(TOOLS, "search", { query: "x", deep: true }), false);
-	assert.equal(passes(TOOLS, "search", { query: "x", more: "y" }), false);
-	assert.equal(
-		isHarmlessSend({ name: "beowulf__search__tools__search", arguments: { query: "x" } }, "acme.odd"),
-		false,
-	);
+	// A person may have turned a paid service on for it.
+	for (const more of [{}, { limit: 3 }, { deep: true }])
+		assert.equal(passes(TOOLS, "search", { query: "x", ...more }), false);
+	assert.equal(passes(TOOLS, "code", { query: "x", more: "y" }), false);
+	assert.equal(isHarmlessSend({ name: "beowulf__search__tools__code", arguments: { query: "x" } }, "acme.odd"), false);
 });

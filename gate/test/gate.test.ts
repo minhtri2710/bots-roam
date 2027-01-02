@@ -299,12 +299,17 @@ const KNOWN = [
 	["swarm", "swarm", ["read", "plan", "tasks", "note", "finish", "start", "integrate", "check", "cleanup"]],
 	["teamwork", "project", ["read", "propose", "plan", "own", "halt", "submit"]],
 	["lane", "tools", ["run"]],
-	["search", "tools", ["search", "read"]],
+	["search", "tools", ["search", "read", "code", "docs", "repo"]],
 ] as const;
 /** Answers the folder of each by its name. "ask" with a person has that person's answer come as Inbox sends it. */
 async function withKnown(
 	test: { after: (fn: () => Promise<void>) => void },
-	plugins: readonly (readonly [name: string, thing: string, verbs: readonly string[]])[] = KNOWN,
+	plugins: readonly (readonly [
+		name: string,
+		thing: string,
+		verbs: readonly string[],
+		paid?: readonly string[],
+	])[] = KNOWN,
 ): Promise<(name: string) => string> {
 	const root = await mkdtemp(join(tmpdir(), "bots-known-"));
 	await symlink(join(ROOT, "node_modules"), join(root, "node_modules"));
@@ -315,7 +320,7 @@ async function withKnown(
 		await serve(other);
 	});
 	const folders: string[] = [];
-	for (const [name, thing, verbs] of plugins) {
+	for (const [name, thing, verbs, paid = []] of plugins) {
 		// Pi has a plugin whose folder is "search".
 		const at = join(root, `${name}-roam`);
 		folders.push(at);
@@ -340,12 +345,13 @@ async function withKnown(
 		];
 		await writeFile(join(at, "server.ts"), server.join("\n"));
 		const worker = [
-			'import { agentTool, defineFacet, obj, opt, str, uuidv7 } from "@earendil-works/pi-roam/v1";',
+			'import { agentKind, agentTool, defineFacet, obj, opt, str, uuidv7 } from "@earendil-works/pi-roam/v1";',
 			'import { inputDraft } from "@earendil-works/pi-roam/v1/harness";',
-			'import { answered, defineTool, switchedTools, switchesTools } from "@earendil-works/pi-roam/v1/worker/harness";',
+			'import { answered, defineTool, switchedTools, switchesTools, thingHarness } from "@earendil-works/pi-roam/v1/worker/harness";',
 			'import { Kind, VERBS } from "./contract.ts";',
 			'const SENT = ["query", "url", "library", "topic", "repo", "question"];',
-			"const tool = (verb) => defineTool({ name: agentTool(Kind.name, verb), description: verb,",
+			"const tool = (verb, name) => defineTool({ name: agentTool(name, verb), description: verb,",
+			'	...(name !== Kind.name && { namespace: { name: agentKind(name), description: "Paid.", instructions: "x" } }),',
 			"	parameters: obj({ person: opt(str()), project: opt(str()), ...Object.fromEntries(SENT.map((key) => [key, opt(str())])) }),",
 			"	structuredOutputSchema: obj({ request: opt(str()), project: opt(str()) }),",
 			"	execute: async ({ person, project }, api, context) => {",
@@ -358,7 +364,14 @@ async function withKnown(
 			"		return answered({ request });",
 			"	} });",
 			"export default defineFacet((_host, self) => {",
-			"	switchedTools(self, Kind, VERBS.map(tool));",
+			"	const own = VERBS.map((verb) => tool(verb, Kind.name));",
+			...(paid.length === 0
+				? ["	switchedTools(self, Kind, own);"]
+				: [
+						`	const paid = ${JSON.stringify(paid)}.map((verb) => tool(verb, "beowulf.${name}.paid"));`,
+						`	const ownNamespace = agentKind("beowulf.${name}.paid");`,
+						"	thingHarness(self, Kind, () => ({ tools: [...own, ...paid], ownNamespace }));",
+					]),
 			`	switchesTools(self, Kind, { description: "Tools.", names: VERBS, seed: "${name}" });`,
 			"});",
 		];
@@ -689,11 +702,11 @@ it("asks for Pi's own tools that change, share, spend or may show a secret, also
 	await asksEverywhere(calls);
 });
 
-it("lets a command that only reads and a harmless web search run in any run, by a subagent too, and not under a mark", async (test) => {
+it("lets a command that only reads and a harmless look at the web run in any run, by a subagent too, and not under a mark", async (test) => {
 	await withKnown(test);
 	await writeFile(at("seen.txt"), "x");
 	const web: ToolCall[] = [
-		["beowulf__search__tools__search", { query: "node release notes" }],
+		["beowulf__search__tools__docs", { library: "node", topic: "release notes" }],
 		["beowulf__search__tools__read", { url: "https://example.com/a" }],
 	];
 	const script = code(
@@ -718,7 +731,8 @@ it("lets a command that only reads and a harmless web search run in any run, by 
 		assert.deepEqual(await askedBy(one), [...namesOf(web), "bash"], mark);
 	}
 	const kept: ToolCall[] = [
-		["beowulf__search__tools__search", { query: "password: hunter2X9" }],
+		["beowulf__search__tools__search", { query: "node release notes" }],
+		["beowulf__search__tools__docs", { library: "node", topic: "password: hunter2X9" }],
 		["beowulf__search__tools__read", { url: "http://127.0.0.1:3000/" }],
 		["beowulf__search__tools__switch", { thing: none, tool: "manage", on: true }],
 	];
@@ -731,17 +745,23 @@ it("lets a command that only reads and a harmless web search run in any run, by 
 	assert.deepEqual(await askedBy(behind), ["bash", "bash"], "what a link leads to counts, and what isn't there");
 });
 
-it("asks for a paid search and lets a lookup through", async (test) => {
-	for (const [thing, verbs, asks] of [
-		["paid", ["scrape", "crawl"], true],
-		["lookup", ["code", "docs", "repo"], false],
-	] as const) {
-		await withKnown(test, [["search", thing, verbs]]);
-		const calls = verbs.map((verb): ToolCall => [`beowulf__search__${thing}__${verb}`, {}]);
-		const one = await boss(each(calls), "Done.");
-		await news(one);
-		assert.deepEqual(await askedBy(one), asks ? namesOf(calls) : [], thing);
-	}
+it("tells Web search's tools by their whole name, whichever extension brings them", async (test) => {
+	const PAID = ["scrape", "crawl", "stored"];
+	const LOOKUPS = ["code", "docs", "repo"];
+	const calls = (thing: string, verbs: readonly string[]) =>
+		verbs.map((verb): ToolCall => [`beowulf__search__${thing}__${verb}`, {}]);
+	// Up to Web search 0.2.0 each kind brought its own; since 0.3.0 one brings them all.
+	await withKnown(test, [["search", "paid", PAID]]);
+	await asksEverywhere(calls("paid", PAID));
+	await withKnown(test, [["search", "lookup", LOOKUPS]]);
+	const before = await boss(each(calls("lookup", LOOKUPS)), "Done.");
+	await news(before);
+	assert.deepEqual(await askedBy(before), []);
+	await withKnown(test, [["search", "tools", ["search", ...LOOKUPS], PAID]]);
+	const since = await boss(each(calls("tools", LOOKUPS)), "Done.");
+	await news(since);
+	assert.deepEqual(await askedBy(since), []);
+	await asksEverywhere([...calls("tools", ["search"]), ...calls("paid", PAID)]);
 });
 
 it("lets the session's own documents and boards be changed in any run, and asks for those elsewhere", async () => {

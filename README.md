@@ -272,9 +272,9 @@ is hidden or named like a secret (`.env`, `.ssh`, a key, Pi's own data), and whe
 quotes, and for git with options that keep it from starting a program the repository's configuration names; the transcript shows it so.
 `git status`, `diff` and `show` ask, since a repository's filters could run: `look_at` has those.
 
-**The web**: in the same sessions and runs, Web search's search, read, code, docs and repo pass where nothing in the call looks like a secret, it has
-2,000 characters at most, and the address read is a public one by its name and has no part like `hook`, `deploy` or `publish`. `deep` and what reads pages for credits ask. A search may still cost
-something where a person turned a paid search service on.
+**The web**: in the same sessions and runs, Web search's read, code, docs and repo pass where nothing in the call looks like a secret, it has
+2,000 characters at most, and the address read is a public one by its name and has no part like `hook`, `deploy` or `publish`. Its search asks, since it costs
+money where a person turned a paid service on, which the gate can't tell; so does what reads pages for credits.
 
 A person's answer to a decision card of Inbox counts as a message he typed, whoever started the run that asked. The server looks
 the card up in Pi's own record: it must be a card of this session that this one person answered, and he must be someone who may
@@ -707,8 +707,8 @@ Only a session's main agent can send. The receiver may answer each message once;
   its own tools while the gate looks; such a plugin can run its own code without tools anyway. When the server fails at this
   check, the call is refused, not let pass.
 - A plugin whose hook comes after this one's can change a call that passed without a question before it runs. Only the reading
-  of a session's inbox, a message to a job's session, a command that only reads and a web search are checked for that; what a person allowed always is.
-- A web search or an address can carry out what doesn't look like a secret: the gate knows the forms of keys, passwords and the like, and
+  of a session's inbox, a message to a job's session, a command that only reads and a look at the web are checked for that; what a person allowed always is.
+- A question to the web or an address can carry out what doesn't look like a secret: the gate knows the forms of keys, passwords and the like, and
   nothing of what is confidential. Reading an address can also set something off where a site acts on a mere visit; only the plainest
   names of such addresses ask. Whether a name leads to a private address only Web search looks up, as it reads.
 - Whether a path may hide a secret goes by names alone, and is checked just before the command runs: who may write there can put a
