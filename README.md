@@ -274,10 +274,17 @@ asks, answering and resolving them too. A message or a new session can so have a
 **Commands that only read**: without the calendar's rule, a session also runs these with `bash` by itself, in every run: `git log`, `git rev-parse`
 and `git merge-base`, `gh pr view` and `gh pr checks` with a pull request's number or address, `ls`, `wc` and `pwd`, each with the few
 options the gate knows. A fixed reader decides this, no model. It takes one plain command: with a second command, a pipe, a redirection, a
-variable, `$(…)`, a pattern, a line break, an option it doesn't know or one that comes after a path, a person is asked. So they are where a path, or what it leads to,
-is hidden or named like a secret (`.env`, `.ssh`, a key, Pi's own data), and where it isn't there. What runs is the command written anew, each word in
+variable, `$(…)`, a pattern, a line break, an option it doesn't know or one that comes after a path, a person is asked, but for what the next paragraph says. So they are where a path, or what it leads to,
+is hidden or named like a secret (`.env`, `.ssh`, a key, Pi's own data), and where it isn't there. `ls -R` passes where it goes into 500
+folders at most and each of them would pass too. What runs is the command written anew, each word in
 quotes, and for git with options that keep it from starting a program the repository's configuration names; the transcript shows it so.
-`git status`, `diff` and `show` ask, since a repository's filters could run: `look_at` has those.
+
+**Commands that something else reads as well** are refused at once, and nobody is asked: `git status`, `git diff` and `git show` (`look_at` has those;
+with `bash` a repository's filters could run), `cat`, `head` and `tail` (`read`), `grep`, `rg` and `find` (`ls` and `read`), and an `ls` with other
+flags, flags after a path or a `~`, or an `ls -R` beyond those bounds. The error says what to use and how. Under the calendar's rule they ask as all of `bash` does. This too takes one plain command with options the gate knows to only read;
+`git diff --output`, `find -delete` or `-exec`, `rg --pre`, a pipe, a redirection, a pattern that the shell fills in, and a path that is hidden or named like
+a secret ask as before. Where `look_at` and `read` really can't read something, the agent makes the call again with the reason as a comment at its end
+(`git diff # why look_at can't`): then you are asked, and the request shows the reason.
 
 **The web**: in the same sessions and runs, Web search's read, code, docs and repo pass where nothing in the call looks like a secret, it has
 2,000 characters at most, and the address read is a public one by its name and no part of it reads like `hook`, `deploy` or `publish`. Its search asks, since it costs
@@ -729,7 +736,8 @@ Only a session's main agent can send. The receiver may answer each message once;
   nothing of what is confidential. Reading an address can also set something off where a site acts on a mere visit; only the plainest
   names of such addresses ask. Whether a name leads to a private address only Web search looks up, as it reads.
 - Whether a path may hide a secret goes by names alone, and is checked just before the command runs: who may write there can put a
-  link in its place in between. A folder's `.git` can name a repository elsewhere, whose commits `git log` then shows. `ls` and `wc` tell names, sizes and counts; the `read` tool, which passes as before, shows any file.
+  link in its place in between. A folder's `.git` can name a repository elsewhere, whose commits `git log` then shows. A folder that
+  is made while `ls -R` runs isn't checked, nor is one whose name isn't UTF-8, nor a hidden one where Pi runs as root on macOS, whose `ls` then goes into those too. `ls` and `wc` tell names, sizes and counts; the `read` tool, which passes as before, shows any file.
 - Which `git`, `gh` or `ls` runs is the shell's to say: a program of that name earlier in its `PATH` runs instead.
 - In a run that no person started, an agent can overwrite a document of the session itself, and documents keep no versions; what
   people put on its boards it can change or move. Its subagents cost what their model costs.

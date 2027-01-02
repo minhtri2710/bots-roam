@@ -5,13 +5,21 @@ import { chmodSync, existsSync, mkdtempSync, rmSync, writeFileSync } from "node:
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { it } from "node:test";
-import { mayHide, readOf } from "../bash.ts";
+import { insteadOf, mayHide, readOf } from "../bash.ts";
 
 const READS = [
 	...["git log", "git log --oneline -5", "git log -n 5 main..fix/cart", "git --no-pager log --format='%h %an: %s'"],
 	...["git -C web log --since='2 weeks ago'", "git rev-parse HEAD", "git rev-parse --short 'HEAD^{commit}'"],
 	...["git merge-base main HEAD", "gh pr view 12", "gh pr view 12 --json title,state -R a/b", "gh pr checks 12"],
-	...["gh pr view https://github.com/a/b/pull/1 --comments", "ls", "ls -la src 'a b'", "wc -l README.md", "pwd"],
+	...[
+		"gh pr view https://github.com/a/b/pull/1 --comments",
+		"ls",
+		"ls -la src 'a b'",
+		"ls -R",
+		"ls -lR a b",
+		"wc -l README.md",
+		"pwd",
+	],
 ];
 const ASKS = [
 	// More than one command, or one in another.
@@ -150,7 +158,9 @@ const ASKS = [
 		"gh repo view",
 	],
 	...[
-		"ls -R",
+		"ls -RL",
+		"ls -RH a",
+		"ls --recursive",
 		"ls --color",
 		"wc",
 		"wc -l",
@@ -198,6 +208,200 @@ it("names every path that the command looks at", () => {
 	assert.deepEqual(pathsOf("wc a"), ["a"]);
 	assert.deepEqual(pathsOf("git -C web log"), ["web"]);
 	for (const command of ["ls", "ls -l", "git log"]) assert.deepEqual(pathsOf(command), ["."], command);
+});
+
+it("says which folders ls -R goes into", () => {
+	const belowOf = (command: string) => readOf({ command })?.below;
+	for (const command of ["ls", "ls -la a", "wc -l R", "ls R"]) assert.equal(belowOf(command), undefined, command);
+	for (const command of ["ls -R", "ls -l -R a"]) assert.equal(belowOf(command), "shown", command);
+	for (const command of ["ls -aR", "ls -R -A a"]) assert.equal(belowOf(command), "all", command);
+});
+
+it("knows what reads the same as a command that only reads", () => {
+	const all = {
+		look_at: [
+			...[
+				"git status",
+				"git status -sb --porcelain=v1 -uno",
+				"git diff",
+				"git diff --stat main..fix/cart -- src/a.ts",
+			],
+			...[
+				"git -C web --no-pager diff --cached -U5",
+				"git diff @{u}",
+				"git show stash@{0} --format= --name-only",
+				"git show HEAD:src/a.ts",
+				"git show --format='%h %s' 1a2b3c",
+			],
+		],
+		read: [
+			"cat a.ts 'b c'",
+			"cat tài-liệu.md",
+			"head -c 10k a",
+			"tail -100f a",
+			"cat -n ~/x/a.ts",
+			"head a",
+			"head -n 5 a",
+			"tail -20 a",
+			"tail -n +5 a",
+			"tail -f a",
+		],
+		search: [
+			...[
+				"grep -rn token src",
+				'grep -E "a|b(c)\\." src',
+				"grep -rn --include='*.ts' -e foo -A 3 .",
+				"rg foo",
+				"rg --hidden x -g '!.git/*'",
+				"rg -nC3 x",
+				"grep -rne token src",
+				'grep "x$" a',
+				"find . -not -path './.git/*'",
+				"rg -n -g '*.ts' x",
+			],
+			...[
+				"rg --files src",
+				"rg -A3 'a.*b' src",
+				"find . -name '*.ts' -not -path './x/*'",
+				"find src -type f -maxdepth 2",
+			],
+			"find . \\( -name a -o -name b \\) ! -empty -print",
+		],
+		ls: ["ls --color a", "ls a -l", "ls -G", "ls -RL a", "ls ~", "ls ~/Work"],
+	};
+	for (const [use, commands] of Object.entries(all))
+		for (const command of commands) {
+			assert.equal(readOf({ command }), undefined, command);
+			assert.equal(insteadOf({ command })?.use, use, command);
+		}
+});
+
+it("leaves to a person what may do more than read, and what it can't tell", () => {
+	const asks = [
+		...[
+			"cat a | sh",
+			"cat a; id",
+			"cat a && id",
+			"cat a > b",
+			"cat a 2>b",
+			"cat <a",
+			"cat a &",
+			"cat a\nid",
+			"cat a\rid",
+		],
+		...[
+			"cat $A",
+			"cat `id`",
+			'cat "$(id)"',
+			'cat "`id`"',
+			"cat *",
+			"cat {a,b}",
+			"cat a\\",
+			"cat a # why",
+			"A=b cat a",
+		],
+		...[
+			'cat "a\\"; id"',
+			"cat 'a'\\''; id'",
+			"cat \\$A",
+			"cat",
+			"head -n 5",
+			"tail",
+			"sudo cat a",
+			"/bin/cat a",
+			"! cat a",
+		],
+		...["git diff --output=x", "git diff --outp=x", "git show --output x", "git diff --ext-diff", "git diff --ext"],
+		...[
+			"git show --textconv",
+			"git show --textc",
+			"git show --show-signature",
+			"git show --format=%GK",
+			"git diff -O x",
+		],
+		...[
+			"git -c a=b diff",
+			"git --git-dir=x diff",
+			"git -p diff",
+			"git diff --no-index a b",
+			"git stash show",
+			"git status x --y",
+		],
+		...["git checkout x", "git reset", "git push", "git branch", "git add a", "git commit -m 'git diff'", "git"],
+		...[
+			"find . -delete",
+			"find . -exec rm {} +",
+			"find . -exec id \\;",
+			"find . -execdir id",
+			"find . -ok id",
+			"find . -okdir id",
+		],
+		...["find . -fprint x", "find . -fprint0 x", "find . -fprintf x y", "find . -fls x", "find . -name a -delete"],
+		...["find . -name -delete -exec id", "find . -name", "find . -files0-from x"],
+		...[
+			"rg --pre id x",
+			"rg --pre=id x",
+			"rg --hostname-bin id x",
+			"rg --hostname-bin=id x",
+			"rg -z x",
+			"rg -nz x",
+			"rg -f a x",
+		],
+		...["grep -f a b", "grep -rf a b", "grep --file=a b", "grep --fil=a b"],
+		...[
+			"sed -n 1,5p a",
+			"sed -i s/a/b/ a",
+			"awk 1 a",
+			"sort -o a a",
+			"tee a",
+			"xargs cat",
+			"rm a",
+			"node a.js",
+			"cats a",
+		],
+		...[
+			"rg x -g .env",
+			"rg x --glob=.env",
+			"grep -r x --include=.env .",
+			"find . -name .env",
+			"git show HEAD:.env",
+			"find . -name '*.env'",
+			"find . -regex '.*/[.]env'",
+			"rg x -g '[.]env'",
+			"git diff -- ':(top).env'",
+			"grep --regex=x .env",
+			"rg -ename --pre=id .",
+			"rg -e -ne --pre=id .",
+			"rg -ie -ne --pre=id .",
+			"rg -r -ne --pre=id x .",
+			"grep -- -A .env",
+			"grep -e -ne .env",
+			"rg -ename --pre id .",
+			"rg -rsome --pre=id x .",
+			"grep --context x .env",
+			"rg x -g '*.{env,ts}'",
+			"grep -r --include .env x .",
+			"grep -r --inc=.env x .",
+			"ls 'a (b)'",
+			"cat {a..c}",
+			"git diff -- .env",
+			"find . -iname 'id_rsa'",
+		],
+		...["", " ", `cat ${"a".repeat(1_000)}`],
+	];
+	for (const command of asks) assert.equal(insteadOf({ command }), undefined, JSON.stringify(command));
+	assert.equal(insteadOf({ command: "cat a", cwd: "/" }), undefined);
+	const pathsOf = (command: string) => insteadOf({ command })?.paths;
+	assert.deepEqual(pathsOf("git -C web diff main"), ["web"], "a ref is none");
+	assert.deepEqual(pathsOf("grep token .env"), [".env"], "what is looked for is no path");
+	assert.deepEqual(pathsOf("grep -e token .env"), [".env"]);
+	assert.deepEqual(pathsOf("grep -rne token .env"), [".env"]);
+	for (const command of ["grep -ename .env", "rg -ename .env", "grep -3eDB .env"])
+		assert.deepEqual(pathsOf(command), [".env"]);
+	for (const command of ["rg x", "git diff", "grep -r x"]) assert.deepEqual(pathsOf(command), ["."]);
+	assert.deepEqual(pathsOf("rg -tmake token .env"), [".env"]);
+	assert.deepEqual(pathsOf("rg --files .ssh"), [".ssh"]);
+	assert.deepEqual(pathsOf("find .ssh -name a"), [".ssh"]);
 });
 
 it("takes a path for a secret's by its name, or by that of a folder around it", () => {

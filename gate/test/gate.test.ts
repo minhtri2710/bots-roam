@@ -648,7 +648,24 @@ it("asks for what runs, deletes or sets rights also in a run a person started", 
 		...["git push origin main", "git merge main", "git tag v1", "gh pr merge 1", "npm publish", "rm -rf x"].map(bash),
 		...["vercel deploy --prod", "gh release create v1", "cat .env", "printenv"].map(bash),
 		["strange", { path: at("everywhere") }],
-		...["ls; id", "ls | sh", "ls > x", "ls $(id)", "ls\nid", "git -c core.pager=id log", "git status"].map(bash),
+		...["ls; id", "ls | sh", "ls > x", "ls $(id)", "ls\nid", "git -c core.pager=id log"].map(bash),
+		...[
+			"git diff | sh",
+			"git diff > x",
+			"git diff # look_at can't",
+			"cat a; id",
+			"find . -delete",
+			"find . -exec id +",
+		].map(bash),
+		...[
+			"git show HEAD:.env",
+			"grep -r x .ssh",
+			"head id_rsa",
+			"find .ssh",
+			"ls -R .ssh",
+			"ls -R | sh",
+			"nothing-known x",
+		].map(bash),
 		...["ls .ssh", "wc -l .env", "ls /etc/ssl/private/server.key"].map(bash),
 		["pi__html_widgets__widget__make", { name: "W", html: "x" }],
 		["pi__canvas__board__erase", { board: none, items: [none] }],
@@ -789,6 +806,80 @@ it("lets a command that only reads and a harmless look at the web run in any run
 	const behind = await boss(each(["plain", "harmless", "gone"].map((name) => bash(`ls ${at(name)}`))), "Done.");
 	await go(behind);
 	assert.deepEqual(await askedBy(behind), ["bash", "bash"], "what a link leads to counts, and what isn't there");
+});
+
+/** What the session got for each command, and all it ever asked a person. */
+async function runs(commands: readonly string[], start = go): Promise<{ said: string[]; asked: string[] }> {
+	const script = `const said = [];
+		for (const command of ${JSON.stringify(commands)})
+			try { said.push("ran " + (await tools.bash({ command })).output); } catch (error) { said.push("refused " + error.message); }
+		return "<<" + encodeURIComponent(JSON.stringify(said)) + ">>";`;
+	const one = await boss(code(script), "Done.");
+	await start(one);
+	const asked = await askedBy(one);
+	const [, said] = /<<([\w%.!~*'()-]+)>>/.exec(await transcript(one))!;
+	return { said: JSON.parse(decodeURIComponent(said!)), asked };
+}
+
+it("lists the folders below without asking, where each of them would pass by itself", async () => {
+	const repo = at("below");
+	for (const path of ["public/build/assets", "database/migrations", "node/.git/refs", "odd/a/secrets", "many"])
+		await mkdir(join(repo, path), { recursive: true });
+	await writeFile(join(repo, "public/build/assets/app.js"), "x");
+	await writeFile(join(repo, "database/migrations/first.php"), "x");
+	for (let one = 0; one < 501; one++) await mkdir(join(repo, "many", String(one)));
+	// A link isn't followed, so where it leads doesn't count.
+	await symlink(join(repo, "odd"), join(repo, "public/link"));
+	for (const start of [go, news]) {
+		const { said, asked } = await runs([`ls -R ${repo}/public ${repo}/database`, `ls -R ${repo}/node`], start);
+		assert.deepEqual(asked, [], start.name);
+		assert.match(said[0]!, /^ran [\s\S]*migrations:\nfirst\.php[\s\S]*assets:\napp\.js/);
+		assert.match(said[1]!, /^ran /);
+		assert.doesNotMatch(said.join(), /secrets|refs/);
+	}
+	const { said, asked } = await runs([`ls -R ${repo}/odd`, `ls -aR ${repo}/node`, `ls -R ${repo}/many`]);
+	assert.deepEqual(asked, [], "none of them is a person's to answer");
+	for (const one of said) assert.match(one, /^refused .*This only reads[\s\S]*500 folders at most/);
+	// As for ls: a top that hides, by its name or behind a link, and one that isn't there.
+	await symlink(join(repo, "odd/a/secrets"), at("below-plain"));
+	const tops = [`${repo}/odd/a/secrets`, at("below-plain"), at("below-gone")];
+	assert.equal((await runs(tops.map((top) => `ls -R ${top}`))).asked.length, tops.length);
+});
+
+it("refuses what look_at and read read as well, says so, and asks nobody", async () => {
+	await writeFile(at("seen-too.txt"), "x");
+	const LOOK = "Use beowulf__bots__coordinator__look_at";
+	const expected: [string, string][] = [
+		...["git status", "git diff", "git diff --stat main", "git show HEAD"].map(
+			(one) => [one, LOOK] as [string, string],
+		),
+		...[`cat ${at("seen-too.txt")}`, "head -n 5 seen-too.txt", "tail -5 seen-too.txt", "cat not-there"].map(
+			(one) => [one, "Use read with"] as [string, string],
+		),
+		...["grep -rn token src", "rg -n foo", "find . -name '*.ts'"].map(
+			(one) => [one, "Find the files with ls"] as [string, string],
+		),
+		["ls --color", "ls itself passes"],
+	];
+	for (const start of [go, news]) {
+		const { said, asked } = await runs(
+			expected.map(([command]) => command),
+			start,
+		);
+		assert.deepEqual(asked, [], start.name);
+		for (const [at, [command, way]] of expected.entries()) {
+			assert.ok(/^refused .*This only reads/.test(said[at]!), `${command}: ${said[at]}`);
+			assert.ok(said[at]!.includes(way), `${command}: ${said[at]}`);
+		}
+	}
+	await writeFile(at(".env"), "x");
+	await symlink(at(".env"), at("notes.txt"));
+	const { asked } = await runs([
+		`cat ${at("notes.txt")}`,
+		`cat ${at(".env")}`,
+		"git status # look_at doesn't know this folder",
+	]);
+	assert.equal(asked.length, 3, "what may hide a secret, and what comes with a reason");
 });
 
 it("tells Web search's tools by their whole name, whichever extension brings them", async (test) => {
