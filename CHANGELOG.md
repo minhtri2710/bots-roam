@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+- A bot's face shows how it is: surprised when it needs someone, sad over a job that failed, sleepy while paused, focused at work, and
+  happy for 4 seconds when a job was just done. At rest it has the expression you picked, which stays as it is. The words beside the face
+  always say the same. The larger faces blink, unless their motion is Still or your device asks for less motion.
+- A job that failed says "Failed" in the rail until you opened its session or its Details, or it is closed or sent back. Before, it
+  said "Needs you" at once; now it does once you looked. A bot that is paused says so also while a job of it still runs.
+- A bot's page and its line in the app say how it is now, with its jobs too and not only its sessions.
 - A coordinator's `look_at` reads a long file, diff or any other answer to its end: it gives 20,000 characters at once, says when there is
   more, and goes on from there. Before, the rest was out of its reach. Indents and empty lines at either end stay now.
 - `look_at` can look at a repository inside a project's folder that is none itself, and lists them when none was named. It takes only one

@@ -8,6 +8,7 @@ import { useLayoutEffect } from "react";
 import type { BotId, Look } from "../contract.ts";
 import { botsPlugin } from "../plugin.ts";
 import { Avatar } from "../view/avatar.tsx";
+import type { Mood } from "../view/state.ts";
 import styles from "./rail.module.css";
 
 /** What a project's row shows of its bot. `says`: in a word, empty for nothing; `whole`: all of it, for the tooltip. */
@@ -18,7 +19,7 @@ export type Shown = {
 	readonly says: string;
 	readonly whole: string;
 	readonly needs: boolean;
-	readonly working: boolean;
+	readonly mood: Mood;
 };
 type Tree = { readonly [project: string]: Shown } | "loading";
 type Counts = { readonly [project: string]: number };
@@ -62,7 +63,7 @@ function ProjectFace({ row }: RowProps) {
 			{tree === "loading" ? null : shown === undefined ? (
 				<FolderIcon />
 			) : (
-				<Avatar look={shown.look} size={20} working={shown.working} />
+				<Avatar look={shown.look} mood={shown.mood} size={20} />
 			)}
 		</span>
 	);

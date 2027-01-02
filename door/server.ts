@@ -23,6 +23,7 @@ import { callerOfPrincipal, ServerRuntime, serveSelections } from "@earendil-wor
 import { Preferences } from "@earendil-works/pi-roam/v1/server/preferences";
 import { marksOf } from "../calendar/mark.ts";
 import { CoordinatorKind } from "../contract.ts";
+import { FailuresSeen } from "../jobs/contract.ts";
 import { attachJobs } from "../jobs/server.ts";
 import { type JobRow, JobStore } from "../jobs/store.ts";
 import { botsPlugin } from "../plugin.ts";
@@ -92,7 +93,7 @@ const attachTalks = (host: () => Server, caller: Caller) => {
 export function serveDoor(host: FacetHost<PiRoamPrincipal>): void {
 	serveSelections(host, [Coordinators]);
 	contribute(host, botsPlugin.id("door-preference"), (self) =>
-		self.contribute(Preferences, [Picked, RailArrangement]),
+		self.contribute(Preferences, [Picked, RailArrangement, FailuresSeen]),
 	);
 	host.serve(
 		Talks,

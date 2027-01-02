@@ -18,10 +18,11 @@ import {
 	useThing,
 	useWorkspace,
 } from "@earendil-works/pi-roam/v1/web";
-import { type ReactNode, useState } from "react";
+import { type ComponentType, type ReactNode, useState } from "react";
 import { CalendarPart } from "../calendar/calendar.tsx";
 import { BotKind, type CoordinatorId, CoordinatorKind, type Look, PERSONAL, type Proposal } from "../contract.ts";
 import { Few } from "../door/fold.tsx";
+import type { Line } from "../rail/says.ts";
 import { WaitsPart } from "../waits/waits.tsx";
 import { Avatar } from "./avatar.tsx";
 import {
@@ -44,6 +45,8 @@ import { MemoryPart, useChanges } from "./memory.tsx";
 import { messages } from "./messages.ts";
 import { InboxLink, Part, SessionLink } from "./parts.tsx";
 import { RolesPart } from "./roles.tsx";
+import type { stateOf } from "./state.ts";
+import { useBotState, useCoordinatorState, useKnown, useTalks, useToday } from "./states.tsx";
 import styles from "./view.module.css";
 import { WaitingSessions } from "./waiting.tsx";
 
@@ -65,7 +68,7 @@ export function BotPage({
 	const follow = useThing(BotKind, workspace, thing, FOLLOW_READ);
 	const proposal = follow.kind === "ready" ? follow.held.data.proposal : null;
 	return (
-		<Page held={held} id={thing} proposal={proposal} workspace={workspace}>
+		<Page head={BotHead} held={held} id={thing} proposal={proposal} workspace={workspace}>
 			<JobsPart held={held as BotHeld} hold={follow} names="coordinator" />
 			<RolesPart asked={asked} here={here} held={held as BotHeld} project={workspace} />
 		</Page>
@@ -121,7 +124,7 @@ export function CoordinatorPage({
 	const allPaused = useAllPaused(workspace);
 	const proposal = follow.kind === "ready" ? follow.held.data.proposal : null;
 	return (
-		<Page held={held} id={thing} proposal={proposal} short={short} workspace={workspace}>
+		<Page head={CoordinatorHead} held={held} id={thing} proposal={proposal} short={short} workspace={workspace}>
 			{short ? null : <CoordinatorJobs thing={thing} workspace={workspace} />}
 			<WaitsPart held={held} hold={follow} paused={held.data.paused || allPaused} />
 			<TakenPart held={held} workspace={workspace} />
@@ -130,42 +133,71 @@ export function CoordinatorPage({
 	);
 }
 
+type HeadProps = { readonly held: AnyHeld; readonly id: string; readonly workspace: WorkspaceId };
+
+/** The face, the name and how it is. What it is for stands there anyway, and how it is paused in a line of its own. */
+function Head({ held, id, workspace, state }: HeadProps & { readonly state: ReturnType<typeof stateOf<Line>> }) {
+	const { t } = useMessages(messages);
+	const allPaused = useAllPaused(workspace);
+	const { name, profile, paused } = held.data;
+	return (
+		<>
+			<Avatar look={lookOf(id, profile)} mood={state.mood} size={64} />
+			<div className={styles.words}>
+				<h2 className={styles.title}>{name}</h2>
+				{profile.role === "" ? null : <p>{profile.role}</p>}
+				{state.mood === "idle" || state.mood === "paused" ? null : <p data-bot-now="">{state.line?.text}</p>}
+				{paused || allPaused ? (
+					<p className={styles.quiet}>
+						{t("paused")}. {t(paused ? "pausedLine" : "pausedAbove")}
+					</p>
+				) : null}
+			</div>
+		</>
+	);
+}
+
+function BotHead(props: HeadProps) {
+	const { held, workspace } = props;
+	const paused = useAllPaused(workspace) || held.data.paused;
+	return <Head {...props} state={useBotState(workspace, { paused, role: "" })} />;
+}
+
+function CoordinatorHead(props: HeadProps) {
+	const { held, id, workspace } = props;
+	const paused = useAllPaused(workspace) || held.data.paused;
+	const { known } = useKnown(useToday());
+	const coordinator = id as CoordinatorId;
+	const its = { coordinator, talks: useTalks(coordinator), known };
+	return <Head {...props} state={useCoordinatorState(its, { paused, role: "" }).state} />;
+}
+
 function Page({
+	head: Head,
 	held,
 	id,
 	proposal,
 	workspace,
 	short = false,
 	children,
-}: {
+}: HeadProps & {
+	readonly head: ComponentType<HeadProps>;
 	readonly short?: boolean;
-	readonly held: AnyHeld;
-	readonly id: string;
 	readonly proposal: Proposal | null;
-	readonly workspace: WorkspaceId;
 	readonly children: ReactNode;
 }) {
 	const { t } = useMessages(messages);
 	const sheet = useSheet();
 	const action = useAction(held);
 	const allPaused = useAllPaused(workspace);
-	const { name, profile, paused } = held.data;
+	const { profile, paused } = held.data;
 	const look = lookOf(id, profile);
 	const edit = held.can.edit;
 	return (
 		<WaitingSessions>
 			<article className={styles.page} data-bot-page={id}>
 				<header className={styles.head}>
-					<Avatar look={look} size={64} />
-					<div className={styles.words}>
-						<h2 className={styles.title}>{name}</h2>
-						{profile.role === "" ? null : <p>{profile.role}</p>}
-						{paused || allPaused ? (
-							<p className={styles.quiet}>
-								{t("paused")}. {t(paused ? "pausedLine" : "pausedAbove")}
-							</p>
-						) : null}
-					</div>
+					<Head held={held} id={id} workspace={workspace} />
 					{edit === undefined ? null : (
 						<div className={styles.acts}>
 							<Button

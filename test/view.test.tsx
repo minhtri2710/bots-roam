@@ -54,6 +54,7 @@ import {
 	askQuestion,
 	beginLeave,
 	beQuiet,
+	coordinatorProfileOf,
 	dreamt,
 	editBot,
 	editCoordinator,
@@ -72,6 +73,7 @@ import {
 	newWorktree,
 	pauseCoordinator,
 	placeName,
+	profileOf,
 	propose,
 	remember,
 	rememberUnchecked,
@@ -175,9 +177,12 @@ it("lists coordinators and projects with what their sessions do, in words", asyn
 	await at.things.setFacts({ row: asPlace(land), kind: SessionWorkspace.name, attention: "working" });
 	await pauseCoordinator(at.team, (await at.otto()).coordinator);
 	await opened(at);
-	await (await rowOf(at, "Mara")).findByText("Shop · 1 waiting for you, 1 working");
+	await (await rowOf(at, "Mara")).findByText("Shop · 1 waiting for you · 1 working");
 	await (await rowOf(at, "Otto")).findByText("Paused · 1 session");
 	await (await rowOf(at, "Docs")).findByText("No bot · No sessions");
+	const faceIn = async (name: string) =>
+		(await rowOf(at, name)).getByText(name).closest("li")!.querySelector<SVGElement>("[data-bot-avatar]")!.dataset;
+	assert.deepEqual([(await faceIn("Mara")).expression, (await faceIn("Otto")).expression], ["surprised", "sleepy"]);
 	await at.user.click(await button(at, "Sessions of Mara"));
 	const mara = await rowOf(at, "Mara");
 	await mara.findByText("Lander");
@@ -229,6 +234,39 @@ it("edits a bot at the revision read, and pauses it", async () => {
 	await at.screen.findByText(/^Paused\. /);
 	assert.deepEqual(calls(at, "pause"), [{ paused: true }]);
 });
+
+for (const who of ["a bot", "a coordinator"])
+	it(`says on the page of ${who} how it is, in words and by its face, and edits the look that was picked`, async () => {
+		const at = await world();
+		const otto = await at.otto();
+		const isBot = who === "a bot";
+		const look = { ...LOOK, expression: "curious" } as const;
+		await editBot(bot(at.shop), { rev: 1, look });
+		await editCoordinator(at.team, otto.coordinator, { rev: 0, look });
+		const job = await newJob(otto, "Fix the cart", { state: "running" });
+		await opened(at, isBot ? at.inShop : { focus: { kind: "thing", workspace: at.team, thing: otto.coordinator } });
+		const now = () => document.querySelector("[data-bot-now]")?.textContent;
+		const face = () =>
+			document.querySelector<SVGElement>("[data-bot-page] header [data-bot-avatar]")?.dataset.expression;
+		const shows = (words: string | undefined, expression: string) =>
+			waitFor(() => assert.deepEqual([now(), face()], [words, expression]));
+		await shows(isBot ? "Working on Fix the cart" : "1 job at work", "focused");
+		await stepJob(job, { state: "failed", why: "run-failed" });
+		await shows(isBot ? "Failed: Fix the cart" : "1 job failed", "sad");
+		await at.user.click(await button(at, "Edit"));
+		const sheet = within(await at.screen.findByRole("dialog"));
+		assert.equal((await sheet.findByRole("button", { name: "Curious" })).ariaPressed, "true");
+		const preview = [...document.querySelectorAll<SVGElement>("[role=dialog] [data-bot-avatar][width='72']")];
+		assert.deepEqual(
+			preview.map(({ dataset }) => dataset.expression),
+			["curious"],
+		);
+		await at.user.type(await sheet.findByRole("textbox", { name: "Name" }), "!");
+		await at.user.click(sheet.getByRole("button", { name: "Save" }));
+		await closedSheet(at);
+		const stored = isBot ? await profileOf(bot(at.shop)) : await coordinatorProfileOf(at.team, otto.coordinator);
+		assert.deepEqual(stored.look, look);
+	});
 
 for (const who of ["a bot", "a coordinator"])
 	it(`keeps what another person saved to ${who} meanwhile, and what was typed`, async () => {

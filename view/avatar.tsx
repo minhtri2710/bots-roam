@@ -5,6 +5,7 @@ import { type ReactElement, useId } from "react";
 import type { Look } from "../contract.ts";
 import styles from "./avatar.module.css";
 import { eyesIn, PATHS } from "./look.ts";
+import { faceOf, type Mood } from "./state.ts";
 
 /** -1 for the left eye, 1 for the right one. */
 type Side = -1 | 1;
@@ -99,31 +100,38 @@ const EYES: Record<Look["expression"], ReactElement> = {
 	unimpressed: both((side) => <g {...placed(side)}>{bar(24, 8)}</g>),
 };
 
+/** The sizes a face blinks at; where many stand in a list, they are smaller. */
+const BLINKS: readonly number[] = [44, 64];
+
+/** `look`: the one that was picked. `mood`: what `stateOf` says of the bot, where that is said beside it. */
 export function Avatar({
 	look,
 	size = 36,
-	working = false,
+	mood = "idle",
 }: {
 	readonly look: Look;
 	readonly size?: number;
-	readonly working?: boolean;
+	readonly mood?: Mood;
 }) {
 	const id = useId();
+	const { expression } = faceOf(look, mood);
 	return (
 		<svg
 			aria-hidden="true"
 			className={styles.avatar}
+			data-blinks={BLINKS.includes(size) ? "" : undefined}
 			data-bot-avatar={look.shape}
+			data-expression={expression}
 			data-motion={look.motion}
-			data-working={working ? "" : undefined}
+			data-working={mood === "working" ? "" : undefined}
 			height={size}
 			viewBox="0 0 100 100"
 			width={size}
 		>
 			<mask height="100" id={id} maskUnits="userSpaceOnUse" width="100" x="0" y="0">
 				<path d={PATHS[look.shape]} fill="#fff" />
-				<g className={styles.eyes} transform={eyesIn(look.shape)}>
-					{EYES[look.expression]}
+				<g transform={eyesIn(look.shape)}>
+					<g className={styles.eyes}>{EYES[expression]}</g>
 				</g>
 			</mask>
 			<path d={PATHS[look.shape]} fill={look.color} mask={`url(#${id})`} />
