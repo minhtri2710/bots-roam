@@ -263,13 +263,25 @@ plugins and their errors, skills, schedules, plans, swarms and Teamwork projects
 what a new session starts with, and whether a session's inbox is open), what its coordinator's own tools do, and Pi's own
 question to a person. In a session without the calendar's rule or the lighter one it also does in every run, without asking:
 ask by a decision card of Inbox; write, tick off, drop and finish a plan; plan a swarm, its tasks and notes, and finish it;
-propose, plan, assign and halt a Teamwork project. In a run that people's messages alone started, and in such a session, its main
-agent also does without asking: make and cancel a schedule; make, write and edit documents; make boards, draw on them and change
-what is there; comment and reply in a review, resolve a thread or open it again; message and
-stop other sessions; start, message, change and stop subagents; make sessions and projects, unless the call says who can see
+propose, plan, assign and halt a Teamwork project; start, message, change and stop its own subagents, whose calls the same gate holds, on
+another machine too, with a model of its choice; ask whether plugins have updates; make documents and boards in the session itself, write and edit them, draw on them and change what is there. In a run that people's messages alone started, and in such a session, its main
+agent also does without asking: make and cancel a schedule; the same with documents and boards that lie elsewhere; comment and reply in a
+review, resolve a thread or open it again; message and stop other sessions; make sessions and projects, unless the call says who can see
 them; rename, archive and restore. Review comments sent with Send don't count as such a message: in the run they start each of these
 asks, answering and resolving them too. A message or a new session can so have another session work with that session's own rights,
 `bash` among them, and what a schedule sends later is a run that no person started.
+
+**Commands that only read**: without the calendar's rule, a session also runs these with `bash` by itself, in every run: `git log`, `git rev-parse`
+and `git merge-base`, `gh pr view` and `gh pr checks` with a pull request's number or address, `ls`, `wc` and `pwd`, each with the few
+options the gate knows. A fixed reader decides this, no model. It takes one plain command: with a second command, a pipe, a redirection, a
+variable, `$(…)`, a pattern, a line break, an option it doesn't know or one that comes after a path, a person is asked. So they are where a path, or what it leads to,
+is hidden or named like a secret (`.env`, `.ssh`, a key, Pi's own data), and where it isn't there. What runs is the command written anew, each word in
+quotes, and for git with options that keep it from starting a program the repository's configuration names; the transcript shows it so.
+`git status`, `diff` and `show` ask, since a repository's filters could run: `look_at` has those.
+
+**The web**: in the same sessions and runs, Web search's read, code, docs and repo pass where nothing in the call looks like a secret, it has
+2,000 characters at most, and the address read is a public one by its name and no part of it reads like `hook`, `deploy` or `publish`. Its search asks, since it costs
+money where a person turned a paid service on, which the gate can't tell; so does what reads pages for credits.
 
 A person's answer to a decision card of Inbox counts as a message he typed, whoever started the run that asked. The server looks
 the card up in Pi's own record: it must be a card of this session that this one person answered, and he must be someone who may
@@ -298,10 +310,10 @@ session may have rewritten the project, and neither does the approval of a plan 
 made before this version. Then these calls ask again while the plan or project is carried out, and a job waits for a person's yes.
 
 In a run that a job's report, a look, a schedule, a subagent's report or another session's agent started or wrote into, and in a
-subagent that an agent set to work, each of these waits. `edit` and `write` are refused. Some calls that only read
+subagent that an agent set to work, each of these waits, but for what is said above to pass in every run. `edit` and `write` are refused. Some calls that only read
 wait too, since what they show can hold a key, a command line or another session's things: the settings of a session, the configuration of an MCP server, a model provider or the
 plugins, the text of instructions, the list of port forwards, and a swarm's workflow. The switches of mcp.json and the public
-address wait as well. Every other call, `bash`, making or changing a widget, starting a swarm, typing into a terminal, moving,
+address wait as well. Every other call, any other `bash`, making or changing a widget, starting a swarm, typing into a terminal, moving,
 deleting
 and sharing, settings and plugins, any other tool of a plugin and any that a plugin wraps among them, waits: a person
 sees the tool and everything it is called with, in the Inbox and with "Look at it"
@@ -318,7 +330,8 @@ plainly show written out by its number. Who can see a session or a project after
 model, a folder, a machine, a thinking level or a view is only named, and its value is in the full call below. Of any other
 call the card says nothing more. Where a subagent changes its own settings, the card says that only that one subagent's change,
 not the session's. Of settings that a branch of the conversation changes it says nothing, because those may be its own alone.
-A call that differs from the one shown when it comes to run is refused; what this can't notice is under
+Before an allowed call runs, the server is asked whether a person allowed this very call of this session, not only one like it; where it says no or can't tell, the call
+doesn't run. A call that differs from the one shown when it comes to run is refused; what this can't notice is under
 [Limits](#limits). There is no "always". A call nobody answers doesn't run, and one too long to show
 whole (20,000 characters) is refused. A session that read the calendar asks for more: see Google Calendar.
 
@@ -701,7 +714,15 @@ Only a session's main agent can send. The receiver may answer each message once;
   its own tools while the gate looks; such a plugin can run its own code without tools anyway. When the server fails at this
   check, the call is refused, not let pass.
 - A plugin whose hook comes after this one's can change a call that passed without a question before it runs. Only the reading
-  of a session's inbox is checked for that; what a person allowed always is.
+  of a session's inbox, a message to a job's session, a command that only reads and a look at the web are checked for that; what a person allowed always is.
+- A question to the web or an address can carry out what doesn't look like a secret: the gate knows the forms of keys, passwords and the like, and
+  nothing of what is confidential. Reading an address can also set something off where a site acts on a mere visit; only the plainest
+  names of such addresses ask. Whether a name leads to a private address only Web search looks up, as it reads.
+- Whether a path may hide a secret goes by names alone, and is checked just before the command runs: who may write there can put a
+  link in its place in between. A folder's `.git` can name a repository elsewhere, whose commits `git log` then shows. `ls` and `wc` tell names, sizes and counts; the `read` tool, which passes as before, shows any file.
+- Which `git`, `gh` or `ls` runs is the shell's to say: a program of that name earlier in its `PATH` runs instead.
+- In a run that no person started, an agent can overwrite a document of the session itself, and documents keep no versions; what
+  people put on its boards it can change or move. Its subagents cost what their model costs.
 - An allowed call goes to the id on the card. What has that id can be renamed or moved between the yes and the run.
 - An agent that may move things in both places can move a session's Orchestrator plan out, have it rewritten elsewhere and move it
   back; your approval then still counts as your start, as if the plan were the one your own run wrote.
