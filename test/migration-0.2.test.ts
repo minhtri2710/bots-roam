@@ -176,9 +176,9 @@ it("keeps the settings, jobs and proposals 0.2.0 stored, and goes on with an ope
 	await rm(plugin);
 	await symlink(ROOT, plugin);
 	t = await t.restart(context);
-	const { looks, retries, voice, quietJobs } = now.FIRST_SETTINGS;
+	const { looks, retries, voice, quietJobs, freeHand } = now.FIRST_SETTINGS;
 	assert.deepEqual(await all({ contract: now, jobs: nowJobs }), {
-		settings: { ...before.settings, looks, retries, voice, quietJobs },
+		settings: { ...before.settings, looks, retries, voice, quietJobs, freeHand },
 		jobs: before.jobs.map((row) => ({ ...row, ...ADDED })),
 		proposals: before.proposals,
 	});

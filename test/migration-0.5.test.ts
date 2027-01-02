@@ -175,7 +175,7 @@ for (const [version, commit] of [
 			...{ stopAt: null, left: "", approvedBy: null },
 			...(job as object),
 		})) as nowJobs.JobRow[];
-		const settingsNow = { ...stored.settings, quietJobs: true };
+		const settingsNow = { ...stored.settings, quietJobs: true, freeHand: false };
 		assert.deepEqual(await all({ contract: now, jobs: nowJobs }), { ...stored, settings: settingsNow, jobs });
 		// How a job of before was approved isn't known.
 		for (const job of jobs)

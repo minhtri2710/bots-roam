@@ -24,7 +24,7 @@ import { archiveIdle, followRestored } from "./archive.ts";
 import { DreamNotes } from "./contract.ts";
 import { dream, startDue, TRIES_MAX } from "./dream.ts";
 import { DreamNotesStore, serveDreamNotes } from "./notes.ts";
-import { AllBots, AllSessions, AllSettings, botsNow, settingsAt } from "./places.ts";
+import { AllBots, AllSessions, AllSettings, botsNow, SettingsAnywhere, settingsAt } from "./places.ts";
 import { AllMachines, serveSessionPrograms } from "./programs.ts";
 import { serveDreamSession } from "./session.ts";
 import { DreamStore, serveDreamStore } from "./store.ts";
@@ -104,7 +104,7 @@ export function serveDreams(host: FacetHost<PiRoamPrincipal>): void {
 	);
 	serveDreamSession(host);
 	serveSessionPrograms(host);
-	serveSelections(host, [AllBots, AllSettings, AllSessions, AllMachines]);
+	serveSelections(host, [AllBots, AllSettings, SettingsAnywhere, AllSessions, AllMachines]);
 	contribute(host, botsPlugin.id("dream-loop"), (self) => {
 		const runtime = self.registry(ServerRuntime);
 		const work = <A>(act: (ctx: Ctx<PiRoamPrincipal>) => Promise<A>, live: Context) =>

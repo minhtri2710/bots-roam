@@ -156,7 +156,7 @@ const BotStanding = botsPlugin.thingValue(BotKind, "bot-standing", {
 const CoordinatorWho = botsPlugin.thingValue(CoordinatorKind, "coordinator-who", who);
 const CoordinatorDrawn = botsPlugin.thingValue(CoordinatorKind, "coordinator-drawn", drawn);
 const CoordinatorMemory = botsPlugin.thingValue(CoordinatorKind, "coordinator-memory", memory);
-const { quietJobs: FIRST_QUIET, ...FIRST_CHOICES } = FIRST_SETTINGS;
+const { quietJobs: FIRST_QUIET, freeHand: FIRST_FREE, ...FIRST_CHOICES } = FIRST_SETTINGS;
 const SettingsValue = botsPlugin.thingValue(SettingsKind, "choices", {
 	version: 2,
 	schema: SettingsV2,
@@ -171,6 +171,12 @@ const QuietJobs = botsPlugin.thingValue(SettingsKind, "quiet-jobs", {
 	version: 1,
 	schema: obj({ on: bool() }),
 	empty: { on: FIRST_QUIET },
+});
+/** Apart too. An older Bots knows nothing of it and asks about every such call. */
+const FreeHand = botsPlugin.thingValue(SettingsKind, "free-hand", {
+	version: 1,
+	schema: obj({ on: bool() }),
+	empty: { on: FIRST_FREE },
 });
 
 const firstWho = ({ look, ...input }: Partial<Pick<Profile, "role" | "soul" | "look">>): Who => ({
@@ -479,14 +485,23 @@ export default defineFacet((host, self) => {
 		},
 	});
 	thingServer(host, SettingsKind, {
-		values: [SettingsValue, QuietJobs],
+		values: [SettingsValue, QuietJobs, FreeHand],
 		implement: ({ thing, self }) => {
 			const stored = SettingsValue.at(self, thing);
 			const quiet = QuietJobs.at(self, thing);
+			const free = FreeHand.at(self, thing);
 			return {
 				settings: () =>
-					self.derive([stored.value, quiet.value], ([now, { on }]): Settings => ({ ...now, quietJobs: on })),
-				set: async ({ quietJobs: on, ...next }, ctx) => {
+					self.derive(
+						[stored.value, quiet.value, free.value],
+						([now, { on }, { on: freeHand }]): Settings => ({
+							...now,
+							quietJobs: on,
+							freeHand,
+						}),
+					),
+				set: async ({ quietJobs: on, freeHand, ...next }, ctx) => {
+					if (freeHand !== undefined) await free.update(() => ({ on: freeHand }), ctx);
 					if (on !== undefined) await quiet.update(() => ({ on }), ctx);
 					return stored.update(
 						(now) => ({
@@ -503,9 +518,10 @@ export default defineFacet((host, self) => {
 			};
 		},
 		making: async ({ thing, input }, ctx) => {
-			const { quietJobs: on, ...rest } = input.settings ?? FIRST_SETTINGS;
+			const { quietJobs: on, freeHand, ...rest } = input.settings ?? FIRST_SETTINGS;
 			await SettingsValue.start(thing, rest, ctx);
 			await QuietJobs.start(thing, { on }, ctx);
+			await FreeHand.start(thing, { on: freeHand }, ctx);
 		},
 	});
 });

@@ -53,7 +53,7 @@ export function Settings({ held, readOnly, workspace }: Props) {
 	const { t: c } = useMessages(chatMessages);
 	const links = useLinks();
 	const models = useSessionModels(workspace, "new");
-	const { paused, looks, retries, quietJobs, dream, archive } = held.data.settings;
+	const { paused, looks, retries, quietJobs, freeHand, dream, archive } = held.data.settings;
 	// Dream Mode is set in Pi for every bot; other places only switch it off for theirs.
 	const place = useWorkspace(workspace, INFO);
 	const isPi = place.kind === "ready" && place.held.data.info.parent === null;
@@ -140,6 +140,17 @@ export function Settings({ held, readOnly, workspace }: Props) {
 					{...(save && { onChange: (on: boolean) => save({ quietJobs: on }) })}
 				/>
 			</RowList>
+			<RowHeading>{t("coordinators")}</RowHeading>
+			<RowList>
+				<SwitchRow
+					checked={freeHand}
+					description={t("freeHandLine")}
+					disabled={action.pending}
+					label={t("freeHand")}
+					{...(save && { onChange: (on: boolean) => save({ freeHand: on }) })}
+				/>
+			</RowList>
+			<RowNote>{t("freeHandNote")}</RowNote>
 			<RowHeading>{t("dreamMode")}</RowHeading>
 			<RowList>
 				<SwitchRow

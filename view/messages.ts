@@ -420,6 +420,11 @@ const en = {
 	retry: "Try a failed job once more",
 	retryLine: "Also one that stopped by itself. Never one a person stopped, dropped or declined.",
 	quietJobs: "Tell me when a job has nothing new",
+	freeHand: "Do ordinary work without asking",
+	freeHandLine:
+		"At once: reading, tests, git and clean-up in bash, subagents, documents, messages, new sessions, schedules and free web search. Always asks: merge, tag, release, publish, deploy, force-push, deleting a remote branch, production, Pi's plugins and settings, secrets, paid tools, deleting projects and databases.",
+	freeHandNote:
+		"Counts only where the plugin Guards is on; without it every call asks as before. A command is judged by its words, and a script can hide what it does: this is no wall.",
 	quietJobsLine:
 		"After 20 minutes the job is in the Inbox of everyone with Editor in its project. Nothing is stopped unless one of you presses Stop.",
 	vi: "Vietnamese",
@@ -488,6 +493,11 @@ const vi: Partial<typeof en> = {
 	keepWaiting: "Chờ tiếp",
 	stopJob: "Dừng việc",
 	quietJobs: "Báo khi một việc không có gì mới",
+	freeHand: "Làm việc thường không cần hỏi",
+	freeHandLine:
+		"Chạy luôn: đọc, test, git và dọn dẹp bằng bash, subagent, tài liệu, tin nhắn, session mới, lịch hẹn và tìm web miễn phí. Vẫn hỏi: merge, tag, release, publish, deploy, force-push, xóa nhánh remote, production, plugin và cài đặt của Pi, secret, tool trả tiền, xóa dự án và cơ sở dữ liệu.",
+	freeHandNote:
+		"Chỉ có hiệu lực ở nơi plugin Guards đang bật; không có Guards thì mọi lời gọi vẫn hỏi như cũ. Lệnh được xét theo chữ, mà script có thể che việc nó làm: đây không phải tường chắn.",
 	quietJobsLine:
 		"Sau 20 phút, việc đó vào Inbox của mọi người có quyền Editor trong dự án. Không có gì bị dừng nếu không ai bấm Dừng.",
 	questionRequest: (project, title, question) => `Một việc trong ${project} (${title}) hỏi: ${question}`,

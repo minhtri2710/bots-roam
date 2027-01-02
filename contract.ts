@@ -1051,7 +1051,10 @@ const SETTINGS_V2 = {
 export const SettingsV2 = obj(SETTINGS_V2);
 export type SettingsV2 = Static<typeof SettingsV2>;
 /** `quietJobs`: people are told of a job at work that had nothing new for a while. */
-export const Settings = obj({ ...SETTINGS_V2, quietJobs: bool() });
+const SETTINGS_V3 = { ...SETTINGS_V2, quietJobs: bool() };
+const SettingsV3 = obj(SETTINGS_V3);
+/** `freeHand`: coordinators do ordinary work without asking; `gate/free` says what that is. */
+export const Settings = obj({ ...SETTINGS_V3, freeHand: bool() });
 export type Settings = Static<typeof Settings>;
 const EDIT_V1 = {
 	paused: opt(bool()),
@@ -1080,7 +1083,8 @@ const EDIT_V2 = {
 	voice: opt(obj({ listen: opt(VOICE.listen), speak: opt(VOICE.speak), language: opt(VOICE.language) })),
 };
 /** The fields to change; every other one stays as it is. */
-export const SettingsEdit = obj({ ...EDIT_V2, quietJobs: opt(bool()) });
+const EDIT_V3 = { ...EDIT_V2, quietJobs: opt(bool()) };
+export const SettingsEdit = obj({ ...EDIT_V3, freeHand: opt(bool()) });
 export const FIRST_SETTINGS: Settings = {
 	paused: false,
 	dream: { on: false, everyHours: 24, model: null, maxTokens: 50_000 },
@@ -1089,6 +1093,7 @@ export const FIRST_SETTINGS: Settings = {
 	retries: 1,
 	voice: { listen: false, speak: false, language: "en" },
 	quietJobs: true,
+	freeHand: false,
 };
 
 const SettingsKindV1 = botsPlugin.thing("settings", {
@@ -1107,6 +1112,11 @@ const SettingsKindV1 = botsPlugin.thing("settings", {
 const SettingsKindV2 = SettingsKindV1.evolve((e) => e.state("settings", SettingsV2).args("set", obj(EDIT_V2)), {
 	input: obj({ settings: opt(SettingsV2) }),
 });
-export const SettingsKind = SettingsKindV2.evolve((e) => e.state("settings", Settings).args("set", SettingsEdit), {
+const SettingsKindV3 = SettingsKindV2.evolve((e) => e.state("settings", SettingsV3).args("set", obj(EDIT_V3)), {
+	input: obj({ settings: opt(SettingsV3) }),
+});
+export const SettingsKind = SettingsKindV3.evolve((e) => e.state("settings", Settings).args("set", SettingsEdit), {
+	// Hiding, moving or removing one gives the place other settings, so that takes as much as an edit.
+	placeAtLeast: admin,
 	input: obj({ settings: opt(Settings) }),
 });

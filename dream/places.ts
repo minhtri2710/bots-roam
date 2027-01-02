@@ -46,6 +46,13 @@ export const AllSettings = botsPlugin.selection("all-settings", {
 	sort: [{ by: "name", dir: "asc" }],
 });
 
+/** Those in sessions too. */
+export const SettingsAnywhere = botsPlugin.selection("settings-anywhere", {
+	kinds: [SettingsKind],
+	depth: "everything",
+	sort: [{ by: "name", dir: "asc" }],
+});
+
 /** Every session that isn't archived. */
 export const AllSessions = botsPlugin.selection("all-sessions", {
 	kinds: [SessionWorkspace],

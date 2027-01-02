@@ -6,6 +6,7 @@ import {
 	deny,
 	type FacetHost,
 	forbidden,
+	type Host,
 	invalid,
 	type PersonId,
 	PI_WORKSPACE,
@@ -18,6 +19,7 @@ import {
 	type Static,
 	until,
 	type WorkspaceId,
+	withAbortSignal,
 	withTicks,
 } from "@earendil-works/pi-roam/v1";
 import { Project } from "@earendil-works/pi-roam/v1/coding";
@@ -32,14 +34,15 @@ import {
 import { MachineConnections, reachMachine } from "@earendil-works/pi-roam/v1/server/environments";
 import { nearestDefaults } from "@earendil-works/pi-roam/v1/server/sessions";
 import { BotProjects, type CoordinatorId } from "../contract.ts";
-import { rowsOf } from "../dream/places.ts";
-import { endMessage, hindrance, holds, isSeen } from "../jobs/follow.ts";
+import { rowsOf, SettingsAnywhere, settingsAt } from "../dream/places.ts";
+import { endMessage, hindrance, holds, isSeen, pausedAt } from "../jobs/follow.ts";
 import { JobStore } from "../jobs/store.ts";
 import { wordsOf } from "../jobs/words.ts";
 import { PersonRequest } from "../looks/contract.ts";
 import { checkIndex, gh, git, githubRepo, whole } from "../looks/run.ts";
 import { BotsStore } from "../src/store.ts";
 import { Approver, Bringer, CallRequest, Gate, type LOOK_AT, LOOKED_MAX, type LookedAt } from "./contract.ts";
+import { guardsIsOn, searchIsFree } from "./free/others.ts";
 import { commandOf, wholeOf } from "./look.ts";
 import { repoIn, reposOf } from "./repo.ts";
 
@@ -47,6 +50,34 @@ type Call = Ctx<PiRoamPrincipal>;
 /** The request type of a decision card, as the plugin Inbox names it. */
 const CARD = "beowulf.inbox.decision";
 const refused = (text: string) => invalid("args", `bots: ${text}`);
+
+const NO_HAND = { on: false, search: false };
+/** So long another plugin has to answer: one that is off may never do. */
+const ANSWER_MS = 3_000;
+/** Read anew for each call, so that a switch turned off counts from the next one on. */
+async function handOf(
+	{ session, coordinator }: { session: SessionId; coordinator: string },
+	host: Pick<Host<PiRoamPrincipal>, "root">,
+	ctx: Call,
+): Promise<typeof NO_HAND> {
+	const workspace = session as unknown as WorkspaceId;
+	const limit = AbortSignal.any([AbortSignal.timeout(ANSWER_MS), ...(ctx.abortSignal ? [ctx.abortSignal] : [])]);
+	const own = withAbortSignal(limit, ctx);
+	/** In doubt, no. */
+	const surely = (asked: Promise<boolean>) =>
+		asked.catch(() => {
+			ctx.abortSignal?.throwIfAborted();
+			return false;
+		});
+	const isGiven = host.root(
+		async (root) => (await settingsAt(workspace, root)).freeHand && !(await pausedAt(coordinator, true, root)),
+		own,
+	);
+	if (!(await surely(isGiven))) return NO_HAND;
+	const isGuarded = host.root((root) => guardsIsOn(session, root), own, { principal: { kind: "worker", session } });
+	if (!(await surely(isGuarded))) return NO_HAND;
+	return { on: true, search: await surely(host.root((root) => searchIsFree(workspace, root), own)) };
+}
 
 export function serveGate(host: FacetHost<PiRoamPrincipal>): void {
 	host.serve(
@@ -59,6 +90,21 @@ export function serveGate(host: FacetHost<PiRoamPrincipal>): void {
 					if (principal.kind !== "worker") throw forbidden("bots: a session's worker asks this");
 					const { items } = await store.sessions.of.page({ session: principal.session }, 1, ctx);
 					return items.length > 0;
+				},
+				freeHand: async (_args, ctx) => {
+					if (principal.kind !== "worker") throw forbidden("bots: a session's worker asks this");
+					const { session } = principal;
+					const mine = (await store.sessions.of.page({ session }, 1, ctx)).items[0];
+					if (mine === undefined) return NO_HAND;
+					return handOf({ session, coordinator: mine.coordinator }, runtime.value.host, ctx);
+				},
+				isSettings: async ({ thing }, ctx) => {
+					if (principal.kind !== "worker") throw forbidden("bots: a session's worker asks this");
+					const all = await runtime.value.host.root(
+						(root) => rowsOf(SettingsAnywhere.name, PI_WORKSPACE, root),
+						ctx,
+					);
+					return all.some(({ row }) => row === thing);
 				},
 				messages: async ({ session: to, call }, ctx) => {
 					if (principal.kind !== "worker") throw forbidden("bots: a session's worker asks this");

@@ -520,6 +520,7 @@ it("changes only the settings' fields it is given", async () => {
 			edit.set({ retries: 0 }, ctx),
 			edit.set({ voice: { language: "vi" } }, ctx),
 			edit.set({ quietJobs: false }, ctx),
+			edit.set({ freeHand: true }, ctx),
 		]);
 		const { dream, archive, looks, voice } = FIRST_SETTINGS;
 		const changed = {
@@ -530,8 +531,9 @@ it("changes only the settings' fields it is given", async () => {
 			dream: { ...dream, everyHours: 6, model },
 			archive: { ...archive, idleHours: 24 },
 			quietJobs: false,
+			freeHand: true,
 		};
-		const isAll = (now: Settings) => now.voice.language === "vi" && now.paused && !now.quietJobs;
+		const isAll = (now: Settings) => now.voice.language === "vi" && now.paused && !now.quietJobs && now.freeHand;
 		await until(edit.settings, isAll, within("the settings", ctx));
 		assert.deepEqual(edit.settings.value, changed);
 		await edit.set({ dream: { model: null } }, ctx);
